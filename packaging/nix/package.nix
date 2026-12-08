@@ -52,7 +52,7 @@ let
   phosphorLibsArchive = {
     name = "phosphor-libs-f27bc9f04baa21f1ad9cd13dcb35150399f08587.tar.gz";
     path = fetchurl {
-      url = "https://github.com/phosphor-works/phosphor-libs/archive/f27bc9f04baa21f1ad9cd13dcb35150399f08587.tar.gz";
+      url = "https://github.com/phosphorworks/phosphor-libs/archive/f27bc9f04baa21f1ad9cd13dcb35150399f08587.tar.gz";
       # sha256 1c36ad5707050cf07460d1601bf4ae5d7771cb3d5b72f8e46f2f7b0c1a9d994e
       hash = "sha256-HDatVwcFDPB0YNFgG/SuXXdxyz1bcvjkby97DBqdmU4=";
     };
@@ -60,7 +60,7 @@ let
   phosphorShellLibsArchive = {
     name = "phosphor-shell-libs-6028d83155be74d53968b2191cb449aa4c62c52d.tar.gz";
     path = fetchurl {
-      url = "https://github.com/phosphor-works/phosphor-shell-libs/archive/6028d83155be74d53968b2191cb449aa4c62c52d.tar.gz";
+      url = "https://github.com/phosphorworks/phosphor-shell-libs/archive/6028d83155be74d53968b2191cb449aa4c62c52d.tar.gz";
       # sha256 b786cfcdbef9ad66a1de25e139be0e2d02a470f3e32de2538b9142abcdbc4611
       hash = "sha256-t4bPzb75rWah3iXhOb4OLQKkcPPjLeJTi5FCq828RhE=";
     };
@@ -72,7 +72,7 @@ let
       # the pane rules.
       name = "phosphor-engine-libs-646fab8fc8e23729b51ef634a0abdc3cf06e1cfe.tar.gz";
       path = fetchurl {
-        url = "https://github.com/phosphor-works/phosphor-engine-libs/archive/646fab8fc8e23729b51ef634a0abdc3cf06e1cfe.tar.gz";
+        url = "https://github.com/phosphorworks/phosphor-engine-libs/archive/646fab8fc8e23729b51ef634a0abdc3cf06e1cfe.tar.gz";
         # sha256 ea4e07bf509bb45beb651b9896216ca1ba692b3cd7cd4659f8876715291fb5fb
         hash = "sha256-6k4Hv1CbtFvrZRuYliFsobppKzzXzUZZ+IdnFSkftfs=";
       };
@@ -80,7 +80,7 @@ let
     {
       name = "phosphor-shader-packs-cd6bab31f2c82ea284984ceb216c696ca9f76107.tar.gz";
       path = fetchurl {
-        url = "https://github.com/phosphor-works/phosphor-shader-packs/archive/cd6bab31f2c82ea284984ceb216c696ca9f76107.tar.gz";
+        url = "https://github.com/phosphorworks/phosphor-shader-packs/archive/cd6bab31f2c82ea284984ceb216c696ca9f76107.tar.gz";
         # sha256 bd8d6feafe05118f369c243cdbc94082f7d74570d9d198ed07af6e9a1d1dddea
         hash = "sha256-vY1v6v4FEY82nCQ828lAgvfXRXDZ0ZjtB69umh0d3eo=";
       };
@@ -88,7 +88,7 @@ let
     {
       name = "phosphor-branding-0.3.1.tar.gz";
       path = fetchurl {
-        url = "https://github.com/phosphor-works/branding/releases/download/v0.3.1/phosphor-branding-0.3.1.tar.gz";
+        url = "https://github.com/phosphorworks/branding/releases/download/v0.3.1/phosphor-branding-0.3.1.tar.gz";
         # sha256 d6ec9261d4391148f5c21dfb02be410214d42ea675f1558a826042d63f495094
         hash = "sha256-1uySYdQ5EUj1wh37Ar5BAhTULqZ18VWKgmBC1j9JUJQ=";
       };
@@ -231,7 +231,7 @@ stdenv.mkDerivation {
 
   meta = {
     description = "A desktop shell with a bar that shows the live window layout";
-    homepage = "https://github.com/phosphor-works/Lambent";
+    homepage = "https://github.com/phosphorworks/Lambent";
     mainProgram = "lambent";
     license = with lib.licenses; [
       gpl3Plus

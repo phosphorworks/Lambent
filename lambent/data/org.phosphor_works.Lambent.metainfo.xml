@@ -41,9 +41,9 @@
     <keyword>wayland</keyword>
   </keywords>
 
-  <url type="homepage">https://github.com/phosphor-works/Lambent</url>
-  <url type="bugtracker">https://github.com/phosphor-works/Lambent/issues</url>
-  <url type="vcs-browser">https://github.com/phosphor-works/Lambent</url>
+  <url type="homepage">https://github.com/phosphorworks/Lambent</url>
+  <url type="bugtracker">https://github.com/phosphorworks/Lambent/issues</url>
+  <url type="vcs-browser">https://github.com/phosphorworks/Lambent</url>
 
   <developer id="org.phosphor_works">
     <name>Phosphor Works Team</name>

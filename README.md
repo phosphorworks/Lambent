@@ -14,12 +14,12 @@ Its popouts open where the window placement engine puts them, as windows do.
 - A lock screen and a PolicyKit authentication prompt
 - A shell tree in QML that you copy into `~/.config/phosphor-works/lambent/` and edit, with hot reload
 
-Lambent uses [phosphor-libs](https://github.com/phosphor-works/phosphor-libs) and
-[phosphor-shell-libs](https://github.com/phosphor-works/phosphor-shell-libs). It runs under each Wayland compositor
+Lambent uses [phosphor-libs](https://github.com/phosphorworks/phosphor-libs) and
+[phosphor-shell-libs](https://github.com/phosphorworks/phosphor-shell-libs). It runs under each Wayland compositor
 that has wlr-layer-shell.
 
 A placement host on the `org.phosphor_works.Placement` D-Bus API supplies the live window map and the popout
-positions. The daemon of [PlasmaZones](https://github.com/phosphor-works/PlasmaZones) is an example. If no placement
+positions. The daemon of [PlasmaZones](https://github.com/phosphorworks/PlasmaZones) is an example. If no placement
 host runs, the bar shows no window map and each popout opens at its anchor.
 
 ## Install
@@ -61,7 +61,7 @@ checkouts of the libraries, add these options to the configure:
 - `-DCPM_phosphor-shell-libs_SOURCE=/path/to/phosphor-shell-libs`
 
 The bar and the popouts use the surface decoration packs of
-[phosphor-shader-packs](https://github.com/phosphor-works/phosphor-shader-packs). Lambent installs them to
+[phosphor-shader-packs](https://github.com/phosphorworks/phosphor-shader-packs). Lambent installs them to
 `share/phosphor-works/shaders/surface`, where each app of the suite finds them. A distribution that packages them one
 time for all apps configures with `-DLAMBENT_INSTALL_SURFACE_PACKS=OFF`.
 

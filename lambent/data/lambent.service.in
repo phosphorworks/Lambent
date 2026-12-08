@@ -7,7 +7,7 @@
 # in a session whose compositor Lambent should draw the shell for.
 [Unit]
 Description=Lambent desktop shell
-Documentation=https://github.com/phosphor-works/Lambent
+Documentation=https://github.com/phosphorworks/Lambent
 PartOf=graphical-session.target
 After=graphical-session.target
 

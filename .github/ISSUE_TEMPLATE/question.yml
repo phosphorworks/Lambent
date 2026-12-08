@@ -8,7 +8,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Have a question about Lambent? Please check the [README](https://github.com/phosphor-works/Lambent#readme) and search the open and closed issues first.
+        Have a question about Lambent? Please check the [README](https://github.com/phosphorworks/Lambent#readme) and search the open and closed issues first.
   - type: textarea
     id: question
     attributes:
