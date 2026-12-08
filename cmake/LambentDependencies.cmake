@@ -45,46 +45,46 @@ include_guard(GLOBAL)
 # ─── Pins ────────────────────────────────────────────────────────────────────
 set(LAMBENT_DEPS phosphor-libs phosphor-shell-libs phosphor-engine-libs phosphor-shader-packs branding)
 
-# The phosphor-libs commit (LGPL-2.1-or-later, phosphor-works/phosphor-libs).
+# The phosphor-libs commit (LGPL-2.1-or-later, phosphorworks/phosphor-libs).
 # A commit, not a release, so VERSION is the commit hash.
 set(LAMBENT_DEP_phosphor-libs_VERSION "f27bc9f04baa21f1ad9cd13dcb35150399f08587")
-set(LAMBENT_DEP_phosphor-libs_URL "https://github.com/phosphor-works/phosphor-libs/archive/f27bc9f04baa21f1ad9cd13dcb35150399f08587.tar.gz")
+set(LAMBENT_DEP_phosphor-libs_URL "https://github.com/phosphorworks/phosphor-libs/archive/f27bc9f04baa21f1ad9cd13dcb35150399f08587.tar.gz")
 set(LAMBENT_DEP_phosphor-libs_FILE "phosphor-libs-f27bc9f04baa21f1ad9cd13dcb35150399f08587.tar.gz")
 set(LAMBENT_DEP_phosphor-libs_SHA256 "1c36ad5707050cf07460d1601bf4ae5d7771cb3d5b72f8e46f2f7b0c1a9d994e")
 
 # The phosphor-shell-libs commit (LGPL-2.1-or-later,
-# phosphor-works/phosphor-shell-libs): the theme, popout and Phosphor.* surface
+# phosphorworks/phosphor-shell-libs): the theme, popout and Phosphor.* surface
 # libraries and the system service libraries the shell is built from. Added
 # after phosphor-libs, so the phosphor-libs pin above is the one it uses.
 set(LAMBENT_DEP_phosphor-shell-libs_VERSION "6028d83155be74d53968b2191cb449aa4c62c52d")
-set(LAMBENT_DEP_phosphor-shell-libs_URL "https://github.com/phosphor-works/phosphor-shell-libs/archive/6028d83155be74d53968b2191cb449aa4c62c52d.tar.gz")
+set(LAMBENT_DEP_phosphor-shell-libs_URL "https://github.com/phosphorworks/phosphor-shell-libs/archive/6028d83155be74d53968b2191cb449aa4c62c52d.tar.gz")
 set(LAMBENT_DEP_phosphor-shell-libs_FILE "phosphor-shell-libs-6028d83155be74d53968b2191cb449aa4c62c52d.tar.gz")
 set(LAMBENT_DEP_phosphor-shell-libs_SHA256 "b786cfcdbef9ad66a1de25e139be0e2d02a470f3e32de2538b9142abcdbc4611")
 
 # The phosphor-engine-libs commit (LGPL-2.1-or-later,
-# phosphor-works/phosphor-engine-libs). Lambent builds only its
+# phosphorworks/phosphor-engine-libs). Lambent builds only its
 # libs/phosphor-engine-rules, the rule action vocabulary of the placement
 # engines, for the pane rules that it seeds into the placement host. That
 # library needs only phosphor-libs, and the phosphor-libs pin above is the one
 # it uses. A commit, so VERSION is the commit hash.
 set(LAMBENT_DEP_phosphor-engine-libs_VERSION "646fab8fc8e23729b51ef634a0abdc3cf06e1cfe")
-set(LAMBENT_DEP_phosphor-engine-libs_URL "https://github.com/phosphor-works/phosphor-engine-libs/archive/646fab8fc8e23729b51ef634a0abdc3cf06e1cfe.tar.gz")
+set(LAMBENT_DEP_phosphor-engine-libs_URL "https://github.com/phosphorworks/phosphor-engine-libs/archive/646fab8fc8e23729b51ef634a0abdc3cf06e1cfe.tar.gz")
 set(LAMBENT_DEP_phosphor-engine-libs_FILE "phosphor-engine-libs-646fab8fc8e23729b51ef634a0abdc3cf06e1cfe.tar.gz")
 set(LAMBENT_DEP_phosphor-engine-libs_SHA256 "ea4e07bf509bb45beb651b9896216ca1ba692b3cd7cd4659f8876715291fb5fb")
 
 # The phosphor-shader-packs commit (LGPL-2.1-or-later with some GPL-3.0-or-later
-# shaders, phosphor-works/phosphor-shader-packs): the surface decoration packs
+# shaders, phosphorworks/phosphor-shader-packs): the surface decoration packs
 # the shell's chrome draws, installed from it with its
 # cmake/PhosphorShaderPacks.cmake. A commit, so VERSION is the commit hash.
 set(LAMBENT_DEP_phosphor-shader-packs_VERSION "cd6bab31f2c82ea284984ceb216c696ca9f76107")
-set(LAMBENT_DEP_phosphor-shader-packs_URL "https://github.com/phosphor-works/phosphor-shader-packs/archive/cd6bab31f2c82ea284984ceb216c696ca9f76107.tar.gz")
+set(LAMBENT_DEP_phosphor-shader-packs_URL "https://github.com/phosphorworks/phosphor-shader-packs/archive/cd6bab31f2c82ea284984ceb216c696ca9f76107.tar.gz")
 set(LAMBENT_DEP_phosphor-shader-packs_FILE "phosphor-shader-packs-cd6bab31f2c82ea284984ceb216c696ca9f76107.tar.gz")
 set(LAMBENT_DEP_phosphor-shader-packs_SHA256 "bd8d6feafe05118f369c243cdbc94082f7d74570d9d198ed07af6e9a1d1dddea")
 
-# The suite's branding release (CC-BY-SA-4.0, phosphor-works/branding): Lambent's
+# The suite's branding release (CC-BY-SA-4.0, phosphorworks/branding): Lambent's
 # icon, installed from it with its cmake/PhosphorBranding.cmake.
 set(LAMBENT_DEP_branding_VERSION "0.3.1")
-set(LAMBENT_DEP_branding_URL "https://github.com/phosphor-works/branding/releases/download/v0.3.1/phosphor-branding-0.3.1.tar.gz")
+set(LAMBENT_DEP_branding_URL "https://github.com/phosphorworks/branding/releases/download/v0.3.1/phosphor-branding-0.3.1.tar.gz")
 set(LAMBENT_DEP_branding_FILE "phosphor-branding-0.3.1.tar.gz")
 set(LAMBENT_DEP_branding_SHA256 "d6ec9261d4391148f5c21dfb02be410214d42ea675f1558a826042d63f495094")
 
@@ -245,7 +245,7 @@ macro(_lambent_add_library_tree name ref)
         add_subdirectory("${${name}_SOURCE_DIR}" "${${name}_BINARY_DIR}")
     elseif(ref)
         CPMAddPackage(NAME ${name}
-                      GIT_REPOSITORY "https://github.com/phosphor-works/${name}.git"
+                      GIT_REPOSITORY "https://github.com/phosphorworks/${name}.git"
                       GIT_TAG "${ref}"
                       GIT_SHALLOW NO)
     else()
