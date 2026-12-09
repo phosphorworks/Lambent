@@ -19,12 +19,12 @@ All notable changes to Lambent are documented in this file. The format is based 
 
 - **Breaking:** Lambent's IPC socket is `$LAMBENT_SOCKET`, or `$XDG_RUNTIME_DIR/lambent.sock`. The name `phosphor.sock`
   and `PHOSPHOR_SOCKET` belong to the Phosphor compositor. Binds and scripts call `lambentctl call ...`.
-  (phosphor-works/workspace#76)
+  (phosphor-works-archive/workspace#76)
 - `lambentctl` is the command-line client of Lambent's socket, with the subcommands `call`, `list`, `schema` and
   `subscribe`. It is built on phosphor-ipc's `PhosphorIpcCli`. The name `phosphorctl` belongs to the compositor. It
   exits with 0 for success, 1 for an error and 2 for a usage error, as the other clients of the suite do.
-  (phosphor-works/workspace#76)
-- The IPC router accepts at most 64 connections at once. (phosphor-works/workspace#36)
+  (phosphor-works-archive/workspace#76)
+- The IPC router accepts at most 64 connections at once. (phosphor-works-archive/workspace#36)
 - The bundled shell QML module is `Lambent.Shell`, at `qrc:/qt/qml/Lambent/Shell/`.
 - The application's sources are in `lambent/`, and the Nix package in `packaging/nix/`.
 - Lambent no longer assumes KWin. It needs a Wayland compositor with wlr-layer-shell, and reads window placement from

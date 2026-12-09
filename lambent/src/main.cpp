@@ -394,7 +394,7 @@ int main(int argc, char* argv[])
     // against a router nobody can reach and `lambentctl call` resolves
     // nothing. Lambent has its own socket, $LAMBENT_SOCKET or
     // $XDG_RUNTIME_DIR/lambent.sock: IpcRouter::socketPathForApp("lambent"),
-    // which lambentctl resolves too (phosphor-works/workspace#76). The variable is what lets a nested test
+    // which lambentctl resolves too (phosphor-works-archive/workspace#76). The variable is what lets a nested test
     // session bind a private socket instead of colliding with a shell on the
     // host session. Non-fatal on failure: a shell without its control socket
     // still draws bars and popouts, so warn and continue rather than
@@ -452,7 +452,7 @@ int main(int argc, char* argv[])
     //
     // The pane transport and its rules are left wired up: whether the
     // notification centre and the expanded map become panes is open
-    // (phosphor-works/workspace#32), and putting an id back in this set is
+    // (phosphor-works-archive/workspace#32), and putting an id back in this set is
     // all it takes. What is settled is that a surface you open to change one
     // setting is not worth a window.
     PhosphorShellApp::RoutingPopoutTransport routedTransport(&popoutTransport, &paneTransport, {});
