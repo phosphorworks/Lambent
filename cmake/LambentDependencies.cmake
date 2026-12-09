@@ -42,13 +42,22 @@
 
 include_guard(GLOBAL)
 
+# The address that serves the phosphor-works repositories. Each pin of one of
+# them names its archive under this address. With -DPHOSPHOR_FORGE=<url>, a
+# build fetches from another address that serves the same archives, such as
+# the organization under a new name. The pin files of the pinned libraries
+# read the same variable. workspace/tools/sync writes the default.
+if(NOT PHOSPHOR_FORGE)
+    set(PHOSPHOR_FORGE "https://github.com/phosphorworks")
+endif()
+
 # ─── Pins ────────────────────────────────────────────────────────────────────
 set(LAMBENT_DEPS phosphor-libs phosphor-shell-libs phosphor-engine-libs phosphor-shader-packs branding)
 
 # The phosphor-libs commit (LGPL-2.1-or-later, phosphorworks/phosphor-libs).
 # A commit, not a release, so VERSION is the commit hash.
 set(LAMBENT_DEP_phosphor-libs_VERSION "f27bc9f04baa21f1ad9cd13dcb35150399f08587")
-set(LAMBENT_DEP_phosphor-libs_URL "https://github.com/phosphorworks/phosphor-libs/archive/f27bc9f04baa21f1ad9cd13dcb35150399f08587.tar.gz")
+set(LAMBENT_DEP_phosphor-libs_URL "${PHOSPHOR_FORGE}/phosphor-libs/archive/f27bc9f04baa21f1ad9cd13dcb35150399f08587.tar.gz")
 set(LAMBENT_DEP_phosphor-libs_FILE "phosphor-libs-f27bc9f04baa21f1ad9cd13dcb35150399f08587.tar.gz")
 set(LAMBENT_DEP_phosphor-libs_SHA256 "1c36ad5707050cf07460d1601bf4ae5d7771cb3d5b72f8e46f2f7b0c1a9d994e")
 
@@ -57,7 +66,7 @@ set(LAMBENT_DEP_phosphor-libs_SHA256 "1c36ad5707050cf07460d1601bf4ae5d7771cb3d5b
 # libraries and the system service libraries the shell is built from. Added
 # after phosphor-libs, so the phosphor-libs pin above is the one it uses.
 set(LAMBENT_DEP_phosphor-shell-libs_VERSION "6028d83155be74d53968b2191cb449aa4c62c52d")
-set(LAMBENT_DEP_phosphor-shell-libs_URL "https://github.com/phosphorworks/phosphor-shell-libs/archive/6028d83155be74d53968b2191cb449aa4c62c52d.tar.gz")
+set(LAMBENT_DEP_phosphor-shell-libs_URL "${PHOSPHOR_FORGE}/phosphor-shell-libs/archive/6028d83155be74d53968b2191cb449aa4c62c52d.tar.gz")
 set(LAMBENT_DEP_phosphor-shell-libs_FILE "phosphor-shell-libs-6028d83155be74d53968b2191cb449aa4c62c52d.tar.gz")
 set(LAMBENT_DEP_phosphor-shell-libs_SHA256 "b786cfcdbef9ad66a1de25e139be0e2d02a470f3e32de2538b9142abcdbc4611")
 
@@ -68,7 +77,7 @@ set(LAMBENT_DEP_phosphor-shell-libs_SHA256 "b786cfcdbef9ad66a1de25e139be0e2d02a4
 # library needs only phosphor-libs, and the phosphor-libs pin above is the one
 # it uses. A commit, so VERSION is the commit hash.
 set(LAMBENT_DEP_phosphor-engine-libs_VERSION "646fab8fc8e23729b51ef634a0abdc3cf06e1cfe")
-set(LAMBENT_DEP_phosphor-engine-libs_URL "https://github.com/phosphorworks/phosphor-engine-libs/archive/646fab8fc8e23729b51ef634a0abdc3cf06e1cfe.tar.gz")
+set(LAMBENT_DEP_phosphor-engine-libs_URL "${PHOSPHOR_FORGE}/phosphor-engine-libs/archive/646fab8fc8e23729b51ef634a0abdc3cf06e1cfe.tar.gz")
 set(LAMBENT_DEP_phosphor-engine-libs_FILE "phosphor-engine-libs-646fab8fc8e23729b51ef634a0abdc3cf06e1cfe.tar.gz")
 set(LAMBENT_DEP_phosphor-engine-libs_SHA256 "ea4e07bf509bb45beb651b9896216ca1ba692b3cd7cd4659f8876715291fb5fb")
 
@@ -77,14 +86,14 @@ set(LAMBENT_DEP_phosphor-engine-libs_SHA256 "ea4e07bf509bb45beb651b9896216ca1ba6
 # the shell's chrome draws, installed from it with its
 # cmake/PhosphorShaderPacks.cmake. A commit, so VERSION is the commit hash.
 set(LAMBENT_DEP_phosphor-shader-packs_VERSION "cd6bab31f2c82ea284984ceb216c696ca9f76107")
-set(LAMBENT_DEP_phosphor-shader-packs_URL "https://github.com/phosphorworks/phosphor-shader-packs/archive/cd6bab31f2c82ea284984ceb216c696ca9f76107.tar.gz")
+set(LAMBENT_DEP_phosphor-shader-packs_URL "${PHOSPHOR_FORGE}/phosphor-shader-packs/archive/cd6bab31f2c82ea284984ceb216c696ca9f76107.tar.gz")
 set(LAMBENT_DEP_phosphor-shader-packs_FILE "phosphor-shader-packs-cd6bab31f2c82ea284984ceb216c696ca9f76107.tar.gz")
 set(LAMBENT_DEP_phosphor-shader-packs_SHA256 "bd8d6feafe05118f369c243cdbc94082f7d74570d9d198ed07af6e9a1d1dddea")
 
 # The suite's branding release (CC-BY-SA-4.0, phosphorworks/branding): Lambent's
 # icon, installed from it with its cmake/PhosphorBranding.cmake.
 set(LAMBENT_DEP_branding_VERSION "0.3.1")
-set(LAMBENT_DEP_branding_URL "https://github.com/phosphorworks/branding/releases/download/v0.3.1/phosphor-branding-0.3.1.tar.gz")
+set(LAMBENT_DEP_branding_URL "${PHOSPHOR_FORGE}/branding/releases/download/v0.3.1/phosphor-branding-0.3.1.tar.gz")
 set(LAMBENT_DEP_branding_FILE "phosphor-branding-0.3.1.tar.gz")
 set(LAMBENT_DEP_branding_SHA256 "d6ec9261d4391148f5c21dfb02be410214d42ea675f1558a826042d63f495094")
 
@@ -148,6 +157,7 @@ if(CMAKE_SCRIPT_MODE_FILE)
     _lambent_extract("${_dir}/${LAMBENT_DEP_phosphor-libs_FILE}" "${_libs_tmp}" "${_libs_tmp}.stamp")
     execute_process(
         COMMAND "${CMAKE_COMMAND}" "-DPHOSPHOR_DEPS_FETCH=${_dir}"
+                "-DPHOSPHOR_FORGE=${PHOSPHOR_FORGE}"
                 -P "${_libs_tmp}/cmake/PhosphorDependencies.cmake"
         RESULT_VARIABLE _rc)
     file(REMOVE_RECURSE "${_libs_tmp}" "${_libs_tmp}.stamp")
@@ -245,7 +255,7 @@ macro(_lambent_add_library_tree name ref)
         add_subdirectory("${${name}_SOURCE_DIR}" "${${name}_BINARY_DIR}")
     elseif(ref)
         CPMAddPackage(NAME ${name}
-                      GIT_REPOSITORY "https://github.com/phosphorworks/${name}.git"
+                      GIT_REPOSITORY "${PHOSPHOR_FORGE}/${name}.git"
                       GIT_TAG "${ref}"
                       GIT_SHALLOW NO)
     else()
