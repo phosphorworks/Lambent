@@ -97,5 +97,5 @@ surfaces. The source watcher ignores writes to other settings files, and it stil
 
 - [architecture.md](architecture.md): the modules, the controllers and the data flow
 - [`design/mockups-v3/`](design/mockups-v3/): the approved visual reference
-- [workspace#35](https://git.phosphor-works.org/phosphor-works/workspace/issues/35): how the suite ships Manrope and JetBrains
+- [workspace#35](https://git.phosphor-works.org/phosphor-works-archive/workspace/issues/35): how the suite ships Manrope and JetBrains
   Mono

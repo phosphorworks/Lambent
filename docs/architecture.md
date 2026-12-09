@@ -151,7 +151,7 @@ output and outside the reserved bar margins. Stage takes the full output.
 
 `main.cpp` wires `PanePopoutTransport` and `PaneRules`, and seeds the rule of the control-center pane at startup.
 The route set of `RoutingPopoutTransport` is empty, so no popout opens as a pane. The decision about which surfaces
-become panes is [workspace#32](https://git.phosphor-works.org/phosphor-works/workspace/issues/32).
+become panes is [workspace#32](https://git.phosphor-works.org/phosphor-works-archive/workspace/issues/32).
 
 ## Stage preview
 
@@ -208,4 +208,4 @@ strip uses them directly. The bundled shell does not use that strip.
 
 - [visual-identity.md](visual-identity.md): the look of the shell and its appearance settings
 - [`design/mockups-v3/`](design/mockups-v3/): the approved visual reference
-- [workspace#31](https://git.phosphor-works.org/phosphor-works/workspace/issues/31): verification on real hardware
+- [workspace#31](https://git.phosphor-works.org/phosphor-works-archive/workspace/issues/31): verification on real hardware
