@@ -12,7 +12,7 @@
 #ifndef PHOSPHOR_CORNERS_GLSL
 #define PHOSPHOR_CORNERS_GLSL
 
-// Signed distance from `p` (relative to the box centre) to a rounded
+// Signed distance from `p` (relative to the box center) to a rounded
 // box of half-extent `halfSize` and corner `radius`. Negative inside,
 // positive outside.
 float roundedBoxSDF(vec2 p, vec2 halfSize, float radius) {

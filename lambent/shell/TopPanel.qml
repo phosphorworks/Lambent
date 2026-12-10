@@ -27,7 +27,7 @@ PanelWindow {
     required property string memPercent
     required property string batteryPercent
     required property bool batteryVisible
-    // Named metrics. See MprisWidget.qml for the centralisation rationale.
+    // Named metrics. See MprisWidget.qml for the centralization rationale.
     readonly property int leftMargin: 12
     readonly property int rightMargin: 12
     readonly property int leftZoneSpacing: 12
@@ -452,7 +452,7 @@ PanelWindow {
                 // Hide the row entirely when UPower has not published a
                 // displayDevice yet. shell.qml's binding renders "" when
                 // displayDevice is null and "0" + "%" once it appears
-                // (UPowerDevice initialises percentage = 0.0), so the
+                // (UPowerDevice initializes percentage = 0.0), so the
                 // length check on batteryPercent is redundant under the
                 // current binding contract; the batteryVisible gate is
                 // the only one that matters.

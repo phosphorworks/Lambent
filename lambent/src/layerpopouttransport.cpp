@@ -152,10 +152,10 @@ QString LayerPopoutTransport::openSurface(const PhosphorPopout::PopoutRequest& r
     //
     // BarCenter is the request's DEFAULT, and with placement implemented it
     // means what it says: a caller that never expressed an opinion gets
-    // "below the bar, centred", the natural home for a bar-summoned popout.
+    // "below the bar, centered", the natural home for a bar-summoned popout.
     // Anything that wants the middle of the screen (the power menu, the
     // launcher) asks for ScreenCenter explicitly. AtPointer has no pointer
-    // position to work from and still centres, with a warning, so a caller
+    // position to work from and still centers, with a warning, so a caller
     // asking for it hears that it did not get it.
     QString placement = QStringLiteral("center");
     int reservedTop = 0;

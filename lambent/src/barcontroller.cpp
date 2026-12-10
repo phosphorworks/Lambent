@@ -120,10 +120,10 @@ BarController::~BarController() = default;
 
 void BarController::registerBuiltins()
 {
-    // Register each entry of the shared catalogue as an IBarWidgetFactory
+    // Register each entry of the shared catalog as an IBarWidgetFactory
     // wrapping a delegate type from the Phosphor.Bar module. Capabilities are
     // advisory: nothing enforces them. Registration iterates builtinWidgets()
-    // so it cannot drift from the catalogue. The unit test's copy of the id
+    // so it cannot drift from the catalog. The unit test's copy of the id
     // list is deliberately hand-written rather than derived from the same
     // accessor, so adding or dropping a widget has to be an explicit edit in
     // two places and cannot pass unnoticed.

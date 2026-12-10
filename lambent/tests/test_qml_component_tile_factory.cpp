@@ -6,7 +6,7 @@
 // depends on.
 //
 // The ownership hand-off is the case that matters. The surface destroys
-// every tile it materialised on rebuild, and destroy() on a
+// every tile it materialized on rebuild, and destroy() on a
 // CppOwnership object throws and leaks the old tile behind the new one, so
 // the factory MUST mark what it returns JavaScriptOwnership. The mirror
 // image of that rule, a Q_INVOKABLE handing QML a parentless QObject it

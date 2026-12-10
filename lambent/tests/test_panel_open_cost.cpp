@@ -195,7 +195,7 @@ void TestPanelOpenCost::popoutHostCostsLittlePerOpen()
     QVERIFY(warmMs < kOpenBudgetMs);
 }
 
-// The panels are reported to appear centred for a moment and then jump to
+// The panels are reported to appear centered for a moment and then jump to
 // the position under their chip. This replays what the transport does, in
 // its order, and watches where the content frame actually lands.
 void TestPanelOpenCost::contentIsPlacedBeforeItCouldBeSeen()

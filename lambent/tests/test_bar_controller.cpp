@@ -103,7 +103,7 @@ void TestBarController::registersEveryBuiltin()
     BarController controller;
     const QStringList ids = controller.factoryIds();
 
-    // The shipped catalogue, hand-written rather than derived from
+    // The shipped catalog, hand-written rather than derived from
     // builtinWidgets() so that adding or dropping a widget has to be a
     // deliberate edit in two places.
     const QStringList expected{
@@ -298,7 +298,7 @@ void TestBarController::activationWithoutAnIdIsRefused()
 
 void TestBarController::aDynamicPropertyWriteReportsFailureButStoresTheValue()
 {
-    // Pins the Qt behaviour that createWidgetFor's id stamp depends on, and
+    // Pins the Qt behavior that createWidgetFor's id stamp depends on, and
     // that a "hardening" change once got backwards with the whole bar as the
     // blast radius.
     //
@@ -376,7 +376,7 @@ void TestBarController::anchorCenterForAWindowedItemIsItsScreenLocalCentre()
     const QScreen* screen = window.screen();
     QVERIFY(screen);
 
-    // The window's own origin plus the chip's centre within it, expressed
+    // The window's own origin plus the chip's center within it, expressed
     // relative to the screen. Derived from the same three hops the accessor
     // makes rather than hard-coded, so the case pins the SCREEN-LOCAL part
     // (the subtraction that a multi-head desktop needs) without depending on

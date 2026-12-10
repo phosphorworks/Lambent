@@ -172,7 +172,7 @@ int PanePopoutTransport::nearestZone(const QVariantList& cells, const QRect& wor
         const bool onTop = workArea.isNull() || y <= workArea.y();
         const int distance = qAbs(x + w / 2 - chipCenterX);
         // A top-edge cell beats any cell below the edge; among equals the
-        // nearer centre wins.
+        // nearer center wins.
         const bool better = best == 0 || (onTop && !bestOnTop) || (onTop == bestOnTop && distance < bestDistance);
         if (better) {
             best = zone;

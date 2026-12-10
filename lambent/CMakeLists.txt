@@ -103,10 +103,10 @@ add_executable(lambent
     src/qmlcomponentosdfactory.cpp
     src/ToastController.h
     src/toastcontroller.cpp
-    # The notification centre: the org.freedesktop.Notifications server
+    # The notification center: the org.freedesktop.Notifications server
     # this process owns, plus the retained list the bar's notification
     # panel reads as the NotificationRegistry context property. The
-    # server's own model tracks only LIVE notifications, so the centre
+    # server's own model tracks only LIVE notifications, so the center
     # keeps its own snapshots (see the header).
     src/NotificationController.h
     src/notificationcontroller.cpp
@@ -142,7 +142,7 @@ target_link_libraries(lambent
         PhosphorShellControlCenter::PhosphorShellControlCenterQml
         PhosphorShellControlCenterQmlplugin
         # The launcher: its core (LauncherModel + the built-in providers
-        # LauncherController materialises), the Phosphor.Launcher module
+        # LauncherController materializes), the Phosphor.Launcher module
         # + registrar for shell.qml's launcher popout. The clipboard
         # service the controller owns for the clipboard provider is
         # already listed with the other services below.
@@ -243,7 +243,7 @@ target_link_libraries(lambent
         Qt6::DBus
 )
 
-# The notification centre asks for an xdg-activation token through
+# The notification center asks for an xdg-activation token through
 # KWaylandExtras when an action opens an app, so the app may take focus.
 # Optional: without it the action runs with no token.
 find_package(KF6WindowSystem QUIET)

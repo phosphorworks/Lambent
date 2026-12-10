@@ -42,7 +42,7 @@ namespace PhosphorShellApp {
  * release, so the second opens and is immediately dismissed as non-topmost.
  * The legacy example shell papers over that with an 80ms timer. Layer-shell
  * has no grabs, so switching between popouts is just destroying one surface
- * and creating another. It also lets a popout be screen-centred and
+ * and creating another. It also lets a popout be screen-centered and
  * full-bleed (a modal scrim) rather than tethered to an anchor rectangle.
  *
  * ## Surface shape
@@ -57,11 +57,11 @@ namespace PhosphorShellApp {
  * ## Placement
  *
  * `PopoutRequest::anchor` maps to a PopoutHost `placement`. ScreenCenter
- * centres the frame. The three bar anchors hang it below the top reserved
+ * centers the frame. The three bar anchors hang it below the top reserved
  * band (the bar's exclusive zone, from the reserved-margins provider) at
- * the left inset, centred, or the right inset. Custom places the frame's
+ * the left inset, centered, or the right inset. Custom places the frame's
  * top-left at `customAnchor`. AtPointer has no pointer position to work
- * from yet, so it centres and warns.
+ * from yet, so it centers and warns.
  *
  * Keyboard interactivity follows `PopoutRequest::keyboardFocus`: Exclusive
  * when the popout wants keys (a modal menu with single-key actions), None

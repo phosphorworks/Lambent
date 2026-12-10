@@ -64,7 +64,7 @@ void TestBarWidgetTypes::everyBuiltinTypeResolvesInTheModule()
 void TestBarWidgetTypes::theCatalogueMatchesTheRegisteredIds()
 {
     // registerBuiltins() iterates builtinWidgets(), so a divergence here
-    // would mean a registration path that bypasses the shared catalogue.
+    // would mean a registration path that bypasses the shared catalog.
     BarController controller;
 
     QStringList expected;

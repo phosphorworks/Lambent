@@ -58,7 +58,7 @@ private:
 
 // The shell's launcher registry owner. Owns the
 // Registry<ILauncherProviderFactory>, registers the built-in providers,
-// materialises each into the LauncherModel the launcher popout binds
+// materializes each into the LauncherModel the launcher popout binds
 // (exposed to QML as the LauncherResults context property), and owns the
 // two services the providers read that nothing else in the shell owns
 // yet: the clipboard service and a Toplevels instance.

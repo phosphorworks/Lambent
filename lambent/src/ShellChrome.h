@@ -39,7 +39,7 @@ namespace PhosphorShellApp {
 // stage list that host consumes. The tree comes from the daemon's Settings
 // interface (appearance defaults beneath explicit user overrides) and
 // follows settingsChanged. Packs come from the registry over the same
-// search paths the daemon scans; the theme colours
+// search paths the daemon scans; the theme colors
 // a pack may ask for come from the shell's own palette. `revision` bumps
 // whenever any of those move, so a QML binding that reads it re-resolves.
 //
@@ -71,7 +71,7 @@ public:
     ShellChrome(const QStringList& packSearchPaths, QObject* parent);
     ~ShellChrome() override;
 
-    /// The palette a pack's theme colours resolve from. Per QML engine (the
+    /// The palette a pack's theme colors resolve from. Per QML engine (the
     /// PaletteStore singleton), so the host sets it from its engine hook;
     /// null falls back to the spectrum's built-in navy tokens.
     void setPalette(PhosphorTheme::PaletteStore* palette);

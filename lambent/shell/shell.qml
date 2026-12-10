@@ -263,7 +263,7 @@ Item {
         notificationCount: NotificationRegistry.unreadCount
     }
 
-    // The session menu: a screen-centred Modal popout over a dimmed
+    // The session menu: a screen-centered Modal popout over a dimmed
     // scrim, which is what
     // PhosphorPopout.ExclusiveMode.Modal means to the controller. It closes
     // every cooperative popout and suppresses new ones while it is up.
@@ -557,24 +557,24 @@ Item {
     // popout: with one shared id, pressing network while bluetooth was open
     // would TOGGLE the open one shut and never open the one that was asked
     // for. Distinct ids plus the shared Cooperative scope give the wanted
-    // behaviour instead — the previous panel closes, this one opens.
+    // behavior instead — the previous panel closes, this one opens.
     function toggleWidgetPanel(id: string, source: Item, screenName = ""): void {
         const panel = root.widgetPanels[id];
         if (!panel)
             return;
         root._lastPanelSource = source;
-        // BarItem needs the chip's centre in its screen's pixels.
+        // BarItem needs the chip's center in its screen's pixels.
         // anchorCenterFor returns -1 when it cannot resolve one (a widget
         // with no window yet), which is NOT a coordinate: fall back to the
-        // bar-centre anchor rather than pinning the panel to the left edge.
+        // bar-center anchor rather than pinning the panel to the left edge.
         const anchorSource = id === "tray" && source?.requestAnchor ? source.requestAnchor : source;
         const centre = BarRegistry.anchorCenterFor(anchorSource);
         const anchored = centre >= 0;
         // Where the panel sits along the screen, 0..1. This is what binds
         // the panel's stroke and top band to the one screen-wide gradient
-        // rather than giving each panel a private colour: a chip on the
+        // rather than giving each panel a private color: a chip on the
         // left opens a cyan-leaning surface, one on the right a
-        // rose-leaning one. Falls back to centre when the chip's position
+        // rose-leaning one. Falls back to center when the chip's position
         // could not be resolved.
         const screen = screenName ? BarRegistry.screenNamed(screenName) : BarRegistry.screenOf(source);
         const railT = anchored && screen && screen.geometry.width > 0 ? Math.max(0, Math.min(1, centre / screen.geometry.width)) : 0.5;
@@ -657,7 +657,7 @@ Item {
         target: BarRegistry
 
         // `source` is the bar widget that fired. The session menu is
-        // screen-centred and ignores it; the control center is anchored to
+        // screen-centered and ignores it; the control center is anchored to
         // a bar, so it uses the widget's window to pick which output's
         // capsule to grow out of; a status chip's panel hangs under the
         // chip itself.

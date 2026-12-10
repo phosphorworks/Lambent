@@ -27,14 +27,14 @@ PopupWindow {
     // close() handler, which Qt's binding system flagged as a
     // loop (popupVisible → onPopupVisibleChanged → close →
     // service = "" → popupVisible re-eval). Imperative drive
-    // breaks the cycle without losing any behaviour.
+    // breaks the cycle without losing any behavior.
 
     id: root
 
     /// Root id within the dbusmenu tree. 0 = the top of the tree;
     /// cascaded children pass the parent row's id here.
     property int rootId: 0
-    // Named metrics. See MprisWidget.qml for the centralisation rationale.
+    // Named metrics. See MprisWidget.qml for the centralization rationale.
     readonly property int popupWidthPx: 240
     readonly property int popupHeightMax: 420
     readonly property int popupHeightMin: 40
@@ -86,7 +86,7 @@ PopupWindow {
         menuModel.service = delegate.dbusService;
         menuModel.path = delegate.menuPath;
         // setService/setPath early-return when the values match the
-        // current ones: that's the right behaviour for avoiding
+        // current ones: that's the right behavior for avoiding
         // redundant GetLayout traffic when QML re-assigns the same
         // properties, but it means re-opening the SAME menu (after
         // dismissal) doesn't trigger a fresh load. Force one

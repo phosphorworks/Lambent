@@ -83,7 +83,7 @@ public:
         return false;
     }
     /// The automatic schedule follows sunset and sunrise, which needs a
-    /// location. Without one the night light stays at day colour.
+    /// location. Without one the night light stays at day color.
     [[nodiscard]] bool nightLightNeedsLocation() const;
     [[nodiscard]] QString nightLightError() const
     {

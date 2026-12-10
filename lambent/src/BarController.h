@@ -56,7 +56,7 @@ class BarController : public QObject
     /// stayed dark and every panel appeared with no wire back to the chip
     /// that opened it.
     Q_PROPERTY(QString openPanelId READ openPanelId NOTIFY openPanelChanged)
-    /// The open panel's chip centre, in its screen's pixels, or -1 when
+    /// The open panel's chip center, in its screen's pixels, or -1 when
     /// there is no open panel or its chip cannot be resolved. Same
     /// sentinel as anchorCenterFor, and for the same reason: 0 is a valid
     /// left-edge anchor.
@@ -78,7 +78,7 @@ public:
     /// The QML module the built-in delegates live in.
     [[nodiscard]] static QString moduleUri();
 
-    /// The shipped catalogue, as the single source of truth: registerBuiltins
+    /// The shipped catalog, as the single source of truth: registerBuiltins
     /// registers exactly this, and the test suite resolves exactly this
     /// against the module. The type names are string bindings to QML files in
     /// another tree, so nothing but a test can catch a rename or a dropped
@@ -122,7 +122,7 @@ public:
     /// Resolve an exact output name for an IPC action; unknown names are refused.
     [[nodiscard]] Q_INVOKABLE QScreen* screenNamed(const QString& name) const;
 
-    /// `item`'s horizontal centre in the pixels of the screen it is on, for
+    /// `item`'s horizontal center in the pixels of the screen it is on, for
     /// PopoutRequest.customAnchor under Anchor::BarItem. -1 when it cannot
     /// be resolved (a null item, or one not yet in a window), which a caller
     /// should read as "do not use BarItem" rather than as a coordinate:
@@ -163,7 +163,7 @@ Q_SIGNALS:
     /// A bar widget was activated (clicked, Space/Enter, or an assistive-tech
     /// press), carrying the registry id of the widget and the widget itself.
     ///
-    /// The trailing bar buttons — power, notifications, control centre — are
+    /// The trailing bar buttons — power, notifications, control center — are
     /// only triggers; what they open lives in other modules. Routing through
     /// the registry keeps that edge out of Phosphor.Bar, which would
     /// otherwise have to depend on every surface it can summon. The shell
@@ -171,7 +171,7 @@ Q_SIGNALS:
     ///
     /// `source` matters because there is one bar per output: without it every
     /// screen's "power" button emits an identical payload and a bar-anchored
-    /// popout has no way to know which bar it belongs to. A screen-centred
+    /// popout has no way to know which bar it belongs to. A screen-centered
     /// popout can ignore it.
     void widgetActivated(const QString& id, QQuickItem* source);
 

@@ -17,7 +17,7 @@ Item {
     readonly property real progress: playerState.progress
     readonly property alias stableArtUrl: playerState.stableArtUrl
 
-    // Centralised metrics. See MprisWidget.qml for the rationale.
+    // Centralized metrics. See MprisWidget.qml for the rationale.
     readonly property int artSize: 160
     readonly property int prevNextSize: 32
     readonly property int playSize: 44

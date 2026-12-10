@@ -70,7 +70,7 @@ LauncherController::LauncherController(QObject* parent)
     , m_model(new PhosphorShellLauncher::LauncherModel(this))
 {
     // STARTUP COST, stated because this runs before the first frame.
-    // Every provider is materialised here rather than on first open, so
+    // Every provider is materialized here rather than on first open, so
     // that opening the launcher is instant: a user pressing the shortcut
     // does not wait for an applications scan. The two costs that buys
     // are the clipboard service's constructor, which reads persisted

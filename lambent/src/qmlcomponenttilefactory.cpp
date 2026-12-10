@@ -11,7 +11,7 @@
 #include <utility>
 
 namespace {
-// Categorised, so these diagnostics can be filtered through
+// Categorized, so these diagnostics can be filtered through
 // QT_LOGGING_RULES like every other message the process emits. Bare
 // qWarning output cannot be turned off or turned up.
 // Distinct name from the controller's own lcControlCenter: both live in
@@ -98,7 +98,7 @@ QQuickItem* QmlComponentTileFactory::createTile(QQmlEngine* engine, QObject* par
     if (!parentItem) {
         // Refused, not merely reported. Returning the item anyway left it with
         // no visual parent, so it never appeared and the host counted it as a
-        // materialised tile.
+        // materialized tile.
         //
         // This is where the tile factory and the bar's widget factory
         // deliberately DIVERGE: qmlcomponentbarwidgetfactory.cpp setParent()s,

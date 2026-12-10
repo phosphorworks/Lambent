@@ -40,7 +40,7 @@ class ControlCenterController;
 //      Phosphor.Popout PaneHost, the pane's root item (ground, top band,
 //      enter/release choreography, Escape);
 //   2. creates a FloatingWindow of the pane's size, with the pane app id
-//      and a minimum size the engines honour, and shows it. The compositor
+//      and a minimum size the engines honor, and shows it. The compositor
 //      places it: a toplevel chooses neither its output nor its position,
 //      so the pane lands on the output the compositor considers active,
 //      which is the one whose bar was clicked;

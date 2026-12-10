@@ -20,7 +20,7 @@
 #include <memory>
 
 namespace {
-// Categorised so the control center's diagnostics can be filtered through
+// Categorized so the control center's diagnostics can be filtered through
 // QT_LOGGING_RULES like every sibling in the shell process. The bar
 // controller and its widget factory use lcBar for the same messages.
 Q_LOGGING_CATEGORY(lcControlCenter, "phosphorshell.controlcenter")
@@ -158,7 +158,7 @@ QRect ControlCenterController::paneRect() const
 
 void ControlCenterController::reportPaneRect(const QRect& rect)
 {
-    // Any non-positive rect is "not located"; normalise so the NOTIFY does
+    // Any non-positive rect is "not located"; normalize so the NOTIFY does
     // not fire for one empty rect replacing another.
     const QRect normalised = (rect.width() > 0 && rect.height() > 0) ? rect : QRect();
     if (m_paneRect == normalised) {
