@@ -1,0 +1,52 @@
+# SPDX-FileCopyrightText: 2026 Phosphor Works Team
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# The Fedora packages CI installs to configure, build and test Lambent, and the
+# phosphor-libs and phosphor-shell-libs trees it builds, against Fedora's Qt,
+# which is older than Arch's. One package per line. A comment after `#` is
+# ignored.
+gcc-c++
+git
+ccache
+cmake
+ninja-build
+extra-cmake-modules
+qt6-qtbase-devel
+qt6-qtbase-private-devel
+qt6-qtdeclarative-devel
+qt6-qtshadertools-devel
+qt6-qtsvg-devel
+qt6-qtwayland-devel
+wayland-devel
+wayland-protocols-devel
+# Qt declares QVulkanInstance only when the Vulkan headers are present, and
+# phosphor-libs' phosphor-surfaces uses it wherever Qt was built with Vulkan.
+vulkan-headers
+# KF6: the libraries draw their icons through Kirigami.
+kf6-kirigami-devel
+# phosphor-shell-lock reads the keyboard layout and Caps Lock from the seat's
+# keymap; xkeyboard-config gives its test keymaps to compile.
+libxkbcommon-devel
+xkeyboard-config
+# Lambent's own: KWindowSystem for the notification center's activation
+# tokens.
+kf6-kwindowsystem-devel
+# The service libraries' system interfaces: PipeWire (phosphor-service-pipewire),
+# polkit-qt6 (phosphor-service-polkit), PAM (phosphor-service-lock) and ddcutil
+# (phosphor-service-brightness's optional external-monitor backend).
+pipewire-devel
+polkit-qt6-1-devel
+pam-devel
+libddcutil-devel
+# dbus-run-session, which PhosphorTestIsolation runs each test under.
+dbus-daemon
+# The offscreen and Wayland tests' runtime.
+mesa-dri-drivers
+mesa-libEGL
+# A real font family, so the theme's font tests resolve an installed face
+# rather than skipping on fontconfig's aliases.
+dejavu-sans-fonts
+# The tray tests' fixture (libs/phosphor-shell-bar/tests/tray-fixture.py), a
+# set of real StatusNotifierItem apps on the test's private bus.
+python3-dbus
+python3-gobject

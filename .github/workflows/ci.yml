@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Phosphor Works Team
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
-# Pull request and main CI. The jobs (Arch, Lint, Nix) are the shared C++ CI
+# Pull request and main CI. The jobs (Arch, Fedora, Lint, Nix) are the shared C++ CI
 # of the workspace repository (.github/workflows/cpp-ci.yml), which says what
 # each one does. This file passes only what differs here.
 #
@@ -38,6 +38,8 @@ jobs:
       pin-file: cmake/LambentDependencies.cmake
       # Run in the suite CI images of the packaging repository.
       ci-images: true
+      # Fedora 44 has Qt 6.11, the oldest Qt that Lambent supports.
+      fedora: true
       nix-timeout: 60
       nix-verify: |
         test -x result/bin/lambent || { echo "::error::the package installed no lambent binary"; exit 1; }

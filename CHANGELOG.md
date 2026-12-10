@@ -13,7 +13,7 @@ All notable changes to Lambent are documented in this file. The format is based 
 
 - Lambent is its own repository. It was split out of PlasmaZones with its history, where it was the `phosphor-shell`
   tier, and builds against pinned commits of phosphor-libs and phosphor-shell-libs rather than in-tree copies.
-- A Nix flake that builds Lambent and runs its tests, and CI on Arch and Nix.
+- A Nix flake that builds Lambent and runs its tests, and CI on Arch, Fedora and Nix.
 
 ### Changed
 
