@@ -45,7 +45,7 @@ if(CCACHE_PROGRAM)
     set(CMAKE_C_COMPILER_LAUNCHER "${CCACHE_PROGRAM}")
 endif()
 
-set(QT_MIN_VERSION "6.10.0")
+set(QT_MIN_VERSION "6.11.0")
 set(KF_MIN_VERSION "6.26.0")
 
 find_package(ECM ${KF_MIN_VERSION} REQUIRED NO_MODULE)
@@ -96,12 +96,8 @@ find_package(Qt6 ${QT_MIN_VERSION} REQUIRED COMPONENTS
     WaylandClient
     Widgets
 )
-if(QT_KNOWN_POLICY_QTP0001)
-    qt_policy(SET QTP0001 NEW)
-endif()
-if(QT_KNOWN_POLICY_QTP0004)
-    qt_policy(SET QTP0004 NEW)
-endif()
+qt_policy(SET QTP0001 NEW)
+qt_policy(SET QTP0004 NEW)
 foreach(_lambent_private GuiPrivate ShaderToolsPrivate WaylandClientPrivate)
     if(NOT TARGET Qt6::${_lambent_private})
         find_package(Qt6${_lambent_private} CONFIG REQUIRED)

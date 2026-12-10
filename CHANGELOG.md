@@ -49,6 +49,8 @@ All notable changes to Lambent are documented in this file. The format is based 
   `share/licenses/lambent`. It installs nothing in the system library folder, Qt's plugin and QML folders or the
   header folder, so it installs beside the other Phosphor apps, each with the library versions it was built with.
 
+- Lambent needs Qt 6.11 or later. Every distribution that it supports has Qt 6.11 or newer.
+
 ### Removed
 
 - The "Match desktop windows" style, which wrote KWin's window decoration and PlasmaZones' gaps.

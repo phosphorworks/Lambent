@@ -41,7 +41,7 @@ in the compositor.
 The build needs these packages:
 
 - CMake 3.25
-- Qt 6.10 with its private headers
+- Qt 6.11 with its private headers
 - extra-cmake-modules
 - The Wayland and Vulkan headers
 - KF6 Kirigami and KF6 WindowSystem
