@@ -4,7 +4,7 @@
 # Bundle the example shell QML/shaders as a Qt QML module. Three things
 # we get from doing it this way instead of plain install(DIRECTORY ...):
 #
-#   1. qmlcachegen runs at build time → cold-start parse cost amortised
+#   1. qmlcachegen runs at build time → cold-start parse cost amortized
 #      into the binary, not paid by every user on every launch.
 #   2. qmlsc type-checks bindings; typed bindings compile to C++ skipping
 #      the JS engine on the hot binding path.

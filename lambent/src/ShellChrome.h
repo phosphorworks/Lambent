@@ -89,7 +89,7 @@ public:
     /// resolved chain ({source, vertexSource, preamble, params, animated,
     /// ...} as SurfaceDecoration reads them). Empty when undecorated.
     [[nodiscard]] Q_INVOKABLE QVariantList chainFor(const QString& surfacePath) const;
-    /// `m_tree.resolve(path)` with every layer's preset flattened in, memoised per path
+    /// `m_tree.resolve(path)` with every layer's preset flattened in, memoized per path
     /// for the life of one revision.
     ///
     /// QML calls `chainFor` AND `outerPaddingFor` for every surface on each `revision`

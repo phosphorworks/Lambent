@@ -279,7 +279,7 @@ PopupWindow {
                             // pathological shortcut string can't drive
                             // the label width negative (Qt would clamp
                             // to 0 and elide silently, leaving an
-                            // unlabelled row).
+                            // unlabeled row).
                             readonly property bool shortcutVisible: shortcutText.text.length > 0
                             readonly property bool chevronVisible: chevronText.visible
                             readonly property int reserved: 2 * root.rowPadX + root.iconSlotSize + (shortcutVisible ? shortcutText.width + root.rowSpacing : 0) + (chevronVisible ? chevronText.implicitWidth + root.rowSpacing : 0) + root.rowSpacing
