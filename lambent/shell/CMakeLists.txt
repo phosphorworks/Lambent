@@ -21,11 +21,9 @@
 
 cmake_minimum_required(VERSION 3.16)
 
-find_package(Qt6 6.10 REQUIRED COMPONENTS Quick Qml)
+find_package(Qt6 ${QT_MIN_VERSION} REQUIRED COMPONENTS Quick Qml)
 
-if(COMMAND qt_policy)
-    qt_policy(SET QTP0001 NEW)
-endif()
+qt_policy(SET QTP0001 NEW)
 
 # qt_add_qml_module's metatype generation walks AUTOMOC-produced
 # json files. Without AUTOMOC the call fails inside qt6_extract_metatypes
