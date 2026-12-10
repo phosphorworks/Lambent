@@ -187,7 +187,7 @@ QString LayerPopoutTransport::openSurface(const PhosphorPopout::PopoutRequest& r
         break;
     case PhosphorPopout::Anchor::AtPointer:
         qCWarning(lcPopoutTransport) << "popout" << request.popoutId
-                                     << "asked for AtPointer, which this transport cannot place yet; centring";
+                                     << "asked for AtPointer, which this transport cannot place yet; centering";
         break;
     case PhosphorPopout::Anchor::ScreenCenter:
         break;
