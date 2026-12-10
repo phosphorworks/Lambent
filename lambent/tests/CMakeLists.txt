@@ -96,7 +96,7 @@ target_link_libraries(test_status_icons_controller PRIVATE Qt6::Test PhosphorThe
 add_test(NAME test_status_icons_controller COMMAND test_status_icons_controller)
 
 
-# The notification centre. The server under it runs on a private
+# The notification center. The server under it runs on a private
 # peer-to-peer bus, so this needs no session daemon.
 if(TARGET PhosphorServiceNotifications::PhosphorServiceNotifications)
     add_executable(test_notification_controller

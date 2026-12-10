@@ -121,7 +121,7 @@ void TestPanePopoutTransport::nearestZonePrefersTheTopEdgeThenTheNearestCentre()
     const QVariantList cells{cell(1, 0, 28, 960), cell(2, 960, 28, 960), cell(3, 0, 600, 1920)};
     QCOMPARE(PanePopoutTransport::nearestZone(cells, workArea, 1800), 2);
     QCOMPARE(PanePopoutTransport::nearestZone(cells, workArea, 100), 1);
-    // With nothing on the top edge, every zone competes by centre.
+    // With nothing on the top edge, every zone competes by center.
     const QVariantList lower{cell(4, 0, 600, 960), cell(5, 960, 600, 960)};
     QCOMPARE(PanePopoutTransport::nearestZone(lower, workArea, 1800), 5);
     // Cells without a zone number (tiles, columns) never answer.

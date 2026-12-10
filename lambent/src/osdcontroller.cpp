@@ -38,7 +38,7 @@ QString OsdController::moduleUri()
 
 const QList<OsdController::BuiltinOsd>& OsdController::builtinOsds()
 {
-    // Untranslated for the same reason BarController's catalogue is: no
+    // Untranslated for the same reason BarController's catalog is: no
     // surface renders these labels, and the shell tier has no i18n wiring.
     static const QList<BuiltinOsd> osds{
         {QStringLiteral("volume"), QStringLiteral("Volume"), QStringLiteral("VolumeOSD")},

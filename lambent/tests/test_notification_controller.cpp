@@ -1,14 +1,14 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// Unit tests for the shell's notification centre. The class ships in the
+// Unit tests for the shell's notification center. The class ships in the
 // GPL shell binary (lambent/src), so its tests live in the GPL shell
 // tree rather than in the LGPL service library's own suite, which covers
 // the server and its LIVE model.
 //
-// What matters here is the one thing the centre adds and the live model
+// What matters here is the one thing the center adds and the live model
 // deliberately does not: RETENTION. A notification that expires must stay
-// in this list, because the whole reason to open a notification centre is
+// in this list, because the whole reason to open a notification center is
 // to read what went away while you were looking elsewhere. Every case
 // below is a variation on that, plus the guards around acting on an entry
 // the server no longer holds.
@@ -146,7 +146,7 @@ void TestNotificationController::aClosedNotificationStaysInTheListAsNotLive()
 {
     // THE case this class exists for. The live model drops a closed row;
     // this one keeps it and only marks it no longer live, because a
-    // notification that expired is exactly what someone opens the centre
+    // notification that expired is exactly what someone opens the center
     // to read.
     const uint id = notify(QStringLiteral("Transient"));
     QCOMPARE(m_controller->rowCount(), 1);
@@ -164,7 +164,7 @@ void TestNotificationController::aClosedNotificationStaysInTheListAsNotLive()
 void TestNotificationController::aReplacementUpdatesInPlaceRatherThanStacking()
 {
     // A progress notification is one id updated many times. Appending each
-    // update would bury everything else in the centre under one download.
+    // update would bury everything else in the center under one download.
     const uint id = notify(QStringLiteral("Copying 10%"));
     QCOMPARE(m_controller->rowCount(), 1);
 

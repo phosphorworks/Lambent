@@ -23,7 +23,7 @@ Item {
     // Exposed so shell.qml can anchor the popup to us.
     property alias popupAnchor: artContainer
 
-    // Named metrics keep magic-number sizing centralised. Mirrors the
+    // Named metrics keep magic-number sizing centralized. Mirrors the
     // pattern used by Theme tokens for colors: every consumer references
     // the named constant, so a future spacing-scale refactor can update
     // one site instead of grepping a dozen literals.
@@ -97,7 +97,7 @@ Item {
     // height from its child contents, so `parent.height` produced a
     // binding loop in the layout pass (parent height depends on this
     // widget's height depends on parent height) that QML resolved by
-    // initialising at a 30 px sentinel and re-evaluating once layout
+    // initializing at a 30 px sentinel and re-evaluating once layout
     // settled. Using capsule.implicitHeight breaks the loop cleanly:
     // the capsule sizes itself from its art-circle child, and the
     // widget inherits that.

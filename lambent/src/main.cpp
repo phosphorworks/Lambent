@@ -352,7 +352,7 @@ int main(int argc, char* argv[])
     PhosphorShellApp::OsdController osdController;
     PhosphorShellApp::ToastController toastController;
 
-    // The notification centre. Constructing it is what makes this process
+    // The notification center. Constructing it is what makes this process
     // the session's org.freedesktop.Notifications daemon, so it is declared
     // once here rather than per engine: the bus name admits one owner, and
     // a hot reload rebuilding it would drop the name and every retained
@@ -444,14 +444,14 @@ int main(int argc, char* argv[])
     // toplevel the engine placed in a zone. Two faults came from that and
     // only that. It was ENORMOUS, because a pane is a tile and a tile gets
     // the whole zone: five controls stretched across an 830 px surface. And
-    // it was the only surface that appeared centred and jumped, because a
+    // it was the only surface that appeared centered and jumped, because a
     // toplevel is mapped where the compositor chooses and the rule moves it
     // afterwards, which a layer surface the shell positions itself never
     // does. Every other panel — the calendar included — was already on the
     // layer route and had neither problem.
     //
     // The pane transport and its rules are left wired up: whether the
-    // notification centre and the expanded map become panes is open
+    // notification center and the expanded map become panes is open
     // (phosphor-works-archive/workspace#32), and putting an id back in this set is
     // all it takes. What is settled is that a surface you open to change one
     // setting is not worth a window.
@@ -621,7 +621,7 @@ int main(int argc, char* argv[])
         // read it. Clear it; the new root sets its own on completion.
         shellChrome.setDecorationComponent(nullptr);
         qmlEngine->rootContext()->setContextProperty(QStringLiteral("ShellChrome"), &shellChrome);
-        // The palette is per engine; a pack's theme colours follow this one.
+        // The palette is per engine; a pack's theme colors follow this one.
         shellChrome.setPalette(qmlEngine->singletonInstance<PhosphorTheme::PaletteStore*>(
             QStringLiteral("Phosphor.Theme"), QStringLiteral("PaletteStore")));
     });
@@ -653,7 +653,7 @@ int main(int argc, char* argv[])
     engine.addEngineHook([&toastController](QQmlEngine* qmlEngine) {
         qmlEngine->rootContext()->setContextProperty(QStringLiteral("ToastRegistry"), &toastController);
     });
-    // The notification centre's retained list, bound the same way. The
+    // The notification center's retained list, bound the same way. The
     // controller IS the model, so the panel binds it directly as
     // `model: NotificationRegistry` and reads serverActive / unreadCount
     // off the same object.

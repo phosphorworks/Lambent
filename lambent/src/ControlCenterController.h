@@ -47,7 +47,7 @@ class ControlCenterController : public QObject
     Q_OBJECT
     // Ids of the registered tiles, in registration order, so QML can feed
     // ControlCenter.tileIds without hard-coding the catalog in two places.
-    // CONSTANT because the catalogue is fixed at construction: this
+    // CONSTANT because the catalog is fixed at construction: this
     // controller registers its built-ins in the constructor and nothing
     // adds to the registry afterwards. BarController exposes an accessor
     // and a refresh wired to the registry's notifier because widgets can

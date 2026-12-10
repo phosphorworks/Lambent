@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
 // Translucent animated gradient panel/popup shader for PhosphorShell.
-// Renders an animated two-colour gradient with crystalline (voronoi)
+// Renders an animated two-color gradient with crystalline (voronoi)
 // grain, emitted at `tintOpacity` alpha so the compositor blends it
 // over whatever sits behind the surface — no wallpaper sampling.
 //
@@ -84,7 +84,7 @@ float voronoi(vec2 p) {
     return sqrt(secondMin) - sqrt(minDist);
 }
 
-// Animated two-colour gradient with crystalline grain, evaluated at
+// Animated two-color gradient with crystalline grain, evaluated at
 // panel-local UV [0..1]. Reads its inputs straight from the UBO so both
 // surface modes can call it with just the local coordinate.
 vec3 computeGradient(vec2 panelUv) {
@@ -102,7 +102,7 @@ vec3 computeGradient(vec2 panelUv) {
     t = smoothstep(0.0, 1.0, t);
     vec3 gradient = mix(colorA, colorB, t).rgb;
 
-    // Crystalline grain — slow drift, centred on zero so it darkens and
+    // Crystalline grain — slow drift, centered on zero so it darkens and
     // lightens symmetrically.
     vec2 frostUv = panelUv * frostScale + vec2(iTime * speed * 0.08, iTime * speed * 0.05);
     float frost = voronoi(frostUv);
@@ -159,7 +159,7 @@ void main() {
             panelAlpha = tintOpacity * panelMask;
             rgb = computeGradient(panelUv) * panelAlpha; // pre-multiplied
         }
-        // Shadow is pure black — it adds alpha but no colour.
+        // Shadow is pure black — it adds alpha but no color.
         float a = panelAlpha + shadowA * (1.0 - panelAlpha);
         fragColor = vec4(rgb, a) * qt_Opacity;
         return;
@@ -198,7 +198,7 @@ void main() {
     float mask = surfaceMask * outlineFade;
 
     // Panel-local coords [0..1] so the gradient rotates around the
-    // centre of the VISIBLE panel, not the shadow-extended surface.
+    // center of the VISIBLE panel, not the shadow-extended surface.
     vec2 panelUv = vec2(visualUv.x, visualUv.y / max(shadowStartV, 0.001));
 
     // The gradient is drawn translucently at tintOpacity so the

@@ -94,7 +94,7 @@ void main() {
     // Guard against zero iResolution at shader cold-start (the panel may
     // not have been sized yet when the first frame is composited). Without
     // this the fragCoord/iResolution divide produces NaN and the SDF mask
-    // path collapses to undefined behaviour.
+    // path collapses to undefined behavior.
     if (iResolution.x <= 0.0 || iResolution.y <= 0.0) {
         fragColor = vec4(0.0);
         return;
@@ -137,7 +137,7 @@ void main() {
     // only the positive side (as an earlier revision did) made the noise
     // visibly one-sided (darker speckles only) and the effect ended up
     // imperceptible at any reasonable noiseAmount. The 0..1 clamp at the
-    // bottom keeps us in valid colour space.
+    // bottom keeps us in valid color space.
     float variation = (frost - 0.5) * noiseAmount;
     vec3 color = clamp(tintColor.rgb + vec3(variation), 0.0, 1.0);
 

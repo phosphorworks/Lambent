@@ -178,7 +178,7 @@ void ShellChrome::setDecorationComponent(QObject* component)
 
 QStringList ShellChrome::defaultPackSearchPaths()
 {
-    // System dirs lowest priority first, the user dir last and materialised
+    // System dirs lowest priority first, the user dir last and materialized
     // so the loader can watch it. main.cpp sets the subdir before this runs;
     // without one there is nothing to look up.
     const QString packSubdir = PhosphorSurfaceShaders::surfacePackDataSubdir();
@@ -247,7 +247,7 @@ QVariantList ShellChrome::chainFor(const QString& surfacePath) const
     }
     const QVariantMap allParams = profile.effectiveParameters();
     // The pack flag resolver's theme: the spectrum's own tokens, so a pack
-    // that asks for the accent gets the focus colour of the chrome around it.
+    // that asks for the accent gets the focus color of the chrome around it.
     PhosphorSurfaceShaders::SurfaceThemeColors theme{
         tokenOr(m_palette, QStringLiteral("primary"), QColor(0x3b, 0x82, 0xf6)),
         tokenOr(m_palette, QStringLiteral("outline"), QColor(0x33, 0x41, 0x55)),

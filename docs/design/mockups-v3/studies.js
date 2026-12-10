@@ -76,7 +76,7 @@ const statusIcons = PhosphorStatusIcons.create({root:$('#status-icons'),review:$
   onShow:()=>setView('status'),onDismiss:()=>setView('desktop'),onBarChanged:refreshBar,
   onControls:id=>{if(id==='notifications')setView('notifications');else{setView('controls');quickSettings.openStatusDetail(id);}}});
 const authentication = PhosphorAuth.create({root:$('#authentication'),review:$('#auth-preview-controls'),desktop,icon,getSettings:()=>settings,
-  onDismiss:reason=>{setView('desktop');notify(reason==='success'?'Authentication complete.':'Authentication cancelled.');}});
+  onDismiss:reason=>{setView('desktop');notify(reason==='success'?'Authentication complete.':'Authentication canceled.');}});
 const shortcuts = PhosphorShortcuts.create({root:$('#shortcuts'),review:$('#shortcuts-preview-controls'),icon,
   getContext:()=>({mode:state.mode,workspace:workspaces[state.workspace]}),
   onContextMode:mode=>{state.mode=mode;state.modes[state.workspace]=mode;renderBar();renderWindows();},onDismiss:()=>setView('desktop')});

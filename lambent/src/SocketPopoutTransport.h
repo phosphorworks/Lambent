@@ -32,7 +32,7 @@ class ControlCenterController;
 //
 // One socket at a time. A second open while one is up is refused rather
 // than moved: the bar has one pocket, and the controller already
-// serialises opens per popout id, so this only triggers if a second
+// serializes opens per popout id, so this only triggers if a second
 // socket-hosted id is ever registered without a second pocket to hold it.
 //
 // The pocket has no scrim, so nothing closes it on its own and every

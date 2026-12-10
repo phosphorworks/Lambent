@@ -10,7 +10,7 @@
 // emptying the entries without invoking the callback, the failed-surface
 // path routing through onSurfaceGone into the callback, the anchor-to-
 // placement mappings (bar anchors with and without a provider, screen
-// centre, custom, at-pointer), and the reopen-while-closing retirement.
+// center, custom, at-pointer), and the reopen-while-closing retirement.
 
 #include "LayerPopoutTransport.h"
 
@@ -216,7 +216,7 @@ void TestLayerPopoutTransport::barAnchorsPlaceTheHostBelowTheReservedBand()
     QVERIFY(asked >= 1);
 
     // The default anchor is BarCenter: a caller that never expressed an
-    // opinion gets "below the bar, centred", not mid-screen. The fixture
+    // opinion gets "below the bar, centered", not mid-screen. The fixture
     // pins ScreenCenter, so build the bare request here.
     transport.drain();
     PopoutRequest bare;
@@ -548,7 +548,7 @@ void TestLayerPopoutTransport::aFailedSurfaceRoutesToTheCallback()
     const QString handle = transport.openSurface(makeRequest());
     if (handle.isEmpty()) {
         // Some factory configurations surface the refusal synchronously as
-        // a failed create; that is the same contract honoured earlier
+        // a failed create; that is the same contract honored earlier
         // (refusal = empty handle, controller row untouched). QSKIP rather
         // than return, so a run that never reached the onSurfaceGone leg this
         // slot exists to cover says so instead of reporting a plain pass.

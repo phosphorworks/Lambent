@@ -50,7 +50,7 @@ public:
     /// The QML module the built-in delegates live in.
     [[nodiscard]] static QString moduleUri();
 
-    /// The shipped catalogue, the single source of truth registerBuiltins
+    /// The shipped catalog, the single source of truth registerBuiltins
     /// registers from. The type names are string bindings to QML files in
     /// another tree, so only a test can catch a rename.
     [[nodiscard]] static const QList<BuiltinOsd>& builtinOsds();
