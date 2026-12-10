@@ -43,7 +43,7 @@ namespace {
 // entry for this target passes offscreen a configfile (two-screens.json,
 // TEST-0 / TEST-1) for precisely that slot.
 //
-// Declaration order matters: transport takes &controller in its initialiser,
+// Declaration order matters: transport takes &controller in its initializer,
 // so controller has to be declared first.
 struct Harness
 {

@@ -54,7 +54,7 @@ const QList<BarController::BuiltinWidget>& BarController::builtinWidgets()
     // on either side (no PhosphorI18n link here, no localized context for
     // QML). They become PhosphorI18n::tr() calls together with the rest of
     // the shell's strings when that story lands; translating these alone
-    // would localise the one label nothing displays.
+    // would localize the one label nothing displays.
     static const QList<BuiltinWidget> widgets{
         {QStringLiteral("launcher"), QStringLiteral("Launcher"), QStringLiteral("LauncherButton")},
         {QStringLiteral("appearance"), QStringLiteral("Appearance"), QStringLiteral("AppearanceButton")},

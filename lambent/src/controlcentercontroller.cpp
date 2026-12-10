@@ -39,7 +39,7 @@ const QString kModule = QStringLiteral("Phosphor.ControlCenter");
 // with no validation between them, so a positional call let a rename swap
 // the two: the registry would then carry a human label where the type
 // belongs, every tile would fail to construct at runtime, and a test that
-// only checks the id order would stay green. Designated initialisers make
+// only checks the id order would stay green. Designated initializers make
 // that swap a rename rather than a reorder.
 struct TileSpec
 {
@@ -60,7 +60,7 @@ ControlCenterController::ControlCenterController(PhosphorServiceIdle::IdleServic
     // comes from its QML, which does translate), and the shell tier has no
     // i18n wiring on either side. They become PhosphorI18n::tr() calls
     // together with the rest of the shell's strings; translating these alone
-    // would localise a label nothing displays and split the two controllers.
+    // would localize a label nothing displays and split the two controllers.
     //
     // Capabilities are advisory: nothing enforces them. They are declared
     // so the built-ins exercise the same manifest
@@ -85,14 +85,14 @@ ControlCenterController::ControlCenterController(PhosphorServiceIdle::IdleServic
          .displayName = QStringLiteral("Wi-Fi"),
          .typeName = QStringLiteral("NetworkTile"),
          .capability = QStringLiteral("network.write"),
-         // Spelled out because GCC warns on a designated initialiser that
+         // Spelled out because GCC warns on a designated initializer that
          // skips a field, even one with a default.
          .initialProperties = {}});
     reg({.id = QStringLiteral("bluetooth"),
          .displayName = QStringLiteral("Bluetooth"),
          .typeName = QStringLiteral("BluetoothTile"),
          .capability = QStringLiteral("bluetooth.write"),
-         // Spelled out because GCC warns on a designated initialiser that
+         // Spelled out because GCC warns on a designated initializer that
          // skips a field, even one with a default.
          .initialProperties = {}});
     reg({.id = QStringLiteral("idle"),
@@ -104,14 +104,14 @@ ControlCenterController::ControlCenterController(PhosphorServiceIdle::IdleServic
          .displayName = QStringLiteral("Volume"),
          .typeName = QStringLiteral("AudioTile"),
          .capability = QStringLiteral("audio.write"),
-         // Spelled out because GCC warns on a designated initialiser that
+         // Spelled out because GCC warns on a designated initializer that
          // skips a field, even one with a default.
          .initialProperties = {}});
     reg({.id = QStringLiteral("brightness"),
          .displayName = QStringLiteral("Brightness"),
          .typeName = QStringLiteral("BrightnessTile"),
          .capability = QStringLiteral("brightness.write"),
-         // Spelled out because GCC warns on a designated initialiser that
+         // Spelled out because GCC warns on a designated initializer that
          // skips a field, even one with a default.
          .initialProperties = {}});
 }
