@@ -617,6 +617,7 @@ endif()
 # IMPORTANT: get_property(... PROPERTY TESTS) reads the test list at CMake
 # configure time, which means tests added BELOW this line are NOT covered.
 # Always add new test targets ABOVE this block — never after it.
+# The same holds for the QML runtime fixes below it.
 # ═══════════════════════════════════════════════════════════════════════════════
 include(${PHOSPHOR_LIBS_CMAKE_DIR}/PhosphorTestIsolation.cmake)
 
@@ -625,6 +626,29 @@ include(${PHOSPHOR_LIBS_CMAKE_DIR}/PhosphorTestIsolation.cmake)
 # daemon cannot be activated onto the private bus and hold the test's stdout
 # pipe open after the test itself has passed.
 phosphor_apply_directory_test_isolation()
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# QML runtime fixes
+# Every test executable of this directory gets the QML runtime fixes of
+# lambent's main() (PhosphorPaths::applyQmlRuntimeFixes()) from
+# qmlruntime_init.cpp, before its main(). Qt 6.8 to 6.12.1 can destroy the JavaScript wrapper of a live object
+# during an incremental collection of the QML engine (QTBUG-152364). A test
+# then reads a member of a live object as undefined ("Cannot find member
+# data") and fails in some runs only. Below Qt 6.12.2 the fixes turn the
+# incremental collection off. From Qt 6.12.2 they do nothing.
+# ═══════════════════════════════════════════════════════════════════════════════
+add_library(lambent_test_qml_runtime OBJECT qmlruntime_init.cpp)
+target_link_libraries(lambent_test_qml_runtime PUBLIC PhosphorPaths::PhosphorPaths)
+# Its objects go into executables with and without -fPIE.
+set_target_properties(lambent_test_qml_runtime PROPERTIES POSITION_INDEPENDENT_CODE ON AUTOMOC OFF
+                                                      DISABLE_PRECOMPILE_HEADERS ON)
+get_property(_lambent_test_targets DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
+foreach(_lambent_test_target IN LISTS _lambent_test_targets)
+    get_target_property(_lambent_test_type ${_lambent_test_target} TYPE)
+    if(_lambent_test_type STREQUAL "EXECUTABLE")
+        target_link_libraries(${_lambent_test_target} PRIVATE lambent_test_qml_runtime)
+    endif()
+endforeach()
 
 # ─── ABOVE THIS LINE: ADD NEW TESTS — BELOW THIS LINE: env wiring only ───
 
