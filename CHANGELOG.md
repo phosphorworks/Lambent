@@ -57,3 +57,10 @@ All notable changes to Lambent are documented in this file. The format is based 
 - Stage's native desktop preview through the KWin effect. Stage shows the placement-map preview.
 - The touchpad gesture relay from the KWin effect. Bind the compositor's gestures to `lambentctl call launcher.toggle`
   or `lambentctl call dashboard.toggle` instead.
+
+### Fixed
+
+- With a Qt before 6.12.2, Lambent turns off the incremental garbage collector of the QML engine
+  (`QV4_GC_TIMELIMIT=0`). That Qt can destroy the QML wrapper of an object that is still in use (QTBUG-152364). The
+  properties and functions of the object then read as undefined. The apps and commands that Lambent starts do not get
+  this setting. A number that you set in `QV4_GC_TIMELIMIT` stays.
