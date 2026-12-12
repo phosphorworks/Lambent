@@ -8,6 +8,7 @@
 #include "ColorModeController.h"
 #include "StatusIconsController.h"
 #include <PhosphorControl/LocalizedContext.h>
+#include <PhosphorPaths/QmlRuntime.h>
 #include <PhosphorPaths/SuiteDirectories.h>
 #include "LauncherController.h"
 #include "LayerPopoutTransport.h"
@@ -86,6 +87,9 @@ Q_LOGGING_CATEGORY(lcShell, "phosphorshell.main")
 
 int main(int argc, char* argv[])
 {
+    // Before the first QML engine: works around a defect of the QML garbage
+    // collector in the Qt that runs, when it has one.
+    const bool qmlRuntimeFixed = PhosphorPaths::applyQmlRuntimeFixes();
     // Lambent's folder of the suite, before anything reads a path.
     PhosphorPaths::setAppDirectoryName(Lambent::APP_DIRECTORY_NAME);
     // Answer --help / --help-all / --version headlessly, before any
@@ -489,6 +493,12 @@ int main(int argc, char* argv[])
             .shellName = Lambent::APP_DIRECTORY_NAME,
         },
         &app);
+    // The setting is for the engines of the shell, each of which reads it as
+    // it is made (a hot reload makes a new one). The apps and commands that
+    // Lambent starts must not inherit it.
+    if (qmlRuntimeFixed) {
+        engine.addEngineEnvironment(QByteArrayLiteral("QV4_GC_TIMELIMIT"), qgetenv("QV4_GC_TIMELIMIT"));
+    }
 
     // Mount the icon image provider on every QQmlEngine the shell
     // constructs (startup + every hot-reload). Without this the
