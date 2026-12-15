@@ -9,12 +9,13 @@
 # Usage:
 #   scripts/nested-shell/run-nested.sh [output-count] [width height] [scale]
 #
-# The compositor is LAMBENT_NESTED_COMPOSITOR when set (a command line, run
-# through sh), otherwise labwc, otherwise sway. Any wlroots compositor with
-# wlr-layer-shell works. The headless backend gives it output-count outputs
-# (HEADLESS-1, HEADLESS-2, ...; default 2). width/height and scale apply to
-# every output: sway takes them from the config this script writes, any other
-# compositor through wlr-randr once it is up, which then has to be installed.
+# The compositor is LAMBENT_NESTED_COMPOSITOR when set. The value `phosphor`
+# selects Phosphor via LAMBENT_PHOSPHOR_BIN, PATH, or a sibling Phosphor build.
+# Any other value runs as a command line through sh. When unset, this script
+# picks labwc, then sway, then phosphor. Any compositor with wlr-layer-shell
+# works. The headless backend creates output-count outputs (default 2).
+# Width, height, and scale apply to every output. sway and phosphor take them
+# directly, and other compositors use wlr-randr once running.
 #
 # Set LAMBENT_NESTED_VISIBLE to any value to run the compositor as a window on
 # the host desktop instead (the wlroots wayland backend, one window per
@@ -131,19 +132,46 @@ if [ ! -x "$BUILD_DIR/bin/lambent" ]; then
     exit 1
 fi
 
+resolve_phosphor_bin() {
+    if [ -n "${LAMBENT_PHOSPHOR_BIN:-}" ]; then
+        [ -f "$LAMBENT_PHOSPHOR_BIN" ] && [ -x "$LAMBENT_PHOSPHOR_BIN" ] && printf '%s\n' "$LAMBENT_PHOSPHOR_BIN" && return 0
+        return 1
+    fi
+    if command -v phosphor >/dev/null 2>&1; then
+        command -v phosphor
+        return 0
+    fi
+    for candidate in "$REPO/../Phosphor/build/bin/phosphor" "$REPO/../Phosphor/build/phosphor"; do
+        if [ -f "$candidate" ] && [ -x "$candidate" ]; then
+            realpath -m -- "$candidate"
+            return 0
+        fi
+    done
+    return 1
+}
+
 # The compositor, as an argv array. Detected before anything is reset, so a
 # machine without one keeps the previous session's state and logs.
-if [ -n "${LAMBENT_NESTED_COMPOSITOR:-}" ]; then
+PHOSPHOR_BIN=""
+if [ "${LAMBENT_NESTED_COMPOSITOR:-}" = phosphor ]; then
+    COMPOSITOR_KIND=phosphor
+    if ! PHOSPHOR_BIN=$(resolve_phosphor_bin); then
+        echo "phosphor binary not found. Set LAMBENT_PHOSPHOR_BIN, install phosphor, or build ../Phosphor" >&2
+        exit 1
+    fi
+elif [ -n "${LAMBENT_NESTED_COMPOSITOR:-}" ]; then
     COMPOSITOR_KIND=custom
 elif command -v labwc >/dev/null 2>&1; then
     COMPOSITOR_KIND=labwc
 elif command -v sway >/dev/null 2>&1; then
     COMPOSITOR_KIND=sway
+elif PHOSPHOR_BIN=$(resolve_phosphor_bin); then
+    COMPOSITOR_KIND=phosphor
 else
-    echo "no nested compositor: install labwc or sway, or set LAMBENT_NESTED_COMPOSITOR to a wlroots compositor's command" >&2
+    echo "no nested compositor: install labwc, sway, or phosphor, or set LAMBENT_NESTED_COMPOSITOR" >&2
     exit 1
 fi
-if [ -n "$WIDTH$SCALE" ] && [ "$COMPOSITOR_KIND" != sway ] && ! command -v wlr-randr >/dev/null 2>&1; then
+if [ -n "$WIDTH$SCALE" ] && [ "$COMPOSITOR_KIND" != sway ] && [ "$COMPOSITOR_KIND" != phosphor ] && ! command -v wlr-randr >/dev/null 2>&1; then
     echo "an output size or scale under $COMPOSITOR_KIND needs wlr-randr, which is not on PATH" >&2
     exit 1
 fi
@@ -240,9 +268,25 @@ export QT_LOGGING_RULES="${LAMBENT_NESTED_LOGGING_RULES:-phosphor*=true;org.phos
 export QT_FORCE_STDERR_LOGGING=1
 
 # The compositor's command line and its configuration.
+PHOSPHOR_IPC_SOCKET=""
 case "$COMPOSITOR_KIND" in
     custom) COMPOSITOR=(sh -c "exec $LAMBENT_NESTED_COMPOSITOR") ;;
     labwc) COMPOSITOR=(labwc) ;;
+    phosphor)
+        PHOSPHOR_IPC_SOCKET="$RUNTIME_N/phosphor-ipc.sock"
+        OUT_W="${WIDTH:-1280}"
+        OUT_H="${HEIGHT:-720}"
+        LOGICAL_W=$(awk -v w="$OUT_W" -v s="${SCALE:-1}" 'BEGIN { printf "%d\n", int(w / s + 0.5) }')
+        PHOSPHOR_BACKEND="headless"
+        [ -n "$HOST_WAYLAND" ] && PHOSPHOR_BACKEND="wayland"
+        # Phosphor uses its built-in static QPA plugin, not Qt's wayland QPA.
+        COMPOSITOR=(env -u QT_QPA_PLATFORM "PHOSPHOR_SOCKET=$PHOSPHOR_IPC_SOCKET" "$PHOSPHOR_BIN" "--backend=$PHOSPHOR_BACKEND" --no-xwayland)
+        OUT_SPEC="${OUT_W}x${OUT_H}"
+        [ -n "$SCALE" ] && OUT_SPEC="${OUT_SPEC}@${SCALE}"
+        for i in $(seq 0 "$((OUTPUTS - 1))"); do
+            COMPOSITOR+=(--output "${OUT_SPEC}+$((i * LOGICAL_W)),0")
+        done
+        ;;
     sway)
         # sway reads /etc/sway/config without one of its own, and that starts
         # swaybar and binds keys. This config has outputs and nothing else.
@@ -275,13 +319,16 @@ shell_quote() {
     echo "export XDG_CACHE_HOME=$(shell_quote "$XDG_CACHE_HOME")"
     echo "export XDG_STATE_HOME=$(shell_quote "$XDG_STATE_HOME")"
     echo "export QT_QPA_PLATFORM=wayland"
-    echo "unset QT_WAYLAND_RECONNECT DISPLAY"
+    echo "unset QT_WAYLAND_RECONNECT DISPLAY PHOSPHOR_SOCKET"
     echo "export PATH=$(shell_quote "$BUILD_DIR/bin"):\"\$PATH\""
     echo "export QT_PLUGIN_PATH=$(shell_quote "$QT_PLUGIN_PATH")"
     echo "export QT_LOGGING_RULES=$(shell_quote "$QT_LOGGING_RULES")"
     echo "export QT_FORCE_STDERR_LOGGING=1"
     echo "export LAMBENT_NESTED_DIR=$(shell_quote "$NEST")"
     echo "export LAMBENT_NESTED_OUTPUTS=$(shell_quote "$OUTPUTS")"
+    if [ -n "$PHOSPHOR_IPC_SOCKET" ]; then
+        echo "export PHOSPHOR_SOCKET=$(shell_quote "$PHOSPHOR_IPC_SOCKET")"
+    fi
 } > "$NEST/env.sh.static"
 
 # The compositor's environment: the session's runtime dir and the wlroots
@@ -294,7 +341,7 @@ else
     export WLR_BACKENDS=headless WLR_HEADLESS_OUTPUTS="$OUTPUTS" WLR_LIBINPUT_NO_DEVICES=1
     unset WAYLAND_DISPLAY
 fi
-unset DISPLAY SWAYSOCK
+unset DISPLAY SWAYSOCK PHOSPHOR_SOCKET
 [ -z "${LAMBENT_NESTED_RENDERER:-}" ] || export WLR_RENDERER="$LAMBENT_NESTED_RENDERER"
 
 # The compositor's output goes to compositor.log as well, unless stderr already
@@ -302,7 +349,7 @@ unset DISPLAY SWAYSOCK
 LOG_TEE=1
 [ -f /dev/stderr ] && LOG_TEE=0
 export LAMBENT_NESTED_SIZE="${WIDTH:+${WIDTH}x${HEIGHT}}" LAMBENT_NESTED_SCALE="$SCALE"
-export NEST OUTPUTS COMPOSITOR_KIND LOG_TEE
+export NEST OUTPUTS COMPOSITOR_KIND LOG_TEE PHOSPHOR_IPC_SOCKET
 
 exec dbus-run-session -- bash -c '
     set -e
@@ -319,27 +366,34 @@ exec dbus-run-session -- bash -c '
     echo "$compositor" > "$NEST/compositor.pid"
     trap "kill -TERM $compositor 2>/dev/null || true" INT TERM HUP
     socket=""
+    ipc_ready=0
+    [ -z "$PHOSPHOR_IPC_SOCKET" ] && ipc_ready=1
     for _ in $(seq 1 100); do
-        for s in "$XDG_RUNTIME_DIR"/wayland-*; do
-            case "$s" in *.lock) continue ;; esac
-            [ -S "$s" ] && socket="${s##*/}" && break
-        done
-        [ -n "$socket" ] && break
+        if [ -z "$socket" ]; then
+            for s in "$XDG_RUNTIME_DIR"/wayland-*; do
+                case "$s" in *.lock) continue ;; esac
+                [ -S "$s" ] && socket="${s##*/}" && break
+            done
+        fi
+        if [ "$ipc_ready" = 0 ] && [ -S "$PHOSPHOR_IPC_SOCKET" ]; then
+            ipc_ready=1
+        fi
+        [ -n "$socket" ] && [ "$ipc_ready" = 1 ] && break
         kill -0 "$compositor" 2>/dev/null || break
         sleep 0.1
     done
-    if [ -z "$socket" ]; then
-        echo "the nested compositor bound no wayland socket in $XDG_RUNTIME_DIR" >&2
+    if [ -z "$socket" ] || [ "$ipc_ready" = 0 ] || ! kill -0 "$compositor" 2>/dev/null; then
+        echo "the nested compositor did not become ready in $XDG_RUNTIME_DIR" >&2
         kill "$compositor" 2>/dev/null || true
         wait "$compositor" || true
         exit 1
     fi
     # Services the bus activates inherit its environment: give them the
     # nested runtime dir and display rather than the host ones.
-    dbus-update-activation-environment XDG_RUNTIME_DIR="$XDG_RUNTIME_DIR" WAYLAND_DISPLAY="$socket" DISPLAY= \
+    dbus-update-activation-environment XDG_RUNTIME_DIR="$XDG_RUNTIME_DIR" WAYLAND_DISPLAY="$socket" DISPLAY= PHOSPHOR_SOCKET="$PHOSPHOR_IPC_SOCKET" \
         || echo "warning: dbus-update-activation-environment failed; services the nested bus activates keep the host display" >&2
     # Output size and scale for a compositor that takes no config from here.
-    if [ "$COMPOSITOR_KIND" != sway ] && [ -n "$LAMBENT_NESTED_SIZE$LAMBENT_NESTED_SCALE" ]; then
+    if [ "$COMPOSITOR_KIND" != sway ] && [ "$COMPOSITOR_KIND" != phosphor ] && [ -n "$LAMBENT_NESTED_SIZE$LAMBENT_NESTED_SCALE" ]; then
         for i in $(seq 1 "$OUTPUTS"); do
             set -- --output "HEADLESS-$i"
             [ -n "$LAMBENT_NESTED_SIZE" ] && set -- "$@" --custom-mode "$LAMBENT_NESTED_SIZE"
