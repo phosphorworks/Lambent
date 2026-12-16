@@ -126,6 +126,12 @@ void TestSystemUsage::memoryTotalsParseBothFields()
 
     QCOMPARE(totals.totalKb, 16311472.0);
     QCOMPARE(totals.availableKb, 8155736.0);
+
+    // Order of MemTotal and MemAvailable does not matter to ProcParser.
+    const QByteArray reversed = "MemAvailable:  250 kB\nMemTotal:  1000 kB\n";
+    QVERIFY(SystemUsage::parseMemoryTotals(reversed, &totals));
+    QCOMPARE(totals.totalKb, 1000.0);
+    QCOMPARE(totals.availableKb, 250.0);
 }
 
 void TestSystemUsage::memoryTotalsTolerateExtraSpacing()
@@ -154,14 +160,9 @@ void TestSystemUsage::memoryTotalsRejectMissingAvailable()
     const QByteArray zeroTotal = "MemTotal:  0 kB\nMemAvailable:  0 kB\n";
     QVERIFY(!SystemUsage::parseMemoryTotals(zeroTotal, &totals));
 
-    // Order dependence, pinned as a CONTRACT: the scan stops at
-    // MemAvailable, so an input carrying it BEFORE MemTotal is rejected
-    // even though both fields are present. Real /proc/meminfo always
-    // orders MemTotal first (the kernel emits it first), so accepting the
-    // reversed order would only ever legitimise synthetic input; if the
-    // kernel ever reorders, this case is the loud signal to revisit.
-    const QByteArray reversed = "MemAvailable:  250 kB\nMemTotal:  1000 kB\n";
-    QVERIFY(!SystemUsage::parseMemoryTotals(reversed, &totals));
+    // Missing MemTotal is rejected even when MemAvailable is present.
+    const QByteArray missingTotal = "MemAvailable:  250 kB\nMemFree:  400 kB\n";
+    QVERIFY(!SystemUsage::parseMemoryTotals(missingTotal, &totals));
 }
 
 void TestSystemUsage::intervalIsClampedToTheFloor()
