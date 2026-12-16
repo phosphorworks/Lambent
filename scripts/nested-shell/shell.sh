@@ -75,7 +75,20 @@ if [ -f "$SEEDED_SHELL" ] && [ "$REPO_SHELL" -nt "$SEEDED_SHELL" ]; then
     echo "      cp '$REPO_SHELL' '$SEEDED_SHELL'   (or re-run run-shell.sh to reseed everything)" >&2
 fi
 
-nohup "$BUILD/bin/lambent" > "$NEST/shell.log" 2>&1 &
+# The shell and every program that it starts get the private environment of
+# the session (private-env.sh), as the services of the nested bus do. The
+# session's bus, display, PipeWire and IPC socket come from env.sh and above,
+# so they are set again.
+(
+    . "$SCRIPTS/private-env.sh"
+    SESSION_BUS="$DBUS_SESSION_BUS_ADDRESS"
+    SESSION_DISPLAY="$WAYLAND_DISPLAY"
+    SESSION_PIPEWIRE="$PIPEWIRE_RUNTIME_DIR"
+    use_private_environment "$NEST/home"
+    export DBUS_SESSION_BUS_ADDRESS="$SESSION_BUS" WAYLAND_DISPLAY="$SESSION_DISPLAY" \
+        PIPEWIRE_RUNTIME_DIR="$SESSION_PIPEWIRE" LAMBENT_SOCKET="$NEST/lambent.sock"
+    exec nohup "$BUILD/bin/lambent" > "$NEST/shell.log" 2>&1
+) &
 echo $! > "$NEST/shell.pid"
 
 # Up means the IPC socket is bound: the shell binds it early in main, so

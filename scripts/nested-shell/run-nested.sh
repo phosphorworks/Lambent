@@ -28,12 +28,20 @@
 # the one place that is resolved):
 #   env.sh          what every follow-up shell sources; written once the
 #                   compositor's socket is bound, so a fresh one means "up"
-#   home/           XDG config, data, cache and state homes, wiped every run
+#   home/           the session's HOME, with the XDG config, data, cache and
+#                   state homes in it, wiped every run
 #   runtime/        the session's XDG_RUNTIME_DIR, where the compositor binds
 #                   its wayland socket
 #   compositor.log  the compositor's output (also on this terminal when run
 #                   directly)
 #   compositor.pid  the compositor's pid: kill it to end the session
+#
+# The session has a private environment from the start of its bus
+# (private-env.sh): HOME is home/, XDG_RUNTIME_DIR is runtime/, the XDG search
+# paths name no directory in the user's home, and no variable names the host
+# display, session bus, terminal or agents. Every service that the nested bus
+# starts inherits it, and shell.sh gives it to the shell, so none of them
+# reaches the user's home or files.
 #
 # PipeWire stays the host's (env.sh points PIPEWIRE_RUNTIME_DIR at it), and so
 # does the system bus: UPower, NetworkManager, BlueZ and logind answer for the
@@ -87,6 +95,7 @@ esac
 SCRIPTS="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$SCRIPTS/../.." && pwd)"
 . "$SCRIPTS/nest-dir.sh"
+. "$SCRIPTS/private-env.sh"
 
 # NEST is wiped below and written into generated scripts, so it must be an
 # absolute, plain path that is not the home, the runtime dir or this checkout,
@@ -254,6 +263,14 @@ if [ -n "${LAMBENT_NESTED_DETACH:-}" ]; then
     exec >"$NEST/compositor.log" 2>&1
 fi
 
+# The host's search paths, without one in the user's home (a flatpak export,
+# ~/.config/kdedefaults, a Nix profile): the nested bus would read service
+# files there, and the session's programs the user's settings. Taken while
+# HOME is still the user's.
+HOST_DATA_DIRS=$(drop_home_dirs "${XDG_DATA_DIRS:-/usr/local/share:/usr/share}")
+HOST_CONFIG_DIRS=$(drop_home_dirs "${XDG_CONFIG_DIRS:-/etc/xdg}")
+export XDG_DATA_DIRS="${HOST_DATA_DIRS:-/usr/local/share:/usr/share}"
+export XDG_CONFIG_DIRS="${HOST_CONFIG_DIRS:-/etc/xdg}"
 export XDG_CONFIG_HOME="$HOME_N/config"
 export XDG_DATA_HOME="$HOME_N/data"
 export XDG_CACHE_HOME="$HOME_N/cache"
@@ -304,6 +321,8 @@ case "$COMPOSITOR_KIND" in
         ;;
 esac
 
+# The host's PipeWire, for env.sh and for the services of the nested bus.
+HOST_PIPEWIRE="${PIPEWIRE_RUNTIME_DIR:-$RUNTIME_DIR}"
 shell_quote() {
     printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"
 }
@@ -313,7 +332,9 @@ shell_quote() {
 {
     echo "export XDG_RUNTIME_DIR=$(shell_quote "$RUNTIME_N")"
     echo "export LAMBENT_NESTED_HOST_RUNTIME_DIR=$(shell_quote "$RUNTIME_DIR")"
-    echo "export PIPEWIRE_RUNTIME_DIR=$(shell_quote "${PIPEWIRE_RUNTIME_DIR:-$RUNTIME_DIR}")"
+    echo "export PIPEWIRE_RUNTIME_DIR=$(shell_quote "$HOST_PIPEWIRE")"
+    echo "export XDG_DATA_DIRS=$(shell_quote "$XDG_DATA_DIRS")"
+    echo "export XDG_CONFIG_DIRS=$(shell_quote "$XDG_CONFIG_DIRS")"
     echo "export XDG_CONFIG_HOME=$(shell_quote "$XDG_CONFIG_HOME")"
     echo "export XDG_DATA_HOME=$(shell_quote "$XDG_DATA_HOME")"
     echo "export XDG_CACHE_HOME=$(shell_quote "$XDG_CACHE_HOME")"
@@ -331,17 +352,28 @@ shell_quote() {
     fi
 } > "$NEST/env.sh.static"
 
+# The private environment of the session, set BEFORE the bus starts: a service
+# that the bus starts inherits the environment of dbus-daemon.
+# dbus-update-activation-environment below can set variables once the bus is
+# up, but it cannot remove one, and a service that starts earlier does not get
+# the update. Without this, a portal or the accessibility bus that the shell starts
+# gets the user's HOME, can open the host display, and writes into the user's
+# files. PipeWire stays the host's, as for the shell. The visible backend still
+# needs the host compositor: only the compositor gets its socket, in the
+# bash -c below.
+use_private_environment "$HOME_N"
+export PIPEWIRE_RUNTIME_DIR="$HOST_PIPEWIRE"
+
 # The compositor's environment: the session's runtime dir and the wlroots
 # backend. Exported here so the session shell below inherits it; env.sh
 # carries only what clients need.
 export XDG_RUNTIME_DIR="$RUNTIME_N"
 if [ -n "$HOST_WAYLAND" ]; then
-    export WLR_BACKENDS=wayland WLR_WL_OUTPUTS="$OUTPUTS" WAYLAND_DISPLAY="$HOST_WAYLAND"
+    export WLR_BACKENDS=wayland WLR_WL_OUTPUTS="$OUTPUTS"
 else
     export WLR_BACKENDS=headless WLR_HEADLESS_OUTPUTS="$OUTPUTS" WLR_LIBINPUT_NO_DEVICES=1
-    unset WAYLAND_DISPLAY
 fi
-unset DISPLAY SWAYSOCK PHOSPHOR_SOCKET
+unset PHOSPHOR_SOCKET
 [ -z "${LAMBENT_NESTED_RENDERER:-}" ] || export WLR_RENDERER="$LAMBENT_NESTED_RENDERER"
 
 # The compositor's output goes to compositor.log as well, unless stderr already
@@ -351,8 +383,14 @@ LOG_TEE=1
 export LAMBENT_NESTED_SIZE="${WIDTH:+${WIDTH}x${HEIGHT}}" LAMBENT_NESTED_SCALE="$SCALE"
 export NEST OUTPUTS COMPOSITOR_KIND LOG_TEE PHOSPHOR_IPC_SOCKET
 
+# The host display of the visible backend goes to the bash -c below as an
+# argument, not in the environment, so that the bus never sees it.
 exec dbus-run-session -- bash -c '
     set -e
+    # Only the compositor of the visible backend reaches the host display.
+    host_wayland=$1
+    shift
+    [ -z "$host_wayland" ] || set -- env WAYLAND_DISPLAY="$host_wayland" "$@"
     # The compositor runs in the background so this shell can wait for its
     # socket, and a background job ignores SIGINT: Ctrl+C, a hangup or a TERM
     # reaches this shell, which hands it on as TERM and stays to sweep after.
@@ -388,10 +426,10 @@ exec dbus-run-session -- bash -c '
         wait "$compositor" || true
         exit 1
     fi
-    # Services the bus activates inherit its environment: give them the
-    # nested runtime dir and display rather than the host ones.
+    # Services the bus activates inherit its environment, which has no
+    # display: this gives them the socket of the nested compositor.
     dbus-update-activation-environment XDG_RUNTIME_DIR="$XDG_RUNTIME_DIR" WAYLAND_DISPLAY="$socket" DISPLAY= PHOSPHOR_SOCKET="$PHOSPHOR_IPC_SOCKET" \
-        || echo "warning: dbus-update-activation-environment failed; services the nested bus activates keep the host display" >&2
+        || echo "warning: dbus-update-activation-environment failed; services that the nested bus activates get no WAYLAND_DISPLAY" >&2
     # Output size and scale for a compositor that takes no config from here.
     if [ "$COMPOSITOR_KIND" != sway ] && [ "$COMPOSITOR_KIND" != phosphor ] && [ -n "$LAMBENT_NESTED_SIZE$LAMBENT_NESTED_SCALE" ]; then
         for i in $(seq 1 "$OUTPUTS"); do
@@ -415,4 +453,4 @@ exec dbus-run-session -- bash -c '
     done
     bash "$NEST/sweep-activated.sh" "$DBUS_SESSION_BUS_ADDRESS" || true
     exit $status
-' lambent-nested "${COMPOSITOR[@]}"
+' lambent-nested "$HOST_WAYLAND" "${COMPOSITOR[@]}"

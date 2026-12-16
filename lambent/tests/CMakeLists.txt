@@ -601,6 +601,17 @@ if(TARGET PhosphorPopout::PhosphorPopout AND TARGET PhosphorRegistry::PhosphorRe
     add_test(NAME test_socket_popout_transport COMMAND test_socket_popout_transport)
 endif()
 
+# scripts/nested-shell/run-nested.sh and shell.sh: the nested session bus, every
+# service that it starts, and the shell get the private environment of the
+# session, never the user's home, runtime directory, display or terminal. It
+# runs the harness with a stand-in compositor, so it needs no GPU and no real
+# compositor.
+find_package(Python3 COMPONENTS Interpreter)
+if(Python3_Interpreter_FOUND)
+    add_test(NAME test_nested_shell_environment
+             COMMAND ${Python3_EXECUTABLE} -I ${PROJECT_SOURCE_DIR}/scripts/nested-shell/test_run_nested.py)
+endif()
+
 # ═══════════════════════════════════════════════════════════════════════════════
 # Headless environment + config isolation
 # Apply a shared environment to every test in this directory so new tests added
@@ -626,6 +637,12 @@ include(${PHOSPHOR_LIBS_CMAKE_DIR}/PhosphorTestIsolation.cmake)
 # daemon cannot be activated onto the private bus and hold the test's stdout
 # pipe open after the test itself has passed.
 phosphor_apply_directory_test_isolation()
+# The sweep covers only the tests that run a target of this directory.
+if(TEST test_nested_shell_environment)
+    phosphor_apply_command_test_isolation(test_nested_shell_environment)
+    # The test exits with 77 when a tool that it needs is missing.
+    set_tests_properties(test_nested_shell_environment PROPERTIES SKIP_RETURN_CODE 77)
+endif()
 
 # ═══════════════════════════════════════════════════════════════════════════════
 # QML runtime fixes
