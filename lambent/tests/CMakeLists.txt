@@ -601,6 +601,22 @@ if(TARGET PhosphorPopout::PhosphorPopout AND TARGET PhosphorRegistry::PhosphorRe
     add_test(NAME test_socket_popout_transport COMMAND test_socket_popout_transport)
 endif()
 
+# Optional live Phosphor compositor IPC bridge (`PHOSPHOR_SOCKET` -> workspaces.liveSnapshot
+# and typed workspaces/windows events).
+add_executable(test_phosphor_live_controller
+    test_phosphor_live_controller.cpp
+    ${LAMBENT_SOURCE_DIR}/src/PhosphorLiveController.h
+    ${LAMBENT_SOURCE_DIR}/src/phosphorlivecontroller.cpp
+)
+target_include_directories(test_phosphor_live_controller PRIVATE ${LAMBENT_SOURCE_DIR}/src)
+target_link_libraries(test_phosphor_live_controller
+    PRIVATE
+        Qt6::Test
+        Qt6::Core
+        PhosphorIpc::PhosphorIpc
+)
+add_test(NAME test_phosphor_live_controller COMMAND test_phosphor_live_controller)
+
 # scripts/nested-shell/run-nested.sh and shell.sh: the nested session bus, every
 # service that it starts, and the shell get the private environment of the
 # session, never the user's home, runtime directory, display or terminal. It
@@ -696,4 +712,8 @@ endif()
 if(TARGET test_shell_appearance_entry)
     phosphor_append_test_environment(test_shell_appearance_entry
         "QT_QPA_PLATFORM=offscreen:configfile=${CMAKE_CURRENT_SOURCE_DIR}/two-screens.json")
+endif()
+
+if(TARGET test_phosphor_live_controller)
+    phosphor_append_test_environment(test_phosphor_live_controller "PHOSPHOR_SOCKET=")
 endif()

@@ -118,6 +118,9 @@ add_executable(lambent
     src/polkitcontroller.cpp
     src/PickerController.h
     src/pickercontroller.cpp
+    # Optional live Phosphor compositor IPC bridge (inert when PHOSPHOR_SOCKET is unset).
+    src/PhosphorLiveController.h
+    src/phosphorlivecontroller.cpp
 )
 
 target_link_libraries(lambent

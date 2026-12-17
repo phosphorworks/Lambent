@@ -14,6 +14,9 @@ All notable changes to Lambent are documented in this file. The format is based 
 - Lambent is its own repository. It was split out of PlasmaZones with its history, where it was the `phosphor-shell`
   tier, and builds against pinned commits of phosphor-libs and phosphor-shell-libs rather than in-tree copies.
 - A Nix flake that builds Lambent and runs its tests, and CI on Arch, Fedora and Nix.
+- Optional live Phosphor compositor IPC integration (`PhosphorLiveController`) connects over `PHOSPHOR_SOCKET`. When
+  connected to Phosphor, it subscribes to `workspaces` and `windows` events and reads `workspaces.liveSnapshot()`.
+  `TopPanel.qml` displays live workspace layout mode, active tag, tab group and PiP portal indicators.
 
 ### Changed
 
