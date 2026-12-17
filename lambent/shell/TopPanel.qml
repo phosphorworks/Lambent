@@ -53,6 +53,11 @@ PanelWindow {
     readonly property int fallbackGlyphSize: 10
     readonly property real passiveTrayOpacity: 0.55
     readonly property int workspaceWidthAnimMs: 150
+    readonly property int liveBadgeSpacing: 6
+    readonly property int liveBadgeHeight: 20
+    readonly property int liveBadgePaddingX: 12
+    readonly property int liveBadgeRadius: 6
+    readonly property int liveBadgeFontSize: 10
     // Shadow strip as fraction of total surface height (also DPR-
     // independent). The shader uses 1 - shadowFraction as the
     // panel/shadow split position in surface-local UV. The Math.max
@@ -192,6 +197,135 @@ PanelWindow {
                                 duration: root.workspaceWidthAnimMs
                             }
                         }
+                    }
+                }
+            }
+
+            // Live Phosphor compositor indicators (layout mode, active tags,
+            // window-group tab count, live portals). Hidden on other compositors.
+            Row {
+                id: phosphorLiveBadges
+
+                readonly property bool liveConnected: typeof PhosphorLive !== "undefined" && PhosphorLive !== null && PhosphorLive.connected
+
+                visible: liveConnected && (PhosphorLive.activeLayoutMode !== "" || PhosphorLive.activeTags.length > 0 || PhosphorLive.tabGroupCount > 0 || PhosphorLive.portalCount > 0)
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: root.liveBadgeSpacing
+
+                Rectangle {
+                    visible: phosphorLiveBadges.liveConnected && PhosphorLive.activeLayoutMode !== ""
+                    height: root.liveBadgeHeight
+                    width: layoutModeLabel.implicitWidth + root.liveBadgePaddingX
+                    radius: root.liveBadgeRadius
+                    color: layoutBadgeMouse.containsMouse ? Theme.surface_container_highest : Theme.surface_container_high
+
+                    Text {
+                        id: layoutModeLabel
+
+                        anchors.centerIn: parent
+                        text: phosphorLiveBadges.liveConnected ? PhosphorLive.activeLayoutMode : ""
+                        textFormat: Text.PlainText
+                        color: Theme.on_surface
+                        font.pixelSize: root.liveBadgeFontSize
+                        font.weight: Font.Medium
+                    }
+
+                    MouseArea {
+                        id: layoutBadgeMouse
+
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        Accessible.role: Accessible.Button
+                        Accessible.name: phosphorLiveBadges.liveConnected ? ("Cycle workspace layout mode (" + PhosphorLive.activeLayoutMode + ")") : "Cycle workspace layout mode"
+                        onClicked: {
+                            if (phosphorLiveBadges.liveConnected) {
+                                PhosphorLive.cycleLayoutMode();
+                            }
+                        }
+                    }
+                }
+
+                Repeater {
+                    model: phosphorLiveBadges.liveConnected ? PhosphorLive.activeTags : []
+
+                    delegate: Rectangle {
+                        id: tagDelegate
+
+                        required property string modelData
+
+                        height: root.liveBadgeHeight
+                        width: tagLabel.implicitWidth + root.liveBadgePaddingX
+                        radius: root.liveBadgeRadius
+                        color: tagBadgeMouse.containsMouse ? Theme.primary : Theme.primary_container
+
+                        Text {
+                            id: tagLabel
+
+                            anchors.centerIn: parent
+                            text: "#" + tagDelegate.modelData
+                            textFormat: Text.PlainText
+                            color: tagBadgeMouse.containsMouse ? Theme.on_primary : Theme.on_primary_container
+                            font.pixelSize: root.liveBadgeFontSize
+                            font.weight: Font.Medium
+                        }
+
+                        MouseArea {
+                            id: tagBadgeMouse
+
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            Accessible.role: Accessible.Button
+                            Accessible.name: "Toggle tag " + tagDelegate.modelData
+                            onClicked: {
+                                if (phosphorLiveBadges.liveConnected) {
+                                    PhosphorLive.toggleActiveTag(tagDelegate.modelData);
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Rectangle {
+                    visible: phosphorLiveBadges.liveConnected && PhosphorLive.tabGroupCount > 0
+                    height: root.liveBadgeHeight
+                    width: groupBadgeLabel.implicitWidth + root.liveBadgePaddingX
+                    radius: root.liveBadgeRadius
+                    color: Theme.surface_container_high
+                    Accessible.role: Accessible.StaticText
+                    Accessible.name: phosphorLiveBadges.liveConnected ? (PhosphorLive.tabGroupCount === 1 ? "1 tab group" : PhosphorLive.tabGroupCount + " tab groups") : ""
+
+                    Text {
+                        id: groupBadgeLabel
+
+                        anchors.centerIn: parent
+                        text: phosphorLiveBadges.liveConnected ? ("G:" + PhosphorLive.tabGroupCount) : ""
+                        textFormat: Text.PlainText
+                        color: Theme.on_surface_variant
+                        font.pixelSize: root.liveBadgeFontSize
+                        font.weight: Font.Medium
+                    }
+                }
+
+                Rectangle {
+                    visible: phosphorLiveBadges.liveConnected && PhosphorLive.portalCount > 0
+                    height: root.liveBadgeHeight
+                    width: portalBadgeLabel.implicitWidth + root.liveBadgePaddingX
+                    radius: root.liveBadgeRadius
+                    color: Theme.secondary_container
+                    Accessible.role: Accessible.StaticText
+                    Accessible.name: phosphorLiveBadges.liveConnected ? (PhosphorLive.portalCount === 1 ? "1 picture-in-picture portal" : PhosphorLive.portalCount + " picture-in-picture portals") : ""
+
+                    Text {
+                        id: portalBadgeLabel
+
+                        anchors.centerIn: parent
+                        text: phosphorLiveBadges.liveConnected ? ("PiP:" + PhosphorLive.portalCount) : ""
+                        textFormat: Text.PlainText
+                        color: Theme.on_secondary_container
+                        font.pixelSize: root.liveBadgeFontSize
+                        font.weight: Font.Medium
                     }
                 }
             }

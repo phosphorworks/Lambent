@@ -16,6 +16,7 @@
 #include "PanePopoutTransport.h"
 #include "PaneRules.h"
 #include "PickerController.h"
+#include "PhosphorLiveController.h"
 #include "PolkitController.h"
 #include "RoutingPopoutTransport.h"
 #include "ShellChrome.h"
@@ -464,6 +465,9 @@ int main(int argc, char* argv[])
 
     // Compositor-side effects the QML asks for (blur behind the bar band).
     PhosphorShellApp::ShellEffects shellEffects;
+    // Optional live Phosphor IPC bridge (inert unless PHOSPHOR_SOCKET is set).
+    PhosphorShellApp::PhosphorLiveController phosphorLive;
+    phosphorLive.start();
 
     // The motion root: the profile registry every `shell.*` profile
     // binding resolves against, and the session's reduced-motion
@@ -637,6 +641,9 @@ int main(int argc, char* argv[])
     });
     engine.addEngineHook([&shellEffects](QQmlEngine* qmlEngine) {
         qmlEngine->rootContext()->setContextProperty(QStringLiteral("ShellEffects"), &shellEffects);
+    });
+    engine.addEngineHook([&phosphorLive](QQmlEngine* qmlEngine) {
+        qmlEngine->rootContext()->setContextProperty(QStringLiteral("PhosphorLive"), &phosphorLive);
     });
 
     engine.addEngineHook([&controlCenterController](QQmlEngine* qmlEngine) {
