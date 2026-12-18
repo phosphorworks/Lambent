@@ -1167,4 +1167,8 @@ Item {
     CheatsheetSurface {
         locked: sessionCoordinator.lock.state !== 0
     }
+
+    FilePickerSurface {
+        locked: sessionCoordinator.lock.state !== 0
+    }
 }

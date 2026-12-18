@@ -96,6 +96,26 @@ target_link_libraries(test_status_icons_controller PRIVATE Qt6::Test PhosphorThe
 add_test(NAME test_status_icons_controller COMMAND test_status_icons_controller)
 
 
+# D-Bus org.freedesktop.impl.portal.FileChooser backend over a private dbus-daemon.
+if(TARGET PhosphorShellFilePicker::PhosphorShellFilePicker)
+    add_executable(test_file_chooser_portal
+        test_file_chooser_portal.cpp
+        ${LAMBENT_SOURCE_DIR}/src/FileChooserPortal.h
+        ${LAMBENT_SOURCE_DIR}/src/filechooserportal.cpp
+    )
+    target_include_directories(test_file_chooser_portal PRIVATE ${LAMBENT_SOURCE_DIR}/src)
+    target_link_libraries(test_file_chooser_portal
+        PRIVATE
+            Qt6::Test
+            Qt6::Core
+            Qt6::DBus
+            PhosphorShellFilePicker::PhosphorShellFilePicker
+    )
+    target_compile_definitions(test_file_chooser_portal PRIVATE
+        LAMBENT_DBUS_DAEMON="${LAMBENT_DBUS_DAEMON}" LAMBENT_TEST_BUS_CONFIG="${LAMBENT_TEST_BUS_CONFIG}")
+    add_test(NAME test_file_chooser_portal COMMAND test_file_chooser_portal)
+endif()
+
 # The notification center. The server under it runs on a private
 # peer-to-peer bus, so this needs no session daemon.
 if(TARGET PhosphorServiceNotifications::PhosphorServiceNotifications)
@@ -298,6 +318,8 @@ if(TARGET PhosphorShellBar::PhosphorShellBarQml AND TARGET PhosphorServiceNetwor
         test_shell_qml_compiles.cpp
         ${LAMBENT_SOURCE_DIR}/src/ControlCenterController.h
         ${LAMBENT_SOURCE_DIR}/src/controlcentercontroller.cpp
+        ${LAMBENT_SOURCE_DIR}/src/FileChooserPortal.h
+        ${LAMBENT_SOURCE_DIR}/src/filechooserportal.cpp
         ${LAMBENT_SOURCE_DIR}/src/QmlComponentTileFactory.h
         ${LAMBENT_SOURCE_DIR}/src/qmlcomponenttilefactory.cpp
     )
@@ -307,6 +329,7 @@ if(TARGET PhosphorShellBar::PhosphorShellBarQml AND TARGET PhosphorServiceNetwor
             PhosphorControl::PhosphorControl
             Qt6::Test
             Qt6::Core
+            Qt6::DBus
             Qt6::Gui
             Qt6::Qml
             Qt6::Quick
@@ -329,6 +352,11 @@ if(TARGET PhosphorShellBar::PhosphorShellBarQml AND TARGET PhosphorServiceNetwor
             PhosphorShellPickerQmlplugin
             PhosphorShellPolkit::PhosphorShellPolkitQml
             PhosphorShellPolkitQmlplugin
+            PhosphorShellFilePicker::PhosphorShellFilePicker
+            PhosphorDesign::PhosphorDesignQml
+            PhosphorDesignQmlplugin
+            PhosphorIpc::PhosphorIpcQml
+            PhosphorIpcQmlplugin
             PhosphorShellLock::PhosphorShellLockQml
             PhosphorShellLockQmlplugin
             PhosphorShellWidgets::PhosphorShellWidgetsQml

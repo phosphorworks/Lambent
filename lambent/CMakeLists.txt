@@ -118,6 +118,9 @@ add_executable(lambent
     src/polkitcontroller.cpp
     src/PickerController.h
     src/pickercontroller.cpp
+    # D-Bus org.freedesktop.impl.portal.FileChooser backend and modal picker coordinator.
+    src/FileChooserPortal.h
+    src/filechooserportal.cpp
     # Optional live Phosphor compositor IPC bridge (inert when PHOSPHOR_SOCKET is unset).
     src/PhosphorLiveController.h
     src/phosphorlivecontroller.cpp
@@ -176,6 +179,7 @@ target_link_libraries(lambent
         # loaded at startup through PaletteStore (see main.cpp).
         PhosphorShellPicker::PhosphorShellPickerQml
         PhosphorShellPickerQmlplugin
+        PhosphorShellFilePicker::PhosphorShellFilePicker
         # ShellChrome: the decoration tree + pack registry (PhosphorSurface), the
         # preset store it flattens through (PhosphorShaders — declared rather than
         # taken transitively, because ShellChrome.h includes ShaderPresetStore.h and
@@ -275,6 +279,7 @@ if(NOT DEFINED KDE_INSTALL_SYSTEMDUSERUNITDIR)
 endif()
 configure_file(data/lambent.service.in "${PROJECT_BINARY_DIR}/lambent.service" @ONLY)
 install(FILES "${PROJECT_BINARY_DIR}/lambent.service" DESTINATION ${KDE_INSTALL_SYSTEMDUSERUNITDIR})
+install(FILES data/lambent.portal DESTINATION ${KDE_INSTALL_DATADIR}/xdg-desktop-portal/portals)
 
 # The icon, from the pinned branding release (cmake/LambentDependencies.cmake),
 # installed under the application ID.

@@ -25,6 +25,7 @@
 // costs to actually build is test_panel_open_cost's job.
 
 #include "ControlCenterController.h"
+#include "FileChooserPortal.h"
 #include <PhosphorControl/LocalizedContext.h>
 
 #include <PhosphorServiceBluetooth/QmlRegistration.h>
@@ -40,12 +41,17 @@
 #include <PhosphorServiceUPower/QmlRegistration.h>
 #include <PhosphorShell/QmlRegistration.h>
 #include <PhosphorShell/SystemStats.h>
+#include <PhosphorShellFilePicker/QmlRegistration.h>
 #include <PhosphorTheme/AppearanceStore.h>
 
+#include <QCoreApplication>
+#include <QDBusConnection>
 #include <QDir>
 #include <QDirIterator>
+#include <QEvent>
 #include <QFile>
 #include <QFileInfo>
+#include <QPointer>
 #include <QQmlComponent>
 #include <QQmlContext>
 #include <QQmlEngine>
@@ -54,10 +60,114 @@
 #include <QQuickWindow>
 #include <QSignalSpy>
 #include <QStringList>
+#include <QTemporaryDir>
 #include <QTest>
 #include <QUrl>
 
 #include <memory>
+
+class FakePopoutController : public QObject
+{
+    Q_OBJECT
+
+public:
+    explicit FakePopoutController(QQmlEngine* engine, QObject* parent = nullptr)
+        : QObject(parent)
+        , m_engine(engine)
+    {
+    }
+
+    ~FakePopoutController() override
+    {
+        if (m_content) {
+            if (auto* item = qobject_cast<QQuickItem*>(m_content.data())) {
+                item->setParentItem(nullptr);
+            }
+            m_content->deleteLater();
+        }
+    }
+
+    Q_INVOKABLE QString open(const QVariantMap& spec)
+    {
+        auto* component = spec.value(QStringLiteral("content")).value<QQmlComponent*>();
+        if (!component || !m_engine) {
+            return {};
+        }
+        m_lastSpec = spec;
+        m_lastHandle = QStringLiteral("fp-%1").arg(++m_seq);
+        const QVariantMap props = spec.value(QStringLiteral("props")).toMap();
+        // Match LayerPopoutTransport: instantiate in the engine root context.
+        QObject* created = component->beginCreate(m_engine->rootContext());
+        if (!created) {
+            return {};
+        }
+        if (!props.isEmpty()) {
+            component->setInitialProperties(created, props);
+        }
+        component->completeCreate();
+        if (component->isError()) {
+            created->deleteLater();
+            return {};
+        }
+        m_content = created;
+        return m_lastHandle;
+    }
+
+    Q_INVOKABLE void close(const QString& handle)
+    {
+        m_closedHandles.append(handle);
+        if (handle == m_lastHandle && m_content) {
+            if (auto* item = qobject_cast<QQuickItem*>(m_content.data())) {
+                item->setParentItem(nullptr);
+            }
+            m_content->deleteLater();
+            m_content = nullptr;
+        }
+    }
+
+    void emitExternalClose(const QString& popoutId, const QString& handle)
+    {
+        if (handle == m_lastHandle && m_content) {
+            if (auto* item = qobject_cast<QQuickItem*>(m_content.data())) {
+                item->setParentItem(nullptr);
+            }
+            m_content->deleteLater();
+            m_content = nullptr;
+        }
+        Q_EMIT popoutClosed(popoutId, handle);
+    }
+
+    QObject* content() const
+    {
+        return m_content.data();
+    }
+
+    QString lastHandle() const
+    {
+        return m_lastHandle;
+    }
+
+    QVariantMap lastSpec() const
+    {
+        return m_lastSpec;
+    }
+
+    QStringList closedHandles() const
+    {
+        return m_closedHandles;
+    }
+
+Q_SIGNALS:
+    void popoutClosed(const QString& popoutId, const QString& handle);
+
+private:
+    QQmlEngine* m_engine = nullptr;
+    int m_seq = 0;
+    QString m_lastHandle;
+    QVariantMap m_lastSpec;
+    QStringList m_closedHandles;
+    QPointer<QObject> m_content;
+};
 
 class TestShellQmlCompiles : public QObject
 {
@@ -71,6 +181,7 @@ private Q_SLOTS:
     void statsPagesHaveWorkingLiveBindings();
     void quickSettingsForwardsAppearanceFromForeignContext();
     void detailPanelsForwardReturnFromForeignContext();
+    void filePickerSurfaceCompiles();
 
 private:
     std::unique_ptr<QQmlEngine> m_engine;
@@ -170,6 +281,7 @@ void TestShellQmlCompiles::initTestCase()
     PhosphorServiceBrightness::registerQmlTypes();
     PhosphorServiceNotifications::registerQmlTypes();
     PhosphorServicePolkit::registerQmlTypes();
+    PhosphorShellFilePicker::registerQmlTypes();
 
     m_engine = std::make_unique<QQmlEngine>();
 
@@ -519,6 +631,80 @@ void TestShellQmlCompiles::detailPanelsForwardReturnFromForeignContext()
     for (const auto& warning : warnings)
         for (const auto& error : qvariant_cast<QList<QQmlError>>(warning.first()))
             messages.append(error.toString());
+    QVERIFY2(messages.isEmpty(), qPrintable(messages.join(QLatin1Char('\n'))));
+}
+
+void TestShellQmlCompiles::filePickerSurfaceCompiles()
+{
+    QQmlEngine engine;
+    FakePopoutController popouts(&engine);
+    PhosphorShellApp::FileChooserPortal portal{QDBusConnection(QString{}), QString{}};
+    engine.rootContext()->setContextProperty(QStringLiteral("Popouts"), &popouts);
+    engine.rootContext()->setContextProperty(QStringLiteral("FileChooserRegistry"), &portal);
+
+    QSignalSpy warnings(&engine, &QQmlEngine::warnings);
+    const auto source = QFINDTESTDATA("../shell/FilePickerSurface.qml");
+    QVERIFY(!source.isEmpty());
+    QQmlComponent component(&engine, QUrl::fromLocalFile(source));
+    QVERIFY2(!component.isError(), qPrintable(component.errorString()));
+
+    std::unique_ptr<QObject> surface(component.create());
+    QVERIFY2(surface, qPrintable(component.errorString()));
+
+    QTemporaryDir tempDir;
+    QVERIFY(tempDir.isValid());
+    QFile notes(tempDir.filePath(QStringLiteral("notes.txt")));
+    QVERIFY(notes.open(QIODevice::WriteOnly));
+    notes.write("hello");
+    notes.close();
+
+    // Opening an interactive save dialog opens the modal in a foreign context with frozen props.
+    QVERIFY(portal.openInteractive(QStringLiteral("save"), tempDir.path(), QStringLiteral("Save copy"), false,
+                                   QStringLiteral("notes.txt")));
+    QTRY_VERIFY(popouts.content() != nullptr);
+    const QVariantMap props = popouts.lastSpec().value(QStringLiteral("props")).toMap();
+    QCOMPARE(props.value(QStringLiteral("mode")).toString(), QStringLiteral("save"));
+    QCOMPARE(props.value(QStringLiteral("title")).toString(), QStringLiteral("Save copy"));
+    QCOMPARE(props.value(QStringLiteral("fileName")).toString(), QStringLiteral("notes.txt"));
+
+    // Escape inside the mounted FilePicker cancels the request and closes the popout.
+    auto* picker = qobject_cast<QQuickItem*>(popouts.content());
+    QVERIFY(picker);
+    QQuickWindow window;
+    window.resize(900, 620);
+    picker->setParentItem(window.contentItem());
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    picker->forceActiveFocus();
+    QTest::keyClick(&window, Qt::Key_Escape);
+    QTRY_VERIFY(!portal.isActive());
+    QCOMPARE(portal.lastOutcome(), QStringLiteral("canceled"));
+    QVERIFY(popouts.closedHandles().contains(popouts.lastHandle()));
+
+    // Unexpected external popout teardown aborts (response 2 / "closed") rather than canceling.
+    QVERIFY(portal.openInteractive(QStringLiteral("open"), tempDir.path(), QStringLiteral("Open file"), false, {}));
+    QTRY_VERIFY(popouts.content() != nullptr);
+    const QString secondHandle = popouts.lastHandle();
+    popouts.emitExternalClose(QStringLiteral("filepicker"), secondHandle);
+    QVERIFY(!portal.isActive());
+    QCOMPARE(portal.lastOutcome(), QStringLiteral("closed"));
+
+    // Locking the session aborts any active picker session via abortAll().
+    QVERIFY(portal.openInteractive(QStringLiteral("folder"), tempDir.path(), QStringLiteral("Pick folder"), false, {}));
+    QTRY_VERIFY(popouts.content() != nullptr);
+    QVERIFY(surface->setProperty("locked", true));
+    QVERIFY(!portal.isActive());
+    QCOMPARE(portal.lastOutcome(), QStringLiteral("closed"));
+
+    surface.reset();
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+
+    QStringList messages;
+    for (const auto& warning : warnings) {
+        for (const auto& error : qvariant_cast<QList<QQmlError>>(warning.first())) {
+            messages.append(error.toString());
+        }
+    }
     QVERIFY2(messages.isEmpty(), qPrintable(messages.join(QLatin1Char('\n'))));
 }
 
