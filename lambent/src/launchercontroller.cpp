@@ -3,22 +3,22 @@
 
 #include "LauncherController.h"
 
-#include <PhosphorPaths/SuiteDirectories.h>
 #include <PhosphorServiceClipboard/ClipboardService.h>
 #include <PhosphorShell/Toplevels.h>
 #include <PhosphorShell/PlacementMap.h>
 #include <PhosphorShell/Workspaces.h>
+#include <PhosphorShellLauncher/AppStripModel.h>
 #include <PhosphorShellLauncher/AppsProvider.h>
 #include <PhosphorShellLauncher/CalculatorProvider.h>
 #include <PhosphorShellLauncher/ClipboardProvider.h>
 #include <PhosphorShellLauncher/CommandProvider.h>
 #include <PhosphorShellLauncher/LauncherModel.h>
 #include <PhosphorShellLauncher/WindowsProvider.h>
+#include <PhosphorTheme/AppearanceStore.h>
 
 #include <QCoreApplication>
 #include <QGuiApplication>
 #include <QScreen>
-#include <QSettings>
 #include <QTimer>
 #include <QLoggingCategory>
 
@@ -68,6 +68,7 @@ LauncherController::LauncherController(QObject* parent)
     , m_clipboard(new PhosphorServiceClipboard::ClipboardService(this))
     , m_toplevels(new PhosphorShell::Toplevels(this))
     , m_model(new PhosphorShellLauncher::LauncherModel(this))
+    , m_appStrip(new PhosphorShellLauncher::AppStripModel(this))
 {
     // STARTUP COST, stated because this runs before the first frame.
     // Every provider is materialized here rather than on first open, so
@@ -125,12 +126,18 @@ LauncherController::LauncherController(QObject* parent)
         }
         m_model->addProvider(provider);
     }
-    QSettings settings(PhosphorPaths::appConfigDir() + QStringLiteral("/launcher.ini"), QSettings::IniFormat);
-    m_pinnedIds = settings
-                      .value(QStringLiteral("Launcher/pinnedApplications"),
-                             QStringList{QStringLiteral("firefox"), QStringLiteral("org.kde.kate"),
-                                         QStringLiteral("org.kde.dolphin"), QStringLiteral("org.kde.konsole")})
-                      .toStringList();
+    m_appStrip->setAppsProvider(m_apps);
+    connect(m_appStrip, &PhosphorShellLauncher::AppStripModel::pinnedIdsChanged, this, [this] {
+        if (m_syncingPinned) {
+            return;
+        }
+        m_pinnedIds = m_appStrip->pinnedIds();
+        persistPinnedIds();
+        Q_EMIT pinnedApplicationsChanged();
+    });
+    if (m_toplevels->isSupported()) {
+        m_appStrip->setToplevelModel(m_toplevels->model());
+    }
     connect(m_apps, &PhosphorShellLauncher::AppsProvider::entriesChanged, this,
             &LauncherController::pinnedApplicationsChanged);
     if (!m_toplevels->isSupported()) {
@@ -154,6 +161,12 @@ LauncherController::LauncherController(QObject* parent)
                         map->activateNavigationWindow(id);
                     }
                 });
+        connect(m_appStrip, &PhosphorShellLauncher::AppStripModel::nativeWindowActivateRequested, this,
+                [this](const QString& id) {
+                    if (auto* map = m_windowMaps.value(id)) {
+                        map->activateNavigationWindow(id);
+                    }
+                });
         refreshTimer->start();
     }
     qCDebug(lcLauncher) << "launcher ready with" << m_model->providerObjects().size() << "provider(s)";
@@ -166,14 +179,74 @@ PhosphorShellLauncher::LauncherModel* LauncherController::model() const
     return m_model;
 }
 
+PhosphorShellLauncher::AppStripModel* LauncherController::appStrip() const
+{
+    return m_appStrip;
+}
+
+void LauncherController::attachAppearanceStore(PhosphorTheme::AppearanceStore* store)
+{
+    if (m_appearance == store) {
+        return;
+    }
+    if (m_appearance) {
+        disconnect(m_appearance, nullptr, this, nullptr);
+    }
+    m_appearance = store;
+    if (!m_appearance) {
+        return;
+    }
+    syncFromAppearance();
+    connect(m_appearance, &PhosphorTheme::AppearanceStore::changed, this, &LauncherController::syncFromAppearance);
+}
+
+void LauncherController::syncFromAppearance()
+{
+    if (!m_appearance) {
+        return;
+    }
+    const QVariantMap vals = m_appearance->values();
+    m_appStrip->setScope(vals.value(QStringLiteral("appsScope")).toString());
+    m_appStrip->setGrouping(vals.value(QStringLiteral("appsGrouping")).toString());
+    QStringList nextPinned;
+    for (const QVariant& item : vals.value(QStringLiteral("pinnedApps")).toList()) {
+        const QString id = item.toString().trimmed();
+        if (!id.isEmpty() && !nextPinned.contains(id)) {
+            nextPinned.append(id);
+        }
+    }
+    m_syncingPinned = true;
+    m_appStrip->setPinnedIds(nextPinned);
+    m_syncingPinned = false;
+    if (m_pinnedIds != nextPinned) {
+        m_pinnedIds = std::move(nextPinned);
+        Q_EMIT pinnedApplicationsChanged();
+    }
+}
+
+void LauncherController::persistPinnedIds()
+{
+    if (!m_appearance) {
+        return;
+    }
+    QVariantList list;
+    list.reserve(m_pinnedIds.size());
+    for (const QString& id : std::as_const(m_pinnedIds)) {
+        list.append(id);
+    }
+    if (!m_appearance->setValue(QStringLiteral("pinnedApps"), list)) {
+        syncFromAppearance();
+    }
+}
+
 QVariantList LauncherController::pinnedApplications() const
 {
     QVariantList result;
     const auto entries = m_apps->entries();
     for (const auto& id : m_pinnedIds) {
         for (const auto& entry : entries) {
-            if (entry.id == id) {
-                result.append(QVariantMap{{QStringLiteral("id"), id},
+            if (entry.id.compare(id, Qt::CaseInsensitive) == 0) {
+                result.append(QVariantMap{{QStringLiteral("id"), entry.id},
                                           {QStringLiteral("name"), entry.name},
                                           {QStringLiteral("iconName"), entry.icon}});
                 break;
@@ -185,23 +258,19 @@ QVariantList LauncherController::pinnedApplications() const
 
 bool LauncherController::isPinned(const QString& id) const
 {
-    return m_pinnedIds.contains(id);
+    return m_appStrip->isPinned(id);
 }
 
 void LauncherController::togglePinned(const QString& id)
 {
     const auto entries = m_apps->entries();
-    if (std::none_of(entries.cbegin(), entries.cend(), [&id](const auto& entry) {
-            return entry.id == id;
-        })) {
+    const auto it = std::find_if(entries.cbegin(), entries.cend(), [&id](const auto& entry) {
+        return entry.id.compare(id, Qt::CaseInsensitive) == 0;
+    });
+    if (it == entries.cend()) {
         return;
     }
-    if (!m_pinnedIds.removeOne(id)) {
-        m_pinnedIds.append(id);
-    }
-    QSettings settings(PhosphorPaths::appConfigDir() + QStringLiteral("/launcher.ini"), QSettings::IniFormat);
-    settings.setValue(QStringLiteral("Launcher/pinnedApplications"), m_pinnedIds);
-    Q_EMIT pinnedApplicationsChanged();
+    m_appStrip->togglePinned(it->id);
 }
 
 bool LauncherController::launchPinned(const QString& id)
@@ -209,12 +278,7 @@ bool LauncherController::launchPinned(const QString& id)
     if (!isPinned(id)) {
         return false;
     }
-    for (const auto& entry : m_apps->entries()) {
-        if (entry.id == id) {
-            return PhosphorShellLauncher::AppsProvider::launch(entry);
-        }
-    }
-    return false;
+    return m_appStrip->launchApp(id);
 }
 
 void LauncherController::refreshNativeWindows()
@@ -246,11 +310,15 @@ void LauncherController::refreshNativeWindows()
                     app[0] = app[0].toUpper();
                 }
                 window.insert(QStringLiteral("subtitle"), QString(app + QStringLiteral(" · ") + workspace));
+                window.insert(QStringLiteral("workspace"), desktop);
                 windows.append(window);
             }
         }
     }
     m_windows->setNativeWindows(windows);
+    const int activeWs = desktops->activeIndex() > 0 ? desktops->activeIndex() - 1 : -1;
+    m_appStrip->setActiveWorkspace(activeWs);
+    m_appStrip->setNativeWindows(windows);
 }
 
 } // namespace PhosphorShellApp

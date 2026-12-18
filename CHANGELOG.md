@@ -16,6 +16,8 @@ All notable changes to Lambent are documented in this file. The format is based 
 - A Nix flake that builds Lambent and runs its tests, and CI on Arch, Fedora and Nix.
 - Optional live Phosphor compositor IPC integration (`PhosphorLiveController`) connects over `PHOSPHOR_SOCKET`. When
   connected to Phosphor, it subscribes to `workspaces` and `windows` events and reads `workspaces.liveSnapshot()`.
+- Bar `appstrip` widget (`AppStripWidget`), standalone `DockHost` layer surface, and `AppWindowsPanel` share one
+  persisted `pinnedApps` list with the launcher and expose `dock` IPC commands.
 
 ### Changed
 

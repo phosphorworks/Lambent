@@ -107,11 +107,11 @@ void TestBarController::registersEveryBuiltin()
     // builtinWidgets() so that adding or dropping a widget has to be a
     // deliberate edit in two places.
     const QStringList expected{
-        QStringLiteral("appearance"),    QStringLiteral("clock"),        QStringLiteral("compositor"),
-        QStringLiteral("controlcenter"), QStringLiteral("focusedapp"),   QStringLiteral("launcher"),
-        QStringLiteral("media"),         QStringLiteral("notification"), QStringLiteral("placementmap"),
-        QStringLiteral("power"),         QStringLiteral("spacer"),       QStringLiteral("systemmetrics"),
-        QStringLiteral("tray"),          QStringLiteral("workspaces"),
+        QStringLiteral("appearance"),    QStringLiteral("appstrip"),      QStringLiteral("clock"),
+        QStringLiteral("compositor"),    QStringLiteral("controlcenter"), QStringLiteral("focusedapp"),
+        QStringLiteral("launcher"),      QStringLiteral("media"),         QStringLiteral("notification"),
+        QStringLiteral("placementmap"),  QStringLiteral("power"),         QStringLiteral("spacer"),
+        QStringLiteral("systemmetrics"), QStringLiteral("tray"),          QStringLiteral("workspaces"),
     };
 
     QCOMPARE(ids.size(), expected.size());

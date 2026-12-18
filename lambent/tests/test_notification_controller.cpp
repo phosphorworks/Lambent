@@ -59,6 +59,7 @@ private Q_SLOTS:
     void unreadCountFollowsRetentionAndUndo();
     void richContentSurvivesExpiry();
     void groupedPresentationAndSuppression();
+    void unreadCountsByAppUsesAppKeyAndAppName();
 
 private:
     /// Send a Notify over the wire and return the id the server assigned.
@@ -341,4 +342,23 @@ void TestNotificationController::groupedPresentationAndSuppression()
     m_controller->undoClear();
     QCOMPARE(m_controller->rowCount(), 2);
     QCOMPARE(m_controller->unreadCount(), 1);
+}
+void TestNotificationController::unreadCountsByAppUsesAppKeyAndAppName()
+{
+    const uint a = m_server->Notify(QStringLiteral("Chat App"), 0, QString(), QStringLiteral("Ping"), QString(), {},
+                                    {{QStringLiteral("desktop-entry"), QStringLiteral("org.example.chat")}}, 0);
+    m_server->Notify(QStringLiteral("Chat App"), 0, QString(), QStringLiteral("Pong"), QString(), {},
+                     {{QStringLiteral("desktop-entry"), QStringLiteral("org.example.chat")}}, 0);
+    m_server->Notify(QStringLiteral("Notes"), 0, QString(), QStringLiteral("Saved"), QString(), {}, {}, 0);
+
+    const QHash<QString, int> before = m_controller->unreadCountsByApp();
+    QCOMPARE(before.value(QStringLiteral("org.example.chat")), 2);
+    QCOMPARE(before.value(QStringLiteral("chat app")), 2);
+    QCOMPARE(before.value(QStringLiteral("notes")), 1);
+
+    m_controller->markRead(a);
+    const QHash<QString, int> after = m_controller->unreadCountsByApp();
+    QCOMPARE(after.value(QStringLiteral("org.example.chat")), 1);
+    QCOMPARE(after.value(QStringLiteral("chat app")), 1);
+    QCOMPARE(after.value(QStringLiteral("notes")), 1);
 }

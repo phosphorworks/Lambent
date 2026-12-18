@@ -57,6 +57,7 @@ const QList<BarController::BuiltinWidget>& BarController::builtinWidgets()
     // would localize the one label nothing displays.
     static const QList<BuiltinWidget> widgets{
         {QStringLiteral("launcher"), QStringLiteral("Launcher"), QStringLiteral("LauncherButton")},
+        {QStringLiteral("appstrip"), QStringLiteral("Apps"), QStringLiteral("AppStripWidget")},
         {QStringLiteral("appearance"), QStringLiteral("Appearance"), QStringLiteral("AppearanceButton")},
         {QStringLiteral("workspaces"), QStringLiteral("Workspaces"), QStringLiteral("WorkspaceButtons")},
         {QStringLiteral("clock"), QStringLiteral("Clock"), QStringLiteral("Clock")},

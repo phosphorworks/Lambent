@@ -60,6 +60,24 @@ int NotificationController::unreadCount() const
 {
     return m_unread;
 }
+QHash<QString, int> NotificationController::unreadCountsByApp() const
+{
+    QHash<QString, int> counts;
+    for (const Entry& e : m_entries) {
+        if (!e.unread) {
+            continue;
+        }
+        const QString key = e.appKey.trimmed().toLower();
+        const QString name = e.appName.trimmed().toLower();
+        if (!key.isEmpty()) {
+            counts[key] += 1;
+        }
+        if (!name.isEmpty() && name != key) {
+            counts[name] += 1;
+        }
+    }
+    return counts;
+}
 NotificationModel* NotificationController::liveModel() const
 {
     return m_live.get();
