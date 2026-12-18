@@ -66,11 +66,11 @@ let
     };
   };
   phosphorShellLibsArchive = {
-    name = "phosphor-shell-libs-d7fa287ff8628cac6227f4e94b29195e5c90360f.tar.gz";
+    name = "phosphor-shell-libs-bf2d3cf5cde731c5ef53754dfa235777c1b99918.tar.gz";
     path = fetchurl {
-      url = "https://github.com/phosphorworks/phosphor-shell-libs/archive/d7fa287ff8628cac6227f4e94b29195e5c90360f.tar.gz";
-      # sha256 85ceb1bf8b9d055470f7be33c1f860b4606282ee2f065cf79918f5d2c96f13c2
-      hash = "sha256-hc6xv4udBVRw974zwfhgtGBigu4vBlz3mRj10slvE8I=";
+      url = "https://github.com/phosphorworks/phosphor-shell-libs/archive/bf2d3cf5cde731c5ef53754dfa235777c1b99918.tar.gz";
+      # sha256 54f79f612917259da98874ae19983e6065b7983f1aba656dbc268ecc8555d09f
+      hash = "sha256-VPefYSkXJZ2piHSuGZg+YGW3mD8aumVtvCaOzIVV0J8=";
     };
   };
   depsArchives = linkFarm "lambent-deps-archives" [
