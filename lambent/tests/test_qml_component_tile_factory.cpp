@@ -187,8 +187,8 @@ void TestQmlComponentTileFactory::initialPropertiesReachTheTile()
                                     QStringLiteral("FakeTile"), initial, {});
     QQuickItem* tile = factory.createTile(&m_engine, &m_parent);
     QVERIFY(tile);
-    // The idle tile is registered with its service in this map, so a
-    // silently dropped initial property is a tile bound to nothing.
+    // Tiles that receive host services or configuration rely on this map, so a
+    // silently dropped initial property leaves a tile bound to nothing.
     QCOMPARE(tile->property("label").toString(), QStringLiteral("Volume"));
 }
 

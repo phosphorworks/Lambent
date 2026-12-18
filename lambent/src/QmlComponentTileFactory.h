@@ -27,8 +27,7 @@ namespace PhosphorShellApp {
 //
 // `initialProperties` is the one thing the bar's factory never needed: a
 // tile can declare a `required property` only the host can satisfy
-// (IdleTile takes the shell's IdleService, because a tile-owned one would
-// arm a second, independent idle ladder). A required property must be set
+// (such as a shared host service). A required property must be set
 // at construction, so it goes through createWithInitialProperties rather
 // than being assigned afterwards.
 class QmlComponentTileFactory : public PhosphorRegistry::IControlCenterTileFactory

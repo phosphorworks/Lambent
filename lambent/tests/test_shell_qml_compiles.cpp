@@ -30,7 +30,6 @@
 #include <PhosphorServiceBluetooth/QmlRegistration.h>
 #include <PhosphorServiceBrightness/QmlRegistration.h>
 #include <PhosphorServiceIconTheme/QmlRegistration.h>
-#include <PhosphorServiceIdle/QmlRegistration.h>
 #include <PhosphorServiceMpris/QmlRegistration.h>
 #include <PhosphorServiceNetwork/QmlRegistration.h>
 #include <PhosphorServiceNotifications/QmlRegistration.h>
@@ -148,8 +147,8 @@ void TestShellQmlCompiles::initTestCase()
 {
     // The same registrations src/shell/main.cpp makes. Without them every
     // widget that imports a service module fails for the WRONG reason and
-    // the test says nothing about the file's own correctness. Clipboard and
-    // Lock are left out: no file under Phosphor/ imports them, and linking a
+    // the test says nothing about the file's own correctness. Clipboard, Idle
+    // and Lock are left out: no file under Phosphor/ imports them, and linking a
     // service to register types nothing asks for would only slow the case
     // down. If a future file imports one, this test says so by name rather
     // than passing.
@@ -171,7 +170,6 @@ void TestShellQmlCompiles::initTestCase()
     PhosphorServiceBrightness::registerQmlTypes();
     PhosphorServiceNotifications::registerQmlTypes();
     PhosphorServicePolkit::registerQmlTypes();
-    PhosphorServiceIdle::registerQmlTypes();
 
     m_engine = std::make_unique<QQmlEngine>();
 
@@ -292,7 +290,7 @@ void TestShellQmlCompiles::statsPagesHaveWorkingLiveBindings()
 
 void TestShellQmlCompiles::quickSettingsForwardsAppearanceFromForeignContext()
 {
-    PhosphorShellApp::ControlCenterController controller(nullptr);
+    PhosphorShellApp::ControlCenterController controller;
     QQmlEngine engine;
     auto* localized = new PhosphorControl::LocalizedContext(&engine);
     localized->setTranslationContext(QStringLiteral("phosphorshell"));
@@ -439,7 +437,7 @@ void TestShellQmlCompiles::detailPanelsForwardReturnFromForeignContext()
     // LayerPopoutTransport creates these detail panels against the engine
     // root context. Their handlers must use the registry bridge, never an
     // id from shell.qml, or Back silently dies with a ReferenceError.
-    PhosphorShellApp::ControlCenterController controller(nullptr);
+    PhosphorShellApp::ControlCenterController controller;
     QQmlEngine engine;
     auto* localized = new PhosphorControl::LocalizedContext(&engine);
     localized->setTranslationContext(QStringLiteral("phosphorshell"));

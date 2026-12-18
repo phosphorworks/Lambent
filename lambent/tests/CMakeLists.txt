@@ -349,7 +349,6 @@ if(TARGET PhosphorShellBar::PhosphorShellBarQml AND TARGET PhosphorServiceNetwor
             PhosphorServiceBrightness::PhosphorServiceBrightness
             PhosphorServiceNotifications::PhosphorServiceNotifications
             PhosphorServicePolkit::PhosphorServicePolkit
-            PhosphorServiceIdle::PhosphorServiceIdle
             PhosphorServiceSession::PhosphorServiceSession
             # Not for a QML module: PanelWindow, SystemClock and SystemUsage
             # are C++ types this library registers into Phosphor.Shell.
@@ -448,7 +447,7 @@ if(TARGET PhosphorRegistry::PhosphorRegistry)
     target_link_libraries(phosphorshell_test_tile_factory
         PUBLIC Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick PhosphorRegistry::PhosphorRegistry)
 endif()
-if(TARGET PhosphorRegistry::PhosphorRegistry AND TARGET PhosphorServiceIdle::PhosphorServiceIdle)
+if(TARGET PhosphorRegistry::PhosphorRegistry)
     add_library(phosphorshell_test_control_center OBJECT
         ${LAMBENT_SOURCE_DIR}/src/ControlCenterController.h
         ${LAMBENT_SOURCE_DIR}/src/controlcentercontroller.cpp
@@ -461,7 +460,6 @@ if(TARGET PhosphorRegistry::PhosphorRegistry AND TARGET PhosphorServiceIdle::Pho
             Qt6::Qml
             Qt6::Quick
             PhosphorRegistry::PhosphorRegistry
-            PhosphorServiceIdle::PhosphorServiceIdle
     )
 endif()
 
@@ -470,9 +468,9 @@ endif()
 # Phosphor.Popout's PaneHost. Needs the shell library for FloatingWindow,
 # the popout QML module + plugin for PaneHost, and Theme + Widgets for the
 # band and stroke PaneHost draws. The controller it drives brings the
-# registry and idle service along, as test_control_center_controller does.
+# registry along, as test_control_center_controller does.
 if(TARGET PhosphorShell::PhosphorShell AND TARGET PhosphorPopout::PhosphorPopoutQml
-   AND TARGET PhosphorShellWidgets::PhosphorShellWidgetsQml AND TARGET PhosphorServiceIdle::PhosphorServiceIdle)
+   AND TARGET PhosphorShellWidgets::PhosphorShellWidgetsQml)
     add_executable(test_pane_popout_transport
         test_pane_popout_transport.cpp
         ${LAMBENT_SOURCE_DIR}/src/PanePopoutTransport.h
@@ -498,7 +496,6 @@ if(TARGET PhosphorShell::PhosphorShell AND TARGET PhosphorPopout::PhosphorPopout
             PhosphorTheme::PhosphorThemeQml
             PhosphorThemeQmlplugin
             PhosphorRegistry::PhosphorRegistry
-            PhosphorServiceIdle::PhosphorServiceIdle
             PhosphorRules::PhosphorRules
             PhosphorEngineRules::PhosphorEngineRules
             PhosphorProtocol::PhosphorProtocol
@@ -535,9 +532,8 @@ endif()
 # target-screen resolver behind the bar socket. Needs a QGuiApplication
 # (a real QScreen to resolve) and the QML engine's ownership API, hence
 # Gui + Qml; runs offscreen. Links the registry (the controller owns a
-# Registry<IControlCenterTileFactory>) and the idle service (the controller
-# hands an IdleService* to IdleTile's initial properties).
-if(TARGET PhosphorRegistry::PhosphorRegistry AND TARGET PhosphorServiceIdle::PhosphorServiceIdle)
+# Registry<IControlCenterTileFactory>).
+if(TARGET PhosphorRegistry::PhosphorRegistry)
     add_executable(test_control_center_controller
         test_control_center_controller.cpp
     )
@@ -549,7 +545,6 @@ if(TARGET PhosphorRegistry::PhosphorRegistry AND TARGET PhosphorServiceIdle::Pho
             Qt6::Qml
             Qt6::Quick
             PhosphorRegistry::PhosphorRegistry
-            PhosphorServiceIdle::PhosphorServiceIdle
             phosphorshell_test_control_center
             phosphorshell_test_tile_factory
     )
@@ -577,8 +572,7 @@ endif()
 # SocketPopoutTransport, the bar-pocket popout transport.
 # Needs the popout library for IPopoutTransport, and the control-center
 # controller because the transport is the sole writer of its openScreen.
-if(TARGET PhosphorPopout::PhosphorPopout AND TARGET PhosphorRegistry::PhosphorRegistry
-   AND TARGET PhosphorServiceIdle::PhosphorServiceIdle)
+if(TARGET PhosphorPopout::PhosphorPopout AND TARGET PhosphorRegistry::PhosphorRegistry)
     add_executable(test_socket_popout_transport
         test_socket_popout_transport.cpp
         ${LAMBENT_SOURCE_DIR}/src/SocketPopoutTransport.h
@@ -594,7 +588,6 @@ if(TARGET PhosphorPopout::PhosphorPopout AND TARGET PhosphorRegistry::PhosphorRe
             Qt6::Quick
             PhosphorPopout::PhosphorPopout
             PhosphorRegistry::PhosphorRegistry
-            PhosphorServiceIdle::PhosphorServiceIdle
             phosphorshell_test_control_center
             phosphorshell_test_tile_factory
     )

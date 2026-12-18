@@ -24,7 +24,7 @@ ControlCenter {
     provider: ControlCenterRegistry
     // Popout content is created in the engine root context, outside shell.qml.
     onPanelRequested: panelId => ControlCenterRegistry.requestPanel(panelId)
-    tileIds: ControlCenterRegistry.tileIds.filter(id => id !== "idle")
+    tileIds: ControlCenterRegistry.tileIds
     detailPanels: ({
             "network": networkPanel,
             "bluetooth": bluetoothPanel,

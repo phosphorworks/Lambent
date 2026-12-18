@@ -61,17 +61,6 @@ qt_add_qml_module(lambent_shell
         CheatsheetSurface.qml
         NotificationSurfaces.qml
         DefaultWallpaper.qml
-        TopPanel.qml
-        Taskbar.qml
-        PanelPopupHost.qml
-        PanelPopup.qml
-        SettingsWindow.qml
-        CalendarContent.qml
-        MenuContent.qml
-        MprisContent.qml
-        MprisPlayerState.qml
-        MprisWidget.qml
-        TrayMenuPopup.qml
         SessionLockCoordinator.qml
         SessionLockScreens.qml
     RESOURCES

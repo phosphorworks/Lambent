@@ -341,12 +341,6 @@ Item {
             root.sheet.assignedOnly = enabled;
             return true;
         }
-        function guide(enabled: bool): bool {
-            if (!root.sheet)
-                return false;
-            root.sheet.showGuide = enabled;
-            return true;
-        }
         function layouts(available: bool): void {
             root.layoutsOverride = available;
         }
@@ -398,7 +392,6 @@ Item {
                 scope: sheet ? sheet.scope : "",
                 filter: sheet ? sheet.filter : "",
                 assignedOnly: sheet ? sheet.assignedOnly : false,
-                showGuide: sheet ? sheet.showGuide : false,
                 width: sheet ? sheet.width : 0,
                 height: sheet ? sheet.height : 0,
                 activeFocusItem: window && window.activeFocusItem ? window.activeFocusItem.objectName : "",
