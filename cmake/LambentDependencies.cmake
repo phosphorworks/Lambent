@@ -58,28 +58,28 @@ set(LAMBENT_DEPS phosphor-libs phosphor-components phosphor-shell-libs phosphor-
 
 # The phosphor-libs commit (LGPL-2.1-or-later, phosphorworks/phosphor-libs).
 # A commit, not a release, so VERSION is the commit hash.
-set(LAMBENT_DEP_phosphor-libs_VERSION "f35f133ed1dc221830313a4e8046ce80616aa364")
-set(LAMBENT_DEP_phosphor-libs_URL "${PHOSPHOR_FORGE}/phosphor-libs/archive/f35f133ed1dc221830313a4e8046ce80616aa364.tar.gz")
-set(LAMBENT_DEP_phosphor-libs_FILE "phosphor-libs-f35f133ed1dc221830313a4e8046ce80616aa364.tar.gz")
-set(LAMBENT_DEP_phosphor-libs_SHA256 "be9d45377ce7a7ae6d66e7d5d8a236856f32014dc529716abeded332558a745a")
+set(LAMBENT_DEP_phosphor-libs_VERSION "739c27ae4ba3e6a44d4b418dc3980c2f5b452346")
+set(LAMBENT_DEP_phosphor-libs_URL "${PHOSPHOR_FORGE}/phosphor-libs/archive/739c27ae4ba3e6a44d4b418dc3980c2f5b452346.tar.gz")
+set(LAMBENT_DEP_phosphor-libs_FILE "phosphor-libs-739c27ae4ba3e6a44d4b418dc3980c2f5b452346.tar.gz")
+set(LAMBENT_DEP_phosphor-libs_SHA256 "be38deb1938f06e123a27d5cc5596b7d219a8a98dac5562e42101942b7ca3bb2")
 
 # The phosphor-components commit (LGPL-2.1-or-later,
 # phosphorworks/phosphor-components): the Phosphor.Design QML module used by
 # phosphor-shell-libs and the bundled shell. Added after phosphor-libs and
 # before phosphor-shell-libs so the shell libraries reuse this pin.
-set(LAMBENT_DEP_phosphor-components_VERSION "1fcd9372c299561b81910baa25003eccd5e187fc")
-set(LAMBENT_DEP_phosphor-components_URL "${PHOSPHOR_FORGE}/phosphor-components/archive/1fcd9372c299561b81910baa25003eccd5e187fc.tar.gz")
-set(LAMBENT_DEP_phosphor-components_FILE "phosphor-components-1fcd9372c299561b81910baa25003eccd5e187fc.tar.gz")
-set(LAMBENT_DEP_phosphor-components_SHA256 "034c4bfaa3b48800c2034d045dc2d947a526d5906b10794a3ccc9aca48890d2a")
+set(LAMBENT_DEP_phosphor-components_VERSION "ca030137218f1acdbba90b479aa34fd5ed7eede5")
+set(LAMBENT_DEP_phosphor-components_URL "${PHOSPHOR_FORGE}/phosphor-components/archive/ca030137218f1acdbba90b479aa34fd5ed7eede5.tar.gz")
+set(LAMBENT_DEP_phosphor-components_FILE "phosphor-components-ca030137218f1acdbba90b479aa34fd5ed7eede5.tar.gz")
+set(LAMBENT_DEP_phosphor-components_SHA256 "7aabb621889a10ac5787a3d8ce84f0fe665e088277cb186155b4626f1312f6cf")
 
 # The phosphor-shell-libs commit (LGPL-2.1-or-later,
 # phosphorworks/phosphor-shell-libs): the theme, popout and Phosphor.* surface
 # libraries and the system service libraries the shell is built from. Added
 # after phosphor-libs, so the phosphor-libs pin above is the one it uses.
-set(LAMBENT_DEP_phosphor-shell-libs_VERSION "1f4e10ec1b3c79633190100b8bf6b4f48da06960")
-set(LAMBENT_DEP_phosphor-shell-libs_URL "${PHOSPHOR_FORGE}/phosphor-shell-libs/archive/1f4e10ec1b3c79633190100b8bf6b4f48da06960.tar.gz")
-set(LAMBENT_DEP_phosphor-shell-libs_FILE "phosphor-shell-libs-1f4e10ec1b3c79633190100b8bf6b4f48da06960.tar.gz")
-set(LAMBENT_DEP_phosphor-shell-libs_SHA256 "e41e55fe8096067eca639cc57f1553f1e8d0481602fb950b3bbb7a08e16a824e")
+set(LAMBENT_DEP_phosphor-shell-libs_VERSION "05d226312d2b1b7d4894a0029c4f1b6bb67868d0")
+set(LAMBENT_DEP_phosphor-shell-libs_URL "${PHOSPHOR_FORGE}/phosphor-shell-libs/archive/05d226312d2b1b7d4894a0029c4f1b6bb67868d0.tar.gz")
+set(LAMBENT_DEP_phosphor-shell-libs_FILE "phosphor-shell-libs-05d226312d2b1b7d4894a0029c4f1b6bb67868d0.tar.gz")
+set(LAMBENT_DEP_phosphor-shell-libs_SHA256 "46e8e9e60802dd96548ffdf3690c62b4bcf881663450b9695f0463f279c14593")
 
 # The phosphor-engine-libs commit (LGPL-2.1-or-later,
 # phosphorworks/phosphor-engine-libs). Lambent builds only its
@@ -87,10 +87,10 @@ set(LAMBENT_DEP_phosphor-shell-libs_SHA256 "e41e55fe8096067eca639cc57f1553f1e8d0
 # engines, for the pane rules that it seeds into the placement host. That
 # library needs only phosphor-libs, and the phosphor-libs pin above is the one
 # it uses. A commit, so VERSION is the commit hash.
-set(LAMBENT_DEP_phosphor-engine-libs_VERSION "3baebe5eb533202ef27f8a808ecb8267a8222bce")
-set(LAMBENT_DEP_phosphor-engine-libs_URL "${PHOSPHOR_FORGE}/phosphor-engine-libs/archive/3baebe5eb533202ef27f8a808ecb8267a8222bce.tar.gz")
-set(LAMBENT_DEP_phosphor-engine-libs_FILE "phosphor-engine-libs-3baebe5eb533202ef27f8a808ecb8267a8222bce.tar.gz")
-set(LAMBENT_DEP_phosphor-engine-libs_SHA256 "f4a075bcd834caee1478bc0af444d672fad86513b51d76c035febff2f91e71d3")
+set(LAMBENT_DEP_phosphor-engine-libs_VERSION "56d4e2625b8a60f6512483750025f8df2be36b44")
+set(LAMBENT_DEP_phosphor-engine-libs_URL "${PHOSPHOR_FORGE}/phosphor-engine-libs/archive/56d4e2625b8a60f6512483750025f8df2be36b44.tar.gz")
+set(LAMBENT_DEP_phosphor-engine-libs_FILE "phosphor-engine-libs-56d4e2625b8a60f6512483750025f8df2be36b44.tar.gz")
+set(LAMBENT_DEP_phosphor-engine-libs_SHA256 "5ddfb1e1286660c6484c262c66e0c6f09cae56571595b90bcf3083cd7fa7a366")
 
 # The phosphor-shader-packs commit (LGPL-2.1-or-later with some GPL-3.0-or-later
 # shaders, phosphorworks/phosphor-shader-packs): the surface decoration packs
