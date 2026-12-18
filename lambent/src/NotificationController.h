@@ -97,7 +97,7 @@ private:
     struct Entry
     {
         uint id = 0;
-        QString appName, appIcon, appKey, summary, body, replyPlaceholder, replyLabel;
+        QString appName, appIcon, appKey, desktopEntry, summary, body, replyPlaceholder, replyLabel;
         QDateTime timestamp;
         QVariantList actions;
         QImage image;

@@ -26,7 +26,11 @@
 
 #include "ControlCenterController.h"
 #include "FileChooserPortal.h"
+#include "ToastController.h"
 #include <PhosphorControl/LocalizedContext.h>
+#include <PhosphorIpc/IpcEngine.h>
+#include <PhosphorIpc/IpcRouter.h>
+#include <PhosphorShellNotifications/NotificationRulesModel.h>
 
 #include <PhosphorServiceBluetooth/QmlRegistration.h>
 #include <PhosphorServiceBrightness/QmlRegistration.h>
@@ -182,6 +186,7 @@ private Q_SLOTS:
     void quickSettingsForwardsAppearanceFromForeignContext();
     void detailPanelsForwardReturnFromForeignContext();
     void filePickerSurfaceCompiles();
+    void notificationRulesSurfaceAndPanel();
 
 private:
     std::unique_ptr<QQmlEngine> m_engine;
@@ -696,6 +701,180 @@ void TestShellQmlCompiles::filePickerSurfaceCompiles()
     QVERIFY(!portal.isActive());
     QCOMPARE(portal.lastOutcome(), QStringLiteral("closed"));
 
+    surface.reset();
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+
+    QStringList messages;
+    for (const auto& warning : warnings) {
+        for (const auto& error : qvariant_cast<QList<QQmlError>>(warning.first())) {
+            messages.append(error.toString());
+        }
+    }
+    QVERIFY2(messages.isEmpty(), qPrintable(messages.join(QLatin1Char('\n'))));
+}
+
+void TestShellQmlCompiles::notificationRulesSurfaceAndPanel()
+{
+    QTemporaryDir tempDir;
+    QVERIFY(tempDir.isValid());
+    const QString rulesPath = tempDir.filePath(QStringLiteral("notification-rules.json"));
+
+    PhosphorShellNotifications::NotificationRulesModel rules;
+    rules.setStateFilePath(rulesPath);
+    QVERIFY(rules.addRule(QStringLiteral("org.example.silent"), QStringLiteral("Silent App"), true, -1));
+    QVERIFY(rules.addRule(QStringLiteral("org.example.fast"), QStringLiteral("Fast App"), false, 3000));
+    QVERIFY(rules.addRule(QStringLiteral("org.example.stay"), QStringLiteral("Stay App"), false, 0));
+
+    PhosphorIpc::IpcRouter ipcRouter;
+    PhosphorShellApp::ToastController toastController;
+    QQmlEngine engine;
+    PhosphorIpc::IpcEngine::install(&engine, &ipcRouter);
+
+    // Minimal NotificationRegistry stand-in tracking expiry pause calls.
+    QQmlComponent notifStubComp(&engine);
+    notifStubComp.setData(R"(
+        import QtQuick
+        QtObject {
+            property bool doNotDisturb: false
+            property bool popupsSuppressed: false
+            property bool serverActive: true
+            property int count: 0
+            property int unreadCount: 0
+            property bool canUndo: false
+            property var pausedCalls: []
+            signal entriesChanged
+            function setExpiryPaused(id, paused) {
+                pausedCalls = pausedCalls.concat([{ "id": id, "paused": paused }]);
+            }
+            function presentation(unreadOnly, byApp, expandedGroups) { return []; }
+            function send(summary, body) { return 1; }
+        }
+    )",
+                          QUrl(QStringLiteral("qrc:/notif-stub.qml")));
+    std::unique_ptr<QObject> notifStub(notifStubComp.create());
+    QVERIFY2(notifStub, qPrintable(notifStubComp.errorString()));
+
+    engine.rootContext()->setContextProperty(QStringLiteral("NotificationRegistry"), notifStub.get());
+    engine.rootContext()->setContextProperty(QStringLiteral("NotificationRulesRegistry"), &rules);
+    engine.rootContext()->setContextProperty(QStringLiteral("ToastRegistry"), &toastController);
+
+    QSignalSpy warnings(&engine, &QQmlEngine::warnings);
+
+    // 1. Exercise NotificationSurfaces.qml with real NotificationRulesModel + ToastController.
+    const auto surfaceSource = QFINDTESTDATA("../shell/NotificationSurfaces.qml");
+    QVERIFY(!surfaceSource.isEmpty());
+    QQmlComponent surfaceComp(&engine, QUrl::fromLocalFile(surfaceSource));
+    QVERIFY2(!surfaceComp.isError(), qPrintable(surfaceComp.errorString()));
+    std::unique_ptr<QObject> surface(surfaceComp.create());
+    QVERIFY2(surface, qPrintable(surfaceComp.errorString()));
+    QVERIFY(surface->setProperty("rules", QVariant::fromValue(&rules)));
+    QCOMPARE(toastController.hostCount(), 1);
+
+    QSignalSpy flashSpy(surface.get(), SIGNAL(toastFlashRequested(QVariant, int)));
+
+    // Suppressed app drops popup without flashing.
+    const int suppressedId =
+        toastController.show({{QStringLiteral("id"), 10},
+                              {QStringLiteral("desktopEntry"), QStringLiteral("org.example.silent")},
+                              {QStringLiteral("appName"), QStringLiteral("Silent App")},
+                              {QStringLiteral("summary"), QStringLiteral("Quiet")}});
+    QCOMPARE(suppressedId, -1);
+    QCOMPARE(flashSpy.count(), 0);
+
+    // Custom 3 s timeout flashes with 3000 ms and pauses server auto-expiry.
+    const int fastId = toastController.show({{QStringLiteral("id"), 11},
+                                             {QStringLiteral("desktopEntry"), QStringLiteral("org.example.fast")},
+                                             {QStringLiteral("appName"), QStringLiteral("Fast App")},
+                                             {QStringLiteral("summary"), QStringLiteral("Fast")}});
+    QCOMPARE(fastId, 11);
+    QCOMPARE(flashSpy.count(), 1);
+    QCOMPARE(flashSpy.last().at(1).toInt(), 3000);
+    QVERIFY(surface->setProperty("toastOpen", true));
+    QVERIFY(surface->setProperty("toastOpen", false));
+
+    // Stay (0) flashes with 0 ms and pauses server auto-expiry.
+    const int stayId = toastController.show({{QStringLiteral("id"), 12},
+                                             {QStringLiteral("desktopEntry"), QStringLiteral("org.example.stay")},
+                                             {QStringLiteral("appName"), QStringLiteral("Stay App")},
+                                             {QStringLiteral("summary"), QStringLiteral("Stay")}});
+    QCOMPARE(stayId, 12);
+    QCOMPARE(flashSpy.count(), 2);
+    QCOMPARE(flashSpy.last().at(1).toInt(), 0);
+
+    // Unmatched app uses default (-1) and releases the prior paused toast.
+    const int otherId = toastController.show({{QStringLiteral("id"), 13},
+                                              {QStringLiteral("desktopEntry"), QStringLiteral("org.example.other")},
+                                              {QStringLiteral("appName"), QStringLiteral("Other")},
+                                              {QStringLiteral("summary"), QStringLiteral("Default")}});
+    QCOMPARE(otherId, 13);
+    QCOMPARE(flashSpy.count(), 3);
+    QCOMPARE(flashSpy.last().at(1).toInt(), -1);
+
+    // Updating the active toast syncs pause/resume when the rule timeout changes.
+    QVERIFY(rules.addRule(QStringLiteral("org.example.other"), QStringLiteral("Other"), false, 5000));
+    toastController.update({{QStringLiteral("id"), 13},
+                            {QStringLiteral("desktopEntry"), QStringLiteral("org.example.other")},
+                            {QStringLiteral("appName"), QStringLiteral("Other")},
+                            {QStringLiteral("summary"), QStringLiteral("Updated custom")}});
+    QCOMPARE(flashSpy.count(), 4);
+    QCOMPARE(flashSpy.last().at(1).toInt(), 5000);
+
+    QVERIFY(rules.setTimeout(QStringLiteral("org.example.other"), -1));
+    toastController.update({{QStringLiteral("id"), 13},
+                            {QStringLiteral("desktopEntry"), QStringLiteral("org.example.other")},
+                            {QStringLiteral("appName"), QStringLiteral("Other")},
+                            {QStringLiteral("summary"), QStringLiteral("Updated default")}});
+    QCOMPARE(flashSpy.count(), 5);
+    QCOMPARE(flashSpy.last().at(1).toInt(), -1);
+
+    // Blocked popups return -1 without pausing server auto-expiry or flashing.
+    QVERIFY(surface->setProperty("popupBlocked", true));
+    const int blockedId = toastController.show({{QStringLiteral("id"), 14},
+                                                {QStringLiteral("desktopEntry"), QStringLiteral("org.example.fast")},
+                                                {QStringLiteral("appName"), QStringLiteral("Fast App")},
+                                                {QStringLiteral("summary"), QStringLiteral("Blocked")}});
+    QCOMPARE(blockedId, -1);
+    QCOMPARE(flashSpy.count(), 5);
+    QVERIFY(surface->setProperty("popupBlocked", false));
+
+    const QVariantList pausedCalls = notifStub->property("pausedCalls").toList();
+    QCOMPARE(pausedCalls.size(), 6);
+    QCOMPARE(pausedCalls.at(0).toMap().value(QStringLiteral("id")).toInt(), 11);
+    QCOMPARE(pausedCalls.at(0).toMap().value(QStringLiteral("paused")).toBool(), true);
+    QCOMPARE(pausedCalls.at(1).toMap().value(QStringLiteral("id")).toInt(), 11);
+    QCOMPARE(pausedCalls.at(1).toMap().value(QStringLiteral("paused")).toBool(), false);
+    QCOMPARE(pausedCalls.at(2).toMap().value(QStringLiteral("id")).toInt(), 12);
+    QCOMPARE(pausedCalls.at(2).toMap().value(QStringLiteral("paused")).toBool(), true);
+    QCOMPARE(pausedCalls.at(3).toMap().value(QStringLiteral("id")).toInt(), 12);
+    QCOMPARE(pausedCalls.at(3).toMap().value(QStringLiteral("paused")).toBool(), false);
+    QCOMPARE(pausedCalls.at(4).toMap().value(QStringLiteral("id")).toInt(), 13);
+    QCOMPARE(pausedCalls.at(4).toMap().value(QStringLiteral("paused")).toBool(), true);
+    QCOMPARE(pausedCalls.at(5).toMap().value(QStringLiteral("id")).toInt(), 13);
+    QCOMPARE(pausedCalls.at(5).toMap().value(QStringLiteral("paused")).toBool(), false);
+
+    // 2. Exercise NotificationPanel with NotificationRulesRegistry -> switch to rules sub-view and back.
+    QQmlComponent panelComp(&engine);
+    panelComp.setData("import Phosphor.Bar\nNotificationPanel { width: 444; height: 640 }\n",
+                      QUrl(QStringLiteral("qrc:/notif-panel-rules-test.qml")));
+    std::unique_ptr<QObject> panelObj(panelComp.create());
+    QVERIFY2(panelObj, qPrintable(panelComp.errorString()));
+    auto* panel = qobject_cast<QQuickItem*>(panelObj.get());
+    QVERIFY(panel);
+    auto* rulesButton = namedItem(panel, QStringLiteral("notificationRulesButton"));
+    QVERIFY(rulesButton);
+    QVERIFY(rulesButton->isVisible());
+    QVERIFY(QMetaObject::invokeMethod(rulesButton, "clicked"));
+    QCOMPARE(panel->property("showingRules").toBool(), true);
+    auto* rulesLoader = namedItem(panel, QStringLiteral("notificationRulesLoader"));
+    QVERIFY(rulesLoader);
+    QTRY_VERIFY(rulesLoader->property("item").value<QObject*>() != nullptr);
+    QVERIFY(QMetaObject::invokeMethod(rulesLoader->property("item").value<QObject*>(), "back"));
+    QCOMPARE(panel->property("showingRules").toBool(), false);
+
+    // Persisted file exists inside tempDir only.
+    QVERIFY(QFile::exists(rulesPath));
+
+    panelObj.reset();
     surface.reset();
     QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
 

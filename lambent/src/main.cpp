@@ -31,6 +31,7 @@
 #include <PhosphorShellLauncher/AppStripModel.h>
 #include <PhosphorShellFilePicker/QmlRegistration.h>
 #include <PhosphorShellLauncher/LauncherModel.h>
+#include <PhosphorShellNotifications/NotificationRulesModel.h>
 #include <PhosphorShellPicker/AppearanceLibrary.h>
 #include <PhosphorShellPicker/RetintController.h>
 #include <PhosphorSurface/SurfacePackLocation.h>
@@ -353,6 +354,8 @@ int main(int argc, char* argv[])
     // notification with it. Same reverse-destruction placement as the
     // controllers above.
     PhosphorShellApp::NotificationController notificationController;
+    PhosphorShellNotifications::NotificationRulesModel notificationRules;
+    notificationRules.setStateFilePath(PhosphorPaths::appConfigDir() + QStringLiteral("/notification-rules.json"));
     PhosphorShellApp::QuickSettingsController quickSettings;
     PhosphorShellApp::AirplaneController airplane;
     PhosphorShellApp::ColorModeController colorMode(PhosphorTheme::AppearanceStore::create(nullptr, nullptr));
@@ -674,8 +677,9 @@ int main(int argc, char* argv[])
         statusIcons.setAudioHost(qmlEngine->singletonInstance<PhosphorServicePipeWire::PipeWireHost*>(
             "Phosphor.Service.PipeWire", "PipeWireHost"));
     });
-    engine.addEngineHook([&notificationController](QQmlEngine* qmlEngine) {
+    engine.addEngineHook([&notificationController, &notificationRules](QQmlEngine* qmlEngine) {
         qmlEngine->rootContext()->setContextProperty(QStringLiteral("NotificationRegistry"), &notificationController);
+        qmlEngine->rootContext()->setContextProperty(QStringLiteral("NotificationRulesRegistry"), &notificationRules);
     });
     QObject::connect(&notificationController, &PhosphorShellApp::NotificationController::notificationArrived,
                      &toastController, &PhosphorShellApp::ToastController::show);

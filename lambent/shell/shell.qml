@@ -144,8 +144,12 @@ Item {
             "dismissOnOutsideClick": false,
             "revision": root._drawerRevision
         };
-        transientTimer.interval = Math.max(400, durationMs);
-        transientTimer.restart();
+        if (durationMs > 0) {
+            transientTimer.interval = Math.max(400, durationMs);
+            transientTimer.restart();
+        } else {
+            transientTimer.stop();
+        }
     }
 
     Timer {
@@ -336,16 +340,19 @@ Item {
         locked: sessionCoordinator.lock.state !== 0
         centerOpen: root.drawerId === "notification"
         toastOpen: root.drawerId === "toast"
+        popupBlocked: Popouts.modalActive || (root.drawerId !== "" && root.drawerId !== "osd" && root.drawerId !== "toast")
+        rules: NotificationRulesRegistry
         onOpenCenterRequested: root.toggleWidgetPanel("notification", null)
         onCloseCenterRequested: {
             if (root.drawerId === "notification" || root.drawerId === "toast")
                 root.closeDrawer();
         }
-        onToastFlashRequested: notification => {
+        onToastFlashRequested: (notification, timeoutMs) => {
+            const duration = timeoutMs === 0 ? 0 : (timeoutMs > 0 ? timeoutMs : 4000);
             root.flashDrawer("toast", "notification", toastDrawerComponent, {
                 "notification": notification,
                 "hidePreview": !Appearance.notificationPreviews
-            }, "", 4000, {
+            }, "", duration, {
                 "interactive": true,
                 "keyboard": false,
                 "dismissOnOutsideClick": false
@@ -570,6 +577,7 @@ Item {
         id: notificationPanelComponent
 
         NotificationPanel {
+            rulesModel: NotificationRulesRegistry
             onCloseRequested: root.closeDrawer()
         }
     }

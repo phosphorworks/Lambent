@@ -25,6 +25,9 @@ All notable changes to Lambent are documented in this file. The format is based 
   Fitzpatrick skin-tone cycling (`Alt+T`). It copies emoji through `ClipboardService` and saves recent picks and tone
   state in `~/.config/phosphor-works/lambent/emoji-state.json`. The launcher IPC target adds `launcher.showEmoji`,
   `launcher.toggleEmoji` and `launcher.open`.
+- Notification rules editor in the Notification Center (`NotificationRulesRegistry`, persisted to
+  `~/.config/phosphor-works/lambent/notification-rules.json`) lets each app suppress popups while keeping history
+  or override popup duration.
 
 ### Changed
 

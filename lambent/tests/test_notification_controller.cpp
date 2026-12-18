@@ -60,6 +60,7 @@ private Q_SLOTS:
     void richContentSurvivesExpiry();
     void groupedPresentationAndSuppression();
     void unreadCountsByAppUsesAppKeyAndAppName();
+    void payloadIncludesDesktopEntry();
 
 private:
     /// Send a Notify over the wire and return the id the server assigned.
@@ -361,4 +362,16 @@ void TestNotificationController::unreadCountsByAppUsesAppKeyAndAppName()
     QCOMPARE(after.value(QStringLiteral("org.example.chat")), 1);
     QCOMPARE(after.value(QStringLiteral("chat app")), 1);
     QCOMPARE(after.value(QStringLiteral("notes")), 1);
+}
+
+void TestNotificationController::payloadIncludesDesktopEntry()
+{
+    m_server->Notify(QStringLiteral("Chat App"), 0, QStringLiteral("chat"), QStringLiteral("Ping"),
+                     QStringLiteral("Hello"), {},
+                     {{QStringLiteral("desktop-entry"), QStringLiteral("org.example.chat")}}, 0);
+    QCOMPARE(m_controller->rowCount(), 1);
+    const QVariantMap payload = m_controller->index(0, 0).data(NotificationController::PayloadRole).toMap();
+    QCOMPARE(payload.value(QStringLiteral("desktopEntry")).toString(), QStringLiteral("org.example.chat"));
+    QCOMPARE(payload.value(QStringLiteral("appKey")).toString(), QStringLiteral("org.example.chat"));
+    QCOMPARE(payload.value(QStringLiteral("appName")).toString(), QStringLiteral("Chat App"));
 }

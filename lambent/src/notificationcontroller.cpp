@@ -133,6 +133,7 @@ NotificationController::Entry NotificationController::snapshot(Notification* n)
     e.id = n->id();
     e.appName = n->appName().isEmpty() ? tr("Notification") : n->appName();
     e.appIcon = n->appIcon().isEmpty() ? n->desktopEntry() : n->appIcon();
+    e.desktopEntry = n->desktopEntry();
     e.appKey = n->desktopEntry().isEmpty() ? e.appName : n->desktopEntry();
     e.summary = n->summary();
     e.body = n->body();
@@ -171,6 +172,7 @@ QVariantMap NotificationController::payload(const Entry& e) const
             {QStringLiteral("appName"), e.appName},
             {QStringLiteral("appIcon"), e.appIcon},
             {QStringLiteral("appKey"), e.appKey},
+            {QStringLiteral("desktopEntry"), e.desktopEntry},
             {QStringLiteral("summary"), e.summary},
             {QStringLiteral("body"), e.body},
             {QStringLiteral("timestamp"), e.timestamp},
