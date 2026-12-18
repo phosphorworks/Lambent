@@ -12,16 +12,32 @@ Item {
     property bool locked: false
     property bool centerOpen: false
     property bool toastOpen: false
+    property bool popupBlocked: false
     property int activeToastId: 0
+    property var rules: null
+
+    property int _pausedToastId: 0
+    property int _activeTimeoutMs: -1
+
+    function _releasePausedToast(): void {
+        if (root._pausedToastId > 0) {
+            const id = root._pausedToastId;
+            root._pausedToastId = 0;
+            NotificationRegistry.setExpiryPaused(id, false);
+        }
+    }
 
     onToastOpenChanged: {
-        if (!toastOpen)
+        if (!toastOpen) {
             root.activeToastId = 0;
+            root._activeTimeoutMs = -1;
+            root._releasePausedToast();
+        }
     }
 
     signal openCenterRequested
     signal closeCenterRequested
-    signal toastFlashRequested(var notification)
+    signal toastFlashRequested(var notification, int timeoutMs)
     signal toastDismissRequested
 
     IpcTarget {
@@ -48,33 +64,76 @@ Item {
 
         // Untyped parameters so C++ QMetaObject::invokeMethod(..., Q_ARG(QVariant, ...)) matches.
         function show(notification) {
-            if (root.locked || root.centerOpen || NotificationRegistry.doNotDisturb)
+            if (root.locked || root.centerOpen || root.popupBlocked || NotificationRegistry.doNotDisturb)
                 return -1;
+            let timeoutMs = -1;
+            if (root.rules && typeof root.rules.evaluate === "function") {
+                const verdict = root.rules.evaluate(notification);
+                if (verdict && verdict.suppress)
+                    return -1;
+                if (verdict && typeof verdict.timeout === "number" && Number.isFinite(verdict.timeout) && verdict.timeout >= 0)
+                    timeoutMs = verdict.timeout;
+            }
             const id = Number(notification?.id ?? 0);
+            if (root._pausedToastId > 0 && (root._pausedToastId !== id || timeoutMs < 0))
+                root._releasePausedToast();
+            if (id > 0 && timeoutMs >= 0 && root._pausedToastId !== id) {
+                root._pausedToastId = id;
+                NotificationRegistry.setExpiryPaused(id, true);
+            }
             root.activeToastId = id;
-            root.toastFlashRequested(notification);
+            root._activeTimeoutMs = timeoutMs;
+            root.toastFlashRequested(notification, timeoutMs);
             return id > 0 ? id : 1;
         }
 
         function updateNotification(notification) {
             const id = Number(notification?.id ?? 0);
-            if (id > 0 && id === root.activeToastId)
-                root.toastFlashRequested(notification);
+            if (id > 0 && id === root.activeToastId) {
+                let timeoutMs = -1;
+                if (root.rules && typeof root.rules.evaluate === "function") {
+                    const verdict = root.rules.evaluate(notification);
+                    if (verdict && verdict.suppress) {
+                        dismiss(id);
+                        return;
+                    }
+                    if (verdict && typeof verdict.timeout === "number" && Number.isFinite(verdict.timeout) && verdict.timeout >= 0)
+                        timeoutMs = verdict.timeout;
+                }
+                if (timeoutMs >= 0) {
+                    if (root._pausedToastId !== id) {
+                        root._releasePausedToast();
+                        root._pausedToastId = id;
+                        NotificationRegistry.setExpiryPaused(id, true);
+                    }
+                } else {
+                    root._releasePausedToast();
+                }
+                root._activeTimeoutMs = timeoutMs;
+                root.toastFlashRequested(notification, timeoutMs);
+            }
         }
 
         function dismiss(id) {
             if (Number(id) === root.activeToastId) {
                 root.activeToastId = 0;
+                root._activeTimeoutMs = -1;
+                root._releasePausedToast();
                 root.toastDismissRequested();
             }
         }
 
         function clear() {
             root.activeToastId = 0;
+            root._activeTimeoutMs = -1;
+            root._releasePausedToast();
             root.toastDismissRequested();
         }
     }
 
     Component.onCompleted: ToastRegistry.attachHost(drawerToastBridge, "", true)
-    Component.onDestruction: ToastRegistry.detachHost(drawerToastBridge)
+    Component.onDestruction: {
+        root._releasePausedToast();
+        ToastRegistry.detachHost(drawerToastBridge);
+    }
 }

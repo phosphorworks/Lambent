@@ -322,6 +322,8 @@ if(TARGET PhosphorShellBar::PhosphorShellBarQml AND TARGET PhosphorServiceNetwor
         ${LAMBENT_SOURCE_DIR}/src/filechooserportal.cpp
         ${LAMBENT_SOURCE_DIR}/src/QmlComponentTileFactory.h
         ${LAMBENT_SOURCE_DIR}/src/qmlcomponenttilefactory.cpp
+        ${LAMBENT_SOURCE_DIR}/src/ToastController.h
+        ${LAMBENT_SOURCE_DIR}/src/toastcontroller.cpp
     )
     target_include_directories(test_shell_qml_compiles PRIVATE ${LAMBENT_SOURCE_DIR}/src)
     target_link_libraries(test_shell_qml_compiles
@@ -355,6 +357,7 @@ if(TARGET PhosphorShellBar::PhosphorShellBarQml AND TARGET PhosphorServiceNetwor
             PhosphorShellFilePicker::PhosphorShellFilePicker
             PhosphorDesign::PhosphorDesignQml
             PhosphorDesignQmlplugin
+            PhosphorIpc::PhosphorIpc
             PhosphorIpc::PhosphorIpcQml
             PhosphorIpcQmlplugin
             PhosphorShellLock::PhosphorShellLockQml
