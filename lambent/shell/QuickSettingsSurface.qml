@@ -10,6 +10,10 @@ import Phosphor.Service.UPower
 ControlCenter {
     id: root
     property string initialPanel: ""
+    onInitialPanelChanged: {
+        if (initialPanel)
+            root.openPanel(initialPanel);
+    }
     Component.onCompleted: {
         if (initialPanel)
             root.openPanel(initialPanel);

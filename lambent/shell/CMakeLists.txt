@@ -41,11 +41,19 @@ set(CMAKE_AUTOMOC ON)
 # to its shared QML module.
 set_property(DIRECTORY APPEND PROPERTY COMPILE_OPTIONS "-Wno-missing-include-dirs")
 
+set(_lambent_shell_import_paths "${CMAKE_BINARY_DIR}/qml")
+if(DEFINED PhosphorDesign_STATIC_QML_IMPORT_PATH AND NOT PhosphorDesign_STATIC_QML_IMPORT_PATH STREQUAL "")
+    list(APPEND _lambent_shell_import_paths "${PhosphorDesign_STATIC_QML_IMPORT_PATH}")
+endif()
+
 qt_add_qml_module(lambent_shell
     URI Lambent.Shell
     VERSION 1.0
     STATIC
     RESOURCE_PREFIX /qt/qml
+    IMPORT_PATH ${_lambent_shell_import_paths}
+    DEPENDENCIES
+        Phosphor.Design
     # The module's build-tree output directory must END in the URI path
     # (Lambent/Shell) or qmllint and other QML tooling can't
     # resolve the module. The default is CMAKE_CURRENT_BINARY_DIR, which
@@ -71,4 +79,10 @@ qt_add_qml_module(lambent_shell
         shaders/gradient.frag
         shaders/corners.glsl
         shaders/shadow.glsl
+)
+
+target_link_libraries(lambent_shell
+    PUBLIC
+        PhosphorDesign::PhosphorDesignQml
+        PhosphorDesignQmlplugin
 )

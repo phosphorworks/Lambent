@@ -5,13 +5,12 @@
 // Inline Components in this file are instantiated from C++ with a context
 // that is not their declaring one: PerScreenPanels builds each BarHost with a
 // fresh QQmlContext carrying `modelData`, and LayerPopoutTransport builds
-// powerMenuComponent against the engine's root context. Bound rejects exactly
-// that, with "Cannot instantiate bound component outside its creation context"
-// — every bar and the power menu silently fail to create.
+// modal popout components against the engine's root context.
 
 import Phosphor.Bar
 import Phosphor.ControlCenter
 import Phosphor.Dashboard
+import Phosphor.Design as Design
 import Phosphor.Ipc
 import Phosphor.Launcher
 import Phosphor.Lock
@@ -28,25 +27,146 @@ import Phosphor.Theme
 import QtQuick
 import org.phosphor.surface as PhosphorSurface
 
-// Composition root for the floating bar, Navigator, Stage and service panels.
-// BarRegistry mounts the built-in and extension widgets. PerScreenPanels
-// gives ShellEngine ownership of one bar per output; cross-service actions
-// remain here so the reusable surfaces need only their injected models.
+// Composition root for the floating bar, unified ShellBody drawer, Stage
+// overview and system modal surfaces.
 Item {
     id: root
 
-    // The session's reduced-motion preference, read by the host from the
-    // settings portal (ShellMotion), drives the theme's motion switch:
-    // release tails halve, enter loses its overshoot, the gleam stops.
+    // Sync reduced motion and design tokens into both Phosphor.Theme and
+    // Phosphor.Design so every surface follows the persisted appearance store.
     Binding {
         target: Motion
         property: "reducedMotion"
         value: ShellMotion.reducedMotion || !Appearance.settings.motion
     }
+    Binding {
+        target: Design.Motion
+        property: "reduced"
+        value: ShellMotion.reducedMotion || !Appearance.settings.motion
+    }
+    Binding {
+        target: Design.Theme
+        property: "scheme"
+        value: Appearance.light ? "light" : "dark"
+    }
+    Binding {
+        target: Design.Theme
+        property: "glow"
+        value: Appearance.glow
+    }
+    Binding {
+        target: Design.Theme
+        property: "material"
+        value: Appearance.glass ? "glass" : "solid"
+    }
+    Binding {
+        target: Design.Metrics
+        property: "corners"
+        value: Appearance.radius
+    }
+    Binding {
+        target: Design.Metrics
+        property: "density"
+        value: Appearance.compact ? "compact" : "comfortable"
+    }
+    Binding {
+        target: Design.Metrics
+        property: "spread"
+        value: Appearance.gap
+    }
 
-    // ShellChrome resolves the daemon's effective decoration tree, including
-    // appearance defaults and user overrides, for each surface path. Revision
-    // updates follow tree, palette and pack changes across engine reloads.
+    // ─── Unified One-Drawer State ───────────────────────────────────────
+    // Every bar-anchored panel opens inside BarHost's ShellBody drawer.
+    // Switching from one chip to another updates drawerSpec atomically
+    // without closing, so the same drawer glides across the bar and resizes.
+    property var drawerSpec: null
+    readonly property string drawerId: root.drawerSpec ? String(root.drawerSpec.id || "") : ""
+    readonly property string drawerScreen: root.drawerSpec ? String(root.drawerSpec.screen || "") : ""
+    property int _drawerRevision: 0
+    property Item _lastPanelSource: null
+
+    function closeDrawer(): void {
+        transientTimer.stop();
+        if (root.drawerId === "")
+            return;
+        root.drawerSpec = null;
+        BarRegistry.setOpenPanel("", null);
+    }
+
+    function openDrawer(id: string, anchor: string, content: Component, props: var, source: Item, screenName: string, opts: var): void {
+        if (Popouts.modalActive || sessionCoordinator.lock.state !== 0)
+            return;
+        transientTimer.stop();
+        const target = screenName ? BarRegistry.screenNamed(screenName) : BarRegistry.screenOf(source);
+        const resolvedScreen = target ? target.name : (screenName || "");
+        root._lastPanelSource = source;
+        root._drawerRevision += 1;
+        root.drawerSpec = {
+            "id": id,
+            "anchor": anchor || id,
+            "screen": resolvedScreen,
+            "content": content,
+            "props": props || ({}),
+            "interactive": opts?.interactive !== undefined ? opts.interactive : true,
+            "keyboard": opts?.keyboard !== undefined ? opts.keyboard : true,
+            "dismissOnOutsideClick": opts?.dismissOnOutsideClick !== undefined ? opts.dismissOnOutsideClick : true,
+            "revision": root._drawerRevision
+        };
+        BarRegistry.setOpenPanel(id, source);
+    }
+
+    function toggleDrawer(id: string, anchor: string, content: Component, props: var, source: Item, screenName: string, opts: var): void {
+        const target = screenName ? BarRegistry.screenNamed(screenName) : BarRegistry.screenOf(source);
+        const resolvedScreen = target ? target.name : (screenName || "");
+        if (root.drawerId === id && (resolvedScreen === "" || root.drawerScreen === resolvedScreen)) {
+            root.closeDrawer();
+            return;
+        }
+        root.openDrawer(id, anchor, content, props, source, resolvedScreen, opts);
+    }
+
+    // Flash a transient chip-anchored panel (OSD or arrival toast). Never
+    // interrupts a user-opened drawer.
+    function flashDrawer(id: string, anchor: string, content: Component, props: var, screenName: string, durationMs: int, opts: var): void {
+        if (Popouts.modalActive || sessionCoordinator.lock.state !== 0)
+            return;
+        if (root.drawerId !== "" && root.drawerId !== "osd" && root.drawerId !== "toast")
+            return;
+        root._drawerRevision += 1;
+        root.drawerSpec = {
+            "id": id,
+            "anchor": anchor,
+            "screen": screenName || "",
+            "content": content,
+            "props": props || ({}),
+            "interactive": opts?.interactive !== undefined ? opts.interactive : false,
+            "keyboard": false,
+            "dismissOnOutsideClick": false,
+            "revision": root._drawerRevision
+        };
+        transientTimer.interval = Math.max(400, durationMs);
+        transientTimer.restart();
+    }
+
+    Timer {
+        id: transientTimer
+
+        repeat: false
+        onTriggered: {
+            if (root.drawerId === "osd" || root.drawerId === "toast")
+                root.closeDrawer();
+        }
+    }
+
+    Connections {
+        target: Popouts
+        function onModalActiveChanged(): void {
+            if (Popouts.modalActive)
+                root.closeDrawer();
+        }
+    }
+
+    // ShellChrome resolves the daemon's effective decoration tree for each surface path.
     Component {
         id: chromeDecoration
 
@@ -55,27 +175,15 @@ Item {
             property bool focused: true
 
             decorationChain: ShellChrome.revision >= 0 && surfacePath !== "" ? ShellChrome.chainFor(surfacePath) : []
-            // Re-bake on a registry recommit. The recomposed chain above does not cover
-            // an in-place edit of a pack's shader source, because the composition is
-            // then byte-identical and every stage rebinds the same URL.
             decorationReloadGeneration: ShellChrome.decorationReloadGeneration
             decorationOuterPadding: ShellChrome.revision >= 0 && surfacePath !== "" ? ShellChrome.outerPaddingFor(surfacePath) : 0
             surfaceFocused: focused
             animationsPaused: !Appearance.motion
-            // The chrome sits in transformed and clipped hosts (a settling
-            // toast, a scaling dashboard), which an unlayered stage ignores.
             layeredStages: true
         }
     }
     Component.onCompleted: ShellChrome.decorationComponent = chromeDecoration
 
-    // The wallpaper, one surface per output, and the first of the
-    // per-screen surfaces because it is the bottom layer: a Background
-    // panel that draws what WallpaperService resolves for its output.
-    // The shell owns the wallpaper, so the picker's hover preview and
-    // its Apply both land here (through the service, a crossfade each).
-    // The delegate reads only the PhosphorShell context property, for the
-    // delegate-context reason the bar gives.
     PerScreenPanels {
         id: wallpapers
 
@@ -94,42 +202,29 @@ Item {
 
         model: PhosphorShell.screens
 
-        // Quick settings uses a layer popup. The optional pane transport keeps
-        // its bar-hosted fallback here, with ownership from its controller.
         delegate: BarHost {
             id: bar
 
+            readonly property bool _drawerHere: root.drawerSpec !== null && root.drawerId !== "" && (root.drawerScreen === "" || (bar.screen && root.drawerScreen === bar.screen.name))
+
             decoration: ShellChrome.decorationComponent
+            drawerSpec: bar._drawerHere ? root.drawerSpec : null
+            onDrawerCloseRequested: root.closeDrawer()
+
             paneAnchor: "controlcenter"
             paneWidth: Tokens.pane_width
             paneDepth: Tokens.pane_depth
-            // Open only on the screen the registry says owns it, so a
-            // multi-head setup shows one pane, on the bar that summoned it.
-            //
-            // Read through PanelWindow.screen, NOT modelData.screen:
-            // PerScreenPanels deliberately withholds the screen role from
-            // modelData because that map snapshots a raw QScreen* which
-            // dangles on hot-unplug, while this property is QPointer-backed
-            // and simply reads null once the output dies. Hence the guard.
             paneOpen: bar.screen ? ControlCenterRegistry.openScreen === bar.screen.name : false
-            // The optional external pane uses a tether instead of inline content.
             paneExternal: ControlCenterRegistry.paneExternal
 
-            // The bar is the only thing that can locate the pane (a
-            // Wayland client is never told where its toplevel went), so it
-            // reports the frame back for the pane's own top band.
             onOverviewRequested: root.toggleDashboard(bar.screen)
             onPaneScreenRectChanged: ControlCenterRegistry.reportPaneRect(bar.paneScreenRect)
-            // And where the chip itself is, so the pane lands in the zone
-            // nearest it, next to the control that opened it.
             function reportChip(): void {
                 if (bar.screen)
                     ControlCenterRegistry.reportChipRect(bar.screen.name, bar.paneAnchorRect);
             }
             onPaneAnchorRectChanged: reportChip()
 
-            // The pane transport asks which mode this output runs before
-            // opening; none means the floating fallback.
             readonly property int screenMode: bar.placementMap ? bar.placementMap.mode : -1
             function reportMode(): void {
                 if (bar.screen)
@@ -138,7 +233,6 @@ Item {
             onScreenModeChanged: reportMode()
             onScreenChanged: reportMode()
 
-            // Keep the compositor's blur region aligned to the visible material.
             readonly property string blurMaterial: Appearance.settings.material
             onBlurMaterialChanged: applyBlur()
             readonly property var bandWindow: bar.bandItem ? bar.bandItem.Window.window : null
@@ -159,83 +253,110 @@ Item {
                 applyBlur();
             }
 
-            // ONE CONTROL CENTER PER SCREEN for the fallback, built on that
-            // screen's first open and kept: the pane Loader latches active,
-            // and the tiles hold live service connections that would be
-            // torn down and re-enumerated on every close.
-            //
-            // The pane depth is a constant on the bar, and the pane
-            // CLIPS: a rail list taller than the depth is cut off, so
-            // adding rails means raising paneDepth to match, since the
-            // surface reservation cannot grow after materialization.
             paneContent: Component {
                 QuickSettingsSurface {
                     decoration: ShellChrome.decorationComponent
-                    onCloseRequested: Popouts.close(Popouts.handleFor("control-center"))
+                    onCloseRequested: root.closeDrawer()
                 }
             }
         }
     }
 
-    // The OSD overlay, one per output. OSDHost places a band on any screen
-    // edge (a volume band on the focused window's bottom edge, a
-    // brightness band down the right), so it needs the WHOLE screen: a
-    // Top panel whose thickness is the screen's height, on the Overlay
-    // layer so it draws above the bar, with no exclusive zone (an overlay
-    // cannot reserve one, and this one must not) and an EMPTY input
-    // region, which is PanelWindow's click-through case. Nothing here is
-    // ever clickable; the OSD is pure feedback.
-    //
-    // Same context rule as the bar above: the delegate reads OsdRegistry
-    // (a context property) and never an id from this file. The host
-    // attaches itself to the registry so the `osd` IpcTarget below can
-    // reach every screen's host through it; OSDHost's own targetScreen
-    // filter decides which one draws.
-    PerScreenPanels {
-        id: osdOverlays
+    // ─── Chip-Anchored OSD Bridge ───────────────────────────────────────
+    Component {
+        id: osdDrawerComponent
 
-        model: PhosphorShell.screens
+        OsdDrawerPanel {}
+    }
 
-        delegate: PanelWindow {
-            id: osdSurface
+    QtObject {
+        id: osdDrawerBridge
 
-            edge: PanelWindow.Top
-            alignment: PanelWindow.Fill
-            thickness: modelData.height
-            panelLayer: PanelWindow.LayerOverlay
-            exclusiveZoneEnabled: false
-            keyboardFocus: PanelWindow.None
-            inputRegion: []
+        // Untyped parameters so C++ QMetaObject::invokeMethod(..., Q_ARG(QVariant, ...)) matches.
+        function show(kind, value, active, targetScreen) {
+            const k = String(kind || "");
+            if (!k || OsdRegistry.factoryIds.indexOf(k) < 0)
+                return false;
+            root.flashDrawer("osd", "controlcenter", osdDrawerComponent, {
+                "kind": k,
+                "value": Number(value ?? 0),
+                "active": active === true
+            }, String(targetScreen || ""), 1500, {
+                "interactive": false,
+                "keyboard": false,
+                "dismissOnOutsideClick": false
+            });
+            return true;
+        }
+    }
 
-            OSDHost {
-                id: osdHost
+    Component {
+        id: toastDrawerComponent
 
-                anchors.fill: parent
-                provider: OsdRegistry
-                edgeMargin: 36
-                bottomInset: 54
-                decoration: ShellChrome.decorationComponent
-                // Through PanelWindow.screen, not modelData.screen, for the
-                // hot-unplug reason the bar delegate gives.
-                screenName: osdSurface.screen ? osdSurface.screen.name : ""
-                topInset: Tokens.bar_thickness
-                Component.onCompleted: OsdRegistry.attachHost(osdHost)
-                Component.onDestruction: OsdRegistry.detachHost(osdHost)
+        ToastDrawerCard {
+            onOpenInboxRequested: root.toggleWidgetPanel("notification", null)
+            onDismissRequested: id => {
+                if (id > 0)
+                    NotificationRegistry.setExpiryPaused(id, false);
+                if (root.drawerId === "toast")
+                    root.closeDrawer();
             }
         }
     }
 
+    // Attach OSD bridge on startup and detach on reload.
+    Item {
+        Component.onCompleted: OsdRegistry.attachHost(osdDrawerBridge)
+        Component.onDestruction: OsdRegistry.detachHost(osdDrawerBridge)
+    }
+
     NotificationSurfaces {
+        id: notificationSurfaces
+
         locked: sessionCoordinator.lock.state !== 0
+        centerOpen: root.drawerId === "notification"
+        toastOpen: root.drawerId === "toast"
         onOpenCenterRequested: root.toggleWidgetPanel("notification", null)
+        onCloseCenterRequested: {
+            if (root.drawerId === "notification" || root.drawerId === "toast")
+                root.closeDrawer();
+        }
+        onToastFlashRequested: notification => {
+            root.flashDrawer("toast", "notification", toastDrawerComponent, {
+                "notification": notification,
+                "hidePreview": !Appearance.notificationPreviews
+            }, "", 4000, {
+                "interactive": true,
+                "keyboard": false,
+                "dismissOnOutsideClick": false
+            });
+        }
+        onToastDismissRequested: {
+            if (root.drawerId === "toast")
+                root.closeDrawer();
+        }
     }
 
     AppearanceSurfaces {
         locked: sessionCoordinator.lock.state !== 0
     }
+
     StatusIconSurfaces {
         id: statusSurfaces
+
         locked: sessionCoordinator.lock.state !== 0
+        drawerOpen: root.drawerId === "status-icons"
+        onDrawerRequested: (content, props, source, screenName) => {
+            root.openDrawer("status-icons", "controlcenter", content, props, source, screenName, {
+                "interactive": true,
+                "keyboard": true,
+                "dismissOnOutsideClick": true
+            });
+        }
+        onDrawerCloseRequested: {
+            if (root.drawerId === "status-icons")
+                root.closeDrawer();
+        }
         onDetailRequested: (panelId, source, screenName) => {
             if (panelId === "notification")
                 root.toggleWidgetPanel(panelId, source, screenName);
@@ -244,13 +365,13 @@ Item {
         }
     }
 
-    // The layer popup and the optional pane transport share this content.
+    // ─── Drawer Panel Components ────────────────────────────────────────
     Component {
         id: paneComponent
 
         QuickSettingsSurface {
             decoration: ShellChrome.decorationComponent
-            onCloseRequested: Popouts.close(Popouts.handleFor("control-center"))
+            onCloseRequested: root.closeDrawer()
         }
     }
 
@@ -263,38 +384,23 @@ Item {
         notificationCount: NotificationRegistry.unreadCount
     }
 
-    // The session menu: a screen-centered Modal popout over a dimmed
-    // scrim, which is what
-    // PhosphorPopout.ExclusiveMode.Modal means to the controller. It closes
-    // every cooperative popout and suppresses new ones while it is up.
-    //
-    // `session` is NOT bound here. LayerPopoutTransport builds this
-    // component against the ENGINE'S ROOT CONTEXT, where `sessionCoordinator`
-    // — an id belonging to this file's scope — does not resolve, so the
-    // binding threw "ReferenceError: sessionCoordinator is not defined" on
-    // every open and the menu ran with an undefined session. It is handed
-    // in through the request's `props` instead (see togglePowerMenu), which
-    // the transport applies with setInitialProperties inside its
-    // beginCreate/completeCreate window. That path also warns on a name the
-    // delegate does not declare, where a stray binding fails silently.
-    //
-    // The same constraint is why this file must never gain
-    // `pragma ComponentBehavior: Bound` (see the header): inline
-    // Components here are instantiated from C++ against a foreign context.
     Component {
         id: powerMenuComponent
 
-        PowerMenu {}
+        PowerMenu {
+            onCloseRequested: root.closeDrawer()
+        }
     }
 
     function openQuickSettingsPanel(panelId: string): void {
         const source = root._lastPanelSource;
-        const screenName = root.controlCenterScreen || ControlCenterRegistry.screenOf(source)?.name || "";
-        Popouts.close(Popouts.handleFor("control-center"));
-        if (panelId === "appearance")
+        const screenName = root.drawerScreen || ControlCenterRegistry.screenOf(source)?.name || "";
+        if (panelId === "appearance") {
+            root.closeDrawer();
             PickerRegistry.show(screenName);
-        else
-            root.toggleWidgetPanel(panelId, source);
+        } else {
+            root.toggleWidgetPanel(panelId, source, screenName);
+        }
     }
 
     Connections {
@@ -303,9 +409,6 @@ Item {
             root.openQuickSettingsPanel(panelId);
         }
         function onControlCenterRequested(panelId: string): void {
-            const handle = Popouts.handleFor("bar.panel." + panelId);
-            if (handle !== "")
-                Popouts.close(handle);
             root.toggleControlCenter(root._lastPanelSource);
         }
     }
@@ -317,147 +420,86 @@ Item {
         }
     }
 
-    // Track the actual layer popup, independently of the optional pane route.
-    property string controlCenterScreen: ""
-    property string controlCenterHandle: ""
-
-    // Quick settings and the launcher share a Cooperative scope. Opening one
-    // closes the other; a Modal surface closes both and prevents new opens.
     function toggleControlCenter(source: Item, initialPanel = "", screenName = ""): void {
-        // screenOf hands back a QScreen the C++ side owns; the controller
-        // marks it CppOwnership before returning, so the JS GC cannot
-        // delete the live screen when this wrapper is collected. Do not
-        // reach for a QScreen any other way from QML.
         root._lastPanelSource = source;
         const target = screenName ? BarRegistry.screenNamed(screenName) : ControlCenterRegistry.screenOf(source);
         const centre = BarRegistry.anchorCenterFor(source);
         const anchored = centre >= 0;
         const railT = anchored && target && target.geometry.width > 0 ? Math.max(0, Math.min(1, centre / target.geometry.width)) : 0.5;
-        const request = {
-            "popoutId": "control-center",
-            "content": paneComponent,
-            "targetScreen": target,
-            "anchor": PhosphorPopout.Anchor.BarRight,
-            "customAnchor": Qt.point(anchored ? centre : 0, 0),
-            "exclusive": PhosphorPopout.ExclusiveMode.Cooperative,
-            "dismissOnFocusLoss": true,
-            "keyboardFocus": true,
-            "exclusiveKeyboard": true,
-            "props": {
-                "railT": railT,
-                "panelWidth": Appearance.panelWidth,
-                "initialPanel": initialPanel
-            }
+        const props = {
+            "railT": railT,
+            "panelWidth": Appearance.panelWidth,
+            "initialPanel": initialPanel
         };
-        // Repeated activation toggles on one output and transfers across outputs.
-        const previous = Popouts.handleFor("control-center");
-        if (previous !== "") {
-            const move = target && root.controlCenterScreen !== target.name;
-            Popouts.close(previous);
-            if (!move)
-                return;
-        }
-        const handle = Popouts.open(request);
-        if (handle !== "") {
-            root.controlCenterHandle = handle;
-            root.controlCenterScreen = target ? target.name : "";
-        }
+        if (initialPanel !== "")
+            root.openDrawer("controlcenter", "controlcenter", paneComponent, props, source, target ? target.name : screenName, {
+                "interactive": true,
+                "keyboard": true,
+                "dismissOnOutsideClick": true
+            });
+        else
+            root.toggleDrawer("controlcenter", "controlcenter", paneComponent, props, source, target ? target.name : screenName, {
+                "interactive": true,
+                "keyboard": true,
+                "dismissOnOutsideClick": true
+            });
     }
 
-    // `source` is the bar button that summoned it, or null for a keybind:
-    // the column lands on the button's side of the screen, so the pointer
-    // that pressed it does not cross the whole screen to the words.
+    // Power menu opens in the unified bar drawer anchored to the power chip.
     function togglePowerMenu(source: Item): void {
-        let alignRight = false;
-        if (source && source.width > 0) {
-            // The bar spans its screen from x 0, so window coordinates are
-            // screen coordinates. The screen comes from the controller,
-            // which marks it C++-owned: reading a QScreen through a
-            // window's attached property hands it to the JS collector.
-            const p = source.mapToItem(null, 0, 0);
-            const screen = ControlCenterRegistry.screenOf(source);
-            // A QScreen carries `geometry`, not a bare `width`.
-            const screenWidth = screen ? screen.geometry.width : Screen.width;
-            alignRight = p.x + source.width / 2 > screenWidth / 2;
-        }
-        // Nothing to do about the control center here: it is a Cooperative
-        // popout on the same controller, so opening this Modal one closes
-        // it through the controller's own arbitration.
-        // toggle rather than open: pressing the bar button (or Ctrl+Alt+Del)
-        // a second time should put the menu away, and the controller rejects
-        // a plain open for an id that is already showing.
-        // Anchor and ExclusiveMode live on the PhosphorPopout namespace
-        // element, so they are reached through it. QML_ELEMENT on a
-        // Q_NAMESPACE publishes the namespace itself as the type name;
-        // it does not put the enums in scope unqualified.
-        Popouts.toggle({
-            "popoutId": "power",
-            "content": powerMenuComponent,
-            // The session the menu acts on, passed as a prop rather than
-            // bound in the Component: ids from this file do not resolve in
-            // the root context the transport builds the delegate against.
-            "props": {
-                "session": sessionCoordinator.session,
-                "alignRight": alignRight
-            },
-            "anchor": PhosphorPopout.Anchor.ScreenCenter,
-            "exclusive": PhosphorPopout.ExclusiveMode.Modal,
-            "keyboardFocus": true,
-            "dismissOnFocusLoss": true
+        root.toggleDrawer("power", "power", powerMenuComponent, {
+            "session": sessionCoordinator.session
+        }, source, "", {
+            "interactive": true,
+            "keyboard": true,
+            "dismissOnOutsideClick": true
         });
     }
 
-    // The status chips' panels, keyed by the bar-widget id BarController
-    // registers (barcontroller.cpp), NOT by the IPC target names below.
-    //
-    // One map rather than a chain of else-ifs, because every entry opens
-    // the same shape in the same way: a Cooperative popout hanging under
-    // the chip that was pressed. A widget missing from this map simply has
-    // no panel, which is how focusedapp stays inert
-    // without needing a case of their own.
-    //
-    // `keyboard` is per panel and not a shared default, because the two
-    // answers are both wrong for the other case. A panel that takes the
-    // keyboard pulls focus off whatever the user was typing in, which is
-    // unacceptable for a volume slider or a device list. But the network
-    // panel has a passphrase field, and a layer surface that was never
-    // granted keyboard focus cannot receive a keystroke at all — the field
-    // would look editable and silently swallow everything typed into it.
     readonly property var widgetPanels: ({
             "tray": {
                 "component": trayPanelComponent,
+                "anchor": "tray",
                 "keyboard": true
             },
             "systemmetrics": {
                 "component": statsPanelComponent,
+                "anchor": "systemmetrics",
                 "keyboard": true
             },
             "network": {
                 "component": networkPanelComponent,
+                "anchor": "controlcenter",
                 "keyboard": true
             },
             "bluetooth": {
                 "component": bluetoothPanelComponent,
+                "anchor": "controlcenter",
                 "keyboard": true
             },
             "audio": {
                 "component": audioPanelComponent,
+                "anchor": "controlcenter",
                 "keyboard": true
             },
             "battery": {
                 "component": batteryPanelComponent,
+                "anchor": "controlcenter",
                 "keyboard": true
             },
             "media": {
                 "component": mediaPanelComponent,
+                "anchor": "media",
                 "keyboard": false
             },
             "notification": {
                 "component": notificationPanelComponent,
+                "anchor": "notification",
                 "keyboard": true
             },
             "clock": {
                 "component": calendarPanelComponent,
+                "anchor": "clock",
                 "keyboard": true
             }
         })
@@ -466,11 +508,8 @@ Item {
         id: networkPanelComponent
 
         NetworkPanel {
-            onBackRequested: {
-                Popouts.close(Popouts.handleFor("bar.panel.network"));
-                ControlCenterRegistry.requestControlCenter("network");
-            }
-            onCloseRequested: Popouts.close(Popouts.handleFor("bar.panel.network"))
+            onBackRequested: ControlCenterRegistry.requestControlCenter("network")
+            onCloseRequested: root.closeDrawer()
         }
     }
 
@@ -478,11 +517,8 @@ Item {
         id: bluetoothPanelComponent
 
         BluetoothPanel {
-            onBackRequested: {
-                Popouts.close(Popouts.handleFor("bar.panel.bluetooth"));
-                ControlCenterRegistry.requestControlCenter("bluetooth");
-            }
-            onCloseRequested: Popouts.close(Popouts.handleFor("bar.panel.bluetooth"))
+            onBackRequested: ControlCenterRegistry.requestControlCenter("bluetooth")
+            onCloseRequested: root.closeDrawer()
         }
     }
 
@@ -490,11 +526,8 @@ Item {
         id: audioPanelComponent
 
         AudioPanel {
-            onBackRequested: {
-                Popouts.close(Popouts.handleFor("bar.panel.audio"));
-                ControlCenterRegistry.requestControlCenter("audio");
-            }
-            onCloseRequested: Popouts.close(Popouts.handleFor("bar.panel.audio"))
+            onBackRequested: ControlCenterRegistry.requestControlCenter("audio")
+            onCloseRequested: root.closeDrawer()
         }
     }
 
@@ -502,11 +535,8 @@ Item {
         id: batteryPanelComponent
 
         BatteryPanel {
-            onBackRequested: {
-                Popouts.close(Popouts.handleFor("bar.panel.battery"));
-                ControlCenterRegistry.requestControlCenter("battery");
-            }
-            onCloseRequested: Popouts.close(Popouts.handleFor("bar.panel.battery"))
+            onBackRequested: ControlCenterRegistry.requestControlCenter("battery")
+            onCloseRequested: root.closeDrawer()
         }
     }
 
@@ -520,25 +550,22 @@ Item {
         id: notificationPanelComponent
 
         NotificationPanel {
-            onCloseRequested: Popouts.close(Popouts.handleFor("bar.panel.notification"))
+            onCloseRequested: root.closeDrawer()
         }
     }
 
     Component {
         id: statsPanelComponent
         StatsPanel {
-            onCloseRequested: Popouts.close(Popouts.handleFor("bar.panel.systemmetrics"))
-            onNetworkSettingsRequested: {
-                Popouts.close(Popouts.handleFor("bar.panel.systemmetrics"));
-                ControlCenterRegistry.requestControlCenter("systemmetrics");
-            }
+            onCloseRequested: root.closeDrawer()
+            onNetworkSettingsRequested: ControlCenterRegistry.requestControlCenter("systemmetrics")
         }
     }
 
     Component {
         id: trayPanelComponent
         TrayPanel {
-            onCloseRequested: Popouts.close(Popouts.handleFor("bar.panel.tray"))
+            onCloseRequested: root.closeDrawer()
         }
     }
 
@@ -546,41 +573,21 @@ Item {
         id: calendarPanelComponent
 
         CalendarPanel {
-            onCloseRequested: Popouts.close(Popouts.handleFor("bar.panel.clock"))
+            onCloseRequested: root.closeDrawer()
         }
     }
 
-    // Open (or close) the panel belonging to bar widget `id`, hanging under
-    // the chip that fired.
-    //
-    // The popout id is prefixed so each chip's panel is its own logical
-    // popout: with one shared id, pressing network while bluetooth was open
-    // would TOGGLE the open one shut and never open the one that was asked
-    // for. Distinct ids plus the shared Cooperative scope give the wanted
-    // behavior instead — the previous panel closes, this one opens.
     function toggleWidgetPanel(id: string, source: Item, screenName = ""): void {
         const panel = root.widgetPanels[id];
         if (!panel)
             return;
         root._lastPanelSource = source;
-        // BarItem needs the chip's center in its screen's pixels.
-        // anchorCenterFor returns -1 when it cannot resolve one (a widget
-        // with no window yet), which is NOT a coordinate: fall back to the
-        // bar-center anchor rather than pinning the panel to the left edge.
         const anchorSource = id === "tray" && source?.requestAnchor ? source.requestAnchor : source;
         const centre = BarRegistry.anchorCenterFor(anchorSource);
         const anchored = centre >= 0;
-        // Where the panel sits along the screen, 0..1. This is what binds
-        // the panel's stroke and top band to the one screen-wide gradient
-        // rather than giving each panel a private color: a chip on the
-        // left opens a cyan-leaning surface, one on the right a
-        // rose-leaning one. Falls back to center when the chip's position
-        // could not be resolved.
         const screen = screenName ? BarRegistry.screenNamed(screenName) : BarRegistry.screenOf(source);
         const railT = anchored && screen && screen.geometry.width > 0 ? Math.max(0, Math.min(1, centre / screen.geometry.width)) : 0.5;
         const directMenu = id === "tray" ? source?.requestedMenuKey || "" : "";
-        if (directMenu && Popouts.isOpen("bar.panel.tray"))
-            Popouts.close(Popouts.handleFor("bar.panel.tray"));
         if (directMenu) {
             const entry = TrayModel.lookup(directMenu);
             if (!entry.menuPath || entry.menuPath === "/") {
@@ -590,104 +597,57 @@ Item {
                 return;
             }
         }
-        const rightAligned = id === "systemmetrics" || id === "tray";
-        Popouts.toggle({
-            "popoutId": "bar.panel." + id,
-            "content": panel.component,
-            // screenOf hands back a QScreen the C++ side owns; the
-            // controller marks it CppOwnership before returning, so the JS
-            // GC cannot delete the live screen when this wrapper is
-            // collected. Do not reach for a QScreen any other way from QML.
-            "targetScreen": screen,
-            "anchor": id === "notification" ? PhosphorPopout.Anchor.BarRight : anchored ? (rightAligned ? PhosphorPopout.Anchor.BarItemRight : PhosphorPopout.Anchor.BarItem) : PhosphorPopout.Anchor.BarCenter,
-            "customAnchor": Qt.point(anchored ? centre + (rightAligned ? anchorSource.width / 2 : 0) : 0, 0),
-            "exclusive": PhosphorPopout.ExclusiveMode.Cooperative,
-            // Per panel; see widgetPanels above for why this is not one
-            // shared value.
-            "keyboardFocus": panel.keyboard,
-            "exclusiveKeyboard": panel.keyboard,
-            // Transients close on outside click or focus loss.
-            // That is the line between this class and a pane: a pane is a
-            // tile and does not vanish when you look elsewhere, and these
-            // are glances.
-            "dismissOnFocusLoss": true,
-            "props": id === "tray" ? {
-                "railT": railT,
-                "sourceWidget": source,
-                "initialMenuKey": directMenu
-            } : {
-                "railT": railT
-            }
-        });
+        const props = id === "tray" ? {
+            "railT": railT,
+            "sourceWidget": source,
+            "initialMenuKey": directMenu
+        } : {
+            "railT": railT
+        };
+        const targetName = screen ? screen.name : screenName;
+        if (directMenu)
+            root.openDrawer(id, panel.anchor, panel.component, props, source, targetName, {
+                "interactive": true,
+                "keyboard": panel.keyboard,
+                "dismissOnOutsideClick": true
+            });
+        else
+            root.toggleDrawer(id, panel.anchor, panel.component, props, source, targetName, {
+                "interactive": true,
+                "keyboard": panel.keyboard,
+                "dismissOnOutsideClick": true
+            });
         if (id === "tray" && source)
             source.requestedMenuKey = "";
     }
 
-    // The bar cannot see a transient — it is a layer surface the shell
-    // composes — so it is told which chip owns the open one. That drives
-    // the chip's lit state and the tether down to the surface.
-    // Both edges are needed: `popoutClosed` fires however the popout went,
-    // including an outside click the shell never hears about otherwise.
-    Connections {
-        target: Popouts
-
-        function onPopoutOpened(popoutId: string, handle: string): void {
-            if (popoutId === "control-center")
-                BarRegistry.setOpenPanel("controlcenter", root._lastPanelSource);
-            else if (popoutId.startsWith("bar.panel."))
-                BarRegistry.setOpenPanel(popoutId.substring("bar.panel.".length), root._lastPanelSource);
-        }
-
-        function onPopoutClosed(popoutId: string, handle: string): void {
-            if (popoutId === "control-center" && handle === root.controlCenterHandle) {
-                root.controlCenterHandle = "";
-                root.controlCenterScreen = "";
-            }
-            if (popoutId === "control-center" || popoutId.startsWith("bar.panel."))
-                BarRegistry.setOpenPanel("", null);
-        }
-    }
-
-    // The chip the in-flight open was summoned from. Set immediately before
-    // the request goes out, read by the handler above: PopoutController's
-    // signal carries the id and the handle but not the source item.
-    property Item _lastPanelSource: null
-
     Connections {
         target: BarRegistry
 
-        // `source` is the bar widget that fired. The session menu is
-        // screen-centered and ignores it; the control center is anchored to
-        // a bar, so it uses the widget's window to pick which output's
-        // capsule to grow out of; a status chip's panel hangs under the
-        // chip itself.
         function onWidgetActivated(id: string, source: Item): void {
             if (id !== "placementmap")
                 Popouts.close(Popouts.handleFor("dashboard"));
-            // A Cooperative open is refused outright while a Modal popout is
-            // up, and the refusal is silent: the user would press the button
-            // and see nothing happen, with nothing logged. The power menu is
-            // itself Modal and toggles, so it stays reachable.
             if (Popouts.modalActive && id !== "power")
                 return;
             if (id === "placementmap" && source)
                 source.expandRequested(false);
-            else if (id === "power")
+            else if (id === "compositor") {
+                if (typeof CompositorLive !== "undefined" && CompositorLive)
+                    CompositorLive.cycleLayoutMode("");
+            } else if (id === "power")
                 root.togglePowerMenu(source);
-            else if (id === "appearance")
+            else if (id === "appearance") {
+                root.closeDrawer();
                 PickerRegistry.toggle(ControlCenterRegistry.screenOf(source)?.name || "");
-            else if (id === "launcher")
-                root.toggleLauncher();
+            } else if (id === "launcher")
+                root.toggleLauncher(source);
             else if (id === "controlcenter" && source?.requestedStatusPage) {
                 statusSurfaces.show(source.requestedStatusPage, source, "");
                 source.requestedStatusPage = "";
                 source.requestAnchor = null;
-            } else if (id === "controlcenter" || id === "media")
-                // "controlcenter" is the bar widget's registered id
-                // (barcontroller.cpp), not the IPC target name below.
+            } else if (id === "controlcenter")
                 root.toggleControlCenter(source);
             else
-                // Date and service panels open from their own bar control.
                 root.toggleWidgetPanel(id, source);
         }
     }
@@ -701,7 +661,12 @@ Item {
         function presentation(name: string): bool {
             return AppearanceStore.setValue("presentation", name);
         }
-
+        function edge(name: string): bool {
+            return AppearanceStore.setValue("edge", name);
+        }
+        function drawerFused(enabled: bool): bool {
+            return AppearanceStore.setValue("drawerFused", enabled);
+        }
         function preset(name: string): bool {
             return AppearanceStore.applyPreset(name);
         }
@@ -733,29 +698,25 @@ Item {
         target: "power"
 
         function show(): void {
-            if (!Popouts.isOpen("power"))
+            if (root.drawerId !== "power")
                 root.togglePowerMenu(null);
         }
 
         function toggle(): void {
             root.togglePowerMenu(null);
         }
+
+        function hide(): void {
+            if (root.drawerId === "power")
+                root.closeDrawer();
+        }
     }
 
-    // The control center's wire surface, per the mockup's
-    // `lambentctl call control-center.show`. Same show/toggle split as the
-    // power menu, and the same reason: bind a compositor key to toggle, and
-    // call show from a script that wants the panel up regardless.
-    //
-    // All three are argument-free, which is the form a keybind uses:
-    // IpcTarget arity is strict, so a `toggle(screen)` would reject a bare
-    // `lambentctl call control-center.toggle` with "argument count
-    // mismatch". A null source resolves to the primary output's bar.
     IpcTarget {
         target: "control-center"
 
         function show(): void {
-            if (!Popouts.isOpen("control-center"))
+            if (root.drawerId !== "controlcenter")
                 root.toggleControlCenter(null);
         }
 
@@ -764,13 +725,12 @@ Item {
         }
 
         function hide(): void {
-            // close() on an empty handle is a no-op, so this is safe when
-            // nothing is open.
-            Popouts.close(Popouts.handleFor("control-center"));
+            if (root.drawerId === "controlcenter")
+                root.closeDrawer();
         }
     }
 
-    // Launcher placement is independent of the workspace overview style.
+    // Launcher opens from the launcher chip in the unified bar drawer.
     Component {
         id: launcherComponent
 
@@ -778,38 +738,21 @@ Item {
             results: LauncherResults
             catalog: LauncherCatalog
             decoration: ShellChrome.decorationComponent
-            // The viewfinder: this output's placement map, keyed by the
-            // output the transport's layer window landed on.
             map: Screen.name ? PlacementMap.forScreen(Screen.name) : null
-            // Built fresh on every open by the transport, so the reset that
-            // clears the query and takes focus belongs here; the providers
-            // behind the model are process-global and keep their state.
             Component.onCompleted: reset()
-            onActivated: Popouts.close(Popouts.handleFor("launcher"))
-            onDismissed: Popouts.close(Popouts.handleFor("launcher"))
+            onActivated: root.closeDrawer()
+            onDismissed: root.closeDrawer()
         }
     }
 
-    function toggleLauncher(): void {
-        Popouts.toggle({
-            "popoutId": "launcher",
-            "content": launcherComponent,
-            "anchor": PhosphorPopout.Anchor.ScreenCenter,
-            "exclusive": PhosphorPopout.ExclusiveMode.Cooperative,
-            "keyboardFocus": true,
-            "exclusiveKeyboard": true,
-            "dismissOnFocusLoss": true
+    function toggleLauncher(source = null): void {
+        root.toggleDrawer("launcher", "launcher", launcherComponent, ({}), source, "", {
+            "interactive": true,
+            "keyboard": true,
+            "dismissOnOutsideClick": true
         });
     }
 
-    // The OSD's wire surface, per the OSD demo:
-    // `lambentctl call osd.show --arg kind=volume --arg value=62`. This is
-    // how a compositor keybind for a volume or brightness key reaches the
-    // band. Broadcast to every screen (the demo's "" target), which is what
-    // a hardware key means. For the stateful kinds (mic, caps) a value of 0
-    // reads as off and non-zero as on; the value-based kinds ignore that.
-    // Returns false for a kind no factory serves, so a typo reports failure
-    // over the wire rather than vanishing.
     IpcTarget {
         target: "osd"
 
@@ -818,53 +761,43 @@ Item {
         }
     }
 
-    // The launcher's wire surface, per the mockup's
-    // `lambentctl call launcher.toggle`. Argument-free, the form a
-    // compositor keybind uses (Meta / Alt+Space bound to
-    // `lambentctl call launcher.toggle`).
     IpcTarget {
         target: "launcher"
 
         function show(): void {
-            if (!Popouts.isOpen("launcher"))
-                root.toggleLauncher();
+            if (root.drawerId !== "launcher")
+                root.toggleLauncher(null);
         }
 
         function toggle(): void {
-            root.toggleLauncher();
+            root.toggleLauncher(null);
         }
 
         function hide(): void {
-            Popouts.close(Popouts.handleFor("launcher"));
+            if (root.drawerId === "launcher")
+                root.closeDrawer();
         }
     }
 
-    // The lock's wire surface: `lambentctl call lock.lock`, the form a
-    // compositor keybind (Super+L) uses. Argument-free like the others.
-    // Only lock, never unlock: the way out of a lock is the password, and
-    // a wire call that unlocked a session would be a hole in it.
-    // lock() is a no-op while already locked (Super+L on the lock screen
-    // does nothing), through LockService's own guard.
     IpcTarget {
         target: "lock"
 
         function lock(): void {
+            root.closeDrawer();
             sessionCoordinator.lock.lock();
         }
     }
 
-    // The picker's wire surface: `lambentctl call picker.toggle`. An
-    // empty screen means the focused output; a keybind uses the
-    // argument-free form. hide() puts the previous palette back, the same
-    // as Escape.
     IpcTarget {
         target: "picker"
 
         function show(): bool {
+            root.closeDrawer();
             return PickerRegistry.show("");
         }
 
         function toggle(): bool {
+            root.closeDrawer();
             return PickerRegistry.toggle("");
         }
 
@@ -873,8 +806,7 @@ Item {
         }
     }
 
-    // Each modal belongs to the request captured in its initial properties.
-    // Closing an older popup must not cancel a newer PolicyKit conversation.
+    // ─── Modal Surfaces (Do Not Open From the Bar) ──────────────────────
     property string polkitHandle: ""
     property var polkitRequest: null
 
@@ -886,7 +818,6 @@ Item {
             const request = root.polkitRequest;
             root.polkitHandle = "";
             root.polkitRequest = null;
-            // Also covers a lost output or failed surface before the card exists.
             if (request && PolkitRegistry.activeRequest === request)
                 PolkitRegistry.cancel();
         }
@@ -907,8 +838,8 @@ Item {
         }
     }
 
-    // Prefer the requesting window's output; the card itself is centered.
     function openPolkitPrompt(): void {
+        root.closeDrawer();
         const request = PolkitRegistry.activeRequest;
         const pid = PolkitRegistry.requesterPid;
         let windowId = "";
@@ -930,8 +861,6 @@ Item {
                 }
             }
         }
-        // screenNamed marks the QScreen CppOwnership before returning it,
-        // the same guard ControlCenterRegistry.screenOf relies on.
         const screen = PolkitRegistry.screenNamed(screenName);
         if (!screen) {
             PolkitRegistry.cancel();
@@ -966,8 +895,10 @@ Item {
     Connections {
         target: sessionCoordinator.lock
         function onStateChanged(): void {
-            if (sessionCoordinator.lock.state !== 0)
+            if (sessionCoordinator.lock.state !== 0) {
+                root.closeDrawer();
                 PolkitRegistry.cancel();
+            }
         }
     }
 
@@ -981,13 +912,10 @@ Item {
                 else
                     PolkitRegistry.cancel();
             } else
-                // close() on an empty handle is a no-op.
                 Popouts.close(Popouts.handleFor("polkit"));
         }
     }
 
-    // Stage owns one output while its modal popout is open, and closes the
-    // popout once its own close animation has released it.
     Component {
         id: dashboardComponent
 
@@ -1004,6 +932,7 @@ Item {
     }
 
     function toggleDashboard(target = null): void {
+        root.closeDrawer();
         const request = {
             "popoutId": "dashboard",
             "content": dashboardComponent,
@@ -1017,9 +946,6 @@ Item {
         Popouts.toggle(request);
     }
 
-    // The dashboard's wire surface: `lambentctl call dashboard.toggle`
-    // is what a compositor key or gesture bind runs. Same show/toggle/hide
-    // split as the launcher.
     IpcTarget {
         target: "dashboard"
 

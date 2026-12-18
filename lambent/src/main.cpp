@@ -620,7 +620,7 @@ int main(int argc, char* argv[])
         qmlEngine->rootContext()->setContextProperty(QStringLiteral("ShellEffects"), &shellEffects);
     });
     engine.addEngineHook([&phosphorLive](QQmlEngine* qmlEngine) {
-        qmlEngine->rootContext()->setContextProperty(QStringLiteral("PhosphorLive"), &phosphorLive);
+        qmlEngine->rootContext()->setContextProperty(QStringLiteral("CompositorLive"), &phosphorLive);
     });
 
     engine.addEngineHook([&controlCenterController](QQmlEngine* qmlEngine) {

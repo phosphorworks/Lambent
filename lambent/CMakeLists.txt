@@ -134,6 +134,8 @@ target_link_libraries(lambent
         # for BarController, and the Phosphor.Bar QML module + its plugin
         # registrar so the bar delegates resolve at runtime.
         PhosphorRegistry::PhosphorRegistry
+        PhosphorDesign::PhosphorDesignQml
+        PhosphorDesignQmlplugin
         PhosphorShellBar::PhosphorShellBarQml
         PhosphorShellBarQmlplugin
         PhosphorShellPower::PhosphorShellPowerQml

@@ -25,8 +25,8 @@ controllers in `lambent/src/` own the registries, services and popout transports
 drives a running shell over phosphor-ipc. Application ID `org.phosphor_works.Lambent` (the `.desktop` file, AppStream
 id and icon); user files in `~/.config/phosphor-works/lambent/`, installed data in `share/phosphor-works/lambent/`.
 
-Lambent is the desktop shell of the phosphor-works suite. It builds on phosphor-libs and phosphor-shell-libs (see
-Other repositories).
+Lambent is the desktop shell of the phosphor-works suite. It builds on phosphor-libs, phosphor-components and
+phosphor-shell-libs (see Other repositories).
 
 ## Layout
 
@@ -81,22 +81,22 @@ ctest --test-dir build -R <name>         # one test
 
 ## Other repositories
 
-The Phosphor libraries are not in this repository. phosphor-libs (placement, rendering, layer-shell, animation,
-config, ipc) and phosphor-shell-libs (theme, popout, the `Phosphor.*` surfaces, the `phosphor-service-*` libraries)
-are built from the commits `cmake/LambentDependencies.cmake` pins, added with CPM as subprojects. The surface
-decoration packs come from the phosphor-shader-packs commit pinned there too.
+The Phosphor libraries live outside this repository. Lambent builds phosphor-libs (placement, rendering, layer-shell,
+animation, config, ipc), phosphor-components (`Phosphor.Design`), and phosphor-shell-libs (theme, popout, `Phosphor.*`
+surfaces, `phosphor-service-*`) from pins in `cmake/LambentDependencies.cmake`. The surface decoration packs come from
+the phosphor-shader-packs commit pinned there too.
 
-- A change to a library is a pull request in that library's repository. The pins are in
-  `cmake/LambentDependencies.cmake` and `packaging/nix/package.nix`. The phosphor-libs pin here is the one
-  phosphor-shell-libs builds against, so move both when the shell libraries need a newer phosphor-libs.
-- The Nix package builds the pinned phosphor-libs and phosphor-shell-libs as derivations of their own
-  (`packaging/nix/phosphor-libs.nix`, `packaging/nix/phosphor-shell-libs.nix`) and links them with
-  `-DPHOSPHOR_LIBS_INSTALLED=ON` and `-DPHOSPHOR_SHELL_LIBS_INSTALLED=ON`: no private copy, and the layer-shell plugin
-  comes from Qt's plugin path. Every other build embeds the trees. `LAMBENT_PHOSPHOR_PACKAGES` and
-  `LAMBENT_SHELL_LIBS_PACKAGES` in `cmake/LambentDependencies.cmake` list the packages that the Nix build finds, so a
-  new library that Lambent links goes there too. Link a STATIC QML module of a library by its namespaced name
-  (`PhosphorShellBar::PhosphorShellBarQml`) and its plugin by the name that Qt gives it (`PhosphorShellBarQmlplugin`):
-  both names exist in the tree and in the installed packages.
+- A change to a library is a pull request in that library's repository. The pins live in
+  `cmake/LambentDependencies.cmake` and `packaging/nix/package.nix`. Move `phosphor-libs`, `phosphor-components`, and
+  `phosphor-shell-libs` together when they share a newer `phosphor-libs` pin.
+- The Nix package builds the pinned `phosphor-libs`, `phosphor-components`, and `phosphor-shell-libs` as separate
+  derivations (`packaging/nix/phosphor-libs.nix`, `packaging/nix/phosphor-components.nix`,
+  `packaging/nix/phosphor-shell-libs.nix`). It links them with `-DPHOSPHOR_LIBS_INSTALLED=ON`,
+  `-DPHOSPHOR_COMPONENTS_INSTALLED=ON`, and `-DPHOSPHOR_SHELL_LIBS_INSTALLED=ON`. Every other build embeds the trees.
+  `LAMBENT_PHOSPHOR_PACKAGES`, `LAMBENT_COMPONENTS_PACKAGES`, and `LAMBENT_SHELL_LIBS_PACKAGES` in
+  `cmake/LambentDependencies.cmake` list the packages that the Nix build finds. Add every new linked library there.
+  Link each STATIC QML module by its namespaced name (`PhosphorShellBar::PhosphorShellBarQml`) and its plugin by the
+  name Qt assigns (`PhosphorShellBarQmlplugin`). Both names exist in the tree and in installed packages.
 - `${PHOSPHOR_LIBS_CMAKE_DIR}` holds the shared test helpers (`PhosphorTestIsolation`, `PhosphorTestPch`).
 
 ## Where things are
