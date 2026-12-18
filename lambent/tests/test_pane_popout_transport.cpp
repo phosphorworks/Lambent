@@ -139,7 +139,7 @@ void TestPanePopoutTransport::init()
     m_content->setData("import QtQuick\nItem { implicitWidth: 10; implicitHeight: 10 }",
                        QUrl(QStringLiteral("qrc:/pane_test_content.qml")));
     QVERIFY2(m_content->isReady(), qPrintable(m_content->errorString()));
-    m_controller = std::make_unique<ControlCenterController>(nullptr);
+    m_controller = std::make_unique<ControlCenterController>();
     m_controller->reportScreenMode(kScreen, 1);
     m_fallback = std::make_unique<FakeFallback>();
     m_transport = std::make_unique<PanePopoutTransport>(m_controller.get(), m_fallback.get());

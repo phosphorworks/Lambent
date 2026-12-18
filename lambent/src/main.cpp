@@ -35,9 +35,6 @@
 #include <PhosphorShell/ShellGlobal.h>
 #include <PhosphorTheme/PaletteStore.h>
 
-#include <PhosphorServiceIdle/IdleService.h>
-#include <PhosphorServiceMpris/MprisHost.h>
-
 #include <PhosphorPopout/PopoutController.h>
 
 #include <PhosphorIpc/IpcEngine.h>
@@ -325,21 +322,9 @@ int main(int argc, char* argv[])
     // each widget's parent so no stale-engine reference is held.
     PhosphorShellApp::BarController barController;
 
-    // The shell's ONE idle ladder, and the control center's tile registry
-    // that borrows it.
-    //
-    // Declared before the engine for the same reverse-destruction reason as
-    // barController. The service is constructed here rather than inside
-    // IdleTile because a tile-owned IdleService would arm a second,
-    // independent ladder: an inhibition taken through the tile would not
-    // hold open the ladder anything else observes, and the tile's own
-    // "keep awake" state would be invisible to the rest of the shell.
-    // ControlCenterController hands it to IdleTile as an initial property.
-    //
-    // Service order matters: idleService must outlive the controller that
-    // hands out pointers to it, which reverse-declaration order gives.
-    PhosphorServiceIdle::IdleService idleService;
-    PhosphorShellApp::ControlCenterController controlCenterController(&idleService);
+    // The control center's tile registry. Declared before the engine for the
+    // same reverse-destruction reason as barController.
+    PhosphorShellApp::ControlCenterController controlCenterController;
 
     // The launcher's registry owner, process-global for the same reason
     // as the two controllers above: the apps scan, clipboard history and
@@ -369,14 +354,6 @@ int main(int argc, char* argv[])
     PhosphorShellApp::ColorModeController colorMode(PhosphorTheme::AppearanceStore::create(nullptr, nullptr));
     PhosphorShellApp::StatusIconsController statusIcons(PhosphorTheme::AppearanceStore::create(nullptr, nullptr),
                                                         &quickSettings, &airplane, &notificationController);
-
-    // The dashboard's media cell reads one MprisHost for the process.
-    // Owned here rather than declared in QML because the dashboard popout
-    // is built by the transport against the root context, where a
-    // shell.qml id does not resolve, and a host per open would re-enumerate
-    // every player each time. Same reverse-destruction placement as the
-    // controllers above.
-    PhosphorServiceMpris::MprisHost dashboardMedia;
 
     // The PolicyKit agent owner and the picker strip's open state, same
     // shape and same declaration-order reason. Both read the screen
@@ -696,9 +673,6 @@ int main(int argc, char* argv[])
                      &toastController, &PhosphorShellApp::ToastController::remove);
     QObject::connect(&notificationController, &PhosphorShellApp::NotificationController::dismissAllArrivals,
                      &toastController, &PhosphorShellApp::ToastController::clear);
-    engine.addEngineHook([&dashboardMedia](QQmlEngine* qmlEngine) {
-        qmlEngine->rootContext()->setContextProperty(QStringLiteral("DashboardMedia"), &dashboardMedia);
-    });
 
     // The polkit agent owner and the picker's open state, bound the same
     // way: the per-screen dim overlays and picker strips are

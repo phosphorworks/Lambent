@@ -5,8 +5,6 @@
 
 #include "QmlComponentTileFactory.h"
 
-#include <PhosphorServiceIdle/IdleService.h>
-
 #include <QGuiApplication>
 #include <QLoggingCategory>
 #include <QQmlEngine>
@@ -14,7 +12,6 @@
 #include <QQuickWindow>
 #include <QScreen>
 #include <QStringLiteral>
-#include <QVariant>
 #include <QVariantMap>
 
 #include <memory>
@@ -51,7 +48,7 @@ struct TileSpec
 };
 } // namespace
 
-ControlCenterController::ControlCenterController(PhosphorServiceIdle::IdleService* idleService, QObject* parent)
+ControlCenterController::ControlCenterController(QObject* parent)
     : QObject(parent)
 {
     // The display names are UNTRANSLATED, deliberately and for the same
@@ -79,8 +76,7 @@ ControlCenterController::ControlCenterController(PhosphorServiceIdle::IdleServic
         m_tileIds.append(spec.id);
     };
 
-    // Connection tiles precede the levels. QuickSettingsSurface filters idle
-    // because its Focus control manages notification quiet mode separately.
+    // Connection tiles precede the levels.
     reg({.id = QStringLiteral("network"),
          .displayName = QStringLiteral("Wi-Fi"),
          .typeName = QStringLiteral("NetworkTile"),
@@ -95,11 +91,6 @@ ControlCenterController::ControlCenterController(PhosphorServiceIdle::IdleServic
          // Spelled out because GCC warns on a designated initializer that
          // skips a field, even one with a default.
          .initialProperties = {}});
-    reg({.id = QStringLiteral("idle"),
-         .displayName = QStringLiteral("Keep awake"),
-         .typeName = QStringLiteral("IdleTile"),
-         .capability = QStringLiteral("idle.inhibit"),
-         .initialProperties = QVariantMap{{QStringLiteral("service"), QVariant::fromValue(idleService)}}});
     reg({.id = QStringLiteral("audio"),
          .displayName = QStringLiteral("Volume"),
          .typeName = QStringLiteral("AudioTile"),

@@ -31,8 +31,8 @@ The libraries are LGPL and own no policy. The shell process and its composition 
 | `phosphor-shell-notifications` | `Phosphor.Notifications`: `ToastHost`, `Toast`, `NotificationCenter` |
 | `phosphor-shell-power` | `Phosphor.Power`: `PowerMenu`, the word column |
 | `phosphor-shell-lock` | `Phosphor.Lock`: `LockScreen`, `LockController`, `LockCard`, `LockBackdrop`, `LockClock`, `LockAuthField`, `LockMedia`, `LockPowerMenu` |
-| `phosphor-shell-dashboard` | `Phosphor.Dashboard`: `StageOverview`, `Dashboard`, `Cheatsheet`, `FullMap` |
-| `phosphor-shell-picker` | `Phosphor.Picker`: `AppearanceWorkspace`, `AppearanceLibrary`, `WallpaperSurface`, `WallpaperCandidates`, `RetintController`, `ThemePresets`, and the older `Picker` strip |
+| `phosphor-shell-dashboard` | `Phosphor.Dashboard`: `StageOverview`, `Cheatsheet` |
+| `phosphor-shell-picker` | `Phosphor.Picker`: `AppearanceWorkspace`, `AppearanceLibrary`, `WallpaperSurface`, `WallpaperCandidates`, `RetintController`, `ThemePresets` |
 | `phosphor-shell-polkit` | `Phosphor.Polkit`: `PolkitSurface`, `PolkitPrompt`, `PolkitPasswordField`, `PolkitDim` |
 | `phosphor-popout` | `PopoutController` and the `IPopoutTransport` interface, and `Phosphor.Popout`: `PopoutHost`, `PaneHost` |
 | `phosphor-shell-patterns` | The layer roles: `Wallpaper`, `Hud`, `Modal`, `Floating`, `Panel(edge)` and `Toast(corner)` |
@@ -83,9 +83,8 @@ The libraries are LGPL and own no policy. The shell process and its composition 
 | Battery | `Phosphor.Bar.BatteryPanel`, `Phosphor.Service.UPower` | Charge, the charging, full and low states, time estimates, health, energy, draw and device readouts. It tells a service failure from a system with no battery, links to the power profiles and offers Power saver where the system has it. |
 | Power menu | `Phosphor.Power` | The session actions, with their availability and confirmation |
 | Session lock | `Phosphor.Lock` | The lock surface of the shell and PAM authentication |
-| Shortcut reference | `Phosphor.Dashboard.Cheatsheet` | The effective bindings with search, mode guides, alternative chords, and the states of services and capabilities |
+| Shortcut reference | `Phosphor.Dashboard.Cheatsheet` | The effective bindings with search, alternative chords, and the states of services and capabilities |
 | Authentication prompt | `Phosphor.Polkit` | A modal with account selection, request details, bounded retries and the keyboard state |
-| Wallpaper and theme picker library | `Phosphor.Picker.Picker` | The older strip, kept for library consumers. The bundled shell opens Appearance. |
 | Wallpaper surface | `Phosphor.Picker.WallpaperSurface` | The wallpaper on the background layer |
 
 ## Services
@@ -190,8 +189,7 @@ saves the full look. Revert and Discard restore the applied state. `Appearance` 
 palette, and `Spectrum` gives its stops as a coordinate. A change of geometry rebuilds the surfaces. Other appearance
 changes apply live. The source watcher ignores saves of other settings files.
 
-`PaletteStore`, `RetintController`, `MatugenRunner` and `TemplateEngine` stay as library services. The older `Picker`
-strip uses them directly. The bundled shell does not use that strip.
+`PaletteStore`, `RetintController`, `MatugenRunner` and `TemplateEngine` stay as library services.
 
 ## Rules for the code
 

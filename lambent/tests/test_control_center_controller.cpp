@@ -72,14 +72,14 @@ private Q_SLOTS:
 
 void TestControlCenterController::screenOfNullFallsBackToThePrimary()
 {
-    ControlCenterController controller(nullptr);
+    ControlCenterController controller;
     QVERIFY(QGuiApplication::primaryScreen());
     QCOMPARE(controller.screenOf(nullptr), QGuiApplication::primaryScreen());
 }
 
 void TestControlCenterController::screenOfNeverHandsTheScreenToTheJsGarbageCollector()
 {
-    ControlCenterController controller(nullptr);
+    ControlCenterController controller;
     QScreen* screen = QGuiApplication::primaryScreen();
     QVERIFY(screen);
     // The precondition for the bug: no parent, so nothing stops QML from
@@ -109,7 +109,7 @@ void TestControlCenterController::screenOfNeverHandsTheScreenToTheJsGarbageColle
 
 void TestControlCenterController::screenOfAnUnparentedItemFallsBackToThePrimary()
 {
-    ControlCenterController controller(nullptr);
+    ControlCenterController controller;
     // An item with no window resolves no screen of its own; the primary is
     // the sensible answer rather than null, which would leave the socket
     // transport with no bar to name. Ownership has to be right on this leg
@@ -147,7 +147,7 @@ void TestControlCenterController::screenOfAnItemInAWindowResolvesThatWindowsScre
     QScreen* other = screens.at(0) == QGuiApplication::primaryScreen() ? screens.at(1) : screens.at(0);
     QVERIFY(other != QGuiApplication::primaryScreen());
 
-    ControlCenterController controller(nullptr);
+    ControlCenterController controller;
     QQuickWindow window;
     window.setScreen(other);
     QQuickItem item(window.contentItem());
@@ -158,7 +158,7 @@ void TestControlCenterController::screenOfAnItemInAWindowResolvesThatWindowsScre
 
 void TestControlCenterController::openScreenNotifiesOncePerRealChange()
 {
-    ControlCenterController controller(nullptr);
+    ControlCenterController controller;
     QSignalSpy spy(&controller, &ControlCenterController::openScreenChanged);
     QCOMPARE(controller.openScreen(), QString());
 
@@ -177,17 +177,16 @@ void TestControlCenterController::openScreenNotifiesOncePerRealChange()
 
 void TestControlCenterController::tileIdsListTheBuiltInCatalogInOrder()
 {
-    ControlCenterController controller(nullptr);
-    // The catalog groups connections before levels. QuickSettingsSurface
-    // filters idle and places each group into its own column.
-    const QStringList expected{QStringLiteral("network"), QStringLiteral("bluetooth"), QStringLiteral("idle"),
-                               QStringLiteral("audio"), QStringLiteral("brightness")};
+    ControlCenterController controller;
+    // The catalog groups connections before levels.
+    const QStringList expected{QStringLiteral("network"), QStringLiteral("bluetooth"), QStringLiteral("audio"),
+                               QStringLiteral("brightness")};
     QCOMPARE(controller.tileIds(), expected);
 }
 
 void TestControlCenterController::createTileRefusesAnUnknownIdAndAnEngineLessParent()
 {
-    ControlCenterController controller(nullptr);
+    ControlCenterController controller;
 
     // createTile is the whole provider contract the host calls, and neither
     // documented refusal was covered. Both have to return null rather than

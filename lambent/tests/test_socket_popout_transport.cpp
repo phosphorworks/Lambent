@@ -47,7 +47,7 @@ namespace {
 // so controller has to be declared first.
 struct Harness
 {
-    ControlCenterController controller{nullptr};
+    ControlCenterController controller;
     SocketPopoutTransport transport{&controller};
 
     // What the transport handed the resolver on the last open. Recorded rather
@@ -107,7 +107,7 @@ void TestSocketPopoutTransport::refusesWithoutAController()
 // lifetime. Refusing up front is what keeps that unreachable.
 void TestSocketPopoutTransport::refusesAnOutputWithNoName()
 {
-    ControlCenterController controller(nullptr);
+    ControlCenterController controller;
     SocketPopoutTransport transport(&controller);
     transport.setScreenNameResolver([](QScreen*) {
         return QString();
@@ -231,7 +231,7 @@ void TestSocketPopoutTransport::drainClearsWithoutNotifying()
 // slot must not do.
 void TestSocketPopoutTransport::theDefaultResolverNamesTheRequestedOutput()
 {
-    ControlCenterController controller(nullptr);
+    ControlCenterController controller;
     SocketPopoutTransport transport(&controller);
 
     QScreen* const requested = QGuiApplication::primaryScreen();

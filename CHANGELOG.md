@@ -16,7 +16,6 @@ All notable changes to Lambent are documented in this file. The format is based 
 - A Nix flake that builds Lambent and runs its tests, and CI on Arch, Fedora and Nix.
 - Optional live Phosphor compositor IPC integration (`PhosphorLiveController`) connects over `PHOSPHOR_SOCKET`. When
   connected to Phosphor, it subscribes to `workspaces` and `windows` events and reads `workspaces.liveSnapshot()`.
-  `TopPanel.qml` displays live workspace layout mode, active tag, tab group and PiP portal indicators.
 
 ### Changed
 
@@ -56,6 +55,10 @@ All notable changes to Lambent are documented in this file. The format is based 
 
 ### Removed
 
+- Eleven unused shell QML files (`TopPanel`, `Taskbar`, `PanelPopupHost`, `PanelPopup`, `MenuContent`,
+  `CalendarContent`, `MprisContent`, `MprisWidget`, `MprisPlayerState`, `TrayMenuPopup`, and `SettingsWindow`).
+  (phosphorworks/workspace#62)
+- The unused `IdleTile` registration from `ControlCenterController`. (phosphorworks/workspace#62)
 - The "Match desktop windows" style, which wrote KWin's window decoration and PlasmaZones' gaps.
 - Stage's native desktop preview through the KWin effect. Stage shows the placement-map preview.
 - The touchpad gesture relay from the KWin effect. Bind the compositor's gestures to `lambentctl call launcher.toggle`
