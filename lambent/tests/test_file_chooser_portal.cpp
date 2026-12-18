@@ -42,6 +42,24 @@ struct TestFilter
 
 using TestFilterList = QList<TestFilter>;
 
+struct TestStringPair
+{
+    QString first;
+    QString second;
+};
+
+using TestStringPairList = QList<TestStringPair>;
+
+struct TestChoice
+{
+    QString id;
+    QString label;
+    TestStringPairList options;
+    QString initialValue;
+};
+
+using TestChoiceList = QList<TestChoice>;
+
 QDBusArgument& operator<<(QDBusArgument& argument, const TestFilterRule& rule)
 {
     argument.beginStructure();
@@ -70,6 +88,38 @@ const QDBusArgument& operator>>(const QDBusArgument& argument, TestFilter& filte
 {
     argument.beginStructure();
     argument >> filter.label >> filter.rules;
+    argument.endStructure();
+    return argument;
+}
+
+QDBusArgument& operator<<(QDBusArgument& argument, const TestStringPair& pair)
+{
+    argument.beginStructure();
+    argument << pair.first << pair.second;
+    argument.endStructure();
+    return argument;
+}
+
+const QDBusArgument& operator>>(const QDBusArgument& argument, TestStringPair& pair)
+{
+    argument.beginStructure();
+    argument >> pair.first >> pair.second;
+    argument.endStructure();
+    return argument;
+}
+
+QDBusArgument& operator<<(QDBusArgument& argument, const TestChoice& choice)
+{
+    argument.beginStructure();
+    argument << choice.id << choice.label << choice.options << choice.initialValue;
+    argument.endStructure();
+    return argument;
+}
+
+const QDBusArgument& operator>>(const QDBusArgument& argument, TestChoice& choice)
+{
+    argument.beginStructure();
+    argument >> choice.id >> choice.label >> choice.options >> choice.initialValue;
     argument.endStructure();
     return argument;
 }
@@ -109,11 +159,35 @@ bool demarshalFilter(const QVariant& raw, TestFilter* out)
     return false;
 }
 
+bool demarshalChoiceResults(const QVariant& raw, TestStringPairList* out)
+{
+    if (!out) {
+        return false;
+    }
+    if (raw.canConvert<TestStringPairList>()) {
+        *out = raw.value<TestStringPairList>();
+        return true;
+    }
+    if (raw.canConvert<QDBusArgument>()) {
+        const auto arg = raw.value<QDBusArgument>();
+        if (arg.currentSignature() != QLatin1String("a(ss)")) {
+            return false;
+        }
+        arg >> *out;
+        return true;
+    }
+    return false;
+}
+
 } // namespace FileChooserTestSupport
 
 Q_DECLARE_METATYPE(FileChooserTestSupport::TestFilterRule)
 Q_DECLARE_METATYPE(FileChooserTestSupport::TestFilter)
 Q_DECLARE_METATYPE(FileChooserTestSupport::TestFilterList)
+Q_DECLARE_METATYPE(FileChooserTestSupport::TestStringPair)
+Q_DECLARE_METATYPE(FileChooserTestSupport::TestStringPairList)
+Q_DECLARE_METATYPE(FileChooserTestSupport::TestChoice)
+Q_DECLARE_METATYPE(FileChooserTestSupport::TestChoiceList)
 
 using namespace FileChooserTestSupport;
 
@@ -160,9 +234,14 @@ private:
 private Q_SLOTS:
     void initTestCase()
     {
+        qDBusRegisterMetaType<QByteArrayList>();
         qDBusRegisterMetaType<TestFilterRule>();
         qDBusRegisterMetaType<TestFilter>();
         qDBusRegisterMetaType<TestFilterList>();
+        qDBusRegisterMetaType<TestStringPair>();
+        qDBusRegisterMetaType<TestStringPairList>();
+        qDBusRegisterMetaType<TestChoice>();
+        qDBusRegisterMetaType<TestChoiceList>();
 
         m_daemon.start(QStringLiteral(LAMBENT_DBUS_DAEMON),
                        {QStringLiteral("--config-file=" LAMBENT_TEST_BUS_CONFIG), QStringLiteral("--nofork"),
@@ -641,6 +720,234 @@ private Q_SLOTS:
         QCOMPARE(st.value(QStringLiteral("fileExists")).toBool(), true);
         m_portal->cancel();
         QVERIFY(!m_portal->isActive());
+    }
+
+    void openAndSaveChoicesRoundTripAndParentWindowTracking()
+    {
+        const TestChoiceList choices{
+            TestChoice{
+                QStringLiteral("encoding"),
+                QStringLiteral("Encoding"),
+                {
+                    TestStringPair{QStringLiteral("utf8"), QStringLiteral("UTF-8")},
+                    TestStringPair{QStringLiteral("utf16"), QStringLiteral("UTF-16")},
+                },
+                QStringLiteral("utf8"),
+            },
+            TestChoice{
+                QStringLiteral("read_only"),
+                QStringLiteral("Open read-only"),
+                {},
+                QStringLiteral("false"),
+            },
+        };
+        const QVariantMap options{
+            {QStringLiteral("current_folder"), portalBytePath(m_tempDir->path())},
+            {QStringLiteral("choices"), QVariant::fromValue(choices)},
+        };
+
+        QDBusPendingCall pending = callPortalMethod(QStringLiteral("OpenFile"),
+                                                    QStringLiteral("/org/freedesktop/portal/desktop/request/1/ch1"),
+                                                    QStringLiteral("Open with choices"), options);
+        QDBusPendingCallWatcher watcher(pending);
+        QSignalSpy finishedSpy(&watcher, &QDBusPendingCallWatcher::finished);
+
+        QTRY_VERIFY(m_portal->isActive());
+        QCOMPARE(m_portal->parentWindow(), QStringLiteral("wayland:window-1"));
+        QCOMPARE(m_portal->choices().size(), 2);
+
+        // Update both dropdown and boolean choices; invalid option ids are ignored without changing state.
+        QSignalSpy requestSpy(m_portal.get(), &PhosphorShellApp::FileChooserPortal::requestChanged);
+        m_portal->setChoiceValue(QStringLiteral("encoding"), QStringLiteral("bogus"));
+        QCOMPARE(m_portal->choices().at(0).toMap().value(QStringLiteral("value")).toString(), QStringLiteral("utf8"));
+        QCOMPARE(requestSpy.size(), 0);
+        m_portal->setChoiceValue(QStringLiteral("encoding"), QStringLiteral("utf16"));
+        m_portal->setChoiceValue(QStringLiteral("read_only"), QStringLiteral("true"));
+
+        const QString p1 = m_tempDir->filePath(QStringLiteral("notes.txt"));
+        m_portal->acceptFiles({p1});
+
+        QTRY_COMPARE(finishedSpy.size(), 1);
+        const QDBusMessage reply = pending.reply();
+        QCOMPARE(reply.type(), QDBusMessage::ReplyMessage);
+        QCOMPARE(reply.arguments().size(), 2);
+        QCOMPARE(reply.arguments().at(0).toUInt(), 0u);
+        const QVariantMap results = demarshalMap(reply.arguments().at(1));
+        TestStringPairList returnedChoices;
+        QVERIFY(demarshalChoiceResults(results.value(QStringLiteral("choices")), &returnedChoices));
+        QCOMPARE(returnedChoices.size(), 2);
+        QCOMPARE(returnedChoices.at(0).first, QStringLiteral("encoding"));
+        QCOMPARE(returnedChoices.at(0).second, QStringLiteral("utf16"));
+        QCOMPARE(returnedChoices.at(1).first, QStringLiteral("read_only"));
+        QCOMPARE(returnedChoices.at(1).second, QStringLiteral("true"));
+    }
+
+    void saveFilesConflictsChoicesAndValidation()
+    {
+        QByteArrayList fileNames{
+            portalBytePath(QStringLiteral("notes.txt")),
+            portalBytePath(QStringLiteral("fresh.txt")),
+        };
+        const TestChoiceList choices{
+            TestChoice{
+                QStringLiteral("format"),
+                QStringLiteral("Format"),
+                {
+                    TestStringPair{QStringLiteral("json"), QStringLiteral("JSON")},
+                    TestStringPair{QStringLiteral("yaml"), QStringLiteral("YAML")},
+                },
+                QStringLiteral("json"),
+            },
+        };
+        const QVariantMap options{
+            {QStringLiteral("current_folder"), portalBytePath(m_tempDir->path())},
+            {QStringLiteral("files"), QVariant::fromValue(fileNames)},
+            {QStringLiteral("choices"), QVariant::fromValue(choices)},
+        };
+
+        QDBusPendingCall pending = callPortalMethod(QStringLiteral("SaveFiles"),
+                                                    QStringLiteral("/org/freedesktop/portal/desktop/request/1/sf1"),
+                                                    QStringLiteral("Save 2 files"), options);
+        QDBusPendingCallWatcher watcher(pending);
+        QSignalSpy finishedSpy(&watcher, &QDBusPendingCallWatcher::finished);
+
+        QTRY_VERIFY(m_portal->isActive());
+        QCOMPARE(m_portal->mode(), QStringLiteral("saveFiles"));
+        QCOMPARE(m_portal->saveFiles(), (QStringList{QStringLiteral("notes.txt"), QStringLiteral("fresh.txt")}));
+        QCOMPARE(m_portal->model()->conflictingSaveFiles(), QStringList{QStringLiteral("notes.txt")});
+
+        // Accepting without replace=true when notes.txt exists does not dismiss the dialog.
+        m_portal->acceptSaveFiles(m_portal->model()->currentPath(), false);
+        QVERIFY(m_portal->isActive());
+
+        // Update choice and accept with replace=true.
+        m_portal->setChoiceValue(QStringLiteral("format"), QStringLiteral("yaml"));
+        m_portal->acceptSaveFiles(m_portal->model()->currentPath(), true);
+
+        QTRY_COMPARE(finishedSpy.size(), 1);
+        const QDBusMessage reply = pending.reply();
+        QCOMPARE(reply.type(), QDBusMessage::ReplyMessage);
+        QCOMPARE(reply.arguments().size(), 2);
+        QCOMPARE(reply.arguments().at(0).toUInt(), 0u);
+        const QVariantMap results = demarshalMap(reply.arguments().at(1));
+        const QString canonicalDir = QFileInfo(m_tempDir->path()).canonicalFilePath();
+        const QStringList expectedUris{
+            QString::fromUtf8(
+                QUrl::fromLocalFile(QDir(canonicalDir).filePath(QStringLiteral("notes.txt"))).toEncoded()),
+            QString::fromUtf8(
+                QUrl::fromLocalFile(QDir(canonicalDir).filePath(QStringLiteral("fresh.txt"))).toEncoded()),
+        };
+        QCOMPARE(results.value(QStringLiteral("uris")).toStringList(), expectedUris);
+        TestStringPairList returnedChoices;
+        QVERIFY(demarshalChoiceResults(results.value(QStringLiteral("choices")), &returnedChoices));
+        QCOMPARE(returnedChoices.size(), 1);
+        QCOMPARE(returnedChoices.at(0).first, QStringLiteral("format"));
+        QCOMPARE(returnedChoices.at(0).second, QStringLiteral("yaml"));
+
+        // Completing a SaveFiles request clears model saveFiles and conflictingSaveFiles.
+        QVERIFY(m_portal->model()->saveFiles().isEmpty());
+        QVERIFY(m_portal->model()->conflictingSaveFiles().isEmpty());
+    }
+
+    void malformedChoicesAndSaveFilesAreRejectedSafely()
+    {
+        // Invalid choices signature returns InvalidArgs without crashing libdbus.
+        {
+            const QVariantMap badChoiceOpts{{QStringLiteral("choices"), QStringLiteral("not-choices")}};
+            QDBusPendingCall p = callPortalMethod(QStringLiteral("OpenFile"),
+                                                  QStringLiteral("/org/freedesktop/portal/desktop/request/1/badc"),
+                                                  QStringLiteral("Bad choices"), badChoiceOpts);
+            QDBusPendingCallWatcher w(p);
+            QSignalSpy spy(&w, &QDBusPendingCallWatcher::finished);
+            QTRY_COMPARE(spy.size(), 1);
+            QCOMPARE(p.reply().type(), QDBusMessage::ErrorMessage);
+            QCOMPARE(p.reply().errorName(), QDBusError::errorString(QDBusError::InvalidArgs));
+        }
+
+        // Malformed dropdown with all-empty option ids is skipped instead of becoming a boolean checkbox.
+        {
+            const TestChoiceList malformedDropdown{
+                TestChoice{
+                    QStringLiteral("broken_menu"),
+                    QStringLiteral("Broken"),
+                    {TestStringPair{QString(), QStringLiteral("No Id")}},
+                    QString(),
+                },
+            };
+            const QVariantMap opts{{QStringLiteral("choices"), QVariant::fromValue(malformedDropdown)}};
+            QDBusPendingCall p = callPortalMethod(QStringLiteral("OpenFile"),
+                                                  QStringLiteral("/org/freedesktop/portal/desktop/request/1/badmenu"),
+                                                  QStringLiteral("Skip broken menu"), opts);
+            QDBusPendingCallWatcher w(p);
+            QSignalSpy spy(&w, &QDBusPendingCallWatcher::finished);
+            QTRY_VERIFY(m_portal->isActive());
+            QVERIFY(m_portal->choices().isEmpty());
+            m_portal->cancel();
+            QTRY_COMPARE(spy.size(), 1);
+            QCOMPARE(p.reply().type(), QDBusMessage::ReplyMessage);
+            QCOMPARE(p.reply().arguments().size(), 2);
+            QCOMPARE(p.reply().arguments().at(0).toUInt(), 1u);
+        }
+
+        // SaveFiles with wrong files signature returns InvalidArgs.
+        {
+            const QVariantMap badFilesOpts{{QStringLiteral("files"), QStringLiteral("not-aay")}};
+            QDBusPendingCall p = callPortalMethod(QStringLiteral("SaveFiles"),
+                                                  QStringLiteral("/org/freedesktop/portal/desktop/request/1/badsf1"),
+                                                  QStringLiteral("Bad saveFiles"), badFilesOpts);
+            QDBusPendingCallWatcher w(p);
+            QSignalSpy spy(&w, &QDBusPendingCallWatcher::finished);
+            QTRY_COMPARE(spy.size(), 1);
+            QCOMPARE(p.reply().type(), QDBusMessage::ErrorMessage);
+            QCOMPARE(p.reply().errorName(), QDBusError::errorString(QDBusError::InvalidArgs));
+        }
+
+        // SaveFiles rejects mixed valid + traversal names rather than silently dropping invalid entries.
+        {
+            QByteArrayList mixed{portalBytePath(QStringLiteral("good.txt")),
+                                 portalBytePath(QStringLiteral("../escape.txt"))};
+            const QVariantMap mixedOpts{{QStringLiteral("files"), QVariant::fromValue(mixed)}};
+            QDBusPendingCall p = callPortalMethod(QStringLiteral("SaveFiles"),
+                                                  QStringLiteral("/org/freedesktop/portal/desktop/request/1/badsf2"),
+                                                  QStringLiteral("Mixed saveFiles"), mixedOpts);
+            QDBusPendingCallWatcher w(p);
+            QSignalSpy spy(&w, &QDBusPendingCallWatcher::finished);
+            QTRY_COMPARE(spy.size(), 1);
+            QCOMPARE(p.reply().type(), QDBusMessage::ErrorMessage);
+            QCOMPARE(p.reply().errorName(), QDBusError::errorString(QDBusError::InvalidArgs));
+        }
+
+        // SaveFiles rejects duplicate filenames with InvalidArgs.
+        {
+            QByteArrayList dups{portalBytePath(QStringLiteral("dup.txt")), portalBytePath(QStringLiteral("dup.txt"))};
+            const QVariantMap dupOpts{{QStringLiteral("files"), QVariant::fromValue(dups)}};
+            QDBusPendingCall p = callPortalMethod(QStringLiteral("SaveFiles"),
+                                                  QStringLiteral("/org/freedesktop/portal/desktop/request/1/badsf3"),
+                                                  QStringLiteral("Duplicate saveFiles"), dupOpts);
+            QDBusPendingCallWatcher w(p);
+            QSignalSpy spy(&w, &QDBusPendingCallWatcher::finished);
+            QTRY_COMPARE(spy.size(), 1);
+            QCOMPARE(p.reply().type(), QDBusMessage::ErrorMessage);
+            QCOMPARE(p.reply().errorName(), QDBusError::errorString(QDBusError::InvalidArgs));
+        }
+
+        // SaveFiles rejects >256 entries with InvalidArgs rather than silently truncating.
+        {
+            QByteArrayList tooMany;
+            tooMany.reserve(257);
+            for (int i = 0; i < 257; ++i) {
+                tooMany.append(portalBytePath(QStringLiteral("f%1.txt").arg(i)));
+            }
+            const QVariantMap tooManyOpts{{QStringLiteral("files"), QVariant::fromValue(tooMany)}};
+            QDBusPendingCall p = callPortalMethod(QStringLiteral("SaveFiles"),
+                                                  QStringLiteral("/org/freedesktop/portal/desktop/request/1/badsf4"),
+                                                  QStringLiteral("Too many saveFiles"), tooManyOpts);
+            QDBusPendingCallWatcher w(p);
+            QSignalSpy spy(&w, &QDBusPendingCallWatcher::finished);
+            QTRY_COMPARE(spy.size(), 1);
+            QCOMPARE(p.reply().type(), QDBusMessage::ErrorMessage);
+            QCOMPARE(p.reply().errorName(), QDBusError::errorString(QDBusError::InvalidArgs));
+        }
     }
 };
 

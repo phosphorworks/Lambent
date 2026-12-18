@@ -22,6 +22,9 @@ namespace {
 
 constexpr int kMaxFilters = 64;
 constexpr int kMaxRulesPerFilter = 128;
+constexpr int kMaxChoices = 32;
+constexpr int kMaxOptionsPerChoice = 128;
+constexpr int kMaxSaveFiles = 256;
 
 struct PortalFilterRule
 {
@@ -37,11 +40,33 @@ struct PortalFilter
 
 using PortalFilterList = QList<PortalFilter>;
 
+struct PortalStringPair
+{
+    QString first;
+    QString second;
+};
+
+using PortalStringPairList = QList<PortalStringPair>;
+
+struct PortalChoice
+{
+    QString id;
+    QString label;
+    PortalStringPairList options;
+    QString initialValue;
+};
+
+using PortalChoiceList = QList<PortalChoice>;
+
 } // namespace
 
 Q_DECLARE_METATYPE(PortalFilterRule)
 Q_DECLARE_METATYPE(PortalFilter)
 Q_DECLARE_METATYPE(PortalFilterList)
+Q_DECLARE_METATYPE(PortalStringPair)
+Q_DECLARE_METATYPE(PortalStringPairList)
+Q_DECLARE_METATYPE(PortalChoice)
+Q_DECLARE_METATYPE(PortalChoiceList)
 
 namespace {
 
@@ -73,6 +98,38 @@ const QDBusArgument& operator>>(const QDBusArgument& argument, PortalFilter& fil
 {
     argument.beginStructure();
     argument >> filter.label >> filter.rules;
+    argument.endStructure();
+    return argument;
+}
+
+QDBusArgument& operator<<(QDBusArgument& argument, const PortalStringPair& pair)
+{
+    argument.beginStructure();
+    argument << pair.first << pair.second;
+    argument.endStructure();
+    return argument;
+}
+
+const QDBusArgument& operator>>(const QDBusArgument& argument, PortalStringPair& pair)
+{
+    argument.beginStructure();
+    argument >> pair.first >> pair.second;
+    argument.endStructure();
+    return argument;
+}
+
+QDBusArgument& operator<<(QDBusArgument& argument, const PortalChoice& choice)
+{
+    argument.beginStructure();
+    argument << choice.id << choice.label << choice.options << choice.initialValue;
+    argument.endStructure();
+    return argument;
+}
+
+const QDBusArgument& operator>>(const QDBusArgument& argument, PortalChoice& choice)
+{
+    argument.beginStructure();
+    argument >> choice.id >> choice.label >> choice.options >> choice.initialValue;
     argument.endStructure();
     return argument;
 }
@@ -220,6 +277,162 @@ bool parseSingleFilterOption(const QVariant& raw, PhosphorShellFilePicker::FileF
     return true;
 }
 
+bool parseChoicesOption(const QVariant& raw, QList<PhosphorShellApp::FileChooserPortal::ChoiceItem>* out)
+{
+    if (!out) {
+        return false;
+    }
+    out->clear();
+    if (!raw.isValid()) {
+        return true;
+    }
+    PortalChoiceList list;
+    if (raw.canConvert<PortalChoiceList>()) {
+        list = raw.value<PortalChoiceList>();
+    } else if (raw.canConvert<QDBusArgument>()) {
+        const auto arg = raw.value<QDBusArgument>();
+        if (arg.currentSignature() != QLatin1String("a(ssa(ss)s)")) {
+            return false;
+        }
+        arg >> list;
+    } else {
+        return false;
+    }
+
+    const qsizetype limit = std::min<qsizetype>(list.size(), kMaxChoices);
+    out->reserve(limit);
+    QSet<QString> seenIds;
+    for (qsizetype i = 0; i < limit; ++i) {
+        const PortalChoice& src = list.at(i);
+        const QString id = src.id.trimmed();
+        if (id.isEmpty() || seenIds.contains(id)) {
+            continue;
+        }
+        seenIds.insert(id);
+
+        PhosphorShellApp::FileChooserPortal::ChoiceItem item;
+        item.id = id;
+        item.label = src.label.isEmpty() ? id : src.label;
+
+        const qsizetype optLimit = std::min<qsizetype>(src.options.size(), kMaxOptionsPerChoice);
+        item.options.reserve(optLimit);
+        QSet<QString> seenOptIds;
+        for (qsizetype j = 0; j < optLimit; ++j) {
+            const PortalStringPair& opt = src.options.at(j);
+            const QString optId = opt.first;
+            if (optId.isEmpty() || seenOptIds.contains(optId)) {
+                continue;
+            }
+            seenOptIds.insert(optId);
+            item.options.append(PhosphorShellApp::FileChooserPortal::ChoiceOption{
+                optId,
+                opt.second.isEmpty() ? optId : opt.second,
+            });
+        }
+
+        if (!src.options.isEmpty() && item.options.isEmpty()) {
+            // Malformed dropdown choice whose options all had empty ids; skip rather than turning into a checkbox.
+            continue;
+        }
+
+        if (item.options.isEmpty()) {
+            item.selectedValue =
+                (src.initialValue == QLatin1String("true")) ? QStringLiteral("true") : QStringLiteral("false");
+        } else {
+            QString initial = src.initialValue;
+            bool matched = false;
+            for (const auto& opt : item.options) {
+                if (opt.id == initial) {
+                    matched = true;
+                    break;
+                }
+            }
+            item.selectedValue = matched ? initial : item.options.first().id;
+        }
+        out->append(std::move(item));
+    }
+    return true;
+}
+
+bool parseSaveFilesOption(const QVariant& raw, QStringList* out)
+{
+    if (!out) {
+        return false;
+    }
+    out->clear();
+    if (!raw.isValid()) {
+        return false;
+    }
+
+    QList<QByteArray> rawEntries;
+    if (raw.metaType().id() == QMetaType::QByteArrayList) {
+        rawEntries = raw.value<QByteArrayList>();
+        if (rawEntries.size() > kMaxSaveFiles) {
+            return false;
+        }
+    } else if (raw.canConvert<QDBusArgument>()) {
+        const auto arg = raw.value<QDBusArgument>();
+        if (arg.currentSignature() != QLatin1String("aay")) {
+            return false;
+        }
+        bool overflow = false;
+        arg.beginArray();
+        while (!arg.atEnd()) {
+            if (arg.currentSignature() != QLatin1String("ay")) {
+                arg.endArray();
+                return false;
+            }
+            QByteArray bytes;
+            arg >> bytes;
+            if (rawEntries.size() >= kMaxSaveFiles) {
+                overflow = true;
+            } else {
+                rawEntries.append(std::move(bytes));
+            }
+        }
+        arg.endArray();
+        if (overflow) {
+            return false;
+        }
+    } else {
+        return false;
+    }
+
+    if (rawEntries.isEmpty()) {
+        return false;
+    }
+
+    QSet<QString> seen;
+    out->reserve(rawEntries.size());
+    for (qsizetype i = 0; i < rawEntries.size(); ++i) {
+        QByteArray bytes = rawEntries.at(i);
+        while (!bytes.isEmpty() && bytes.endsWith('\0')) {
+            bytes.chop(1);
+        }
+        if (bytes.isEmpty() || bytes.contains('\0')) {
+            out->clear();
+            return false;
+        }
+        const QString name = QFile::decodeName(bytes);
+        if (!PhosphorShellFilePicker::FilePickerModel::isValidEntryName(name) || seen.contains(name)) {
+            out->clear();
+            return false;
+        }
+        seen.insert(name);
+        out->append(name);
+    }
+    return true;
+}
+
+QString extractWaylandParentHandle(const QString& parentWindow)
+{
+    constexpr QLatin1String kWaylandPrefix("wayland:");
+    if (parentWindow.startsWith(kWaylandPrefix)) {
+        return parentWindow.mid(kWaylandPrefix.size()).trimmed();
+    }
+    return {};
+}
+
 QString desktopIntrospectionXml()
 {
     return QStringLiteral(
@@ -234,6 +447,15 @@ QString desktopIntrospectionXml()
         "    <arg type=\"a{sv}\" name=\"results\" direction=\"out\"/>"
         "  </method>"
         "  <method name=\"SaveFile\">"
+        "    <arg type=\"o\" name=\"handle\" direction=\"in\"/>"
+        "    <arg type=\"s\" name=\"app_id\" direction=\"in\"/>"
+        "    <arg type=\"s\" name=\"parent_window\" direction=\"in\"/>"
+        "    <arg type=\"s\" name=\"title\" direction=\"in\"/>"
+        "    <arg type=\"a{sv}\" name=\"options\" direction=\"in\"/>"
+        "    <arg type=\"u\" name=\"response\" direction=\"out\"/>"
+        "    <arg type=\"a{sv}\" name=\"results\" direction=\"out\"/>"
+        "  </method>"
+        "  <method name=\"SaveFiles\">"
         "    <arg type=\"o\" name=\"handle\" direction=\"in\"/>"
         "    <arg type=\"s\" name=\"app_id\" direction=\"in\"/>"
         "    <arg type=\"s\" name=\"parent_window\" direction=\"in\"/>"
@@ -317,9 +539,14 @@ void FileChooserPortal::registerDBusTypes()
 {
     static std::once_flag once;
     std::call_once(once, [] {
+        qDBusRegisterMetaType<QByteArrayList>();
         qDBusRegisterMetaType<PortalFilterRule>();
         qDBusRegisterMetaType<PortalFilter>();
         qDBusRegisterMetaType<PortalFilterList>();
+        qDBusRegisterMetaType<PortalStringPair>();
+        qDBusRegisterMetaType<PortalStringPairList>();
+        qDBusRegisterMetaType<PortalChoice>();
+        qDBusRegisterMetaType<PortalChoiceList>();
     });
 }
 
@@ -429,6 +656,42 @@ QString FileChooserPortal::appId() const
     return m_active ? m_active->appId : QString();
 }
 
+QString FileChooserPortal::parentWindow() const
+{
+    return m_active ? m_active->parentWindow : QString();
+}
+
+QVariantList FileChooserPortal::choices() const
+{
+    QVariantList out;
+    if (!m_active) {
+        return out;
+    }
+    out.reserve(m_active->choices.size());
+    for (const ChoiceItem& choice : m_active->choices) {
+        QVariantList options;
+        options.reserve(choice.options.size());
+        for (const ChoiceOption& opt : choice.options) {
+            options.append(QVariantMap{
+                {QStringLiteral("id"), opt.id},
+                {QStringLiteral("label"), opt.label},
+            });
+        }
+        out.append(QVariantMap{
+            {QStringLiteral("id"), choice.id},
+            {QStringLiteral("label"), choice.label},
+            {QStringLiteral("options"), options},
+            {QStringLiteral("value"), choice.selectedValue},
+        });
+    }
+    return out;
+}
+
+QStringList FileChooserPortal::saveFiles() const
+{
+    return m_active ? m_active->saveFiles : QStringList{};
+}
+
 PhosphorShellFilePicker::FilePickerModel* FileChooserPortal::model()
 {
     return &m_model;
@@ -470,6 +733,63 @@ bool FileChooserPortal::openInteractive(const QString& mode, const QString& dire
 
     activateRequest(std::move(request));
     return true;
+}
+
+bool FileChooserPortal::openInteractiveSaveFiles(const QStringList& fileNames, const QString& directory,
+                                                 const QString& title)
+{
+    if (m_active && m_active->isPortal) {
+        return false;
+    }
+    QStringList validNames;
+    QSet<QString> seen;
+    for (const QString& name : fileNames) {
+        if (PhosphorShellFilePicker::FilePickerModel::isValidEntryName(name) && !seen.contains(name)) {
+            seen.insert(name);
+            validNames.append(name);
+        }
+    }
+    if (validNames.isEmpty()) {
+        return false;
+    }
+    if (m_active) {
+        m_active.reset();
+        Q_EMIT activeChanged();
+    }
+
+    auto request = std::make_unique<PendingRequest>();
+    request->isPortal = false;
+    request->mode = QStringLiteral("saveFiles");
+    request->title = title;
+    request->multiple = false;
+    request->initialFolder = directory;
+    request->saveFiles = std::move(validNames);
+
+    activateRequest(std::move(request));
+    return true;
+}
+
+void FileChooserPortal::setChoiceValue(const QString& id, const QString& value)
+{
+    if (!m_active || id.isEmpty()) {
+        return;
+    }
+    for (ChoiceItem& choice : m_active->choices) {
+        if (choice.id != id) {
+            continue;
+        }
+        if (choice.options.isEmpty()) {
+            choice.selectedValue = (value == QLatin1String("true")) ? QStringLiteral("true") : QStringLiteral("false");
+            return;
+        }
+        for (const ChoiceOption& opt : choice.options) {
+            if (opt.id == value) {
+                choice.selectedValue = value;
+                return;
+            }
+        }
+        return;
+    }
 }
 
 void FileChooserPortal::acceptFiles(const QStringList& paths)
@@ -514,6 +834,35 @@ void FileChooserPortal::acceptSave(const QString& fileName, bool replace)
         return;
     }
     finishActive(0u, QStringList{resolved}, QStringLiteral("accepted"));
+}
+
+void FileChooserPortal::acceptSaveFiles(const QString& folderPath, bool replace)
+{
+    if (!m_active || m_active->mode != QLatin1String("saveFiles") || m_active->saveFiles.isEmpty()) {
+        return;
+    }
+    const QString targetDir = folderPath.trimmed().isEmpty() ? m_model.currentPath() : folderPath.trimmed();
+    if (targetDir.isEmpty() || !QDir::isAbsolutePath(targetDir) || !QFileInfo(targetDir).isDir()) {
+        return;
+    }
+    QDir dir(targetDir);
+    QStringList resolvedPaths;
+    resolvedPaths.reserve(m_active->saveFiles.size());
+    for (const QString& name : m_active->saveFiles) {
+        if (!PhosphorShellFilePicker::FilePickerModel::isValidEntryName(name)) {
+            return;
+        }
+        const QString fullPath = dir.filePath(name);
+        const QFileInfo info(fullPath);
+        if (info.isDir()) {
+            return;
+        }
+        if ((info.exists() || info.isSymLink()) && !replace) {
+            return;
+        }
+        resolvedPaths.append(fullPath);
+    }
+    finishActive(0u, resolvedPaths, QStringLiteral("accepted"));
 }
 
 void FileChooserPortal::acceptFolder(const QString& path)
@@ -582,6 +931,10 @@ QVariantMap FileChooserPortal::status() const
         {QStringLiteral("mode"), mode()},
         {QStringLiteral("title"), title()},
         {QStringLiteral("multiple"), multiple()},
+        {QStringLiteral("parentWindow"), parentWindow()},
+        {QStringLiteral("choices"), choices()},
+        {QStringLiteral("saveFiles"), saveFiles()},
+        {QStringLiteral("conflictingSaveFiles"), m_model.conflictingSaveFiles()},
         {QStringLiteral("currentPath"), m_model.currentPath()},
         {QStringLiteral("fileName"), m_model.fileName()},
         {QStringLiteral("fileExists"), m_model.fileExists()},
@@ -612,7 +965,8 @@ bool FileChooserPortal::handleDesktopMessage(const QDBusMessage& message)
     const QString member = message.member();
     const bool isOpen = (member == QLatin1String("OpenFile"));
     const bool isSave = (member == QLatin1String("SaveFile"));
-    if (!isOpen && !isSave) {
+    const bool isSaveFiles = (member == QLatin1String("SaveFiles"));
+    if (!isOpen && !isSave && !isSaveFiles) {
         return false;
     }
 
@@ -643,18 +997,30 @@ bool FileChooserPortal::handleDesktopMessage(const QDBusMessage& message)
     }
 
     const QString callerAppId = args.at(1).toString();
+    const QString parentWindowId = args.at(2).toString().trimmed();
     const QString dialogTitle = args.at(3).toString();
 
     auto request = std::make_unique<PendingRequest>();
     request->isPortal = true;
     request->handlePath = handlePath;
     request->appId = callerAppId;
+    request->parentWindow = parentWindowId;
+    request->parentWindowHandle = extractWaylandParentHandle(parentWindowId);
     request->title = dialogTitle;
     request->acceptLabel = options.value(QStringLiteral("accept_label")).toString();
     request->message = message;
     request->message.setDelayedReply(true);
 
-    if (isSave) {
+    if (isSaveFiles) {
+        request->mode = QStringLiteral("saveFiles");
+        request->multiple = false;
+        request->initialFolder = decodePortalPath(options.value(QStringLiteral("current_folder")));
+        if (!parseSaveFilesOption(options.value(QStringLiteral("files")), &request->saveFiles)) {
+            m_connection.send(
+                message.createErrorReply(QDBusError::InvalidArgs, QStringLiteral("Invalid or empty files option")));
+            return true;
+        }
+    } else if (isSave) {
         request->mode = QStringLiteral("save");
         request->multiple = false;
         request->initialFolder = decodePortalPath(options.value(QStringLiteral("current_folder")));
@@ -676,18 +1042,26 @@ bool FileChooserPortal::handleDesktopMessage(const QDBusMessage& message)
         request->initialFolder = decodePortalPath(options.value(QStringLiteral("current_folder")));
     }
 
-    if (!parseFiltersOption(options.value(QStringLiteral("filters")), &request->filters)) {
-        m_connection.send(message.createErrorReply(QDBusError::InvalidArgs, QStringLiteral("Invalid filters option")));
+    if (!parseChoicesOption(options.value(QStringLiteral("choices")), &request->choices)) {
+        m_connection.send(message.createErrorReply(QDBusError::InvalidArgs, QStringLiteral("Invalid choices option")));
         return true;
     }
-    PhosphorShellFilePicker::FileFilter currentFilter;
-    if (parseSingleFilterOption(options.value(QStringLiteral("current_filter")), &currentFilter)) {
-        const qsizetype found = request->filters.indexOf(currentFilter);
-        if (found >= 0) {
-            request->activeFilterIndex = static_cast<int>(found);
-        } else if (request->filters.size() < kMaxFilters) {
-            request->filters.prepend(currentFilter);
-            request->activeFilterIndex = 0;
+
+    if (!isSaveFiles) {
+        if (!parseFiltersOption(options.value(QStringLiteral("filters")), &request->filters)) {
+            m_connection.send(
+                message.createErrorReply(QDBusError::InvalidArgs, QStringLiteral("Invalid filters option")));
+            return true;
+        }
+        PhosphorShellFilePicker::FileFilter currentFilter;
+        if (parseSingleFilterOption(options.value(QStringLiteral("current_filter")), &currentFilter)) {
+            const qsizetype found = request->filters.indexOf(currentFilter);
+            if (found >= 0) {
+                request->activeFilterIndex = static_cast<int>(found);
+            } else if (request->filters.size() < kMaxFilters) {
+                request->filters.prepend(currentFilter);
+                request->activeFilterIndex = 0;
+            }
         }
     }
 
@@ -747,8 +1121,10 @@ void FileChooserPortal::handleRequestClose(const QString& handlePath, const QDBu
 void FileChooserPortal::activateRequest(std::unique_ptr<PendingRequest> request)
 {
     m_active = std::move(request);
+    m_model.setSaveFiles({});
     m_model.configure(m_active->mode, m_active->filters, m_active->activeFilterIndex, m_active->initialFolder,
                       m_active->initialFileName);
+    m_model.setSaveFiles(m_active->saveFiles);
 
     Q_EMIT requestChanged();
     Q_EMIT activeChanged();
@@ -778,6 +1154,7 @@ void FileChooserPortal::finishActive(quint32 responseCode, const QStringList& pa
         unregisterRequestObject(*finished, false);
     }
 
+    m_model.setSaveFiles({});
     m_lastOutcome = outcome;
     m_lastResultPaths = paths;
     Q_EMIT outcomeChanged();
@@ -812,9 +1189,19 @@ void FileChooserPortal::sendPortalReply(const PendingRequest& request, quint32 r
 
         const auto filters = m_model.structuredFilters();
         const int activeIdx = m_model.activeFilterIndex();
-        if (!filters.isEmpty() && activeIdx >= 0 && activeIdx < filters.size()) {
+        if (request.mode != QLatin1String("saveFiles") && !filters.isEmpty() && activeIdx >= 0
+            && activeIdx < filters.size()) {
             results.insert(QStringLiteral("current_filter"),
                            QVariant::fromValue(toPortalFilter(filters.at(activeIdx))));
+        }
+
+        if (!request.choices.isEmpty()) {
+            PortalStringPairList chosen;
+            chosen.reserve(request.choices.size());
+            for (const ChoiceItem& choice : request.choices) {
+                chosen.append(PortalStringPair{choice.id, choice.selectedValue});
+            }
+            results.insert(QStringLiteral("choices"), QVariant::fromValue(chosen));
         }
     }
     QDBusMessage reply = request.message.createReply();

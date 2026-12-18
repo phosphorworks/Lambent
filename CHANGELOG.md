@@ -18,9 +18,10 @@ All notable changes to Lambent are documented in this file. The format is based 
   connected to Phosphor, it subscribes to `workspaces` and `windows` events and reads `workspaces.liveSnapshot()`.
 - Bar `appstrip` widget (`AppStripWidget`), standalone `DockHost` layer surface, and `AppWindowsPanel` share one
   persisted `pinnedApps` list with the launcher and expose `dock` IPC commands.
-- `FileChooserPortal` implements `org.freedesktop.impl.portal.FileChooser` (`OpenFile`, `SaveFile`) and
-  `org.freedesktop.impl.portal.Request` (`Close`), installs `lambent.portal`, mounts the modal `FilePickerSurface`
-  on `Phosphor.Design` `FilePicker`, and exposes `filepicker` IPC commands.
+- `FileChooserPortal` implements `org.freedesktop.impl.portal.FileChooser` (`OpenFile`, `SaveFile`, `SaveFiles`),
+  portal `choices` (`a(ssa(ss)s)` / `a(ss)`), `parent_window` tracking, and `org.freedesktop.impl.portal.Request`
+  (`Close`). Lambent installs `lambent.portal`, mounts `FilePickerSurface` with bookmarks, device eject and `saveFiles`
+  conflict warnings, and exposes `filepicker` IPC commands.
 - `LauncherController` registers `EmojiProvider` with the Unicode CLDR RGI catalog, category grid, fuzzy search and
   Fitzpatrick skin-tone cycling (`Alt+T`). It copies emoji through `ClipboardService` and saves recent picks and tone
   state in `~/.config/phosphor-works/lambent/emoji-state.json`. The launcher IPC target adds `launcher.showEmoji`,
