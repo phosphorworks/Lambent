@@ -108,15 +108,21 @@ Item {
             entries: FileChooserRegistry.model.entries
             filters: FileChooserRegistry.model.filters
             fileExists: FileChooserRegistry.model.fileExists
+            choices: FileChooserRegistry.choices
+            saveFiles: FileChooserRegistry.saveFiles
+            conflictingFiles: FileChooserRegistry.model.conflictingSaveFiles
 
             Component.onCompleted: forceActiveFocus()
 
             onNavigateRequested: path => FileChooserRegistry.model.navigateTo(path)
             onFileSelected: paths => FileChooserRegistry.acceptFiles(paths)
             onSaveRequested: (name, replace) => FileChooserRegistry.acceptSave(name, replace)
+            onSaveFilesRequested: (folderPath, replace) => FileChooserRegistry.acceptSaveFiles(folderPath, replace)
             onFolderSelected: path => FileChooserRegistry.acceptFolder(path)
             onNewFolderRequested: name => FileChooserRegistry.model.createFolder(name)
             onFilterChanged: index => FileChooserRegistry.model.activeFilterIndex = index
+            onChoiceChanged: (id, value) => FileChooserRegistry.setChoiceValue(id, value)
+            onEjectRequested: id => FileChooserRegistry.model.ejectDevice(id)
             onFileNameChanged: FileChooserRegistry.model.fileName = fileName
             onCancelled: FileChooserRegistry.cancel()
         }
@@ -135,6 +141,17 @@ Item {
             if (root.locked)
                 return false;
             return FileChooserRegistry.openInteractive("save", path || "", title || "", false, fileName || "");
+        }
+
+        function saveFiles(path: string, files: var, title: string): bool {
+            if (root.locked)
+                return false;
+            const list = [];
+            if (files && typeof files !== "string" && typeof files.length === "number") {
+                for (let i = 0; i < files.length; ++i)
+                    list.push(String(files[i]));
+            }
+            return FileChooserRegistry.openInteractiveSaveFiles(list, path || "", title || "");
         }
 
         function folder(path: string, title: string): bool {
