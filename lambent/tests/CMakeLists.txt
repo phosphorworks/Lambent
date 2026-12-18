@@ -649,6 +649,28 @@ if(Python3_Interpreter_FOUND)
              COMMAND ${Python3_EXECUTABLE} -I ${PROJECT_SOURCE_DIR}/scripts/nested-shell/test_run_nested.py)
 endif()
 
+if(TARGET PhosphorShellLauncher::PhosphorShellLauncher AND TARGET PhosphorServiceClipboard::PhosphorServiceClipboard)
+    add_executable(test_launcher_controller
+        test_launcher_controller.cpp
+        ${LAMBENT_SOURCE_DIR}/src/LauncherController.h
+        ${LAMBENT_SOURCE_DIR}/src/launchercontroller.cpp
+    )
+    target_include_directories(test_launcher_controller PRIVATE ${LAMBENT_SOURCE_DIR}/src)
+    target_link_libraries(test_launcher_controller
+        PRIVATE
+            Qt6::Test
+            Qt6::Core
+            Qt6::Gui
+            PhosphorPaths::PhosphorPaths
+            PhosphorRegistry::PhosphorRegistry
+            PhosphorServiceClipboard::PhosphorServiceClipboard
+            PhosphorShell::PhosphorShell
+            PhosphorShellLauncher::PhosphorShellLauncher
+            PhosphorTheme::PhosphorTheme
+    )
+    add_test(NAME test_launcher_controller COMMAND test_launcher_controller)
+endif()
+
 # ═══════════════════════════════════════════════════════════════════════════════
 # Headless environment + config isolation
 # Apply a shared environment to every test in this directory so new tests added

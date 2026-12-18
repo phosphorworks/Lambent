@@ -946,8 +946,28 @@ Item {
         }
     }
 
+    function openLauncherWith(props: var, source = null): void {
+        const merged = {
+            "initialQuery": props && props.initialQuery !== undefined ? props.initialQuery : "",
+            "initialFilter": props && props.initialFilter !== undefined ? props.initialFilter : "",
+            "initialCategory": props && props.initialCategory !== undefined ? props.initialCategory : "recent",
+            "openRevision": root._drawerRevision + 1
+        };
+        root.openDrawer("launcher", "launcher", launcherComponent, merged, source, "", {
+            "interactive": true,
+            "keyboard": true,
+            "dismissOnOutsideClick": true
+        });
+    }
+
     function toggleLauncher(source = null): void {
-        root.toggleDrawer("launcher", "launcher", launcherComponent, ({}), source, "", {
+        const defaults = {
+            "initialQuery": "",
+            "initialFilter": "",
+            "initialCategory": "recent",
+            "openRevision": root._drawerRevision + 1
+        };
+        root.toggleDrawer("launcher", "launcher", launcherComponent, defaults, source, "", {
             "interactive": true,
             "keyboard": true,
             "dismissOnOutsideClick": true
@@ -970,8 +990,30 @@ Item {
                 root.toggleLauncher(null);
         }
 
+        function showEmoji(): void {
+            root.openLauncherWith({
+                "initialFilter": "emoji"
+            }, null);
+        }
+
+        function open(query: string, filter: string, category: string): void {
+            root.openLauncherWith({
+                "initialQuery": query || "",
+                "initialFilter": filter || "",
+                "initialCategory": category || "recent"
+            }, null);
+        }
+
         function toggle(): void {
             root.toggleLauncher(null);
+        }
+
+        function toggleEmoji(): void {
+            if (root.drawerId === "launcher") {
+                root.closeDrawer();
+            } else {
+                showEmoji();
+            }
         }
 
         function hide(): void {

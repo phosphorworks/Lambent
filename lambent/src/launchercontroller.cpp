@@ -3,6 +3,7 @@
 
 #include "LauncherController.h"
 
+#include <PhosphorPaths/SuiteDirectories.h>
 #include <PhosphorServiceClipboard/ClipboardService.h>
 #include <PhosphorShell/Toplevels.h>
 #include <PhosphorShell/PlacementMap.h>
@@ -12,10 +13,12 @@
 #include <PhosphorShellLauncher/CalculatorProvider.h>
 #include <PhosphorShellLauncher/ClipboardProvider.h>
 #include <PhosphorShellLauncher/CommandProvider.h>
+#include <PhosphorShellLauncher/EmojiProvider.h>
 #include <PhosphorShellLauncher/LauncherModel.h>
 #include <PhosphorShellLauncher/WindowsProvider.h>
 #include <PhosphorTheme/AppearanceStore.h>
 
+#include <QClipboard>
 #include <QCoreApplication>
 #include <QGuiApplication>
 #include <QScreen>
@@ -109,6 +112,28 @@ LauncherController::LauncherController(QObject* parent)
         QStringLiteral("clipboard.read"), [this](QObject* p) {
             return new PhosphorShellLauncher::ClipboardProvider(m_clipboard, p);
         });
+    reg(QStringLiteral("emoji"), QCoreApplication::translate("PhosphorShellLauncher", "Emoji"),
+        QStringLiteral("clipboard.write"), [this](QObject* p) {
+            m_emoji = new PhosphorShellLauncher::EmojiProvider(p);
+            m_emoji->setStateFilePath(PhosphorPaths::appConfigDir() + QStringLiteral("/emoji-state.json"));
+            const QPointer<PhosphorServiceClipboard::ClipboardService> clipboard(m_clipboard);
+            m_emoji->setClipboardWriter([clipboard](const QString& text) {
+                if (text.isEmpty()) {
+                    return false;
+                }
+                if (clipboard && clipboard->copyText(text)) {
+                    return true;
+                }
+                if (auto* gui = qobject_cast<QGuiApplication*>(QCoreApplication::instance())) {
+                    if (QClipboard* qtClipboard = gui->clipboard()) {
+                        qtClipboard->setText(text);
+                        return true;
+                    }
+                }
+                return false;
+            });
+            return m_emoji.data();
+        });
     reg(QStringLiteral("command"), QCoreApplication::translate("PhosphorShellLauncher", "Run Command"),
         QStringLiteral("process.spawn"), [](QObject* p) {
             return new PhosphorShellLauncher::CommandProvider(p);
@@ -182,6 +207,11 @@ PhosphorShellLauncher::LauncherModel* LauncherController::model() const
 PhosphorShellLauncher::AppStripModel* LauncherController::appStrip() const
 {
     return m_appStrip;
+}
+
+PhosphorShellLauncher::EmojiProvider* LauncherController::emojiProvider() const
+{
+    return m_emoji.data();
 }
 
 void LauncherController::attachAppearanceStore(PhosphorTheme::AppearanceStore* store)
