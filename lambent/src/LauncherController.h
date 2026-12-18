@@ -10,6 +10,7 @@
 #include <QStringList>
 #include <QVariantList>
 #include <QHash>
+#include <QPointer>
 #include <QSet>
 
 #include <functional>
@@ -25,9 +26,14 @@ class PlacementMapScreen;
 }
 
 namespace PhosphorShellLauncher {
+class AppStripModel;
 class LauncherModel;
 class AppsProvider;
 class WindowsProvider;
+}
+
+namespace PhosphorTheme {
+class AppearanceStore;
 }
 
 namespace PhosphorShellApp {
@@ -79,6 +85,8 @@ public:
     ~LauncherController() override;
 
     [[nodiscard]] PhosphorShellLauncher::LauncherModel* model() const;
+    [[nodiscard]] PhosphorShellLauncher::AppStripModel* appStrip() const;
+    void attachAppearanceStore(PhosphorTheme::AppearanceStore* store);
     [[nodiscard]] QVariantList pinnedApplications() const;
     Q_INVOKABLE bool launchPinned(const QString& id);
     Q_INVOKABLE bool isPinned(const QString& id) const;
@@ -92,12 +100,17 @@ private:
     PhosphorServiceClipboard::ClipboardService* m_clipboard = nullptr;
     PhosphorShell::Toplevels* m_toplevels = nullptr;
     PhosphorShellLauncher::LauncherModel* m_model = nullptr;
+    PhosphorShellLauncher::AppStripModel* m_appStrip = nullptr;
     PhosphorShellLauncher::AppsProvider* m_apps = nullptr;
     PhosphorShellLauncher::WindowsProvider* m_windows = nullptr;
     PhosphorShell::PlacementMap* m_placement = nullptr;
+    QPointer<PhosphorTheme::AppearanceStore> m_appearance;
+    bool m_syncingPinned = false;
     QHash<QString, PhosphorShell::PlacementMapScreen*> m_windowMaps;
     QSet<PhosphorShell::PlacementMapScreen*> m_watchedMaps;
     QStringList m_pinnedIds;
+    void syncFromAppearance();
+    void persistPinnedIds();
     void refreshNativeWindows();
 };
 

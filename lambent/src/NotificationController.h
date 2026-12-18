@@ -4,6 +4,7 @@
 
 #include <QAbstractListModel>
 #include <QDateTime>
+#include <QHash>
 #include <QImage>
 #include <QSet>
 #include <QVariantMap>
@@ -56,6 +57,7 @@ public:
     }
     void setPopupsSuppressed(bool suppressed);
     int unreadCount() const;
+    [[nodiscard]] QHash<QString, int> unreadCountsByApp() const;
     bool canUndo() const
     {
         return !m_undo.isEmpty();

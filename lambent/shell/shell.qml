@@ -262,6 +262,26 @@ Item {
         }
     }
 
+    Loader {
+        id: dockLoader
+
+        active: false
+        Component.onCompleted: active = Appearance.dockEnabled
+
+        sourceComponent: Component {
+            PerScreenPanels {
+                id: docks
+
+                model: PhosphorShell.screens
+
+                delegate: DockHost {
+                    appsModel: AppRegistry
+                    locked: sessionCoordinator.lock.state !== 0
+                }
+            }
+        }
+    }
+
     // ─── Chip-Anchored OSD Bridge ───────────────────────────────────────
     Component {
         id: osdDrawerComponent
@@ -577,6 +597,100 @@ Item {
         }
     }
 
+    Component {
+        id: appWindowsPanelComponent
+
+        AppWindowsPanel {
+            id: appWindowsPanel
+
+            property string appId: ""
+            property int _modelRev: 0
+
+            app: {
+                void _modelRev;
+                if (appId === "")
+                    return null;
+                const found = AppRegistry.appById(appId);
+                return found && found.id ? found : null;
+            }
+
+            onAppChanged: {
+                if (appId !== "" && app === null && root.drawerId === "appstrip-windows")
+                    root.closeDrawer();
+            }
+
+            Connections {
+                target: AppRegistry
+                function onItemsChanged(): void {
+                    appWindowsPanel._modelRev += 1;
+                }
+            }
+
+            onWindowActivated: windowId => AppRegistry.focusWindow(windowId)
+            onWindowClosed: windowId => AppRegistry.closeWindow(windowId)
+            onNewWindowRequested: appId => AppRegistry.launchApp(appId)
+            onTogglePinRequested: appId => AppRegistry.togglePinned(appId)
+            onQuitRequested: appId => AppRegistry.quitApp(appId)
+            onCloseRequested: root.closeDrawer()
+        }
+    }
+
+    Component {
+        id: appOverflowPanelComponent
+
+        AppOverflowPanel {
+            id: appOverflowPanel
+
+            property Item sourceWidget: null
+            property bool overflowOnly: false
+
+            hiddenApps: {
+                if (overflowOnly)
+                    return sourceWidget ? (sourceWidget.hiddenApps || []) : [];
+                return AppRegistry ? AppRegistry.items.filter(e => e.separator !== true) : [];
+            }
+
+            onHiddenAppsChanged: {
+                if (overflowOnly && hiddenApps.length === 0 && root.drawerId === "appstrip-more")
+                    root.closeDrawer();
+            }
+
+            onAppActivated: (appId, windowId) => {
+                if (windowId !== "") {
+                    AppRegistry.focusWindow(windowId);
+                    root.closeDrawer();
+                    return;
+                }
+                const entry = AppRegistry.appById(appId);
+                if (!entry || !entry.id || !entry.running) {
+                    AppRegistry.launchApp(appId);
+                    root.closeDrawer();
+                } else if ((entry.windows ?? 0) === 1) {
+                    AppRegistry.focusApp(appId);
+                    root.closeDrawer();
+                } else {
+                    root.openDrawer("appstrip-windows", "appstrip", appWindowsPanelComponent, {
+                        "appId": String(entry.id)
+                    }, root._lastPanelSource, root.drawerScreen, {
+                        "interactive": true,
+                        "keyboard": true,
+                        "dismissOnOutsideClick": true
+                    });
+                }
+            }
+            onAppMenuRequested: appId => {
+                root.openDrawer("appstrip-windows", "appstrip", appWindowsPanelComponent, {
+                    "appId": appId
+                }, root._lastPanelSource, root.drawerScreen, {
+                    "interactive": true,
+                    "keyboard": true,
+                    "dismissOnOutsideClick": true
+                });
+            }
+            onCloseRequested: root.closeDrawer()
+        }
+    }
+
     function toggleWidgetPanel(id: string, source: Item, screenName = ""): void {
         const panel = root.widgetPanels[id];
         if (!panel)
@@ -641,7 +755,47 @@ Item {
                 PickerRegistry.toggle(ControlCenterRegistry.screenOf(source)?.name || "");
             } else if (id === "launcher")
                 root.toggleLauncher(source);
-            else if (id === "controlcenter" && source?.requestedStatusPage) {
+            else if (id === "appstrip") {
+                const action = source?.requestedAction || "";
+                const appId = source?.requestedAppId || "";
+                root._lastPanelSource = source;
+                if (action === "more") {
+                    root.toggleDrawer("appstrip-more", "appstrip", appOverflowPanelComponent, {
+                        "sourceWidget": source,
+                        "overflowOnly": true
+                    }, source, "", {
+                        "interactive": true,
+                        "keyboard": true,
+                        "dismissOnOutsideClick": true
+                    });
+                } else if (appId !== "") {
+                    const sameOpen = root.drawerId === "appstrip-windows" && String(root.drawerSpec?.props?.appId || "") === appId;
+                    if (sameOpen) {
+                        root.closeDrawer();
+                    } else {
+                        root.openDrawer("appstrip-windows", "appstrip", appWindowsPanelComponent, {
+                            "appId": appId
+                        }, source, "", {
+                            "interactive": true,
+                            "keyboard": true,
+                            "dismissOnOutsideClick": true
+                        });
+                    }
+                } else {
+                    root.toggleDrawer("appstrip-more", "appstrip", appOverflowPanelComponent, {
+                        "sourceWidget": null,
+                        "overflowOnly": false
+                    }, source, "", {
+                        "interactive": true,
+                        "keyboard": true,
+                        "dismissOnOutsideClick": true
+                    });
+                }
+                if (source) {
+                    source.requestedAction = "";
+                    source.requestedAppId = "";
+                }
+            } else if (id === "controlcenter" && source?.requestedStatusPage) {
                 statusSurfaces.show(source.requestedStatusPage, source, "");
                 source.requestedStatusPage = "";
                 source.requestAnchor = null;
@@ -691,6 +845,53 @@ Item {
 
         function activate(id: string): bool {
             return BarRegistry.activateWidget(id);
+        }
+    }
+
+    IpcTarget {
+        target: "dock"
+
+        function enable(enabled: bool): bool {
+            return AppearanceStore.setValue("dockEnabled", enabled);
+        }
+        function edge(name: string): bool {
+            return AppearanceStore.setValue("dockEdge", name);
+        }
+        function autoHide(mode: string): bool {
+            return AppearanceStore.setValue("dockAutoHide", mode);
+        }
+        function iconSize(size: int): bool {
+            return AppearanceStore.setValue("dockIconSize", size);
+        }
+        function magnify(percent: int): bool {
+            return AppearanceStore.setValue("dockMagnify", percent);
+        }
+        function scope(mode: string): bool {
+            return AppearanceStore.setValue("appsScope", mode);
+        }
+        function grouping(mode: string): bool {
+            return AppearanceStore.setValue("appsGrouping", mode);
+        }
+        function pin(appId: string): void {
+            AppRegistry.pinApp(appId);
+        }
+        function unpin(appId: string): void {
+            AppRegistry.unpinApp(appId);
+        }
+        function openApp(appId: string): bool {
+            if (!appId)
+                return false;
+            const entry = AppRegistry.appById(appId);
+            if (!entry || !entry.id)
+                return false;
+            root.openDrawer("appstrip-windows", "appstrip", appWindowsPanelComponent, {
+                "appId": String(entry.id)
+            }, null, "", {
+                "interactive": true,
+                "keyboard": true,
+                "dismissOnOutsideClick": true
+            });
+            return true;
         }
     }
 

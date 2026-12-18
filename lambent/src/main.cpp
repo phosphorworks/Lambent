@@ -27,6 +27,7 @@
 #include "NotificationController.h"
 #include "ToastController.h"
 
+#include <PhosphorShellLauncher/AppStripModel.h>
 #include <PhosphorShellLauncher/LauncherModel.h>
 #include <PhosphorShellPicker/AppearanceLibrary.h>
 #include <PhosphorShellPicker/RetintController.h>
@@ -635,6 +636,7 @@ int main(int argc, char* argv[])
     engine.addEngineHook([&launcherController](QQmlEngine* qmlEngine) {
         qmlEngine->rootContext()->setContextProperty(QStringLiteral("LauncherResults"), launcherController.model());
         qmlEngine->rootContext()->setContextProperty(QStringLiteral("LauncherCatalog"), &launcherController);
+        qmlEngine->rootContext()->setContextProperty(QStringLiteral("AppRegistry"), launcherController.appStrip());
     });
 
     // The OSD provider and the toast broker, bound the same way. Context
@@ -673,6 +675,18 @@ int main(int argc, char* argv[])
                      &toastController, &PhosphorShellApp::ToastController::remove);
     QObject::connect(&notificationController, &PhosphorShellApp::NotificationController::dismissAllArrivals,
                      &toastController, &PhosphorShellApp::ToastController::clear);
+    const auto syncNotificationCounts = [&notificationController, &launcherController] {
+        launcherController.appStrip()->setNotificationCounts(notificationController.unreadCountsByApp());
+    };
+    QObject::connect(&notificationController, &PhosphorShellApp::NotificationController::entriesChanged,
+                     &launcherController, syncNotificationCounts);
+    syncNotificationCounts();
+    QObject::connect(&phosphorLive, &PhosphorShellApp::PhosphorLiveController::workspacesChanged, &launcherController,
+                     [&phosphorLive, &launcherController] {
+                         const int activeWs =
+                             phosphorLive.activeWorkspace() > 0 ? phosphorLive.activeWorkspace() - 1 : -1;
+                         launcherController.appStrip()->setActiveWorkspace(activeWs);
+                     });
 
     // The polkit agent owner and the picker's open state, bound the same
     // way: the per-screen dim overlays and picker strips are
@@ -718,10 +732,11 @@ int main(int argc, char* argv[])
         qCCritical(lcShell) << "shell engine failed:" << reason << "— the shell is now headless until the next reload";
     });
 
-    engine.addEngineHook([&engine, &shellChrome](QQmlEngine* qmlEngine) {
+    engine.addEngineHook([&engine, &shellChrome, &launcherController](QQmlEngine* qmlEngine) {
         auto* appearance = qmlEngine->singletonInstance<PhosphorTheme::AppearanceStore*>(
             QStringLiteral("Phosphor.Theme"), QStringLiteral("AppearanceStore"));
         if (appearance) {
+            launcherController.attachAppearanceStore(appearance);
             auto* global = qvariant_cast<PhosphorShell::ShellGlobal*>(
                 qmlEngine->rootContext()->contextProperty(QStringLiteral("PhosphorShell")));
             if (global) {
