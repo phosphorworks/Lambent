@@ -51,10 +51,9 @@ class BarController : public QObject
     ///
     /// The bar cannot work this out for itself. A transient is a layer
     /// surface the shell composes; the bar's own QML never sees it, and
-    /// the pane state it used to read (openScreen, paneRect) is only ever
-    /// written by the pane and socket transports. Without this the chips
-    /// stayed dark and every panel appeared with no wire back to the chip
-    /// that opened it.
+    /// openScreen is only ever written by the socket transport. Without
+    /// this the chips stayed dark and every panel appeared with no wire
+    /// back to the chip that opened it.
     Q_PROPERTY(QString openPanelId READ openPanelId NOTIFY openPanelChanged)
     /// The open panel's chip center, in its screen's pixels, or -1 when
     /// there is no open panel or its chip cannot be resolved. Same

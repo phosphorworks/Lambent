@@ -14,8 +14,8 @@
   <description>
     <p>
       Lambent is a desktop shell for Wayland, written in QML. Its bar draws
-      the windows of each screen as they are placed, and its popouts open
-      where the window placement engine puts them, the way windows do.
+      the windows of each screen in their positions. Its panels open as layer
+      surfaces and bar drawers anchored to the bar.
     </p>
     <p>Features:</p>
     <ul>

@@ -54,7 +54,7 @@ if(NOT PHOSPHOR_FORGE)
 endif()
 
 # ─── Pins ────────────────────────────────────────────────────────────────────
-set(LAMBENT_DEPS phosphor-libs phosphor-components phosphor-shell-libs phosphor-engine-libs phosphor-shader-packs branding)
+set(LAMBENT_DEPS phosphor-libs phosphor-components phosphor-shell-libs phosphor-shader-packs branding)
 
 # The phosphor-libs commit (LGPL-2.1-or-later, phosphorworks/phosphor-libs).
 # A commit, not a release, so VERSION is the commit hash.
@@ -80,17 +80,6 @@ set(LAMBENT_DEP_phosphor-shell-libs_VERSION "f8abe485b7b6607287672fb830eb2d3b33a
 set(LAMBENT_DEP_phosphor-shell-libs_URL "${PHOSPHOR_FORGE}/phosphor-shell-libs/archive/f8abe485b7b6607287672fb830eb2d3b33a81d16.tar.gz")
 set(LAMBENT_DEP_phosphor-shell-libs_FILE "phosphor-shell-libs-f8abe485b7b6607287672fb830eb2d3b33a81d16.tar.gz")
 set(LAMBENT_DEP_phosphor-shell-libs_SHA256 "9bff8db6e0c4a87dd4001d795a5b4038108c4cefa58088138918cbd694514bde")
-
-# The phosphor-engine-libs commit (LGPL-2.1-or-later,
-# phosphorworks/phosphor-engine-libs). Lambent builds only its
-# libs/phosphor-engine-rules, the rule action vocabulary of the placement
-# engines, for the pane rules that it seeds into the placement host. That
-# library needs only phosphor-libs, and the phosphor-libs pin above is the one
-# it uses. A commit, so VERSION is the commit hash.
-set(LAMBENT_DEP_phosphor-engine-libs_VERSION "c97fc9c6772d1e423c9142e40cd90ca4429664e2")
-set(LAMBENT_DEP_phosphor-engine-libs_URL "${PHOSPHOR_FORGE}/phosphor-engine-libs/archive/c97fc9c6772d1e423c9142e40cd90ca4429664e2.tar.gz")
-set(LAMBENT_DEP_phosphor-engine-libs_FILE "phosphor-engine-libs-c97fc9c6772d1e423c9142e40cd90ca4429664e2.tar.gz")
-set(LAMBENT_DEP_phosphor-engine-libs_SHA256 "f802fddd6514a7ccc5a65158b25800b651f2fdde06f79d322c1abc0f3ea5caa8")
 
 # The phosphor-shader-packs commit (LGPL-2.1-or-later with some GPL-3.0-or-later
 # shaders, phosphorworks/phosphor-shader-packs): the surface decoration packs
@@ -292,7 +281,7 @@ option(PHOSPHOR_LIBS_INSTALLED
 # phosphor-shell-libs finds those that it links.
 set(LAMBENT_PHOSPHOR_PACKAGES
     PhosphorAnimation PhosphorControl PhosphorIpc PhosphorLayer PhosphorPaths PhosphorProtocol PhosphorRegistry
-    PhosphorRules PhosphorServiceIdle PhosphorShaders PhosphorSurface PhosphorSurfaceQuick PhosphorWayland)
+    PhosphorServiceIdle PhosphorShaders PhosphorSurface PhosphorSurfaceQuick PhosphorWayland)
 
 # The same for phosphor-components, built on its own from the commit pinned
 # above against the same installed phosphor-libs. The Nix package does this
@@ -325,8 +314,7 @@ set(LAMBENT_SHELL_LIBS_PACKAGES
 # phosphor-shell-libs as subprojects, so every find_package and
 # target_link_libraries call for a Phosphor library resolves to their targets.
 # phosphor-shell-libs finds phosphor-libs and phosphor-components already added
-# and uses them. Then adds libs/phosphor-engine-rules of the pinned
-# phosphor-engine-libs tree, the rule vocabulary, over that phosphor-libs.
+# and uses them.
 # Leaves phosphor-libs_SOURCE_DIR, phosphor-shell-libs_SOURCE_DIR and
 # their _BINARY_DIR set in the caller's scope, and the library tree's helper
 # modules (PhosphorTestIsolation, PhosphorTestPch) on CMAKE_MODULE_PATH. Call it
@@ -407,14 +395,4 @@ macro(lambent_add_phosphor_libraries)
         endif()
     endif()
     list(APPEND CMAKE_MODULE_PATH "${PHOSPHOR_LIBS_CMAKE_DIR}")
-    # The rule action vocabulary, from the pinned phosphor-engine-libs tree:
-    # only its libs/phosphor-engine-rules directory, which configures on its
-    # own over the phosphor-libs added or found above. Its tests stay off.
-    # A tree that already added phosphor-engine-libs (the workspace superbuild,
-    # where another app adds it first) has the target: use that one.
-    if(NOT TARGET PhosphorEngineRules)
-        lambent_fetch_dependency(phosphor-engine-libs)
-        add_subdirectory("${phosphor-engine-libs_SOURCE_DIR}/libs/phosphor-engine-rules"
-                         "${CMAKE_BINARY_DIR}/_deps/phosphor-engine-rules-build")
-    endif()
 endmacro()

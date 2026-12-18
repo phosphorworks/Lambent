@@ -72,14 +72,8 @@ add_executable(lambent
     src/routingpopouttransport.cpp
     src/SocketPopoutTransport.h
     src/socketpopouttransport.cpp
-    # The engine-placed pane: a real toplevel the placement host
-    # places, with the bar-socket transport as its floating fallback;
-    # the bundled window rule that names its placement; and the
-    # compositor blur request behind the bar's band.
-    src/PanePopoutTransport.h
-    src/panepopouttransport.cpp
-    src/PaneRules.h
-    src/panerules.cpp
+    # Compositor blur request behind the bar's band, motion profiles, and
+    # surface chrome packs.
     src/ShellEffects.h
     src/shelleffects.cpp
     src/ShellMotion.h
@@ -239,11 +233,7 @@ target_link_libraries(lambent
         # under XDG paths, ShellLoader falls back to qrc:/qt/qml/Lambent/Shell
         # so the binary works without the optional DATADIR install.
         lambent_shellplugin
-        # The pane rule is built with the rules library's own types and the
-        # placement vocabulary of phosphor-engine-rules, and seeded over
-        # org.phosphor_works.Placement.Rules.
-        PhosphorRules::PhosphorRules
-        PhosphorEngineRules::PhosphorEngineRules
+        # ShellChrome reads decoration settings over org.phosphor_works.Placement.Settings.
         PhosphorProtocol::PhosphorProtocol
         Qt6::Core
         Qt6::Gui

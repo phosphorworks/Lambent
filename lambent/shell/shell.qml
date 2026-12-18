@@ -219,23 +219,8 @@ Item {
             paneWidth: Tokens.pane_width
             paneDepth: Tokens.pane_depth
             paneOpen: bar.screen ? ControlCenterRegistry.openScreen === bar.screen.name : false
-            paneExternal: ControlCenterRegistry.paneExternal
 
             onOverviewRequested: root.toggleDashboard(bar.screen)
-            onPaneScreenRectChanged: ControlCenterRegistry.reportPaneRect(bar.paneScreenRect)
-            function reportChip(): void {
-                if (bar.screen)
-                    ControlCenterRegistry.reportChipRect(bar.screen.name, bar.paneAnchorRect);
-            }
-            onPaneAnchorRectChanged: reportChip()
-
-            readonly property int screenMode: bar.placementMap ? bar.placementMap.mode : -1
-            function reportMode(): void {
-                if (bar.screen)
-                    ControlCenterRegistry.reportScreenMode(bar.screen.name, bar.screenMode);
-            }
-            onScreenModeChanged: reportMode()
-            onScreenChanged: reportMode()
 
             readonly property string blurMaterial: Appearance.settings.material
             onBlurMaterialChanged: applyBlur()
@@ -252,8 +237,6 @@ Item {
             onBandBlurRadiusChanged: applyBlur()
             onMapBlurRadiusChanged: applyBlur()
             Component.onCompleted: {
-                reportMode();
-                reportChip();
                 applyBlur();
             }
 

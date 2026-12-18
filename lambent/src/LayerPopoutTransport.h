@@ -108,11 +108,6 @@ public:
     /// The decoration Component every popout's DecorationSlot instantiates
     /// (ShellChrome.decorationComponent), asked for at each open so a
     /// reload's fresh Component is the one handed over. Null = undecorated.
-    ///
-    /// Same shape as PanePopoutTransport's, and added because this route
-    /// had none: a user's surface pack stopped at the edge of everything
-    /// layer-routed, and the control center lost its pack outright when it
-    /// moved here from the pane route.
     using DecorationProvider = std::function<QObject*()>;
     void setDecorationProvider(DecorationProvider provider);
 

@@ -4,7 +4,7 @@
 # Lambent
 
 Lambent is a desktop shell for Wayland, written in QML. Its bar shows the windows of each screen in their positions.
-Its popouts open where the window placement engine puts them, as windows do.
+Its panels open as layer surfaces and bar drawers anchored to the bar.
 
 ## Features
 
@@ -18,9 +18,9 @@ Lambent uses [phosphor-libs](https://github.com/phosphorworks/phosphor-libs) and
 [phosphor-shell-libs](https://github.com/phosphorworks/phosphor-shell-libs). It runs under each Wayland compositor
 that has wlr-layer-shell.
 
-A placement host on the `org.phosphor_works.Placement` D-Bus API supplies the live window map and the popout
-positions. The daemon of [PlasmaZones](https://github.com/phosphorworks/PlasmaZones) is an example. If no placement
-host runs, the bar shows no window map and each popout opens at its anchor.
+A placement host on the `org.phosphor_works.Placement` D-Bus API supplies the live window map. The daemon of
+[PlasmaZones](https://github.com/phosphorworks/PlasmaZones) is an example. If no placement host runs, the bar shows no
+window map and each popout opens at its anchor.
 
 ## Install
 

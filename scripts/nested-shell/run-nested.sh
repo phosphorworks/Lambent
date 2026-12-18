@@ -46,7 +46,7 @@
 # PipeWire stays the host's (env.sh points PIPEWIRE_RUNTIME_DIR at it), and so
 # does the system bus: UPower, NetworkManager, BlueZ and logind answer for the
 # real machine. No placement host runs on the nested bus, so Placement clients
-# (the bar's window map, the pane rule) see none.
+# (the bar's window map) see none.
 #
 # Gotchas:
 #   - fish cannot source env.sh (POSIX `export VAR=...`); use bash -c.
