@@ -266,6 +266,8 @@ stdenv.mkDerivation {
       boost
       # The vendored wlr-gamma-control protocol of phosphor-service-nightlight.
       hpndSellVariant
+      # The generated Unicode CLDR emoji data in phosphor-shell-launcher's emojidata_p.cpp.
+      unicode-30
     ];
     platforms = [
       "x86_64-linux"

@@ -21,6 +21,10 @@ All notable changes to Lambent are documented in this file. The format is based 
 - `FileChooserPortal` implements `org.freedesktop.impl.portal.FileChooser` (`OpenFile`, `SaveFile`) and
   `org.freedesktop.impl.portal.Request` (`Close`), installs `lambent.portal`, mounts the modal `FilePickerSurface`
   on `Phosphor.Design` `FilePicker`, and exposes `filepicker` IPC commands.
+- `LauncherController` registers `EmojiProvider` with the Unicode CLDR RGI catalog, category grid, fuzzy search and
+  Fitzpatrick skin-tone cycling (`Alt+T`). It copies emoji through `ClipboardService` and saves recent picks and tone
+  state in `~/.config/phosphor-works/lambent/emoji-state.json`. The launcher IPC target adds `launcher.showEmoji`,
+  `launcher.toggleEmoji` and `launcher.open`.
 
 ### Changed
 

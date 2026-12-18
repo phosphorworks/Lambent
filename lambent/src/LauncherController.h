@@ -29,6 +29,7 @@ namespace PhosphorShellLauncher {
 class AppStripModel;
 class LauncherModel;
 class AppsProvider;
+class EmojiProvider;
 class WindowsProvider;
 }
 
@@ -86,6 +87,7 @@ public:
 
     [[nodiscard]] PhosphorShellLauncher::LauncherModel* model() const;
     [[nodiscard]] PhosphorShellLauncher::AppStripModel* appStrip() const;
+    [[nodiscard]] PhosphorShellLauncher::EmojiProvider* emojiProvider() const;
     void attachAppearanceStore(PhosphorTheme::AppearanceStore* store);
     [[nodiscard]] QVariantList pinnedApplications() const;
     Q_INVOKABLE bool launchPinned(const QString& id);
@@ -102,6 +104,7 @@ private:
     PhosphorShellLauncher::LauncherModel* m_model = nullptr;
     PhosphorShellLauncher::AppStripModel* m_appStrip = nullptr;
     PhosphorShellLauncher::AppsProvider* m_apps = nullptr;
+    QPointer<PhosphorShellLauncher::EmojiProvider> m_emoji;
     PhosphorShellLauncher::WindowsProvider* m_windows = nullptr;
     PhosphorShell::PlacementMap* m_placement = nullptr;
     QPointer<PhosphorTheme::AppearanceStore> m_appearance;
