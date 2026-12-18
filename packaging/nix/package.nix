@@ -3,18 +3,18 @@
 #
 # The Lambent package: the lambent binary, lambentctl, the bundled shell tree
 # and the desktop integration. It links the Phosphor libraries of the
-# phosphor-libs and phosphor-shell-libs commits that
-# cmake/LambentDependencies.cmake pins, which phosphor-libs.nix and
-# phosphor-shell-libs.nix build as derivations of their own
-# (passthru.phosphorLibs and passthru.phosphorShellLibs). The package builds
-# and runs the test suite in the sandbox, and the flake's
-# `checks.<system>.tests` is the same derivation. `withTests = false` builds
-# it with no tests.
+# phosphor-libs, phosphor-components and phosphor-shell-libs commits that
+# cmake/LambentDependencies.cmake pins, which phosphor-libs.nix,
+# phosphor-components.nix and phosphor-shell-libs.nix build as derivations of
+# their own (passthru.phosphorLibs, passthru.phosphorComponents and
+# passthru.phosphorShellLibs). The package builds and runs the test suite in
+# the sandbox, and the flake's `checks.<system>.tests` is the same derivation.
+# `withTests = false` builds it with no tests.
 #
 # passthru.dependencies holds every derivation that the package builds from
 # pinned sources and that is not Lambent itself: the Phosphor libraries and
 # the archives. The Nix job of the shared CI caches it, so a run that changes
-# only Lambent builds neither phosphor-libs nor phosphor-shell-libs.
+# only Lambent builds none of those library trees.
 {
   lib,
   stdenv,
@@ -39,15 +39,15 @@
 }:
 
 let
-  # The phosphor-libs, phosphor-shell-libs, phosphor-engine-libs and
-  # phosphor-shader-packs commits and the branding release
-  # cmake/LambentDependencies.cmake pins. The sandbox
-  # has no network, so they are fetched here as fixed-output derivations.
-  # CMake takes them as one directory (PHOSPHOR_DEPS_ARCHIVES), each under the
-  # FILE name its pin gives it, and checks each against the pin's hash again
-  # before unpacking it. fetchurl, not fetchFromGitHub: the pin hashes the
-  # archive file itself. The phosphor-libs and phosphor-shell-libs archives are
-  # the sources of the Phosphor libraries below. Of the two, Lambent's own
+  # The phosphor-libs, phosphor-components, phosphor-shell-libs,
+  # phosphor-engine-libs and phosphor-shader-packs commits and the branding
+  # release cmake/LambentDependencies.cmake pins. The sandbox has no network,
+  # so they are fetched here as fixed-output derivations. CMake takes them as
+  # one directory (PHOSPHOR_DEPS_ARCHIVES), each under the FILE name its pin
+  # gives it, and checks each against the pin's hash again before unpacking
+  # it. fetchurl, not fetchFromGitHub: the pin hashes the archive file itself.
+  # The phosphor-libs, phosphor-components and phosphor-shell-libs archives
+  # are the sources of the Phosphor libraries below. Of those, Lambent's own
   # build reads only the CMake modules of phosphor-libs.
   phosphorLibsArchive = {
     name = "phosphor-libs-370f246e152d4d762fa2a91ff604c0f2f3169379.tar.gz";
@@ -55,6 +55,14 @@ let
       url = "https://github.com/phosphorworks/phosphor-libs/archive/370f246e152d4d762fa2a91ff604c0f2f3169379.tar.gz";
       # sha256 a33cc8844eec9d995b032fa45cb2caab48c512a081ea82b2d7592f68e871ff8b
       hash = "sha256-ozzIhE7snZlbAy+kXLLKq0jFEqCB6oKy11kvaOhx/4s=";
+    };
+  };
+  phosphorComponentsArchive = {
+    name = "phosphor-components-c26815e8924b04762efbdec9f2a90fbd5ffdc7c9.tar.gz";
+    path = fetchurl {
+      url = "https://github.com/phosphorworks/phosphor-components/archive/c26815e8924b04762efbdec9f2a90fbd5ffdc7c9.tar.gz";
+      # sha256 c734f586555bf0ff9019175468e60975387c85f7035cf083f6a3ed8bec185e6e
+      hash = "sha256-xzT1hlVb8P+QGRdUaOYJdTh8hfcDXPCD9qPti+wYXm4=";
     };
   };
   phosphorShellLibsArchive = {
@@ -122,11 +130,23 @@ let
     ];
   };
 
-  # The shell libraries, from the pinned phosphor-shell-libs archive, linked
-  # with the phosphor-libs derivation above. The phosphor-libs archive gives
-  # them the CMake modules of that tree.
-  phosphorShellLibs = callPackage ./phosphor-shell-libs.nix {
+  # The design components, from the pinned phosphor-components archive, linked
+  # with the phosphor-libs derivation above.
+  phosphorComponents = callPackage ./phosphor-components.nix {
     inherit phosphorLibs;
+    src = phosphorComponentsArchive.path;
+    # The pinned commit.
+    version = lib.removeSuffix ".tar.gz" (
+      lib.removePrefix "phosphor-components-" phosphorComponentsArchive.name
+    );
+    archives = linkFarm "phosphor-components-deps-archives" [ phosphorLibsArchive ];
+  };
+
+  # The shell libraries, from the pinned phosphor-shell-libs archive, linked
+  # with the phosphor-libs and phosphor-components derivations above. The
+  # phosphor-libs archive gives them the CMake modules of that tree.
+  phosphorShellLibs = callPackage ./phosphor-shell-libs.nix {
+    inherit phosphorLibs phosphorComponents;
     src = phosphorShellLibsArchive.path;
     # The pinned commit.
     version = lib.removeSuffix ".tar.gz" (lib.removePrefix "phosphor-shell-libs-" phosphorShellLibsArchive.name);
@@ -153,6 +173,7 @@ stdenv.mkDerivation {
 
   buildInputs = [
     phosphorLibs
+    phosphorComponents
     phosphorShellLibs
     qt6.qtbase
     qt6.qtdeclarative
@@ -182,6 +203,7 @@ stdenv.mkDerivation {
     "-DBUILD_TESTING=${if withTests then "ON" else "OFF"}"
     "-DPHOSPHOR_DEPS_ARCHIVES=${depsArchives}"
     "-DPHOSPHOR_LIBS_INSTALLED=ON"
+    "-DPHOSPHOR_COMPONENTS_INSTALLED=ON"
     "-DPHOSPHOR_SHELL_LIBS_INSTALLED=ON"
   ];
 
@@ -212,11 +234,15 @@ stdenv.mkDerivation {
   '';
 
   passthru = {
-    inherit phosphorLibs phosphorShellLibs;
+    inherit phosphorLibs phosphorComponents phosphorShellLibs;
     dependencies = linkFarm "lambent-dependencies" [
       {
         name = "phosphor-libs";
         path = phosphorLibs;
+      }
+      {
+        name = "phosphor-components";
+        path = phosphorComponents;
       }
       {
         name = "phosphor-shell-libs";

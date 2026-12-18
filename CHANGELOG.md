@@ -19,6 +19,11 @@ All notable changes to Lambent are documented in this file. The format is based 
 
 ### Changed
 
+- Shell bar and panels now use the unified `Phosphor.Design` `ShellBody` one-drawer host. Switching chips moves and
+  resizes one drawer instead of opening separate popouts.
+- Power, OSD, and arrival notifications now open from their chips in the bar drawer.
+- `BarController` removes standalone `network`, `bluetooth`, `audio`, and `battery` widget registrations in favor of
+  the unified status chip, and adds `compositor` for live compositor status.
 - **Breaking:** Lambent's IPC socket is `$LAMBENT_SOCKET`, or `$XDG_RUNTIME_DIR/lambent.sock`. The name `phosphor.sock`
   and `PHOSPHOR_SOCKET` belong to the Phosphor compositor. Binds and scripts call `lambentctl call ...`.
   (phosphor-works-archive/workspace#76)

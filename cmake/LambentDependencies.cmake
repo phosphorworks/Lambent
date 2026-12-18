@@ -2,12 +2,12 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
 # What Lambent builds from that is not in this repository, each pinned to one
-# archive by version, URL and SHA-256: the phosphor-libs and phosphor-shell-libs
-# commits it builds against, the phosphor-shader-packs commit whose decoration
-# packs it installs, and the suite's branding release. This file is the
-# only place these pins live. phosphor-libs pins its own third-party sources
-# (Luau, jsoncons) in its cmake/PhosphorDependencies.cmake, at the commit pinned
-# here.
+# archive by version, URL and SHA-256: the phosphor-libs, phosphor-components
+# and phosphor-shell-libs commits it builds against, the phosphor-shader-packs
+# commit whose decoration packs it installs, and the suite's branding release.
+# This file is the only place these pins live. phosphor-libs pins its own
+# third-party sources (Luau, jsoncons) in its cmake/PhosphorDependencies.cmake,
+# at the commit pinned here.
 #
 # How each archive is obtained, in order:
 #
@@ -15,16 +15,18 @@
 #      FILE names: these and phosphor-libs'. Each is checked against its SHA-256
 #      and extracted into the build tree. Nothing is downloaded and CPM is never
 #      loaded, so this is the path an offline packaging build takes.
-#   2. PHOSPHOR_LIBS_GIT_REF or PHOSPHOR_SHELL_LIBS_GIT_REF names a branch, tag
-#      or commit. CPM clones that library at that ref instead of its pinned
-#      archive, for building against a library change before it is pinned.
+#   2. PHOSPHOR_LIBS_GIT_REF, PHOSPHOR_COMPONENTS_GIT_REF or
+#      PHOSPHOR_SHELL_LIBS_GIT_REF names a branch, tag or commit. CPM clones
+#      that library at that ref instead of its pinned archive, for building
+#      against a library change before it is pinned.
 #   3. Otherwise CPM.cmake (pinned by hash) downloads the pinned archive once
 #      into CPM_SOURCE_CACHE, .cache/cpm at this repository's root unless the
 #      cache variable or the environment variable says otherwise.
 #
-# CPM's own override applies to 2 and 3: -DCPM_phosphor-libs_SOURCE=<dir> and
+# CPM's own override applies to 2 and 3: -DCPM_phosphor-libs_SOURCE=<dir>,
+# -DCPM_phosphor-components_SOURCE=<dir> and
 # -DCPM_phosphor-shell-libs_SOURCE=<dir> build local checkouts, such as the
-# siblings ../phosphor-libs and ../phosphor-shell-libs, in place of either.
+# sibling repositories, in place of either.
 #
 # Script mode, for packagers and CI:
 #
@@ -52,7 +54,7 @@ if(NOT PHOSPHOR_FORGE)
 endif()
 
 # ─── Pins ────────────────────────────────────────────────────────────────────
-set(LAMBENT_DEPS phosphor-libs phosphor-shell-libs phosphor-engine-libs phosphor-shader-packs branding)
+set(LAMBENT_DEPS phosphor-libs phosphor-components phosphor-shell-libs phosphor-engine-libs phosphor-shader-packs branding)
 
 # The phosphor-libs commit (LGPL-2.1-or-later, phosphorworks/phosphor-libs).
 # A commit, not a release, so VERSION is the commit hash.
@@ -60,6 +62,15 @@ set(LAMBENT_DEP_phosphor-libs_VERSION "370f246e152d4d762fa2a91ff604c0f2f3169379"
 set(LAMBENT_DEP_phosphor-libs_URL "${PHOSPHOR_FORGE}/phosphor-libs/archive/370f246e152d4d762fa2a91ff604c0f2f3169379.tar.gz")
 set(LAMBENT_DEP_phosphor-libs_FILE "phosphor-libs-370f246e152d4d762fa2a91ff604c0f2f3169379.tar.gz")
 set(LAMBENT_DEP_phosphor-libs_SHA256 "a33cc8844eec9d995b032fa45cb2caab48c512a081ea82b2d7592f68e871ff8b")
+
+# The phosphor-components commit (LGPL-2.1-or-later,
+# phosphorworks/phosphor-components): the Phosphor.Design QML module used by
+# phosphor-shell-libs and the bundled shell. Added after phosphor-libs and
+# before phosphor-shell-libs so the shell libraries reuse this pin.
+set(LAMBENT_DEP_phosphor-components_VERSION "c26815e8924b04762efbdec9f2a90fbd5ffdc7c9")
+set(LAMBENT_DEP_phosphor-components_URL "${PHOSPHOR_FORGE}/phosphor-components/archive/c26815e8924b04762efbdec9f2a90fbd5ffdc7c9.tar.gz")
+set(LAMBENT_DEP_phosphor-components_FILE "phosphor-components-c26815e8924b04762efbdec9f2a90fbd5ffdc7c9.tar.gz")
+set(LAMBENT_DEP_phosphor-components_SHA256 "c734f586555bf0ff9019175468e60975387c85f7035cf083f6a3ed8bec185e6e")
 
 # The phosphor-shell-libs commit (LGPL-2.1-or-later,
 # phosphorworks/phosphor-shell-libs): the theme, popout and Phosphor.* surface
@@ -151,8 +162,9 @@ if(CMAKE_SCRIPT_MODE_FILE)
         message(STATUS "${LAMBENT_DEP_${_name}_FILE}: ok")
     endforeach()
     # phosphor-libs' own pins, read from the pinned tree itself, so this list
-    # can never fall behind a phosphor-libs bump. phosphor-shell-libs pins
-    # nothing besides phosphor-libs, whose pin here takes its place.
+    # can never fall behind a phosphor-libs bump. phosphor-components and
+    # phosphor-shell-libs pin nothing besides phosphor-libs and each other,
+    # whose pins here take their place.
     set(_libs_tmp "${_dir}/.phosphor-libs-${LAMBENT_DEP_phosphor-libs_VERSION}")
     _lambent_extract("${_dir}/${LAMBENT_DEP_phosphor-libs_FILE}" "${_libs_tmp}" "${_libs_tmp}.stamp")
     execute_process(
@@ -172,6 +184,8 @@ set(PHOSPHOR_DEPS_ARCHIVES "" CACHE PATH
     "Directory holding the pinned dependency archives (cmake/LambentDependencies.cmake), for an offline build. Empty: download them with CPM")
 set(PHOSPHOR_LIBS_GIT_REF "" CACHE STRING
     "Build phosphor-libs from this git branch, tag or commit instead of the pinned archive. Empty: the pin")
+set(PHOSPHOR_COMPONENTS_GIT_REF "" CACHE STRING
+    "Build phosphor-components from this git branch, tag or commit instead of the pinned archive. Empty: the pin")
 set(PHOSPHOR_SHELL_LIBS_GIT_REF "" CACHE STRING
     "Build phosphor-shell-libs from this git branch, tag or commit instead of the pinned archive. Empty: the pin")
 
@@ -280,11 +294,20 @@ set(LAMBENT_PHOSPHOR_PACKAGES
     PhosphorAnimation PhosphorControl PhosphorIpc PhosphorLayer PhosphorPaths PhosphorProtocol PhosphorRegistry
     PhosphorRules PhosphorServiceIdle PhosphorShaders PhosphorSurface PhosphorSurfaceQuick PhosphorWayland)
 
-# The same for phosphor-shell-libs, built on its own from the commit pinned
+# The same for phosphor-components, built on its own from the commit pinned
 # above against the same installed phosphor-libs. The Nix package does this
-# too (packaging/nix/phosphor-shell-libs.nix). The package of a STATIC QML
-# module defines the plugin under the name that Qt gives it in the tree
-# (PhosphorShellBarQmlplugin), so Lambent links the same names either way.
+# too (packaging/nix/phosphor-components.nix).
+option(PHOSPHOR_COMPONENTS_INSTALLED
+    "Link an installed phosphor-components, built from the pinned commit, instead of building the pinned tree" OFF)
+# The CMake packages of the installed phosphor-components that Lambent links.
+set(LAMBENT_COMPONENTS_PACKAGES PhosphorDesign)
+
+# The same for phosphor-shell-libs, built on its own from the commit pinned
+# above against the same installed phosphor-libs and phosphor-components. The
+# Nix package does this too (packaging/nix/phosphor-shell-libs.nix). The
+# package of a STATIC QML module defines the plugin under the name that Qt
+# gives it in the tree (PhosphorShellBarQmlplugin), so Lambent links the same
+# names either way.
 option(PHOSPHOR_SHELL_LIBS_INSTALLED
     "Link an installed phosphor-shell-libs, built from the pinned commit, instead of building the pinned tree" OFF)
 # The CMake packages of the installed phosphor-shell-libs that Lambent links.
@@ -298,11 +321,12 @@ set(LAMBENT_SHELL_LIBS_PACKAGES
 
 # lambent_add_phosphor_libraries()
 #
-# Adds phosphor-libs, then phosphor-shell-libs, as subprojects, so every
-# find_package and target_link_libraries call for a Phosphor library resolves
-# to their targets. phosphor-shell-libs finds phosphor-libs already added and
-# uses it. Then adds libs/phosphor-engine-rules of the pinned phosphor-engine-libs
-# tree, the rule vocabulary, over that phosphor-libs.
+# Adds phosphor-libs, phosphor-components (libs/phosphor-design), and
+# phosphor-shell-libs as subprojects, so every find_package and
+# target_link_libraries call for a Phosphor library resolves to their targets.
+# phosphor-shell-libs finds phosphor-libs and phosphor-components already added
+# and uses them. Then adds libs/phosphor-engine-rules of the pinned
+# phosphor-engine-libs tree, the rule vocabulary, over that phosphor-libs.
 # Leaves phosphor-libs_SOURCE_DIR, phosphor-shell-libs_SOURCE_DIR and
 # their _BINARY_DIR set in the caller's scope, and the library tree's helper
 # modules (PhosphorTestIsolation, PhosphorTestPch) on CMAKE_MODULE_PATH. Call it
@@ -316,10 +340,11 @@ set(LAMBENT_SHELL_LIBS_PACKAGES
 # layer-shell plugin is in Qt's plugin directory of that installation, where
 # the wrapper of the Nix package points Qt.
 #
-# With PHOSPHOR_SHELL_LIBS_INSTALLED as well, it finds the installed packages
-# of phosphor-shell-libs (LAMBENT_SHELL_LIBS_PACKAGES) in place of adding that
-# tree. It needs PHOSPHOR_LIBS_INSTALLED: the installed shell libraries link an
-# installed phosphor-libs.
+# With PHOSPHOR_COMPONENTS_INSTALLED and PHOSPHOR_SHELL_LIBS_INSTALLED as well,
+# it finds their installed packages (LAMBENT_COMPONENTS_PACKAGES and
+# LAMBENT_SHELL_LIBS_PACKAGES) in place of adding those trees. Both need
+# PHOSPHOR_LIBS_INSTALLED, and PHOSPHOR_SHELL_LIBS_INSTALLED also needs
+# PHOSPHOR_COMPONENTS_INSTALLED.
 macro(lambent_add_phosphor_libraries)
     if(PHOSPHOR_LIBS_INSTALLED)
         foreach(_lambent_package IN LISTS LAMBENT_PHOSPHOR_PACKAGES)
@@ -334,10 +359,42 @@ macro(lambent_add_phosphor_libraries)
             message(FATAL_ERROR "phosphor-libs at ${phosphor-libs_SOURCE_DIR} declared no PhosphorIpc target")
         endif()
     endif()
-    if(PHOSPHOR_SHELL_LIBS_INSTALLED)
+    if(PHOSPHOR_COMPONENTS_INSTALLED)
         if(NOT PHOSPHOR_LIBS_INSTALLED)
-            message(FATAL_ERROR "PHOSPHOR_SHELL_LIBS_INSTALLED needs PHOSPHOR_LIBS_INSTALLED: "
-                                "the installed shell libraries link an installed phosphor-libs")
+            message(FATAL_ERROR "PHOSPHOR_COMPONENTS_INSTALLED needs PHOSPHOR_LIBS_INSTALLED: "
+                                "the installed components link an installed phosphor-libs")
+        endif()
+        foreach(_lambent_package IN LISTS LAMBENT_COMPONENTS_PACKAGES)
+            find_package(${_lambent_package} CONFIG REQUIRED)
+        endforeach()
+        message(STATUS "Lambent: links the installed phosphor-components in ${PhosphorDesign_DIR}")
+    elseif(NOT TARGET PhosphorDesign::PhosphorDesignQml)
+        if(PHOSPHOR_DEPS_ARCHIVES)
+            lambent_fetch_dependency(phosphor-components)
+        elseif(PHOSPHOR_COMPONENTS_GIT_REF)
+            CPMAddPackage(NAME phosphor-components
+                          GIT_REPOSITORY "${PHOSPHOR_FORGE}/phosphor-components.git"
+                          GIT_TAG "${PHOSPHOR_COMPONENTS_GIT_REF}"
+                          GIT_SHALLOW NO
+                          DOWNLOAD_ONLY YES)
+        else()
+            CPMAddPackage(NAME phosphor-components
+                          URL "${LAMBENT_DEP_phosphor-components_URL}"
+                          URL_HASH SHA256=${LAMBENT_DEP_phosphor-components_SHA256}
+                          DOWNLOAD_ONLY YES)
+        endif()
+        set(PHOSPHOR_COMPONENTS_QML_INSTALL OFF)
+        add_subdirectory("${phosphor-components_SOURCE_DIR}/libs/phosphor-design"
+                         "${CMAKE_BINARY_DIR}/_deps/phosphor-design-build")
+        if(NOT TARGET PhosphorDesign::PhosphorDesignQml)
+            message(FATAL_ERROR
+                "phosphor-components at ${phosphor-components_SOURCE_DIR} declared no PhosphorDesign::PhosphorDesignQml target")
+        endif()
+    endif()
+    if(PHOSPHOR_SHELL_LIBS_INSTALLED)
+        if(NOT PHOSPHOR_LIBS_INSTALLED OR NOT PHOSPHOR_COMPONENTS_INSTALLED)
+            message(FATAL_ERROR "PHOSPHOR_SHELL_LIBS_INSTALLED needs PHOSPHOR_LIBS_INSTALLED and "
+                                "PHOSPHOR_COMPONENTS_INSTALLED: the installed shell libraries link them")
         endif()
         foreach(_lambent_package IN LISTS LAMBENT_SHELL_LIBS_PACKAGES)
             find_package(${_lambent_package} CONFIG REQUIRED)

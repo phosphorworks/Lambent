@@ -107,23 +107,20 @@ void TestBarController::registersEveryBuiltin()
     // builtinWidgets() so that adding or dropping a widget has to be a
     // deliberate edit in two places.
     const QStringList expected{
-        QStringLiteral("appearance"), QStringLiteral("audio"),        QStringLiteral("battery"),
-        QStringLiteral("bluetooth"),  QStringLiteral("clock"),        QStringLiteral("controlcenter"),
-        QStringLiteral("focusedapp"), QStringLiteral("launcher"),     QStringLiteral("media"),
-        QStringLiteral("network"),    QStringLiteral("notification"), QStringLiteral("placementmap"),
-        QStringLiteral("power"),      QStringLiteral("spacer"),       QStringLiteral("systemmetrics"),
-        QStringLiteral("tray"),       QStringLiteral("workspaces"),
+        QStringLiteral("appearance"),    QStringLiteral("clock"),        QStringLiteral("compositor"),
+        QStringLiteral("controlcenter"), QStringLiteral("focusedapp"),   QStringLiteral("launcher"),
+        QStringLiteral("media"),         QStringLiteral("notification"), QStringLiteral("placementmap"),
+        QStringLiteral("power"),         QStringLiteral("spacer"),       QStringLiteral("systemmetrics"),
+        QStringLiteral("tray"),          QStringLiteral("workspaces"),
     };
 
     QCOMPARE(ids.size(), expected.size());
     QCOMPARE(ids, expected);
     // Nothing follows the exact-list QCOMPARE above: it already requires
     // every id and only those, and QCOMPARE returns on failure, so a
-    // contains() check here could never fail. The widget the Workspaces QML
-    // singleton backs is "placementmap" (shell.qml binds `workspaces:
-    // Workspaces` on it); there is no "workspaces" id in builtinWidgets(),
-    // so the name to look for when chasing that feature is the one in the
-    // list above.
+    // contains() check here could never fail. "placementmap" renders the
+    // live layout map backed by Workspaces, while "workspaces" renders the
+    // compositor workspace strip.
 }
 
 void TestBarController::factoryIdsAreSorted()

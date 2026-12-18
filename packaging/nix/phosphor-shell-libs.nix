@@ -5,17 +5,18 @@
 # phosphor-shell-libs commit that cmake/LambentDependencies.cmake pins: the
 # libraries, their headers and CMake packages, the STATIC QML modules with
 # their plugins, and the shared Phosphor.Theme module in Qt's QML directory.
-# package.nix gives the archive of that commit as src, the phosphor-libs
-# derivation as phosphorLibs, and the phosphor-libs archive in archives, for
-# the CMake modules of that tree.
+# package.nix gives the archive of that commit as src, the phosphor-libs and
+# phosphor-components derivations as phosphorLibs and phosphorComponents, and
+# the phosphor-libs archive in archives, for the CMake modules of that tree.
 #
 # A derivation of its own, so that a change to Lambent does not build the
 # libraries again, and the Nix job of the shared CI caches it. It links the
-# installed phosphor-libs with -DPHOSPHOR_LIBS_INSTALLED=ON, and propagates
-# it, so that Lambent finds the packages that the shell libraries need. Lambent
-# links it with -DPHOSPHOR_SHELL_LIBS_INSTALLED=ON. The tests of the libraries
-# run in phosphor-shell-libs' own CI, as when Lambent builds the tree: an app
-# never builds the tests of a library.
+# installed phosphor-libs and phosphor-components with
+# -DPHOSPHOR_LIBS_INSTALLED=ON and -DPHOSPHOR_COMPONENTS_INSTALLED=ON, and
+# propagates them, so that Lambent finds the packages that the shell libraries
+# need. Lambent links it with -DPHOSPHOR_SHELL_LIBS_INSTALLED=ON. The tests of
+# the libraries run in phosphor-shell-libs' own CI, as when Lambent builds the
+# tree: an app never builds the tests of a library.
 {
   stdenv,
   cmake,
@@ -31,6 +32,7 @@
   pam,
   ddcutil,
   phosphorLibs,
+  phosphorComponents,
   src,
   version,
   archives,
@@ -72,8 +74,12 @@ stdenv.mkDerivation {
     ddcutil
   ];
 
-  # The CMake packages of the shell libraries find those of phosphor-libs.
-  propagatedBuildInputs = [ phosphorLibs ];
+  # The CMake packages of the shell libraries find those of phosphor-libs and
+  # phosphor-components.
+  propagatedBuildInputs = [
+    phosphorLibs
+    phosphorComponents
+  ];
 
   # Libraries and their QML modules, no applications to wrap.
   dontWrapQtApps = true;
@@ -83,6 +89,7 @@ stdenv.mkDerivation {
     "-DBUILD_TESTING=OFF"
     "-DPHOSPHOR_DEPS_ARCHIVES=${archives}"
     "-DPHOSPHOR_LIBS_INSTALLED=ON"
+    "-DPHOSPHOR_COMPONENTS_INSTALLED=ON"
     "-DKDE_INSTALL_QTPLUGINDIR=${placeholder "out"}/${qt6.qtbase.qtPluginPrefix}"
     "-DKDE_INSTALL_QMLDIR=${placeholder "out"}/${qt6.qtbase.qtQmlPrefix}"
   ];
