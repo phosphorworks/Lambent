@@ -39,9 +39,9 @@
 }:
 
 let
-  # The phosphor-libs, phosphor-components, phosphor-shell-libs,
-  # phosphor-engine-libs and phosphor-shader-packs commits and the branding
-  # release cmake/LambentDependencies.cmake pins. The sandbox has no network,
+  # The phosphor-libs, phosphor-components, phosphor-shell-libs, and
+  # phosphor-shader-packs commits and the branding release
+  # cmake/LambentDependencies.cmake pins. The sandbox has no network,
   # so they are fetched here as fixed-output derivations. CMake takes them as
   # one directory (PHOSPHOR_DEPS_ARCHIVES), each under the FILE name its pin
   # gives it, and checks each against the pin's hash again before unpacking
@@ -75,16 +75,6 @@ let
   };
   depsArchives = linkFarm "lambent-deps-archives" [
     phosphorLibsArchive
-    {
-      # Only its libs/phosphor-engine-rules is built: the rule vocabulary of
-      # the pane rules.
-      name = "phosphor-engine-libs-c97fc9c6772d1e423c9142e40cd90ca4429664e2.tar.gz";
-      path = fetchurl {
-        url = "https://github.com/phosphorworks/phosphor-engine-libs/archive/c97fc9c6772d1e423c9142e40cd90ca4429664e2.tar.gz";
-        # sha256 f802fddd6514a7ccc5a65158b25800b651f2fdde06f79d322c1abc0f3ea5caa8
-        hash = "sha256-+AL93WUUp8zFplFYslgAtlHy/d4G950yLBq8Dz6lyqg=";
-      };
-    }
     {
       name = "phosphor-shader-packs-cd6bab31f2c82ea284984ceb216c696ca9f76107.tar.gz";
       path = fetchurl {

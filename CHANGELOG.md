@@ -73,6 +73,8 @@ All notable changes to Lambent are documented in this file. The format is based 
 
 ### Removed
 
+- Unused engine-placed pane code (`PanePopoutTransport` and `PaneRules`) and the `phosphor-engine-libs` dependency.
+  (phosphorworks/workspace#145)
 - Eleven unused shell QML files (`TopPanel`, `Taskbar`, `PanelPopupHost`, `PanelPopup`, `MenuContent`,
   `CalendarContent`, `MprisContent`, `MprisWidget`, `MprisPlayerState`, `TrayMenuPopup`, and `SettingsWindow`).
   (phosphorworks/workspace#62)

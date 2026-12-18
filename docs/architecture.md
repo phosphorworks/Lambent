@@ -56,9 +56,7 @@ The libraries are LGPL and own no policy. The shell process and its composition 
 | `PolkitController`, `PickerController` | The authentication prompt, and the Appearance workspace with its navigation state |
 | `LayerPopoutTransport` | Gives each popout a layer-shell surface of its own |
 | `SocketPopoutTransport` | Paints the control center into the bar, with no surface of its own |
-| `PanePopoutTransport` | Opens a popout as an engine-placed pane: an xdg toplevel that the placement engine positions |
 | `RoutingPopoutTransport` | One transport in front of the others, so that one `PopoutController` arbitrates every popout. It routes by popout id. |
-| `PaneRules` | Seeds the window rule of the pane into the placement host over `org.phosphor_works.Placement.Rules` |
 | `ShellEffects` | Asks the compositor for blur behind a region (ext-background-effect-v1) |
 | `ShellMotion` | Owns the profile registry (`shell.settle`) and reads reduced motion from the settings portal |
 | `ShellChrome` | Turns the decoration tree and the pack registry into the stage lists for `DecorationSlot` |
@@ -134,7 +132,6 @@ The placement host is the process that provides the `org.phosphor_works.Placemen
 | `Control` | The shortcuts, for the shortcut reference (`ShortcutCatalog`) |
 | `Settings` | The decoration tree of the chrome |
 | `WindowDrag` | The drop proxies |
-| `Rules` | The window rule of the pane (`PaneRules`) |
 
 `PlacementMap` in `phosphor-shell` puts these into one model for each screen (`PlacementMap.forScreen(name)`). The
 bar miniature, Navigator, Stage, the shortcut reference, the OSD host and the toast host read it. Actions go back
@@ -144,13 +141,9 @@ runs, the bar shows no window map and each popout opens at its anchor.
 ## Popouts
 
 `PopoutController` arbitrates the transient surfaces and their exclusivity. `RoutingPopoutTransport` sends each
-popout to the layer transport, except the popout ids that it routes to the pane transport. Quick settings uses the
+popout to the layer transport, except the popout ids that it routes to the socket transport. Quick settings uses the
 layer transport and is anchored to its bar control in Navigator and in Stage. `PopoutHost` keeps it inside the
 output and outside the reserved bar margins. Stage takes the full output.
-
-`main.cpp` wires `PanePopoutTransport` and `PaneRules`, and seeds the rule of the control-center pane at startup.
-The route set of `RoutingPopoutTransport` is empty, so no popout opens as a pane. The decision about which surfaces
-become panes is [workspace#32](https://git.phosphor-works.org/phosphor-works-archive/workspace/issues/32).
 
 ## Stage preview
 

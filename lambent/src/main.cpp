@@ -13,8 +13,6 @@
 #include "LauncherController.h"
 #include "LayerPopoutTransport.h"
 #include "OsdController.h"
-#include "PanePopoutTransport.h"
-#include "PaneRules.h"
 #include "PickerController.h"
 #include "FileChooserPortal.h"
 #include "PhosphorLiveController.h"
@@ -59,7 +57,6 @@
 #include <PhosphorServiceSession/QmlRegistration.h>
 #include <PhosphorServiceSni/QmlRegistration.h>
 #include <PhosphorServiceUPower/QmlRegistration.h>
-#include <PhosphorShell/PlacementMap.h>
 #include <PhosphorShell/ShellEngine.h>
 #include <PhosphorShell/ShellLoader.h>
 #include <PhosphorWayland/LayerShellPluginLoader.h>
@@ -76,7 +73,6 @@
 #include <QGuiApplication>
 #include <QIcon>
 #include <QLoggingCategory>
-#include <QPointer>
 #include <QQmlContext>
 #include <QQmlEngine>
 #include <QQuickStyle>
@@ -414,43 +410,17 @@ int main(int argc, char* argv[])
     // The bar-socket transport and the router in front of both. The
     // controller sees ONE transport, so its arbitration (Modal closes
     // Cooperative, Cooperative refused while a modal is up, closeAll on
-    // reload) covers the control center painted into the bar exactly as it
-    // covers popouts with surfaces of their own. Routing is by popout id:
-    // "control-center" is the one socket-hosted popout today. Declared
-    // after the layer transport and before the controller, so reverse
-    // destruction tears the controller down first.
+    // reload) covers every presentation path. Declared after the layer
+    // transport and before the controller, so reverse destruction tears
+    // the controller down first.
     PhosphorShellApp::SocketPopoutTransport socketTransport(&controlCenterController);
-    // The engine-placed pane: a real toplevel the placement host
-    // positions. The pane transport builds it and keeps
-    // the bar-socket transport as its floating fallback for an output with
-    // no placement engine, so the router's "socket" slot is the pane
-    // transport and the socket transport sits behind it.
-    PhosphorShellApp::PanePopoutTransport paneTransport(&controlCenterController, &socketTransport);
-    // NOTHING is engine-placed at the moment, and the empty route set is the
-    // decision rather than an oversight.
-    //
-    // The control center was the one id here, so it opened as a real
-    // toplevel the engine placed in a zone. Two faults came from that and
-    // only that. It was ENORMOUS, because a pane is a tile and a tile gets
-    // the whole zone: five controls stretched across an 830 px surface. And
-    // it was the only surface that appeared centered and jumped, because a
-    // toplevel is mapped where the compositor chooses and the rule moves it
-    // afterwards, which a layer surface the shell positions itself never
-    // does. Every other panel — the calendar included — was already on the
-    // layer route and had neither problem.
-    //
-    // The pane transport and its rules are left wired up: whether the
-    // notification center and the expanded map become panes is open
-    // (phosphor-works-archive/workspace#32), and putting an id back in this set is
-    // all it takes. What is settled is that a surface you open to change one
-    // setting is not worth a window.
     // org.freedesktop.impl.portal.FileChooser backend and modal picker coordinator.
     // Declared before `popouts` so `&popouts` stays the shortest-lived capture in
     // `drainPopouts` and `fileChooserPortal` outlives popout teardown.
     PhosphorShellApp::FileChooserPortal fileChooserPortal;
     fileChooserPortal.registerPortal();
 
-    PhosphorShellApp::RoutingPopoutTransport routedTransport(&popoutTransport, &paneTransport, {});
+    PhosphorShellApp::RoutingPopoutTransport routedTransport(&popoutTransport, &socketTransport, {});
     PhosphorPopout::PopoutController popouts(&routedTransport);
 
     // Compositor-side effects the QML asks for (blur behind the bar band).
@@ -472,13 +442,6 @@ int main(int argc, char* argv[])
     // SurfaceDecoration.qml from the org.phosphor.surface module linked into
     // this binary, the same host the daemon and the settings app run.
     PhosphorShellApp::ShellChrome shellChrome;
-
-    // The pane's window rule, seeded into the daemon's store if absent so
-    // the engines know where to put a toplevel with the pane's app id.
-    PhosphorShellApp::PaneRules::seed(
-        &app,
-        PhosphorShellApp::PaneRules::controlCenterRule(
-            PhosphorShellApp::PanePopoutTransport::appIdFor(QStringLiteral("control-center"))));
 
     PhosphorShell::ShellEngine engine(
         PhosphorShell::ShellEngine::Deps{
@@ -510,40 +473,14 @@ int main(int argc, char* argv[])
     // the new one on every hot reload. Paired with the aboutToReload drain
     // below: that drops the outgoing engine's surfaces while its object
     // graph is still valid, and this adopts the replacement.
-    engine.addEngineHook(
-        [&popoutTransport, &paneTransport, &controlCenterController, &shellChrome](QQmlEngine* qmlEngine) {
-            popoutTransport.setEngine(qmlEngine);
-            paneTransport.setEngine(qmlEngine);
-            // The pane's surface pack, the same Component every other surface's
-            // DecorationSlot instantiates.
-            paneTransport.setDecorationProvider([&shellChrome]() -> QObject* {
-                return shellChrome.decorationComponent();
-            });
-            // The same provider on the layer route, so a surface pack reaches
-            // the launcher, the toasts, the bar's panels and the control
-            // center too. That route had none, so a pack stopped at the edge
-            // of every surface on it.
-            popoutTransport.setDecorationProvider([&shellChrome]() -> QObject* {
-                return shellChrome.decorationComponent();
-            });
-            // The zone nearest the chip, from this engine's placement map and
-            // the chip rect the bar reported.
-            auto* map = qmlEngine->singletonInstance<PhosphorShell::PlacementMap*>(QStringLiteral("Phosphor.Shell"),
-                                                                                   QStringLiteral("PlacementMap"));
-            paneTransport.setZoneResolver([map = QPointer<PhosphorShell::PlacementMap>(map),
-                                           &controlCenterController](const QString& screenName) -> int {
-                if (!map) {
-                    return 0;
-                }
-                auto* screenMap = map->forScreen(screenName);
-                const QRect chip = controlCenterController.chipRectFor(screenName);
-                if (!screenMap || chip.isNull()) {
-                    return 0;
-                }
-                return PhosphorShellApp::PanePopoutTransport::nearestZone(screenMap->cells(), screenMap->workArea(),
-                                                                          chip.center().x());
-            });
+    engine.addEngineHook([&popoutTransport, &shellChrome](QQmlEngine* qmlEngine) {
+        popoutTransport.setEngine(qmlEngine);
+        // Surface pack provider for layer-routed popouts so every surface's
+        // DecorationSlot instantiates the active pack chain.
+        popoutTransport.setDecorationProvider([&shellChrome]() -> QObject* {
+            return shellChrome.decorationComponent();
         });
+    });
 
     // Bar-anchored popouts hang below the bar's reserved band. The popout
     // surface is full-bleed and learns nothing about other surfaces' zones
@@ -580,11 +517,10 @@ int main(int argc, char* argv[])
     // popout stack, so defining the work once keeps them from drifting.
     // Both inner transports drain: the socket one holds the bar pocket's
     // open state, which would otherwise survive a reload.
-    const auto drainPopouts = [&fileChooserPortal, &popoutTransport, &paneTransport, &socketTransport, &popouts] {
+    const auto drainPopouts = [&fileChooserPortal, &popoutTransport, &socketTransport, &popouts] {
         fileChooserPortal.abortAll();
         popouts.closeAll();
         popoutTransport.drain();
-        paneTransport.drain();
         socketTransport.drain();
     };
     QObject::connect(&engine, &PhosphorShell::ShellEngine::aboutToReload, &popouts, drainPopouts);
