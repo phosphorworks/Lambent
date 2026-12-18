@@ -152,6 +152,9 @@ LauncherController::LauncherController(QObject* parent)
         m_model->addProvider(provider);
     }
     m_appStrip->setAppsProvider(m_apps);
+    if (m_windows) {
+        m_windows->setAppsProvider(m_apps);
+    }
     connect(m_appStrip, &PhosphorShellLauncher::AppStripModel::pinnedIdsChanged, this, [this] {
         if (m_syncingPinned) {
             return;

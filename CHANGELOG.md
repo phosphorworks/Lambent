@@ -86,6 +86,8 @@ All notable changes to Lambent are documented in this file. The format is based 
 
 ### Fixed
 
+- `LauncherController` connects `AppsProvider` to `WindowsProvider` so open windows resolve desktop entry icons in the
+  launcher.
 - With a Qt before 6.12.2, Lambent turns off the incremental garbage collector of the QML engine
   (`QV4_GC_TIMELIMIT=0`). That Qt can destroy the QML wrapper of an object that is still in use (QTBUG-152364). The
   properties and functions of the object then read as undefined. The apps and commands that Lambent starts do not get
