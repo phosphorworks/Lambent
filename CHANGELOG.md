@@ -18,6 +18,9 @@ All notable changes to Lambent are documented in this file. The format is based 
   connected to Phosphor, it subscribes to `workspaces` and `windows` events and reads `workspaces.liveSnapshot()`.
 - Bar `appstrip` widget (`AppStripWidget`), standalone `DockHost` layer surface, and `AppWindowsPanel` share one
   persisted `pinnedApps` list with the launcher and expose `dock` IPC commands.
+- `FileChooserPortal` implements `org.freedesktop.impl.portal.FileChooser` (`OpenFile`, `SaveFile`) and
+  `org.freedesktop.impl.portal.Request` (`Close`), installs `lambent.portal`, mounts the modal `FilePickerSurface`
+  on `Phosphor.Design` `FilePicker`, and exposes `filepicker` IPC commands.
 
 ### Changed
 

@@ -16,6 +16,7 @@
 #include "PanePopoutTransport.h"
 #include "PaneRules.h"
 #include "PickerController.h"
+#include "FileChooserPortal.h"
 #include "PhosphorLiveController.h"
 #include "PolkitController.h"
 #include "RoutingPopoutTransport.h"
@@ -28,6 +29,7 @@
 #include "ToastController.h"
 
 #include <PhosphorShellLauncher/AppStripModel.h>
+#include <PhosphorShellFilePicker/QmlRegistration.h>
 #include <PhosphorShellLauncher/LauncherModel.h>
 #include <PhosphorShellPicker/AppearanceLibrary.h>
 #include <PhosphorShellPicker/RetintController.h>
@@ -254,6 +256,7 @@ int main(int argc, char* argv[])
     PhosphorServiceClipboard::registerQmlTypes();
     PhosphorServiceLock::registerQmlTypes();
     PhosphorServiceSession::registerQmlTypes();
+    PhosphorShellFilePicker::registerQmlTypes();
 
     auto screenProvider = std::make_unique<PhosphorLayer::DefaultScreenProvider>();
     auto transport = std::make_unique<PhosphorLayer::PhosphorWaylandTransport>();
@@ -438,6 +441,12 @@ int main(int argc, char* argv[])
     // (phosphor-works-archive/workspace#32), and putting an id back in this set is
     // all it takes. What is settled is that a surface you open to change one
     // setting is not worth a window.
+    // org.freedesktop.impl.portal.FileChooser backend and modal picker coordinator.
+    // Declared before `popouts` so `&popouts` stays the shortest-lived capture in
+    // `drainPopouts` and `fileChooserPortal` outlives popout teardown.
+    PhosphorShellApp::FileChooserPortal fileChooserPortal;
+    fileChooserPortal.registerPortal();
+
     PhosphorShellApp::RoutingPopoutTransport routedTransport(&popoutTransport, &paneTransport, {});
     PhosphorPopout::PopoutController popouts(&routedTransport);
 
@@ -568,7 +577,8 @@ int main(int argc, char* argv[])
     // popout stack, so defining the work once keeps them from drifting.
     // Both inner transports drain: the socket one holds the bar pocket's
     // open state, which would otherwise survive a reload.
-    const auto drainPopouts = [&popoutTransport, &paneTransport, &socketTransport, &popouts] {
+    const auto drainPopouts = [&fileChooserPortal, &popoutTransport, &paneTransport, &socketTransport, &popouts] {
+        fileChooserPortal.abortAll();
         popouts.closeAll();
         popoutTransport.drain();
         paneTransport.drain();
@@ -697,6 +707,9 @@ int main(int argc, char* argv[])
     });
     engine.addEngineHook([&pickerController](QQmlEngine* qmlEngine) {
         qmlEngine->rootContext()->setContextProperty(QStringLiteral("PickerRegistry"), &pickerController);
+    });
+    engine.addEngineHook([&fileChooserPortal](QQmlEngine* qmlEngine) {
+        qmlEngine->rootContext()->setContextProperty(QStringLiteral("FileChooserRegistry"), &fileChooserPortal);
     });
 
     // The palette the picker committed last time. PaletteStore is a
