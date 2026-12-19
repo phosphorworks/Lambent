@@ -304,7 +304,7 @@ Item {
             onOpenInboxRequested: root.toggleWidgetPanel("notification", null)
             onDismissRequested: id => {
                 if (id > 0)
-                    NotificationRegistry.setExpiryPaused(id, false);
+                    NotificationRegistry.setExpiryPaused(id, false, "toast");
                 if (root.drawerId === "toast")
                     root.closeDrawer();
             }

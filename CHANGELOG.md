@@ -32,6 +32,10 @@ All notable changes to Lambent are documented in this file. The format is based 
 
 ### Changed
 
+- Notification actions ask the compositor for an xdg-activation token through phosphor-wayland, so the app that an
+  action opens can take focus. When no token comes within 1.5 seconds, the action runs without one. A second click
+  while the token is pending does nothing. The request names the app by the `desktop-entry` hint only when the hint
+  is a desktop file ID. The build no longer needs KF6 WindowSystem.
 - Shell bar and panels now use the unified `Phosphor.Design` `ShellBody` one-drawer host. Switching chips moves and
   resizes one drawer instead of opening separate popouts.
 - Power, OSD, and arrival notifications now open from their chips in the bar drawer.

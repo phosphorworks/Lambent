@@ -30,11 +30,6 @@ ShellEffects::ShellEffects(QObject* parent)
 {
 }
 
-bool ShellEffects::blurAvailable()
-{
-    return PhosphorWayland::BackgroundEffect::instance()->isBlurSupported();
-}
-
 bool ShellEffects::setBlurBehind(QQuickItem* item, const QRect& region, const QRect& secondary, qreal radius,
                                  qreal secondaryRadius)
 {

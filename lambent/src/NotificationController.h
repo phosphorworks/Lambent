@@ -4,17 +4,23 @@
 
 #include <QAbstractListModel>
 #include <QDateTime>
+#include <QFuture>
 #include <QHash>
 #include <QImage>
 #include <QSet>
 #include <QVariantMap>
 #include <QWindow>
+#include <chrono>
+#include <functional>
 #include <memory>
 
 namespace PhosphorServiceNotifications {
 class Notification;
 class NotificationModel;
 class NotificationServer;
+}
+namespace PhosphorWayland {
+class XdgActivation;
 }
 namespace PhosphorShellApp {
 // Retained, bounded snapshots. Server objects disappear on expiry; history,
@@ -42,9 +48,25 @@ public:
         PayloadRole
     };
     Q_ENUM(Roles)
+    /// Asks the compositor for an activation token for the app that an
+    /// action opens: the window that received the click, and the app ID. The
+    /// future finishes with the token, or with an empty string.
+    using TokenSource = std::function<QFuture<QString>(QWindow* window, const QString& appId)>;
+    /// The pause holder of an action that waits for its activation token.
+    static constexpr QLatin1StringView kActivationPauseHolder{"activation"};
+    /// How long an action waits for its activation token by default. Then it
+    /// runs with no token, and an answer that comes later is dropped.
+    static constexpr std::chrono::milliseconds kActivationTimeout{1500};
+
     explicit NotificationController(QObject* parent = nullptr);
     NotificationController(PhosphorServiceNotifications::NotificationServer* server, QObject* parent = nullptr);
+    /// For tests: @p tokenSource replaces the compositor's xdg-activation.
+    NotificationController(PhosphorServiceNotifications::NotificationServer* server, TokenSource tokenSource,
+                           QObject* parent = nullptr);
     ~NotificationController() override;
+    /// For tests: how long the actions that start from now on wait for their
+    /// activation token.
+    void setActivationTimeout(std::chrono::milliseconds timeout);
     bool isServerActive() const;
     bool doNotDisturb() const
     {
@@ -75,7 +97,7 @@ public:
     Q_INVOKABLE void invokeAction(uint id, const QString& actionKey, const QString& activationToken = QString());
     Q_INVOKABLE void activate(uint id, const QString& actionKey, QWindow* window);
     Q_INVOKABLE bool reply(uint id, const QString& text);
-    Q_INVOKABLE void setExpiryPaused(uint id, bool paused);
+    Q_INVOKABLE void setExpiryPaused(uint id, bool paused, const QString& holder);
     Q_INVOKABLE void markRead(uint id);
     Q_INVOKABLE void markAllRead();
     // Stable keys let the view reconcile rows without destroying an expanded
@@ -115,6 +137,7 @@ private:
     void changed();
     void removeEntries(const QList<uint>& ids);
     void trim();
+    void finishActivation(uint id, quint64 generation, const QString& key, const QString& token);
     QList<Entry> m_entries, m_undo;
     QSet<uint> m_images;
     int m_unread = 0;
@@ -122,5 +145,21 @@ private:
     PhosphorServiceNotifications::NotificationServer* m_server = nullptr;
     std::unique_ptr<PhosphorServiceNotifications::NotificationServer> m_ownedServer;
     std::unique_ptr<PhosphorServiceNotifications::NotificationModel> m_live;
+    /// Activation tokens for the apps that actions open. Inert without Wayland.
+    /// Null when a test gives a token source.
+    std::unique_ptr<PhosphorWayland::XdgActivation> m_activation;
+    TokenSource m_tokenSource;
+    /// An action that waits for its token.
+    struct Activation
+    {
+        /// Tells this request from a later one for the same id, so that the
+        /// answer and the timeout of an old request are dropped.
+        quint64 generation = 0;
+        /// Canceled when the action stops waiting, which ends the request.
+        QFuture<QString> request;
+    };
+    QHash<uint, Activation> m_activating;
+    std::chrono::milliseconds m_activationTimeout = kActivationTimeout;
+    quint64 m_activationGeneration = 0;
 };
 }
