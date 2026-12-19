@@ -128,14 +128,12 @@ if(TARGET PhosphorServiceNotifications::PhosphorServiceNotifications)
         PRIVATE
             Qt6::Test
             Qt6::Core
+            Qt6::Gui
             Qt6::DBus
             PhosphorServiceNotifications::PhosphorServiceNotifications
             PhosphorServiceIconTheme::PhosphorServiceIconTheme
+            PhosphorWayland::PhosphorWayland
     )
-    if(TARGET KF6::WindowSystem)
-        target_link_libraries(test_notification_controller PRIVATE KF6::WindowSystem)
-        target_compile_definitions(test_notification_controller PRIVATE PHOSPHOR_SHELL_HAVE_KWINDOWSYSTEM)
-    endif()
     target_include_directories(test_notification_controller PRIVATE ${LAMBENT_SOURCE_DIR}/src)
     add_test(NAME test_notification_controller COMMAND test_notification_controller)
 endif()

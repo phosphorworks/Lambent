@@ -179,9 +179,6 @@ stdenv.mkDerivation {
     # The package of phosphor-shell-lock finds xkbcommon, which its static QML
     # module links.
     libxkbcommon
-    # Lambent's own: KWindowSystem for the notification center's activation
-    # tokens.
-    kdePackages.kwindowsystem
   ];
 
   # dbus-run-session gives each test a private session bus

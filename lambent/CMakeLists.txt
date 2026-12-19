@@ -242,17 +242,6 @@ target_link_libraries(lambent
         Qt6::DBus
 )
 
-# The notification center asks for an xdg-activation token through
-# KWaylandExtras when an action opens an app, so the app may take focus.
-# Optional: without it the action runs with no token.
-find_package(KF6WindowSystem QUIET)
-if(KF6WindowSystem_FOUND)
-    target_link_libraries(lambent PRIVATE KF6::WindowSystem)
-    target_compile_definitions(lambent PRIVATE PHOSPHOR_SHELL_HAVE_KWINDOWSYSTEM)
-else()
-    message(STATUS "KF6WindowSystem not found: notification actions open apps without an activation token")
-endif()
-
 install(TARGETS lambent DESTINATION ${KDE_INSTALL_BINDIR})
 # The embedded Phosphor libraries that it links are installed with it.
 phosphor_install_embedded(FOR lambent)

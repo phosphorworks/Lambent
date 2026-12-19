@@ -26,9 +26,6 @@ kirigami
 # keymap; xkeyboard-config gives its test keymaps to compile.
 libxkbcommon
 xkeyboard-config
-# Lambent's own: KWindowSystem for the notification center's activation
-# tokens.
-kwindowsystem
 # The service libraries' system interfaces: PipeWire (phosphor-service-pipewire),
 # polkit-qt6 (phosphor-service-polkit), PAM (phosphor-service-lock) and ddcutil
 # (phosphor-service-brightness's optional external-monitor backend).

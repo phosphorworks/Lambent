@@ -5,13 +5,10 @@
 #include <PhosphorServiceNotifications/NotificationModel.h>
 #include <PhosphorServiceNotifications/NotificationServer.h>
 #include <PhosphorServiceIconTheme/IconImageProvider.h>
+#include <PhosphorWayland/XdgActivation.h>
 #include <QCoreApplication>
 #include <QLocale>
-#include <QGuiApplication>
-#ifdef PHOSPHOR_SHELL_HAVE_KWINDOWSYSTEM
-#include <KWaylandExtras>
-#include <kwindowsystem_version.h>
-#endif
+#include <QTimer>
 #include <algorithm>
 
 using namespace PhosphorServiceNotifications;
@@ -25,9 +22,16 @@ NotificationController::NotificationController(QObject* parent)
 {
 }
 NotificationController::NotificationController(NotificationServer* server, QObject* parent)
+    : NotificationController(server, TokenSource(), parent)
+{
+}
+NotificationController::NotificationController(NotificationServer* server, TokenSource tokenSource, QObject* parent)
     : QAbstractListModel(parent)
     , m_live(std::make_unique<NotificationModel>())
+    , m_tokenSource(std::move(tokenSource))
 {
+    if (!m_tokenSource)
+        m_activation = std::make_unique<PhosphorWayland::XdgActivation>();
     if (server)
         m_server = server;
     else {
@@ -47,8 +51,20 @@ void NotificationController::attachServer()
     for (auto* notification : m_server->notifications())
         onNotificationAdded(notification);
 }
+void NotificationController::setActivationTimeout(std::chrono::milliseconds timeout)
+{
+    m_activationTimeout = timeout;
+}
 NotificationController::~NotificationController()
 {
+    // An open token request can finish while the members go, so no action
+    // may wait any more: each pause is released, and an answer that comes
+    // later finds no waiting action.
+    for (auto it = m_activating.begin(); it != m_activating.end(); ++it) {
+        it->request.cancel();
+        m_server->setExpiryPaused(it.key(), false, kActivationPauseHolder);
+    }
+    m_activating.clear();
     for (uint id : m_images)
         IconImageProvider::clearImage(imageKey(id));
 }
@@ -327,23 +343,56 @@ void NotificationController::invokeAction(uint id, const QString& key, const QSt
 void NotificationController::activate(uint id, const QString& key, QWindow* window)
 {
     const int row = indexOf(id);
-    if (row < 0 || !m_entries[row].live)
+    if (row < 0 || !m_entries[row].live || m_activating.contains(id))
         return;
-#ifdef PHOSPHOR_SHELL_HAVE_KWINDOWSYSTEM
-#if KWINDOWSYSTEM_VERSION >= QT_VERSION_CHECK(6, 19, 0)
-    if (window && QGuiApplication::platformName().startsWith(QLatin1String("wayland"))) {
-        setExpiryPaused(id, true);
-        KWaylandExtras::xdgActivationToken(window, m_entries[row].appKey)
-            .then(this, [this, id, key](const QString& token) {
-                setExpiryPaused(id, false);
-                invokeAction(id, key, token);
-            });
+    // The token lets the app that the action opens take focus. The click on
+    // the notification is the last input event, so the request names it. The
+    // app ID is the desktop entry, which the server keeps only when it is a
+    // desktop file ID. An empty one is not sent.
+    const QString appId = m_entries[row].desktopEntry;
+    QFuture<QString> request;
+    if (m_tokenSource) {
+        request = m_tokenSource(window, appId);
+    } else if (m_activation->isSupported()) {
+        request = m_activation->requestToken(window, appId);
+    } else {
+        invokeAction(id, key);
         return;
     }
-#endif
-#endif
-    Q_UNUSED(window)
-    invokeAction(id, key);
+    const quint64 generation = ++m_activationGeneration;
+    m_activating.insert(id, Activation{generation, request});
+    // The notification must not expire while the compositor answers.
+    setExpiryPaused(id, true, kActivationPauseHolder);
+    // The answer can come inside the dispatch of a Wayland event. The action
+    // runs from the event loop instead, and not at all once this is gone.
+    request.then(this, [this, id, generation, key](const QString& token) {
+        QMetaObject::invokeMethod(
+            this,
+            [this, id, generation, key, token] {
+                finishActivation(id, generation, key, token);
+            },
+            Qt::QueuedConnection);
+    });
+    QTimer::singleShot(m_activationTimeout, this, [this, id, generation, key] {
+        // The request ends: a late answer goes nowhere.
+        if (const auto it = m_activating.find(id); it != m_activating.end() && it->generation == generation)
+            it->request.cancel();
+        finishActivation(id, generation, key, QString());
+    });
+}
+void NotificationController::finishActivation(uint id, quint64 generation, const QString& key, const QString& token)
+{
+    const auto it = m_activating.constFind(id);
+    if (it == m_activating.cend() || it->generation != generation)
+        return;
+    m_activating.erase(it);
+    setExpiryPaused(id, false, kActivationPauseHolder);
+    // The notification can have closed while the compositor answered. Its
+    // action then runs nowhere, so the entry stays as it is.
+    const int row = indexOf(id);
+    if (row < 0 || !m_entries[row].live)
+        return;
+    invokeAction(id, key, token);
 }
 bool NotificationController::reply(uint id, const QString& text)
 {
@@ -352,9 +401,9 @@ bool NotificationController::reply(uint id, const QString& text)
     markRead(id);
     return true;
 }
-void NotificationController::setExpiryPaused(uint id, bool paused)
+void NotificationController::setExpiryPaused(uint id, bool paused, const QString& holder)
 {
-    m_server->setExpiryPaused(id, paused);
+    m_server->setExpiryPaused(id, paused, holder);
 }
 void NotificationController::markRead(uint id)
 {

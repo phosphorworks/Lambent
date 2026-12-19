@@ -35,10 +35,6 @@ class ShellEffects : public QObject
 public:
     explicit ShellEffects(QObject* parent = nullptr);
 
-    /// Whether the compositor applies the blur now (it advertises
-    /// ext-background-effect-v1 with the blur capability).
-    [[nodiscard]] Q_INVOKABLE static bool blurAvailable();
-
     /// Request compositor blur behind `region` of the window `item` lives
     /// in (window-local logical pixels). An empty region disables it.
     /// Returns false when the item has no window yet, so a caller can retry

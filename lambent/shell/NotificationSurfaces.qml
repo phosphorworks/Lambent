@@ -23,7 +23,7 @@ Item {
         if (root._pausedToastId > 0) {
             const id = root._pausedToastId;
             root._pausedToastId = 0;
-            NotificationRegistry.setExpiryPaused(id, false);
+            NotificationRegistry.setExpiryPaused(id, false, "toast");
         }
     }
 
@@ -79,7 +79,7 @@ Item {
                 root._releasePausedToast();
             if (id > 0 && timeoutMs >= 0 && root._pausedToastId !== id) {
                 root._pausedToastId = id;
-                NotificationRegistry.setExpiryPaused(id, true);
+                NotificationRegistry.setExpiryPaused(id, true, "toast");
             }
             root.activeToastId = id;
             root._activeTimeoutMs = timeoutMs;
@@ -104,7 +104,7 @@ Item {
                     if (root._pausedToastId !== id) {
                         root._releasePausedToast();
                         root._pausedToastId = id;
-                        NotificationRegistry.setExpiryPaused(id, true);
+                        NotificationRegistry.setExpiryPaused(id, true, "toast");
                     }
                 } else {
                     root._releasePausedToast();

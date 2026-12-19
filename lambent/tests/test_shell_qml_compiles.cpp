@@ -743,8 +743,8 @@ void TestShellQmlCompiles::notificationRulesSurfaceAndPanel()
             property bool canUndo: false
             property var pausedCalls: []
             signal entriesChanged
-            function setExpiryPaused(id, paused) {
-                pausedCalls = pausedCalls.concat([{ "id": id, "paused": paused }]);
+            function setExpiryPaused(id, paused, holder) {
+                pausedCalls = pausedCalls.concat([{ "id": id, "paused": paused, "holder": holder }]);
             }
             function presentation(unreadOnly, byApp, expandedGroups) { return []; }
             function send(summary, body) { return 1; }

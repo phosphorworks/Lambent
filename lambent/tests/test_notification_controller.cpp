@@ -33,11 +33,67 @@
 #include <QSignalSpy>
 #include <QTest>
 #include <QVariantMap>
+#include <QWindow>
+
+#include <QPromise>
 
 #include <memory>
+#include <optional>
+#include <vector>
 
 using namespace PhosphorShellApp;
 using namespace PhosphorServiceNotifications;
+
+/// The token source of the tests: each request is a promise that the test
+/// answers, or leaves open. The controller shares it, so it lives as long as
+/// the controller does.
+class FakeTokens
+{
+public:
+    int requests = 0;
+    /// The future of each request, in order.
+    std::vector<QFuture<QString>> futures;
+    QString lastAppId;
+    /// Answer every request at once with this token, when set.
+    std::optional<QString> answerAtOnce;
+
+    static NotificationController::TokenSource sourceOf(const std::shared_ptr<FakeTokens>& tokens)
+    {
+        return [tokens](QWindow*, const QString& appId) {
+            return tokens->request(appId);
+        };
+    }
+
+    QFuture<QString> request(const QString& appId)
+    {
+        ++requests;
+        lastAppId = appId;
+        auto promise = std::make_unique<QPromise<QString>>();
+        promise->start();
+        QFuture<QString> future = promise->future();
+        if (answerAtOnce) {
+            promise->addResult(*answerAtOnce);
+            promise->finish();
+        }
+        m_open.push_back(std::move(promise));
+        futures.push_back(future);
+        return future;
+    }
+
+    /// Answer the oldest open request: false when no request is open.
+    [[nodiscard]] bool answer(const QString& token)
+    {
+        if (m_open.empty())
+            return false;
+        m_open.front()->addResult(token);
+        m_open.front()->finish();
+        m_open.erase(m_open.begin());
+        return true;
+    }
+
+private:
+    std::vector<std::unique_ptr<QPromise<QString>>> m_open;
+};
 
 class TestNotificationController : public QObject
 {
@@ -54,6 +110,17 @@ private Q_SLOTS:
     void clearEmptiesTheListAndTheBadge();
     void markAllReadClearsOnlyTheBadge();
     void actingOnAClosedEntryIsRefused();
+    void anEmptyTokenRunsTheActionWithoutOne();
+    void theActionWaitsForItsTokenWithTheExpiryPaused();
+    void aCloseWhileTheTokenIsPendingRunsNoAction();
+    void aSecondClickWhileTheTokenIsPendingAsksOnce();
+    void destroyingTheControllerRunsNoActionAndReleasesThePause();
+    void aTokenThatNeverComesTimesOut();
+    void theActivationPauseLeavesTheToastPause();
+    void aLateAnswerOfAnEarlierRequestIsDropped();
+    void withoutWaylandTheActionRunsAtOnce();
+    void theAppIdIsTheDesktopFileId_data();
+    void theAppIdIsTheDesktopFileId();
     void newestIsFirst();
     void focusRetainsNotificationsWithoutToasting();
     void unreadCountFollowsRetentionAndUndo();
@@ -64,7 +131,14 @@ private Q_SLOTS:
 
 private:
     /// Send a Notify over the wire and return the id the server assigned.
-    uint notify(const QString& summary, const QString& body = {}, uint replacesId = 0, int expireTimeout = -1);
+    uint notify(const QString& summary, const QString& body = {}, uint replacesId = 0, int expireTimeout = -1,
+                const QStringList& actions = {}, const QVariantMap& hints = {});
+    /// Send a resident notification with a "default" action, so that the
+    /// action leaves it open and its pause holders can be read after it.
+    uint notifyResident(const QString& summary);
+    /// Replace the controller with one that takes its tokens from a new
+    /// fake, and return the fake.
+    std::shared_ptr<FakeTokens> useTokens();
 
     std::unique_ptr<QDBusServer> m_dbusServer;
     QDBusConnection m_serverSide{QStringLiteral("invalid")};
@@ -103,14 +177,15 @@ void TestNotificationController::init()
     m_controller = std::make_unique<NotificationController>(m_server.get());
 }
 
-uint TestNotificationController::notify(const QString& summary, const QString& body, uint replacesId, int expireTimeout)
+uint TestNotificationController::notify(const QString& summary, const QString& body, uint replacesId, int expireTimeout,
+                                        const QStringList& actions, const QVariantMap& hints)
 {
     // Empty service name: on a peer connection there are no bus names, so
     // the call routes to the peer and dispatches by object path.
     QDBusMessage message = QDBusMessage::createMethodCall(QString(), NotificationServer::objectPath(),
                                                           NotificationServer::serviceName(), QStringLiteral("Notify"));
     message << QStringLiteral("test-app") << replacesId << QStringLiteral("dialog-information") << summary << body
-            << QStringList{} << QVariantMap{} << expireTimeout;
+            << actions << hints << expireTimeout;
 
     // Async plus a pump: a blocking call would deadlock, since the server
     // dispatches on this same thread.
@@ -230,6 +305,249 @@ void TestNotificationController::actingOnAClosedEntryIsRefused()
     // rather than a call into a notification the server has freed.
     m_controller->invokeAction(id, QStringLiteral("default"));
     QCOMPARE(m_controller->rowCount(), 1);
+}
+
+uint TestNotificationController::notifyResident(const QString& summary)
+{
+    return notify(
+        summary, {}, 0, -1, {QStringLiteral("default"), QStringLiteral("Open")},
+        {{QStringLiteral("resident"), true}, {QStringLiteral("desktop-entry"), QStringLiteral("org.example.App")}});
+}
+
+std::shared_ptr<FakeTokens> TestNotificationController::useTokens()
+{
+    auto tokens = std::make_shared<FakeTokens>();
+    m_controller = std::make_unique<NotificationController>(m_server.get(), FakeTokens::sourceOf(tokens));
+    return tokens;
+}
+
+void TestNotificationController::anEmptyTokenRunsTheActionWithoutOne()
+{
+    // A compositor without xdg-activation gives no token. The action still
+    // runs, with no token.
+    const auto tokens = useTokens();
+    tokens->answerAtOnce = QString();
+    const uint id = notify(QStringLiteral("Open me"), {}, 0, -1, {QStringLiteral("default"), QStringLiteral("Open")});
+    QVERIFY(id != 0);
+    QSignalSpy invoked(m_server.get(), &NotificationServer::ActionInvoked);
+    QSignalSpy sent(m_server.get(), &NotificationServer::ActivationToken);
+    QWindow window;
+
+    m_controller->activate(id, QStringLiteral("default"), &window);
+    // The answer came at once, and the action still waits for the event loop.
+    QCOMPARE(invoked.count(), 0);
+
+    QTRY_COMPARE(invoked.count(), 1);
+    QCOMPARE(invoked.at(0).at(0).toUInt(), id);
+    QCOMPARE(invoked.at(0).at(1).toString(), QStringLiteral("default"));
+    QCOMPARE(sent.count(), 0);
+    QCOMPARE(m_controller->unreadCount(), 0);
+
+    // The action closed the notification, so its entry is no longer live and
+    // a second click does nothing.
+    QVERIFY(!m_controller->index(0, 0).data(NotificationController::LiveRole).toBool());
+    m_controller->activate(id, QStringLiteral("default"), &window);
+    QTest::qWait(50);
+    QCOMPARE(invoked.count(), 1);
+    QCOMPARE(tokens->requests, 1);
+}
+
+void TestNotificationController::theActionWaitsForItsTokenWithTheExpiryPaused()
+{
+    const auto tokens = useTokens();
+    const uint id = notifyResident(QStringLiteral("Open me"));
+    QStringList order;
+    // The server outlives the case: the connections end with the case.
+    QObject scope;
+    connect(m_server.get(), &NotificationServer::ActivationToken, &scope, [&](uint, const QString& token) {
+        order << QStringLiteral("token ") + token;
+    });
+    connect(m_server.get(), &NotificationServer::ActionInvoked, &scope, [&](uint, const QString& key) {
+        order << QStringLiteral("action ") + key;
+    });
+    QWindow window;
+
+    m_controller->activate(id, QStringLiteral("default"), &window);
+    QCOMPARE(tokens->requests, 1);
+    QCOMPARE(tokens->lastAppId, QStringLiteral("org.example.App"));
+    QCOMPARE(m_server->pauseHolderCount(id), 1);
+    QTest::qWait(50);
+    QVERIFY(order.isEmpty());
+
+    QVERIFY(tokens->answer(QStringLiteral("abc")));
+    QTRY_COMPARE(order.size(), 2);
+    QCOMPARE(order, (QStringList{QStringLiteral("token abc"), QStringLiteral("action default")}));
+    QCOMPARE(m_server->pauseHolderCount(id), 0);
+}
+
+void TestNotificationController::aCloseWhileTheTokenIsPendingRunsNoAction()
+{
+    const auto tokens = useTokens();
+    const uint id = notifyResident(QStringLiteral("Going away"));
+    QSignalSpy invoked(m_server.get(), &NotificationServer::ActionInvoked);
+    QWindow window;
+    m_controller->activate(id, QStringLiteral("default"), &window);
+
+    m_server->CloseNotification(id);
+    QVERIFY(tokens->answer(QStringLiteral("abc")));
+    QTest::qWait(50);
+    QCOMPARE(invoked.count(), 0);
+    // The action never ran, so the entry stays unread.
+    QVERIFY(m_controller->index(0, 0).data(NotificationController::UnreadRole).toBool());
+}
+
+void TestNotificationController::aSecondClickWhileTheTokenIsPendingAsksOnce()
+{
+    const auto tokens = useTokens();
+    const uint id = notifyResident(QStringLiteral("Twice"));
+    QSignalSpy invoked(m_server.get(), &NotificationServer::ActionInvoked);
+    QWindow window;
+    m_controller->activate(id, QStringLiteral("default"), &window);
+    m_controller->activate(id, QStringLiteral("default"), &window);
+    QCOMPARE(tokens->requests, 1);
+
+    QVERIFY(tokens->answer(QStringLiteral("abc")));
+    QTRY_COMPARE(invoked.count(), 1);
+    QTest::qWait(50);
+    QCOMPARE(invoked.count(), 1);
+    QCOMPARE(m_server->pauseHolderCount(id), 0);
+}
+
+void TestNotificationController::destroyingTheControllerRunsNoActionAndReleasesThePause()
+{
+    const auto tokens = useTokens();
+    const uint id = notifyResident(QStringLiteral("Shutting down"));
+    QSignalSpy invoked(m_server.get(), &NotificationServer::ActionInvoked);
+    QWindow window;
+    m_controller->activate(id, QStringLiteral("default"), &window);
+    QCOMPARE(m_server->pauseHolderCount(id), 1);
+
+    m_controller.reset();
+    QCOMPARE(m_server->pauseHolderCount(id), 0);
+    // The request ends with the controller.
+    QVERIFY(tokens->futures.front().isCanceled());
+    QVERIFY(tokens->answer(QStringLiteral("abc")));
+    QTest::qWait(50);
+    QCOMPARE(invoked.count(), 0);
+}
+
+void TestNotificationController::aTokenThatNeverComesTimesOut()
+{
+    const auto tokens = useTokens();
+    m_controller->setActivationTimeout(std::chrono::milliseconds(100));
+    const uint id = notifyResident(QStringLiteral("Slow compositor"));
+    QSignalSpy invoked(m_server.get(), &NotificationServer::ActionInvoked);
+    QSignalSpy sent(m_server.get(), &NotificationServer::ActivationToken);
+    QWindow window;
+    m_controller->activate(id, QStringLiteral("default"), &window);
+
+    QTRY_COMPARE_WITH_TIMEOUT(invoked.count(), 1, 5000);
+    QCOMPARE(sent.count(), 0);
+    QCOMPARE(m_server->pauseHolderCount(id), 0);
+    // The request ends at the timeout.
+    QVERIFY(tokens->futures.front().isCanceled());
+
+    // An answer after the timeout is dropped.
+    QVERIFY(tokens->answer(QStringLiteral("late")));
+    QTest::qWait(50);
+    QCOMPARE(invoked.count(), 1);
+    QCOMPARE(sent.count(), 0);
+}
+
+void TestNotificationController::theActivationPauseLeavesTheToastPause()
+{
+    const auto tokens = useTokens();
+    const uint id = notifyResident(QStringLiteral("Read and click"));
+    QSignalSpy invoked(m_server.get(), &NotificationServer::ActionInvoked);
+    QWindow window;
+    m_controller->setExpiryPaused(id, true, QStringLiteral("toast"));
+    m_controller->activate(id, QStringLiteral("default"), &window);
+    QCOMPARE(m_server->pauseHolderCount(id), 2);
+
+    QVERIFY(tokens->answer(QStringLiteral("abc")));
+    QTRY_COMPARE(invoked.count(), 1);
+    // The toast still holds its pause.
+    QCOMPARE(m_server->pauseHolderCount(id), 1);
+    QVERIFY(m_server->store().isPaused(m_server->store().findById(id)));
+}
+
+void TestNotificationController::aLateAnswerOfAnEarlierRequestIsDropped()
+{
+    const auto tokens = useTokens();
+    m_controller->setActivationTimeout(std::chrono::milliseconds(50));
+    const uint id = notifyResident(QStringLiteral("Clicked twice"));
+    QStringList tokensSent;
+    QObject scope;
+    connect(m_server.get(), &NotificationServer::ActivationToken, &scope, [&](uint, const QString& token) {
+        tokensSent << token;
+    });
+    QSignalSpy invoked(m_server.get(), &NotificationServer::ActionInvoked);
+    QWindow window;
+    m_controller->activate(id, QStringLiteral("default"), &window);
+    QVERIFY(tokens->answer(QStringLiteral("first")));
+    QTRY_COMPARE(invoked.count(), 1);
+    QCOMPARE(tokensSent, QStringList{QStringLiteral("first")});
+
+    // The resident notification stays, so a second click asks again, and
+    // its request waits long.
+    m_controller->setActivationTimeout(std::chrono::hours(1));
+    m_controller->activate(id, QStringLiteral("default"), &window);
+    QCOMPARE(tokens->requests, 2);
+    QCOMPARE(m_server->pauseHolderCount(id), 1);
+
+    // The timeout of the first request comes while the second one waits.
+    // It is not the timeout of the second one.
+    QTest::qWait(200);
+    QCOMPARE(invoked.count(), 1);
+    QCOMPARE(m_server->pauseHolderCount(id), 1);
+
+    QVERIFY(tokens->answer(QStringLiteral("second")));
+    QTRY_COMPARE(invoked.count(), 2);
+    QCOMPARE(tokensSent, (QStringList{QStringLiteral("first"), QStringLiteral("second")}));
+    QCOMPARE(m_server->pauseHolderCount(id), 0);
+}
+
+void TestNotificationController::withoutWaylandTheActionRunsAtOnce()
+{
+    // The controller of init() has a real XdgActivation, which the offscreen
+    // platform leaves inert: no token, and no pause while nothing waits.
+    const uint id = notifyResident(QStringLiteral("Offscreen"));
+    QSignalSpy invoked(m_server.get(), &NotificationServer::ActionInvoked);
+    QSignalSpy sent(m_server.get(), &NotificationServer::ActivationToken);
+    QWindow window;
+    m_controller->activate(id, QStringLiteral("default"), &window);
+    QCOMPARE(invoked.count(), 1);
+    QCOMPARE(sent.count(), 0);
+    QCOMPARE(m_server->pauseHolderCount(id), 0);
+}
+
+void TestNotificationController::theAppIdIsTheDesktopFileId_data()
+{
+    QTest::addColumn<QString>("hint");
+    QTest::addColumn<QString>("appId");
+    QTest::newRow("desktop file ID") << QStringLiteral("org.example.App") << QStringLiteral("org.example.App");
+    QTest::newRow("with .desktop") << QStringLiteral("org.example.App.desktop") << QStringLiteral("org.example.App");
+    QTest::newRow("longest") << QString(255, QLatin1Char('a')) << QString(255, QLatin1Char('a'));
+    QTest::newRow("one too long") << QString(256, QLatin1Char('a')) << QString();
+    QTest::newRow("a hint of 5000 characters") << QString(5000, QLatin1Char('a')) << QString();
+    QTest::newRow("not a file ID") << QStringLiteral("../evil app") << QString();
+}
+
+// Any program on the session bus sets the desktop-entry hint, and it goes to
+// the compositor as the app ID. One that is no desktop file ID goes nowhere.
+void TestNotificationController::theAppIdIsTheDesktopFileId()
+{
+    QFETCH(QString, hint);
+    QFETCH(QString, appId);
+    const auto tokens = useTokens();
+    const uint id = notify(QStringLiteral("Hinted"), {}, 0, -1, {QStringLiteral("default"), QStringLiteral("Open")},
+                           {{QStringLiteral("desktop-entry"), hint}});
+    QVERIFY(id != 0);
+    QWindow window;
+    m_controller->activate(id, QStringLiteral("default"), &window);
+    QCOMPARE(tokens->requests, 1);
+    QCOMPARE(tokens->lastAppId, appId);
+    QVERIFY(tokens->answer(QString()));
 }
 
 void TestNotificationController::newestIsFirst()
