@@ -1319,19 +1319,31 @@ void TestShellQmlCompiles::theThemeAndTheShellDrawTheSameGlass()
 import QtQuick
 import Phosphor.Design as Design
 QtObject {
+    id: root
+    // A Binding, not an assignment: when it ends, the theme gets back the
+    // value or the binding that it had.
+    property real luminance: -1
+    property bool active: true
+    property Binding backdrop: Binding {
+        target: Design.Theme
+        property: "backdropLuminance"
+        value: root.luminance
+        when: root.active
+    }
     function glass(c: color, alpha: real, luminance: real): color {
-        Design.Theme.backdropLuminance = luminance;
-        const result = Design.Theme.glassSurface(c, alpha);
-        Design.Theme.backdropLuminance = -1;
-        return result;
+        root.luminance = luminance;
+        return Design.Theme.glassSurface(c, alpha);
     }
 }
 )",
                       QUrl(QStringLiteral("qrc:/glass.qml")));
+    auto* theme = m_engine->singletonInstance<QObject*>("Phosphor.Design", "Theme");
+    QVERIFY(theme);
+    const double before = theme->property("backdropLuminance").toDouble();
     std::unique_ptr<QObject> object(component.create());
     QVERIFY2(object, qPrintable(component.errorString()));
     for (const QColor surface : {QColor(0x1b, 0x20, 0x22), QColor(0xf5, 0xfa, 0xfc), QColor(0x30, 0x60, 0xe0)}) {
-        for (const double opacity : {0.5, 0.9, 0.95}) {
+        for (const double opacity : {-0.5, 0.0, 0.5, 0.9, 0.95, 1.0}) {
             for (const double luminance : {-1.0, 0.0, 0.05, 0.3, 0.9, 1.0}) {
                 QColor qml;
                 QVERIFY(QMetaObject::invokeMethod(object.get(), "glass", Q_RETURN_ARG(QColor, qml),
@@ -1352,6 +1364,8 @@ QtObject {
             }
         }
     }
+    object->setProperty("active", false);
+    QCOMPARE(theme->property("backdropLuminance").toDouble(), before);
 }
 
 // Design.Theme computes its colors again only when a color of the shell
@@ -1365,6 +1379,10 @@ import Phosphor.Theme
 import Phosphor.Design as Design
 QtObject {
     property int paletteChanges: 0
+    property int shellPaletteChanges: 0
+    // The palette of the shell, which Appearance reads from the store.
+    readonly property var shellPalette: Appearance._palette
+    onShellPaletteChanged: ++shellPaletteChanges
     // The readers that the shell has: the theme and the pages of the picker.
     readonly property var first: AppearanceStore.roles
     readonly property var second: AppearanceStore.roles
@@ -1392,6 +1410,7 @@ QtObject {
     QVERIFY(store);
     const int radius = store->values().value(QStringLiteral("radius")).toInt();
     object->setProperty("paletteChanges", 0);
+    object->setProperty("shellPaletteChanges", 0);
     constexpr int kChanges = 200;
     QElapsedTimer timer;
     timer.start();
@@ -1400,9 +1419,11 @@ QtObject {
     const qint64 elapsed = timer.nsecsElapsed();
     qInfo("setValue of a setting that is not a color: %.3f ms per change", elapsed / 1e6 / kChanges);
     QCOMPARE(object->property("paletteChanges").toInt(), 0);
+    QCOMPARE(object->property("shellPaletteChanges").toInt(), 0);
     const QString material = store->values().value(QStringLiteral("material")).toString();
     QVERIFY(store->setValue(QStringLiteral("material"), QStringLiteral("light")));
     QVERIFY(object->property("paletteChanges").toInt() > 0);
+    QVERIFY(object->property("shellPaletteChanges").toInt() > 0);
     QVERIFY(store->setValue(QStringLiteral("material"), material));
     QVERIFY(store->setValue(QStringLiteral("radius"), radius));
 }
