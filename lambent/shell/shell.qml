@@ -57,6 +57,41 @@ Item {
         property: "material"
         value: Appearance.glass ? "glass" : "solid"
     }
+    // One source of color: the roles of the appearance. Every Phosphor.Design
+    // surface retints with the shell's own colors, and the shell's focus
+    // choice (-1 follows the theme) picks the focus color.
+    Binding {
+        target: Design.Theme
+        property: "palette"
+        value: AppearanceStore.roles
+    }
+    Binding {
+        target: Design.Theme
+        property: "focusStop"
+        value: Appearance.settings.focusStop
+    }
+    Binding {
+        target: Design.Theme
+        property: "backdropLuminance"
+        value: AppearanceStore.backdropLuminance
+    }
+    // The status colors of the shell are Design.Theme's: harmonized with the
+    // palette and checked for contrast.
+    Binding {
+        target: Appearance
+        property: "danger"
+        value: Design.Theme.danger
+    }
+    Binding {
+        target: Appearance
+        property: "success"
+        value: Design.Theme.success
+    }
+    Binding {
+        target: Appearance
+        property: "warning"
+        value: Design.Theme.warning
+    }
     Binding {
         target: Design.Metrics
         property: "corners"

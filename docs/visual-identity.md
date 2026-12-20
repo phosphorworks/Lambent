@@ -11,12 +11,14 @@ customization.
 ## Shared identity
 
 The placement map is the feature that identifies the shell. It shows the real snapping zones, the tiling layout or
-the scrolling viewport from the placement host. One color field of cyan, blue, violet and rose connects the map, the
-material edges, the selection and the media visualization. Rounded floating surfaces, inset controls, clear
+the scrolling viewport from the placement host. One color field connects the map, the material edges, the selection
+and the media visualization. In the built-in theme it is cyan, blue, violet and rose. With a wallpaper palette it is
+the primary, secondary and tertiary roles and the key color of the palette. The brand is a part of the theme. Rounded floating surfaces, inset controls, clear
 typography and quiet color washes give that field depth.
 
 `AppearanceStore` saves the choices. `Appearance.qml`, `Tokens.qml` and `Spectrum.qml` resolve them. Surfaces use
-`ShellSurface` and `ShellButton`. Semantic errors keep the theme colors of their service. Do not copy a private dark
+`ShellSurface` and `ShellButton`. Errors, warnings and good results use `Appearance.danger`, `warning` and `success`. These colors keep their meaning
+and turn toward the hue of the palette. Do not copy a private dark
 palette into a popup. Paper must stay readable in all of the shell.
 
 ## Presentations

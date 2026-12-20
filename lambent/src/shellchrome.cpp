@@ -246,8 +246,9 @@ QVariantList ShellChrome::chainFor(const QString& surfacePath) const
         return stages;
     }
     const QVariantMap allParams = profile.effectiveParameters();
-    // The pack flag resolver's theme: the spectrum's own tokens, so a pack
-    // that asks for the accent gets the focus color of the chrome around it.
+    // The pack flag resolver's theme: the roles of the appearance, so a pack
+    // that asks for the accent gets the accent (the primary role) of the
+    // chrome around it.
     PhosphorSurfaceShaders::SurfaceThemeColors theme{
         tokenOr(m_palette, QStringLiteral("primary"), QColor(0x3b, 0x82, 0xf6)),
         tokenOr(m_palette, QStringLiteral("outline"), QColor(0x33, 0x41, 0x55)),
@@ -256,8 +257,7 @@ QVariantList ShellChrome::chainFor(const QString& surfacePath) const
     };
     if (!m_appearance.isEmpty()) {
         const auto palette = PhosphorTheme::ShellPalette::fromSettings(m_appearance);
-        theme = {palette.stops.value(m_appearance.value(QStringLiteral("accentIndex")).toInt(), palette.stops[1]),
-                 palette.outline, palette.surface, palette.text};
+        theme = {palette.accent, palette.outline, palette.surface, palette.text};
     }
     // One silhouette for the whole chain, resolved before any stage is composed.
     // A backdrop pack that squares its bottom corners against the panel edge has
