@@ -80,6 +80,10 @@ Item {
     // Switching from one chip to another updates drawerSpec atomically
     // without closing, so the same drawer glides across the bar and resizes.
     property var drawerSpec: null
+    // Each open, switch, rebuild, flash and close of a drawer writes a new
+    // drawerSpec, so this one handler sees all of them. A drawer is no popout
+    // surface. Tell the idle heap trim to wait until the drawer has settled.
+    onDrawerSpecChanged: HeapTrim.postpone()
     readonly property string drawerId: root.drawerSpec ? String(root.drawerSpec.id || "") : ""
     readonly property string drawerScreen: root.drawerSpec ? String(root.drawerSpec.screen || "") : ""
     property int _drawerRevision: 0

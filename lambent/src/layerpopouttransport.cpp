@@ -18,6 +18,7 @@
 #include <QQmlEngine>
 #include <QQuickItem>
 #include <QQuickWindow>
+#include <QScopeGuard>
 #include <QScreen>
 
 #include <utility>
@@ -87,6 +88,7 @@ void LayerPopoutTransport::drain()
     for (auto* surface : surfaces) {
         QCoreApplication::sendPostedEvents(surface, QEvent::DeferredDelete);
     }
+    reportLiveSurfaces();
 }
 
 QString LayerPopoutTransport::openSurface(const PhosphorPopout::PopoutRequest& request)
@@ -114,6 +116,13 @@ QString LayerPopoutTransport::openSurface(const PhosphorPopout::PopoutRequest& r
     // several of them holding an exclusive keyboard grab. Bounded by the
     // animation rather than unbounded, but a local peer can drive it through
     // the IPC toggle verb as fast as it likes.
+    //
+    // Report the count once, on the way out. A reopen that retires one
+    // surface and adds one leaves the count as it was, and a refusal after
+    // the retire still reports the surface that went.
+    const auto report = qScopeGuard([this] {
+        reportLiveSurfaces();
+    });
     for (auto it = m_entries.begin(); it != m_entries.end();) {
         if (it->closing && it->popoutId == request.popoutId) {
             const QString staleHandle = it.key();
@@ -509,6 +518,7 @@ void LayerPopoutTransport::closeSurface(const QString& handle)
         const Entry entry = *it;
         m_entries.erase(it);
         destroyEntry(handle, entry);
+        reportLiveSurfaces();
         return;
     }
     // Drive the same close animation a self-dismissal would. The host emits
@@ -528,6 +538,7 @@ void LayerPopoutTransport::closeSurface(const QString& handle)
         const Entry entry = *it;
         m_entries.erase(it);
         destroyEntry(handle, entry);
+        reportLiveSurfaces();
     }
 }
 
@@ -560,6 +571,7 @@ void LayerPopoutTransport::onHostDismissed()
     // Erase BEFORE tearing down, so anything re-entrant finds no entry.
     m_entries.erase(it);
     destroyEntry(handle, entry);
+    reportLiveSurfaces();
 
     if (!entry.closing && m_dismissed) {
         m_dismissed(handle);
@@ -587,6 +599,7 @@ void LayerPopoutTransport::onSurfaceGone(const QString& handle, const QString& r
     const Entry entry = *it;
     m_entries.erase(it);
     destroyEntry(handle, entry);
+    reportLiveSurfaces();
 
     // This IS a self-dismissal: the controller asked for a popout it no longer
     // has, and without the callback its arbitration table would keep the row
@@ -595,6 +608,16 @@ void LayerPopoutTransport::onSurfaceGone(const QString& handle, const QString& r
     if (!entry.closing && m_dismissed) {
         m_dismissed(handle);
     }
+}
+
+void LayerPopoutTransport::reportLiveSurfaces()
+{
+    const int count = static_cast<int>(m_entries.size());
+    if (count == m_reportedLiveSurfaces) {
+        return;
+    }
+    m_reportedLiveSurfaces = count;
+    Q_EMIT liveSurfacesChanged(count);
 }
 
 void LayerPopoutTransport::destroyEntry(const QString& handle, Entry entry)

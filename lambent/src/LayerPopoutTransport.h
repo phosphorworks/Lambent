@@ -124,6 +124,11 @@ public:
     void closeSurface(const QString& handle) override;
     void setSurfaceDismissedCallback(std::function<void(const QString&)> callback) override;
 
+Q_SIGNALS:
+    /// The count of surfaces that are open or still play their close
+    /// animation. It reaches zero only when the last of them is torn down.
+    void liveSurfacesChanged(int count);
+
 private Q_SLOTS:
     /// PopoutHost's `dismissed` signal. QML-declared signals have no
     /// compile-time member pointer, so this must be a real slot reachable
@@ -163,6 +168,9 @@ private:
     /// output was unplugged. Tears the entry down and reports it as a
     /// self-dismissal so the controller's tables do not keep a dead row.
     void onSurfaceGone(const QString& handle, const QString& reason);
+    // Emits liveSurfacesChanged when the entry count differs from the last
+    // count reported. Call it after each change of m_entries.
+    void reportLiveSurfaces();
 
     PhosphorLayer::SurfaceFactory* m_factory = nullptr;
     PhosphorLayer::IScreenProvider* m_screens = nullptr;
@@ -172,6 +180,7 @@ private:
     QHash<QString, Entry> m_entries;
     std::function<void(const QString&)> m_dismissed;
     quint64 m_counter = 0;
+    int m_reportedLiveSurfaces = 0;
 };
 
 } // namespace PhosphorShellApp
