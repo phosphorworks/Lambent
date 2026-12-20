@@ -6,10 +6,14 @@ import Phosphor.Shell
 import Phosphor.Lock
 import Phosphor.Service.Lock
 import Phosphor.Theme
+import Lambent.Shell
 import Phosphor.Ipc
 
 Item {
     id: root
+
+    // The colors, focus, motion and metrics of the shell.
+    ThemeSync {}
     property bool mediaAvailable: true
     property int notices: 3
     // Query support and identity without requesting a compositor lock.
