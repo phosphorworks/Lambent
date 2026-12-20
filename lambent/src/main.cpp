@@ -370,6 +370,10 @@ int main(int argc, char* argv[])
     PhosphorShellApp::ColorModeController colorMode(PhosphorTheme::AppearanceStore::create(nullptr, nullptr));
     PhosphorShellApp::StatusIconsController statusIcons(PhosphorTheme::AppearanceStore::create(nullptr, nullptr),
                                                         &quickSettings, &airplane, &notificationController);
+    // The appearance library measures the wallpaper and runs matugen for the
+    // wallpaper palette. Created at start, so that the palette follows a
+    // wallpaper that changes outside the picker too.
+    PhosphorShellPicker::AppearanceLibrary::create(nullptr, nullptr);
 
     // The PolicyKit agent owner and the picker strip's open state, same
     // shape and same declaration-order reason. Both read the screen

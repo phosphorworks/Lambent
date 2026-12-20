@@ -11,6 +11,7 @@
 #include <PhosphorShaders/ShaderPresetStore.h>
 #include <PhosphorSurface/DecorationSurfaceRegistry.h>
 #include <PhosphorTheme/AppearanceStore.h>
+#include <PhosphorTheme/ShellPalette.h>
 
 #include <QDir>
 #include <QFile>
@@ -129,6 +130,29 @@ private Q_SLOTS:
         QVERIFY(chrome.setTreeJson(treeJson(path, {})));
         QVERIFY(chrome.chainFor(path).isEmpty());
         QCOMPARE(chrome.outerPaddingFor(path), 0.0);
+    }
+    // A pack that asks for the system accent gets the accent of the theme
+    // (the primary role), not the stop that the user chose for focus.
+    void systemAccentIsTheAccentOfTheTheme()
+    {
+        ShellChrome chrome({QStringLiteral(LAMBENT_SURFACE_PACKS_DIR)}, nullptr);
+        const auto path = decorationShellPhosphorBarPath();
+        QVERIFY(chrome.setTreeJson(treeJson(path, {QStringLiteral("border")})));
+        auto settings = PhosphorTheme::AppearanceStore::defaults();
+        settings[QStringLiteral("focusStop")] = 0;
+        chrome.setAppearance(settings);
+        const auto palette = PhosphorTheme::ShellPalette::fromSettings(settings);
+        QVERIFY(palette.accent.rgb() != palette.stops[0].rgb());
+        const auto stages = chrome.chainFor(path);
+        QCOMPARE(stages.size(), 1);
+        const auto params = stages.first().toMap().value(QStringLiteral("params")).toMap();
+        bool found = false;
+        for (auto it = params.cbegin(); it != params.cend(); ++it) {
+            const QColor color = it.value().value<QColor>();
+            QVERIFY(!color.isValid() || color.rgb() != palette.stops[0].rgb());
+            found = found || (color.isValid() && color.rgb() == palette.accent.rgb());
+        }
+        QVERIFY2(found, "the border has no color of the accent");
     }
     void initTestCase()
     {

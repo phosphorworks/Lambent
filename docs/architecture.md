@@ -179,8 +179,10 @@ settings portal and binds it to `Motion.reducedMotion`.
 
 `PickerController` opens `AppearanceWorkspace`. The `AppearanceStore` of the process holds one transaction for the
 wallpaper, the palette, the fonts, the materials and the bar layout. The transaction stays through a QML reload. Apply
-saves the full look. Revert and Discard restore the applied state. `Appearance` resolves the choices against the
-palette, and `Spectrum` gives its stops as a coordinate. A change of geometry rebuilds the surfaces. Other appearance
+saves the full look. Revert and Discard restore the applied state. `AppearanceStore.roles` is the one source of the
+colors. The shell gives the roles to `Theme.palette` of Phosphor.Design, and `Appearance` resolves the other choices
+against them. `Spectrum` gives the stops as a coordinate. For a wallpaper palette, `AppearanceLibrary` runs matugen
+with the scheme type of the setting, and the surface tint changes the chroma of the grounds. A change of geometry rebuilds the surfaces. Other appearance
 changes apply live. The source watcher ignores saves of other settings files.
 
 `PaletteStore`, `RetintController`, `MatugenRunner` and `TemplateEngine` stay as library services.

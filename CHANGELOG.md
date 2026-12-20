@@ -51,6 +51,10 @@ All notable changes to Lambent are documented in this file. The format is based 
   callers. (phosphorworks/workspace#151)
 - `CheatsheetSurface` passes live compositor `shellBindings` to `Cheatsheet`, so shell actions display their bound
   keycaps. The cheatsheet stays available when only compositor shell bindings exist. (phosphorworks/workspace#151)
+- The brand is a part of the theme. The shell gives the roles of its appearance to Phosphor.Design, so every surface,
+  the focus ring and the spectrum follow the palette. With a wallpaper palette, matugen makes the roles in the scheme
+  type of the new Scheme setting (auto by default), and the Surface tint setting tints the grounds. The focus choice
+  follows the theme by default, and glass keeps the contrast of its text over a light or a dark wallpaper.
 - Notification actions ask the compositor for an xdg-activation token through phosphor-wayland, so the app that an
   action opens can take focus. When no token comes within 1.5 seconds, the action runs without one. A second click
   while the token is pending does nothing. The request names the app by the `desktop-entry` hint only when the hint
