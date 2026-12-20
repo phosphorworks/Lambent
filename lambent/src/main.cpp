@@ -17,6 +17,7 @@
 #include "FileChooserPortal.h"
 #include "PhosphorLiveController.h"
 #include "PolkitController.h"
+#include "QuitSignals.h"
 #include "RoutingPopoutTransport.h"
 #include "ShellChrome.h"
 #include "ShellDecorationSurfaces.h"
@@ -134,6 +135,9 @@ int main(int argc, char* argv[])
     // The application ID: its .desktop file, AppStream id and icon.
     app.setDesktopFileName(Lambent::APP_ID);
     app.setQuitOnLastWindowClosed(false);
+    // A session stop sends SIGTERM. Leave through the event loop, so that the
+    // popouts, the engine and the services go down in order.
+    Lambent::installQuitSignals(&app);
 
     // Phosphor paints its own controls. Use a consistent base for Qt's
     // built-in dialogs too, instead of mixing their Basic layout with an

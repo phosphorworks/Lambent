@@ -18,6 +18,10 @@ Item {
             id: surface
             objectName: "appearanceSurface"
             readonly property bool opened: !root.locked && PickerRegistry.openScreen === (screen ? screen.name : "") && PickerRegistry.openScreen !== ""
+            // A full-screen surface holds its buffers for as long as it is mapped
+            // (about 165 MB of video memory on a 4K output), so the picker has
+            // one only while it is open.
+            mapped: opened
             edge: PanelWindow.Top
             alignment: PanelWindow.Fill
             thickness: modelData.height
@@ -37,7 +41,19 @@ Item {
             onMaterialRectChanged: Qt.callLater(applyBlur)
             onMaterialRadiusChanged: Qt.callLater(applyBlur)
             onBlurredChanged: applyBlur()
-            Window.onWindowChanged: Qt.callLater(applyBlur)
+            Window.onWindowChanged: {
+                Qt.callLater(applyBlur);
+                // The surface is new on the first open, so the window arrives
+                // after `opened` changed. Ask for focus again when it is there.
+                surface.focusAppearance();
+            }
+            Connections {
+                target: surface.Window.window
+                function onVisibleChanged(): void {
+                    if (surface.Window.window.visible)
+                        surface.focusAppearance();
+                }
+            }
             Connections {
                 target: root
                 function onSurfaceEffectsChanged(): void {

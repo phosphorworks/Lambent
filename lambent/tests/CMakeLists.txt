@@ -138,6 +138,20 @@ if(TARGET PhosphorServiceNotifications::PhosphorServiceNotifications)
     add_test(NAME test_notification_controller COMMAND test_notification_controller)
 endif()
 
+# SIGTERM and SIGINT quit the event loop. The test sends both to itself.
+add_executable(test_quit_signals
+    test_quit_signals.cpp
+    ${LAMBENT_SOURCE_DIR}/src/QuitSignals.h
+    ${LAMBENT_SOURCE_DIR}/src/quitsignals.cpp
+)
+target_link_libraries(test_quit_signals
+    PRIVATE
+        Qt6::Test
+        Qt6::Core
+)
+target_include_directories(test_quit_signals PRIVATE ${LAMBENT_SOURCE_DIR}/src)
+add_test(NAME test_quit_signals COMMAND test_quit_signals)
+
 # The OSD registry owner, same shape and same reasoning as test_bar_controller.
 add_executable(test_osd_controller
     test_osd_controller.cpp

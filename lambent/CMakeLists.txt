@@ -42,6 +42,8 @@ install(DIRECTORY shell/
 
 add_executable(lambent
     src/main.cpp
+    src/QuitSignals.h
+    src/quitsignals.cpp
     # The bar's IBarWidgetFactory registry owner + the generic
     # QML-component factory. First production owner of a UI-seam
     # registry. The Phosphor.Bar QML module stays registry-agnostic.
