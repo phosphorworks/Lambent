@@ -47,11 +47,13 @@
 #include <PhosphorShell/SystemStats.h>
 #include <PhosphorShellFilePicker/QmlRegistration.h>
 #include <PhosphorTheme/AppearanceStore.h>
+#include <PhosphorTheme/WallpaperScheme.h>
 
 #include <QCoreApplication>
 #include <QDBusConnection>
 #include <QDir>
 #include <QDirIterator>
+#include <QElapsedTimer>
 #include <QEvent>
 #include <QFile>
 #include <QFileInfo>
@@ -287,6 +289,8 @@ private Q_SLOTS:
     void notificationRulesSurfaceAndPanel();
     void aToastUnderAnOsdKeepsItsNotification();
     void cheatsheetSurfaceWiresShellBindings();
+    void theThemeAndTheShellDrawTheSameGlass();
+    void aSettingThatIsNotAColorLeavesTheThemeAlone();
 
 private:
     std::unique_ptr<QQmlEngine> m_engine;
@@ -1305,5 +1309,102 @@ void TestShellQmlCompiles::cheatsheetSurfaceWiresShellBindings()
 }
 
 QTEST_MAIN(TestShellQmlCompiles)
+
+// The shell draws its glass with WallpaperScheme::glassSurface, and every
+// Phosphor.Design surface with Theme.glassSurface. The two give one color.
+void TestShellQmlCompiles::theThemeAndTheShellDrawTheSameGlass()
+{
+    QQmlComponent component(m_engine.get());
+    component.setData(R"(
+import QtQuick
+import Phosphor.Design as Design
+QtObject {
+    function glass(c: color, alpha: real, luminance: real): color {
+        Design.Theme.backdropLuminance = luminance;
+        const result = Design.Theme.glassSurface(c, alpha);
+        Design.Theme.backdropLuminance = -1;
+        return result;
+    }
+}
+)",
+                      QUrl(QStringLiteral("qrc:/glass.qml")));
+    std::unique_ptr<QObject> object(component.create());
+    QVERIFY2(object, qPrintable(component.errorString()));
+    for (const QColor surface : {QColor(0x1b, 0x20, 0x22), QColor(0xf5, 0xfa, 0xfc), QColor(0x30, 0x60, 0xe0)}) {
+        for (const double opacity : {0.5, 0.9, 0.95}) {
+            for (const double luminance : {-1.0, 0.0, 0.05, 0.3, 0.9, 1.0}) {
+                QColor qml;
+                QVERIFY(QMetaObject::invokeMethod(object.get(), "glass", Q_RETURN_ARG(QColor, qml),
+                                                  Q_ARG(QColor, surface), Q_ARG(double, opacity),
+                                                  Q_ARG(double, luminance)));
+
+                const QColor native = PhosphorTheme::WallpaperScheme::glassSurface(surface, opacity, luminance);
+                const auto close = [](float a, float b) {
+                    return std::abs(a - b) <= 1.5f / 255.0f;
+                };
+                QVERIFY2(close(qml.redF(), native.redF()) && close(qml.greenF(), native.greenF())
+                             && close(qml.blueF(), native.blueF()) && close(qml.alphaF(), native.alphaF()),
+                         qPrintable(QStringLiteral("%1 at %2 over %3: QML %4, C++ %5")
+                                        .arg(surface.name())
+                                        .arg(opacity)
+                                        .arg(luminance)
+                                        .arg(qml.name(QColor::HexArgb), native.name(QColor::HexArgb))));
+            }
+        }
+    }
+}
+
+// Design.Theme computes its colors again only when a color of the shell
+// changes. A setting such as the radius leaves its palette alone.
+void TestShellQmlCompiles::aSettingThatIsNotAColorLeavesTheThemeAlone()
+{
+    QQmlComponent component(m_engine.get());
+    component.setData(R"(
+import QtQuick
+import Phosphor.Theme
+import Phosphor.Design as Design
+QtObject {
+    property int paletteChanges: 0
+    // The readers that the shell has: the theme and the pages of the picker.
+    readonly property var first: AppearanceStore.roles
+    readonly property var second: AppearanceStore.roles
+    readonly property color focus: Design.Theme.focus
+    readonly property color danger: Design.Theme.danger
+    property list<QtObject> parts: [
+        Binding {
+            target: Design.Theme
+            property: "palette"
+            value: AppearanceStore.roles
+        },
+        Connections {
+            target: Design.Theme
+            function onPaletteChanged() {
+                ++paletteChanges;
+            }
+        }
+    ]
+}
+)",
+                      QUrl(QStringLiteral("qrc:/rolecost.qml")));
+    std::unique_ptr<QObject> object(component.create());
+    QVERIFY2(object, qPrintable(component.errorString()));
+    auto* store = m_engine->singletonInstance<PhosphorTheme::AppearanceStore*>("Phosphor.Theme", "AppearanceStore");
+    QVERIFY(store);
+    const int radius = store->values().value(QStringLiteral("radius")).toInt();
+    object->setProperty("paletteChanges", 0);
+    constexpr int kChanges = 200;
+    QElapsedTimer timer;
+    timer.start();
+    for (int i = 0; i < kChanges; ++i)
+        QVERIFY(store->setValue(QStringLiteral("radius"), i % 2 ? 8 : 10));
+    const qint64 elapsed = timer.nsecsElapsed();
+    qInfo("setValue of a setting that is not a color: %.3f ms per change", elapsed / 1e6 / kChanges);
+    QCOMPARE(object->property("paletteChanges").toInt(), 0);
+    const QString material = store->values().value(QStringLiteral("material")).toString();
+    QVERIFY(store->setValue(QStringLiteral("material"), QStringLiteral("light")));
+    QVERIFY(object->property("paletteChanges").toInt() > 0);
+    QVERIFY(store->setValue(QStringLiteral("material"), material));
+    QVERIFY(store->setValue(QStringLiteral("radius"), radius));
+}
 
 #include "test_shell_qml_compiles.moc"
