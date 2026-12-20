@@ -9,14 +9,16 @@ import Phosphor.Shell
 import Phosphor.Bar
 import Phosphor.ControlCenter
 import Phosphor.Theme
-import Lambent.Shell
+import Phosphor.Widgets as Widgets
 import Phosphor.Ipc
 
 Item {
     id: root
 
     // The colors, focus, motion and metrics of the shell.
-    ThemeSync {}
+    Widgets.ThemeSync {
+        reducedMotion: ShellMotion.reducedMotion
+    }
     property string view: "wifi"
     property bool audioEnabled: false
     property var networkPanel: null

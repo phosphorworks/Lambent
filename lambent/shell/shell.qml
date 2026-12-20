@@ -22,6 +22,7 @@ import Phosphor.Popout
 import Phosphor.Power
 import Phosphor.Shell
 import Phosphor.Theme
+import Phosphor.Widgets as Widgets
 import QtQuick
 import org.phosphor.surface as PhosphorSurface
 
@@ -31,7 +32,9 @@ Item {
     id: root
 
     // The appearance store drives both Phosphor.Theme and Phosphor.Design.
-    ThemeSync {}
+    Widgets.ThemeSync {
+        reducedMotion: ShellMotion.reducedMotion
+    }
 
     // ─── Unified One-Drawer State ───────────────────────────────────────
     // Every bar-anchored panel opens inside BarHost's ShellBody drawer.
