@@ -75,8 +75,25 @@ Item {
         property: "backdropLuminance"
         value: AppearanceStore.backdropLuminance
     }
-    // The status colors of the shell are Design.Theme's: harmonized with the
-    // palette and checked for contrast.
+    // One glass: the Phosphor.Design surfaces take the opacity of the shell.
+    Binding {
+        target: Design.Theme
+        property: "glassOpacity"
+        value: Appearance.surfaceOpacity
+    }
+    // The status colors, the focus and the drop target of the shell are
+    // Design.Theme's: harmonized with the palette and checked for contrast.
+    // The focus follows the focus choice of the shell.
+    Binding {
+        target: Appearance
+        property: "focus"
+        value: Design.Theme.focus
+    }
+    Binding {
+        target: Appearance
+        property: "target"
+        value: Design.Theme.target
+    }
     Binding {
         target: Appearance
         property: "danger"
