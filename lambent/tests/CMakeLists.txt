@@ -152,6 +152,20 @@ target_link_libraries(test_quit_signals
 target_include_directories(test_quit_signals PRIVATE ${LAMBENT_SOURCE_DIR}/src)
 add_test(NAME test_quit_signals COMMAND test_quit_signals)
 
+# One heap trim after the last popout surface is gone. A counter stands in for malloc_trim.
+add_executable(test_idle_heap_trim
+    test_idle_heap_trim.cpp
+    ${LAMBENT_SOURCE_DIR}/src/IdleHeapTrim.h
+    ${LAMBENT_SOURCE_DIR}/src/idleheaptrim.cpp
+)
+target_link_libraries(test_idle_heap_trim
+    PRIVATE
+        Qt6::Test
+        Qt6::Core
+)
+target_include_directories(test_idle_heap_trim PRIVATE ${LAMBENT_SOURCE_DIR}/src)
+add_test(NAME test_idle_heap_trim COMMAND test_idle_heap_trim)
+
 # The OSD registry owner, same shape and same reasoning as test_bar_controller.
 add_executable(test_osd_controller
     test_osd_controller.cpp

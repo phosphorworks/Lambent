@@ -11,6 +11,7 @@
 #include <PhosphorPaths/QmlRuntime.h>
 #include <PhosphorPaths/SuiteDirectories.h>
 #include "LauncherController.h"
+#include "IdleHeapTrim.h"
 #include "LayerPopoutTransport.h"
 #include "OsdController.h"
 #include "PickerController.h"
@@ -411,6 +412,20 @@ int main(int argc, char* argv[])
     // controller has to be destroyed while the transport is still alive —
     // which reverse-declaration order gives us for free.
     PhosphorShellApp::LayerPopoutTransport popoutTransport(&factory, screenProvider.get());
+    // One malloc_trim a second after the last popout surface is gone. Only
+    // layer popouts count. The bar socket builds no surface of its own.
+    PhosphorShellApp::IdleHeapTrim idleHeapTrim;
+    QObject::connect(&popoutTransport, &PhosphorShellApp::LayerPopoutTransport::liveSurfacesChanged, &idleHeapTrim,
+                     &PhosphorShellApp::IdleHeapTrim::setLiveSurfaces);
+    // The appearance picker is a panel of its own, no popout surface. Its
+    // open or close inside the delay starts the delay again. The shell QML
+    // does the same through the HeapTrim context property for each change of
+    // its one drawer (launcher, control center, power menu, widget and app
+    // panels, notification center, OSD, toast) and when the lock surfaces
+    // show or hide, and the engine does it below when a hot reload has built
+    // the new scene.
+    QObject::connect(&pickerController, &PhosphorShellApp::PickerController::openScreenChanged, &idleHeapTrim,
+                     &PhosphorShellApp::IdleHeapTrim::postpone);
     // The bar-socket transport and the router in front of both. The
     // controller sees ONE transport, so its arbitration (Modal closes
     // Cooperative, Cooperative refused while a modal is up, closeAll on
@@ -528,6 +543,10 @@ int main(int argc, char* argv[])
         socketTransport.drain();
     };
     QObject::connect(&engine, &PhosphorShell::ShellEngine::aboutToReload, &popouts, drainPopouts);
+    // A reload with a popout open drains to zero and starts the trim delay
+    // while the new scene still builds. Start the delay again when it is up.
+    QObject::connect(&engine, &PhosphorShell::ShellEngine::reloaded, &idleHeapTrim,
+                     &PhosphorShellApp::IdleHeapTrim::postpone);
 
     // Surfaces must be gone before the QML engine and the Wayland
     // connection unwind. Without this the transport tears down during
@@ -548,6 +567,11 @@ int main(int argc, char* argv[])
     // BarRegistry.createWidgetFor(id, parent).
     engine.addEngineHook([&barController](QQmlEngine* qmlEngine) {
         qmlEngine->rootContext()->setContextProperty(QStringLiteral("BarRegistry"), &barController);
+    });
+
+    // The shell QML calls HeapTrim.postpone(). See idleHeapTrim above.
+    engine.addEngineHook([&idleHeapTrim](QQmlEngine* qmlEngine) {
+        qmlEngine->rootContext()->setContextProperty(QStringLiteral("HeapTrim"), &idleHeapTrim);
     });
 
     // The control center's tile registry, bound the same way and for the

@@ -75,6 +75,8 @@ private Q_SLOTS:
     void shelfRespectsTheBottomBar();
     void screenCenterAndCustomAnchorsMapToTheirPlacements();
     void reopeningWhileClosingRetiresTheDrainingSurface();
+    void liveSurfaceCountCoversTheCloseAnimation();
+    void liveSurfaceCountStaysAcrossAReopenAndDropsOnDrain();
 
 private:
     PopoutRequest makeRequest();
@@ -450,6 +452,70 @@ void TestLayerPopoutTransport::reopeningWhileClosingRetiresTheDrainingSurface()
     transport.closeSurface(second);
     QTest::qWait(kCloseAnimationCeilingMs);
     QVERIFY2(m_dismissed.isEmpty(), "a retired or controller-closed surface was reported as a dismissal");
+}
+
+void TestLayerPopoutTransport::liveSurfaceCountCoversTheCloseAnimation()
+{
+    // Declared before the transport. Its destructor drains and reports into this list.
+    QList<int> counts;
+    LayerPopoutTransport transport(m_factory.get(), m_screens.get());
+    transport.setEngine(m_engine.get());
+    connect(&transport, &LayerPopoutTransport::liveSurfacesChanged, this, [&counts](int count) {
+        counts.append(count);
+    });
+
+    const QString handle = transport.openSurface(makeRequest());
+    QVERIFY(!handle.isEmpty());
+    QCOMPARE(counts, QList<int>{1});
+
+    // The surface stays live while its close animation plays. A consumer that
+    // waits for zero must not act while the popout is still on screen.
+    transport.closeSurface(handle);
+    QCOMPARE(counts, QList<int>{1});
+    QTRY_COMPARE_WITH_TIMEOUT(counts, (QList<int>{1, 0}), kCloseAnimationCeilingMs);
+
+    // A close of a handle that is gone reports nothing.
+    transport.closeSurface(handle);
+    QCOMPARE(counts, (QList<int>{1, 0}));
+}
+
+void TestLayerPopoutTransport::liveSurfaceCountStaysAcrossAReopenAndDropsOnDrain()
+{
+    // Declared before the transport. Its destructor drains and reports into this list.
+    QList<int> counts;
+    LayerPopoutTransport transport(m_factory.get(), m_screens.get());
+    transport.setEngine(m_engine.get());
+    connect(&transport, &LayerPopoutTransport::liveSurfacesChanged, this, [&counts](int count) {
+        counts.append(count);
+    });
+
+    const QString first = transport.openSurface(makeRequest());
+    QVERIFY(!first.isEmpty());
+    // The reopen retires the closing surface and adds one. The count never
+    // shows zero, so a consumer sees no idle moment inside the reopen.
+    transport.closeSurface(first);
+    const QString second = transport.openSurface(makeRequest());
+    QVERIFY(!second.isEmpty());
+    QTest::qWait(kCloseAnimationCeilingMs);
+    QCOMPARE(counts, QList<int>{1});
+
+    // A reopen that the transport refuses after the retire still reports the
+    // surface that went, at once and not after a close animation.
+    transport.closeSurface(second);
+    const auto screens = m_screens->screens();
+    QScreen* const focused = m_screens->focused();
+    m_screens->setScreens({});
+    m_screens->setFocused(nullptr);
+    QTest::ignoreMessage(QtWarningMsg, QRegularExpression(QStringLiteral("no screen available")));
+    QVERIFY(transport.openSurface(makeRequest()).isEmpty());
+    QCOMPARE(counts, (QList<int>{1, 0}));
+    m_screens->setScreens(screens);
+    m_screens->setFocused(focused);
+
+    const QString third = transport.openSurface(makeRequest());
+    QVERIFY(!third.isEmpty());
+    transport.drain();
+    QCOMPARE(counts, (QList<int>{1, 0, 1, 0}));
 }
 
 void TestLayerPopoutTransport::closeIsIdempotentForUnknownHandles()

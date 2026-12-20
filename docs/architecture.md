@@ -57,6 +57,7 @@ The libraries are LGPL and own no policy. The shell process and its composition 
 | `LayerPopoutTransport` | Gives each popout a layer-shell surface of its own |
 | `SocketPopoutTransport` | Paints the control center into the bar, with no surface of its own |
 | `RoutingPopoutTransport` | One transport in front of the others, so that one `PopoutController` arbitrates every popout. It routes by popout id. |
+| `IdleHeapTrim` | Gives freed heap pages back to the kernel (`malloc_trim`, glibc only) one second after the last popout surface is gone. The shell QML postpones it through `HeapTrim.postpone()` while a drawer or the lock screen builds. |
 | `ShellEffects` | Asks the compositor for blur behind a region (ext-background-effect-v1) |
 | `ShellMotion` | Owns the profile registry (`shell.settle`) and reads reduced motion from the settings portal |
 | `ShellChrome` | Turns the decoration tree and the pack registry into the stage lists for `DecorationSlot` |
