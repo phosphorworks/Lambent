@@ -55,6 +55,7 @@
 #include <QEvent>
 #include <QFile>
 #include <QFileInfo>
+#include <QJSValue>
 #include <QPointer>
 #include <QQmlComponent>
 #include <QQmlContext>
@@ -73,6 +74,7 @@
 class FakePopoutController : public QObject
 {
     Q_OBJECT
+    Q_PROPERTY(bool modalActive READ modalActive CONSTANT)
 
 public:
     explicit FakePopoutController(QQmlEngine* engine, QObject* parent = nullptr)
@@ -87,8 +89,24 @@ public:
             if (auto* item = qobject_cast<QQuickItem*>(m_content.data())) {
                 item->setParentItem(nullptr);
             }
-            m_content->deleteLater();
+            const std::unique_ptr<QObject> owned(m_content.data());
+            m_content.clear();
         }
+    }
+
+    [[nodiscard]] bool modalActive() const
+    {
+        return false;
+    }
+
+    Q_INVOKABLE bool isOpen(const QString& popoutId) const
+    {
+        return !m_content.isNull() && m_lastSpec.value(QStringLiteral("popoutId")).toString() == popoutId;
+    }
+
+    Q_INVOKABLE QString handleFor(const QString& popoutId) const
+    {
+        return isOpen(popoutId) ? m_lastHandle : QString();
     }
 
     Q_INVOKABLE QString open(const QVariantMap& spec)
@@ -173,6 +191,86 @@ private:
     QPointer<QObject> m_content;
 };
 
+class FakeCompositorLive : public QObject
+{
+    Q_OBJECT
+    Q_PROPERTY(bool connected READ connected WRITE setConnected NOTIFY connectedChanged)
+    Q_PROPERTY(QVariantList shortcutRows READ shortcutRows WRITE setShortcutRows NOTIFY bindsChanged)
+    Q_PROPERTY(QVariantMap shellBindings READ shellBindings WRITE setShellBindings NOTIFY bindsChanged)
+
+public:
+    explicit FakeCompositorLive(QObject* parent = nullptr)
+        : QObject(parent)
+    {
+    }
+
+    [[nodiscard]] bool connected() const
+    {
+        return m_connected;
+    }
+    void setConnected(bool connected)
+    {
+        if (m_connected == connected) {
+            return;
+        }
+        m_connected = connected;
+        Q_EMIT connectedChanged();
+    }
+
+    [[nodiscard]] QVariantList shortcutRows() const
+    {
+        return m_shortcutRows;
+    }
+    void setShortcutRows(const QVariantList& rows)
+    {
+        if (m_shortcutRows == rows) {
+            return;
+        }
+        m_shortcutRows = rows;
+        Q_EMIT bindsChanged();
+    }
+
+    [[nodiscard]] QVariantMap shellBindings() const
+    {
+        return m_shellBindings;
+    }
+    void setShellBindings(const QVariantMap& bindings)
+    {
+        if (m_shellBindings == bindings) {
+            return;
+        }
+        m_shellBindings = bindings;
+        Q_EMIT bindsChanged();
+    }
+
+    Q_INVOKABLE QVariantList mergeShortcutCatalog(const QVariantList& daemonRows) const
+    {
+        QVariantList merged = daemonRows;
+        merged.append(m_shortcutRows);
+        return merged;
+    }
+
+    Q_INVOKABLE void refreshBinds()
+    {
+        ++m_refreshCount;
+    }
+
+    [[nodiscard]] int refreshCount() const
+    {
+        return m_refreshCount;
+    }
+
+Q_SIGNALS:
+    void connectedChanged();
+    void bindsChanged();
+
+private:
+    bool m_connected = false;
+    QVariantList m_shortcutRows;
+    QVariantMap m_shellBindings;
+    int m_refreshCount = 0;
+};
+
 class TestShellQmlCompiles : public QObject
 {
     Q_OBJECT
@@ -187,6 +285,7 @@ private Q_SLOTS:
     void detailPanelsForwardReturnFromForeignContext();
     void filePickerSurfaceCompiles();
     void notificationRulesSurfaceAndPanel();
+    void cheatsheetSurfaceWiresShellBindings();
 
 private:
     std::unique_ptr<QQmlEngine> m_engine;
@@ -885,6 +984,190 @@ void TestShellQmlCompiles::notificationRulesSurfaceAndPanel()
         }
     }
     QVERIFY2(messages.isEmpty(), qPrintable(messages.join(QLatin1Char('\n'))));
+}
+
+void TestShellQmlCompiles::cheatsheetSurfaceWiresShellBindings()
+{
+    const auto extractKeycaps = [](const QVariant& value) {
+        const QVariant normalized = value.canConvert<QJSValue>() ? value.value<QJSValue>().toVariant() : value;
+        QList<QStringList> chords;
+        for (const QVariant& entry : normalized.toList()) {
+            const QVariant chordVariant = entry.canConvert<QJSValue>() ? entry.value<QJSValue>().toVariant() : entry;
+            QStringList keys;
+            for (const QVariant& part : chordVariant.toList()) {
+                keys.append(part.toString());
+            }
+            chords.append(keys);
+        }
+        return chords;
+    };
+
+    PhosphorIpc::IpcRouter ipcRouter;
+    FakeCompositorLive compositorLive;
+    compositorLive.setConnected(true);
+    compositorLive.setShortcutRows({});
+    compositorLive.setShellBindings({
+        {QStringLiteral("launcher.toggle"), QStringList{QStringLiteral("Meta")}},
+        {QStringLiteral("lock.lock"), QStringList{QStringLiteral("Meta+L")}},
+    });
+
+    QQmlEngine engine;
+    PhosphorIpc::IpcEngine::install(&engine, &ipcRouter);
+
+    QQmlComponent chromeStubComp(&engine);
+    chromeStubComp.setData("import QtQuick\nQtObject { property Component decorationComponent: null }\n",
+                           QUrl(QStringLiteral("qrc:/chrome-stub.qml")));
+    std::unique_ptr<QObject> chromeStub(chromeStubComp.create());
+    QVERIFY2(chromeStub, qPrintable(chromeStubComp.errorString()));
+
+    QQuickWindow window;
+    window.resize(1280, 800);
+
+    FakePopoutController popouts(&engine);
+
+    engine.rootContext()->setContextProperty(QStringLiteral("Popouts"), &popouts);
+    engine.rootContext()->setContextProperty(QStringLiteral("CompositorLive"), &compositorLive);
+    engine.rootContext()->setContextProperty(QStringLiteral("ShellChrome"), chromeStub.get());
+    engine.rootContext()->setContextProperty(QStringLiteral("ShellEffects"), QVariant::fromValue<QObject*>(nullptr));
+
+    QSignalSpy warnings(&engine, &QQmlEngine::warnings);
+
+    const auto surfaceSource = QFINDTESTDATA("../shell/CheatsheetSurface.qml");
+    QVERIFY(!surfaceSource.isEmpty());
+    QQmlComponent surfaceComp(&engine, QUrl::fromLocalFile(surfaceSource));
+    QVERIFY2(!surfaceComp.isError(), qPrintable(surfaceComp.errorString()));
+
+    std::unique_ptr<QObject> surface(surfaceComp.create());
+    QVERIFY2(surface, qPrintable(surfaceComp.errorString()));
+
+    bool opened = false;
+    QVERIFY(QMetaObject::invokeMethod(surface.get(), "show", Q_RETURN_ARG(bool, opened), Q_ARG(QVariant, QString())));
+    QVERIFY(opened);
+
+    auto* sheet = qobject_cast<QQuickItem*>(popouts.content());
+    QVERIFY(sheet);
+
+    sheet->setParentItem(window.contentItem());
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+
+    // Wait for ShortcutCatalog's async GetNameOwner probe to finish failing on the
+    // isolated bus, then verify non-empty shellBindings still keep the sheet available.
+    QTRY_VERIFY(!sheet->property("catalogLoading").toBool());
+    QCOMPARE(sheet->property("catalogAvailable").toBool(), true);
+    QCOMPARE(sheet->property("catalogError").toString(), QString());
+    QCOMPARE(sheet->property("unavailable").toBool(), false);
+    QCOMPARE(sheet->property("shellBindings").toMap().value(QStringLiteral("launcher.toggle")).toStringList(),
+             QStringList{QStringLiteral("Meta")});
+
+    QVERIFY(QMetaObject::invokeMethod(sheet, "selectScope", Q_ARG(QVariant, QStringLiteral("shell"))));
+    QTRY_COMPARE(sheet->property("scope").toString(), QStringLiteral("shell"));
+
+    QQuickItem* launcherKeys = nullptr;
+    QTRY_VERIFY((launcherKeys = namedItem(sheet, QStringLiteral("shortcutBindings:launcher.toggle"))) != nullptr);
+    QVERIFY(launcherKeys->isVisible());
+    QCOMPARE(extractKeycaps(launcherKeys->property("bindings")), (QList<QStringList>{{QStringLiteral("Meta")}}));
+
+    QQuickItem* lockKeys = namedItem(sheet, QStringLiteral("shortcutBindings:lock.lock"));
+    QVERIFY(lockKeys);
+    QVERIFY(lockKeys->isVisible());
+    QCOMPARE(extractKeycaps(lockKeys->property("bindings")),
+             (QList<QStringList>{{QStringLiteral("Meta"), QStringLiteral("L")}}));
+
+    QQuickItem* powerKeys = namedItem(sheet, QStringLiteral("shortcutBindings:power.toggle"));
+    QVERIFY(powerKeys);
+    QVERIFY(!powerKeys->isVisible());
+    QVERIFY(extractKeycaps(powerKeys->property("bindings")).isEmpty());
+
+    // Live compositor bind updates propagate to rendered shell keycaps.
+    compositorLive.setShellBindings({
+        {QStringLiteral("launcher.toggle"), QStringList{QStringLiteral("Alt+Space")}},
+    });
+    const QList<QStringList> expectedUpdated{{QStringLiteral("Alt"), QStringLiteral("Space")}};
+    QTRY_VERIFY([&]() {
+        auto* item = namedItem(sheet, QStringLiteral("shortcutBindings:launcher.toggle"));
+        return item != nullptr && extractKeycaps(item->property("bindings")) == expectedUpdated;
+    }());
+    QTRY_VERIFY([&]() {
+        auto* item = namedItem(sheet, QStringLiteral("shortcutBindings:lock.lock"));
+        return item != nullptr && !item->isVisible();
+    }());
+
+    // Disconnecting clears shellBindings and restores the unavailable state when chords is absent.
+    compositorLive.setConnected(false);
+    QTRY_VERIFY(sheet->property("shellBindings").toMap().isEmpty());
+    QCOMPARE(sheet->property("catalogAvailable").toBool(), false);
+    QVERIFY(!sheet->property("catalogError").toString().isEmpty());
+    QCOMPARE(sheet->property("unavailable").toBool(), true);
+
+    QVERIFY(QMetaObject::invokeMethod(surface.get(), "hide"));
+    QVERIFY(popouts.content() == nullptr);
+    surface.reset();
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+
+    QStringList messages;
+    for (const auto& warning : warnings) {
+        for (const auto& error : qvariant_cast<QList<QQmlError>>(warning.first())) {
+            messages.append(error.toString());
+        }
+    }
+    QVERIFY2(messages.isEmpty(), qPrintable(messages.join(QLatin1Char('\n'))));
+
+    // Also verify CheatsheetSurface when CompositorLive is unset and when it is null.
+    for (const bool setNullProperty : {false, true}) {
+        PhosphorIpc::IpcRouter unsetRouter;
+        QQmlEngine unsetEngine;
+        PhosphorIpc::IpcEngine::install(&unsetEngine, &unsetRouter);
+
+        QQmlComponent unsetChromeComp(&unsetEngine);
+        unsetChromeComp.setData("import QtQuick\nQtObject { property Component decorationComponent: null }\n",
+                                QUrl(QStringLiteral("qrc:/chrome-stub-unset.qml")));
+        std::unique_ptr<QObject> unsetChrome(unsetChromeComp.create());
+        QVERIFY2(unsetChrome, qPrintable(unsetChromeComp.errorString()));
+
+        FakePopoutController unsetPopouts(&unsetEngine);
+        unsetEngine.rootContext()->setContextProperty(QStringLiteral("Popouts"), &unsetPopouts);
+        if (setNullProperty) {
+            unsetEngine.rootContext()->setContextProperty(QStringLiteral("CompositorLive"),
+                                                          QVariant::fromValue<QObject*>(nullptr));
+        }
+        unsetEngine.rootContext()->setContextProperty(QStringLiteral("ShellChrome"), unsetChrome.get());
+        unsetEngine.rootContext()->setContextProperty(QStringLiteral("ShellEffects"),
+                                                      QVariant::fromValue<QObject*>(nullptr));
+
+        QSignalSpy unsetWarnings(&unsetEngine, &QQmlEngine::warnings);
+
+        QQmlComponent unsetSurfaceComp(&unsetEngine, QUrl::fromLocalFile(surfaceSource));
+        QVERIFY2(!unsetSurfaceComp.isError(), qPrintable(unsetSurfaceComp.errorString()));
+        std::unique_ptr<QObject> unsetSurface(unsetSurfaceComp.create());
+        QVERIFY2(unsetSurface, qPrintable(unsetSurfaceComp.errorString()));
+
+        bool unsetOpened = false;
+        QVERIFY(QMetaObject::invokeMethod(unsetSurface.get(), "show", Q_RETURN_ARG(bool, unsetOpened),
+                                          Q_ARG(QVariant, QString())));
+        QVERIFY(unsetOpened);
+
+        auto* unsetSheet = qobject_cast<QQuickItem*>(unsetPopouts.content());
+        QVERIFY(unsetSheet);
+        QTRY_VERIFY(!unsetSheet->property("catalogLoading").toBool());
+        QVERIFY(unsetSheet->property("shellBindings").toMap().isEmpty());
+        QCOMPARE(unsetSheet->property("catalogAvailable").toBool(), false);
+        QVERIFY(!unsetSheet->property("catalogError").toString().isEmpty());
+        QCOMPARE(unsetSheet->property("unavailable").toBool(), true);
+
+        QVERIFY(QMetaObject::invokeMethod(unsetSurface.get(), "hide"));
+        QVERIFY(unsetPopouts.content() == nullptr);
+        unsetSurface.reset();
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+
+        QStringList unsetMessages;
+        for (const auto& warning : unsetWarnings) {
+            for (const auto& error : qvariant_cast<QList<QQmlError>>(warning.first())) {
+                unsetMessages.append(error.toString());
+            }
+        }
+        QVERIFY2(unsetMessages.isEmpty(), qPrintable(unsetMessages.join(QLatin1Char('\n'))));
+    }
 }
 
 QTEST_MAIN(TestShellQmlCompiles)

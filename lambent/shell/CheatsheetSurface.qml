@@ -22,11 +22,14 @@ Item {
             screenName: Screen.name
             map: screenName ? PlacementMap.forScreen(screenName) : null
             readonly property bool _compositorConnected: typeof CompositorLive !== "undefined" && CompositorLive !== null && CompositorLive.connected
-            readonly property var _compositorRows: _compositorConnected ? CompositorLive.shortcutRows : []
+            readonly property var _compositorRows: _compositorConnected && CompositorLive.shortcutRows ? CompositorLive.shortcutRows : []
+            readonly property var _compositorShellBindings: _compositorConnected && CompositorLive.shellBindings ? CompositorLive.shellBindings : ({})
+            readonly property bool _hasCompositorShortcuts: _compositorRows.length > 0 || Object.keys(_compositorShellBindings).length > 0
             catalog: _compositorConnected && _compositorRows.length > 0 ? CompositorLive.mergeShortcutCatalog(chords.rows) : chords.rows
-            catalogAvailable: chords.available || (_compositorConnected && _compositorRows.length > 0)
+            shellBindings: _compositorShellBindings
+            catalogAvailable: chords.available || _hasCompositorShortcuts
             catalogLoading: chords.loading
-            catalogError: (_compositorConnected && _compositorRows.length > 0) ? "" : chords.error
+            catalogError: _hasCompositorShortcuts ? "" : chords.error
             layoutsAvailable: !!map && map.layoutsAvailable
             workspaceName: Workspaces.activeName
             decoration: ShellChrome.decorationComponent
