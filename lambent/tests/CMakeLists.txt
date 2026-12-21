@@ -116,6 +116,35 @@ if(TARGET PhosphorShellFilePicker::PhosphorShellFilePicker)
     add_test(NAME test_file_chooser_portal COMMAND test_file_chooser_portal)
 endif()
 
+# D-Bus org.freedesktop.impl.portal.Inhibit backend and shared PortalDesktopHost over a private dbus-daemon.
+if(TARGET PhosphorShellFilePicker::PhosphorShellFilePicker)
+    add_executable(test_inhibit_portal
+        test_inhibit_portal.cpp
+        ${LAMBENT_SOURCE_DIR}/src/FileChooserPortal.h
+        ${LAMBENT_SOURCE_DIR}/src/filechooserportal.cpp
+        ${LAMBENT_SOURCE_DIR}/src/IdleController.h
+        ${LAMBENT_SOURCE_DIR}/src/idlecontroller.cpp
+        ${LAMBENT_SOURCE_DIR}/src/InhibitPortal.h
+        ${LAMBENT_SOURCE_DIR}/src/inhibitportal.cpp
+        ${LAMBENT_SOURCE_DIR}/src/PortalDesktopHost.h
+        ${LAMBENT_SOURCE_DIR}/src/portaldesktophost.cpp
+    )
+    target_include_directories(test_inhibit_portal PRIVATE ${LAMBENT_SOURCE_DIR}/src)
+    target_link_libraries(test_inhibit_portal
+        PRIVATE
+            Qt6::Test
+            Qt6::Core
+            Qt6::DBus
+            PhosphorPaths::PhosphorPaths
+            PhosphorServiceIdle::PhosphorServiceIdle
+            PhosphorShellFilePicker::PhosphorShellFilePicker
+            PhosphorWayland::PhosphorWayland
+    )
+    target_compile_definitions(test_inhibit_portal PRIVATE
+        LAMBENT_DBUS_DAEMON="${LAMBENT_DBUS_DAEMON}" LAMBENT_TEST_BUS_CONFIG="${LAMBENT_TEST_BUS_CONFIG}")
+    add_test(NAME test_inhibit_portal COMMAND test_inhibit_portal)
+endif()
+
 # The notification center. The server under it runs on a private
 # peer-to-peer bus, so this needs no session daemon.
 if(TARGET PhosphorServiceNotifications::PhosphorServiceNotifications)

@@ -116,9 +116,13 @@ add_executable(lambent
     src/polkitcontroller.cpp
     src/PickerController.h
     src/pickercontroller.cpp
-    # D-Bus org.freedesktop.impl.portal.FileChooser backend and modal picker coordinator.
+    # D-Bus org.freedesktop.impl.portal.FileChooser and Inhibit backends and shared desktop host.
+    src/PortalDesktopHost.h
+    src/portaldesktophost.cpp
     src/FileChooserPortal.h
     src/filechooserportal.cpp
+    src/InhibitPortal.h
+    src/inhibitportal.cpp
     # Optional live Phosphor compositor IPC bridge (inert when PHOSPHOR_SOCKET is unset).
     src/PhosphorLiveController.h
     src/phosphorlivecontroller.cpp

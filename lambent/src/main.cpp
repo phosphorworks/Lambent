@@ -17,8 +17,10 @@
 #include "PickerController.h"
 #include "FileChooserPortal.h"
 #include "IdleController.h"
+#include "InhibitPortal.h"
 #include "PhosphorLiveController.h"
 #include "PolkitController.h"
+#include "PortalDesktopHost.h"
 #include "QuitSignals.h"
 #include "RoutingPopoutTransport.h"
 #include "ShellChrome.h"
@@ -434,11 +436,23 @@ int main(int argc, char* argv[])
     // transport and before the controller, so reverse destruction tears
     // the controller down first.
     PhosphorShellApp::SocketPopoutTransport socketTransport(&controlCenterController);
+    // Shared `/org/freedesktop/portal/desktop` D-Bus host for Lambent's
+    // portal backends (`FileChooser` and `Inhibit`). Declared before the
+    // portals so reverse destruction tears down each portal first.
+    PhosphorShellApp::PortalDesktopHost portalHost;
     // org.freedesktop.impl.portal.FileChooser backend and modal picker coordinator.
     // Declared before `popouts` so `&popouts` stays the shortest-lived capture in
     // `drainPopouts` and `fileChooserPortal` outlives popout teardown.
     PhosphorShellApp::FileChooserPortal fileChooserPortal;
-    fileChooserPortal.registerPortal();
+    portalHost.addInterface(QString::fromLatin1(PhosphorShellApp::FileChooserPortal::kFileChooserInterface),
+                            PhosphorShellApp::FileChooserPortal::desktopIntrospectionXml(), &fileChooserPortal,
+                            [&fileChooserPortal](const QDBusMessage& message) {
+                                return fileChooserPortal.handleDesktopMessage(message);
+                            });
+    QObject::connect(&portalHost, &PhosphorShellApp::PortalDesktopHost::registeredChanged, &fileChooserPortal,
+                     [&portalHost, &fileChooserPortal]() {
+                         fileChooserPortal.setExternallyRegistered(portalHost.isRegistered());
+                     });
 
     PhosphorShellApp::RoutingPopoutTransport routedTransport(&popoutTransport, &socketTransport, {});
     PhosphorPopout::PopoutController popouts(&routedTransport);
@@ -460,6 +474,24 @@ int main(int argc, char* argv[])
                      syncCompositorIdleOwnership);
     QObject::connect(&phosphorLive, &PhosphorShellApp::PhosphorLiveController::sessionStatusChanged, &idleController,
                      syncCompositorIdleOwnership);
+
+    // org.freedesktop.impl.portal.Inhibit backend, wired to `idleController`
+    // for refcounted idle inhibition and hosted on `portalHost` alongside
+    // `FileChooserPortal`. Register the shared portal bus name once both
+    // interfaces are attached so callers never observe a partial interface set.
+    PhosphorShellApp::InhibitPortal inhibitPortal(&idleController);
+    portalHost.addInterface(
+        QString::fromLatin1(PhosphorShellApp::InhibitPortal::kInhibitInterface),
+        PhosphorShellApp::InhibitPortal::desktopIntrospectionXml(), &inhibitPortal,
+        [&inhibitPortal](const QDBusMessage& message) {
+            return inhibitPortal.handleDesktopMessage(message);
+        },
+        &PhosphorShellApp::InhibitPortal::desktopProperties);
+    QObject::connect(&portalHost, &PhosphorShellApp::PortalDesktopHost::registeredChanged, &inhibitPortal,
+                     [&portalHost, &inhibitPortal]() {
+                         inhibitPortal.setExternallyRegistered(portalHost.isRegistered());
+                     });
+    portalHost.registerPortal();
 
     // The motion root: the profile registry every `shell.*` profile
     // binding resolves against, and the session's reduced-motion
@@ -694,6 +726,9 @@ int main(int argc, char* argv[])
     });
     engine.addEngineHook([&fileChooserPortal](QQmlEngine* qmlEngine) {
         qmlEngine->rootContext()->setContextProperty(QStringLiteral("FileChooserRegistry"), &fileChooserPortal);
+    });
+    engine.addEngineHook([&inhibitPortal](QQmlEngine* qmlEngine) {
+        qmlEngine->rootContext()->setContextProperty(QStringLiteral("InhibitRegistry"), &inhibitPortal);
     });
 
     // The palette the picker committed last time. PaletteStore is a
