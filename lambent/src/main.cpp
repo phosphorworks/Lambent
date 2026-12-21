@@ -16,6 +16,7 @@
 #include "OsdController.h"
 #include "PickerController.h"
 #include "FileChooserPortal.h"
+#include "IdleController.h"
 #include "PhosphorLiveController.h"
 #include "PolkitController.h"
 #include "QuitSignals.h"
@@ -448,6 +449,18 @@ int main(int argc, char* argv[])
     PhosphorShellApp::PhosphorLiveController phosphorLive;
     phosphorLive.start();
 
+    // Idle ladder and zwlr_output_power_manager_v1 DPMS owner, declared before
+    // the engine so QML bindings to IdleRegistry clear before teardown.
+    PhosphorShellApp::IdleController idleController;
+    auto syncCompositorIdleOwnership = [&phosphorLive, &idleController] {
+        idleController.setCompositorOwnsIdle(phosphorLive.connected() && phosphorLive.sessionStatusKnown());
+    };
+    syncCompositorIdleOwnership();
+    QObject::connect(&phosphorLive, &PhosphorShellApp::PhosphorLiveController::connectedChanged, &idleController,
+                     syncCompositorIdleOwnership);
+    QObject::connect(&phosphorLive, &PhosphorShellApp::PhosphorLiveController::sessionStatusChanged, &idleController,
+                     syncCompositorIdleOwnership);
+
     // The motion root: the profile registry every `shell.*` profile
     // binding resolves against, and the session's reduced-motion
     // preference. Published as the QML defaults before the engine exists
@@ -599,6 +612,9 @@ int main(int argc, char* argv[])
     });
     engine.addEngineHook([&phosphorLive](QQmlEngine* qmlEngine) {
         qmlEngine->rootContext()->setContextProperty(QStringLiteral("CompositorLive"), &phosphorLive);
+    });
+    engine.addEngineHook([&idleController](QQmlEngine* qmlEngine) {
+        qmlEngine->rootContext()->setContextProperty(QStringLiteral("IdleRegistry"), &idleController);
     });
 
     engine.addEngineHook([&controlCenterController](QQmlEngine* qmlEngine) {

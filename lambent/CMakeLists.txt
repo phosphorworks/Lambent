@@ -122,6 +122,9 @@ add_executable(lambent
     # Optional live Phosphor compositor IPC bridge (inert when PHOSPHOR_SOCKET is unset).
     src/PhosphorLiveController.h
     src/phosphorlivecontroller.cpp
+    # Idle ladder and zwlr_output_power_manager_v1 DPMS owner.
+    src/IdleController.h
+    src/idlecontroller.cpp
 )
 
 target_link_libraries(lambent

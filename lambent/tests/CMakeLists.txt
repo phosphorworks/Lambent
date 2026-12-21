@@ -635,6 +635,62 @@ if(TARGET PhosphorShellLauncher::PhosphorShellLauncher AND TARGET PhosphorServic
     add_test(NAME test_launcher_controller COMMAND test_launcher_controller)
 endif()
 
+# Idle ladder and zwlr_output_power_manager_v1 DPMS controller.
+add_executable(test_idle_controller
+    test_idle_controller.cpp
+    ${LAMBENT_SOURCE_DIR}/src/IdleController.h
+    ${LAMBENT_SOURCE_DIR}/src/idlecontroller.cpp
+)
+target_include_directories(test_idle_controller PRIVATE ${LAMBENT_SOURCE_DIR}/src)
+target_link_libraries(test_idle_controller
+    PRIVATE
+        Qt6::Test
+        Qt6::Core
+        PhosphorPaths::PhosphorPaths
+        PhosphorServiceIdle::PhosphorServiceIdle
+        PhosphorWayland::PhosphorWayland
+)
+add_test(NAME test_idle_controller COMMAND test_idle_controller)
+
+# Polkit PID/ancestry window and output targeting.
+add_executable(test_polkit_output_targeting
+    test_polkit_output_targeting.cpp
+    ${LAMBENT_SOURCE_DIR}/src/PolkitController.h
+    ${LAMBENT_SOURCE_DIR}/src/polkitcontroller.cpp
+)
+target_include_directories(test_polkit_output_targeting PRIVATE ${LAMBENT_SOURCE_DIR}/src)
+target_link_libraries(test_polkit_output_targeting
+    PRIVATE
+        Qt6::Test
+        Qt6::Core
+        Qt6::Gui
+        Qt6::Qml
+        PhosphorLayer::PhosphorLayer
+        PhosphorServicePolkit::PhosphorServicePolkit
+        PhosphorWayland::PhosphorWayland
+)
+add_test(NAME test_polkit_output_targeting COMMAND test_polkit_output_targeting)
+
+# SessionLockCoordinator.qml graceful session.quit logout and PrepareForSleep coordination.
+add_executable(test_session_lock_coordinator
+    test_session_lock_coordinator.cpp
+    ${LAMBENT_SOURCE_DIR}/src/PhosphorLiveController.h
+    ${LAMBENT_SOURCE_DIR}/src/phosphorlivecontroller.cpp
+)
+target_include_directories(test_session_lock_coordinator PRIVATE ${LAMBENT_SOURCE_DIR}/src)
+target_link_libraries(test_session_lock_coordinator
+    PRIVATE
+        Qt6::Test
+        Qt6::Core
+        Qt6::Qml
+        Qt6::Quick
+        PhosphorIpc::PhosphorIpc
+        PhosphorServiceLock::PhosphorServiceLock
+        PhosphorServiceSession::PhosphorServiceSession
+        lambent_shellplugin
+)
+add_test(NAME test_session_lock_coordinator COMMAND test_session_lock_coordinator)
+
 # ═══════════════════════════════════════════════════════════════════════════════
 # Headless environment + config isolation
 # Apply a shared environment to every test in this directory so new tests added
@@ -723,4 +779,15 @@ endif()
 
 if(TARGET test_phosphor_live_controller)
     phosphor_append_test_environment(test_phosphor_live_controller "PHOSPHOR_SOCKET=")
+endif()
+
+if(TARGET test_polkit_output_targeting)
+    phosphor_append_test_environment(test_polkit_output_targeting
+        "QT_QPA_PLATFORM=offscreen:configfile=${CMAKE_CURRENT_SOURCE_DIR}/two-screens.json")
+endif()
+
+if(TARGET test_session_lock_coordinator)
+    phosphor_append_test_environment(test_session_lock_coordinator
+        "PHOSPHOR_SOCKET="
+        "DBUS_SYSTEM_BUS_ADDRESS=unix:path=/nonexistent")
 endif()

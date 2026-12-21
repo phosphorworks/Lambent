@@ -4,12 +4,16 @@
 #include "PhosphorLiveController.h"
 
 #include <QDir>
+#include <QFileInfo>
+#include <QHash>
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QLoggingCategory>
 #include <QPointer>
+#include <QSet>
 
 #include <algorithm>
+#include <array>
 #include <utility>
 
 namespace PhosphorShellApp {
@@ -17,6 +21,132 @@ namespace PhosphorShellApp {
 namespace {
 
 Q_LOGGING_CATEGORY(lcPhosphorLive, "lambent.phosphorlive", QtWarningMsg)
+
+constexpr std::array<QLatin1String, 8> kShellActionIds{{
+    QLatin1String("launcher.toggle"),
+    QLatin1String("dashboard.toggle"),
+    QLatin1String("control-center.toggle"),
+    QLatin1String("notify.toggle"),
+    QLatin1String("power.toggle"),
+    QLatin1String("picker.toggle"),
+    QLatin1String("lock.lock"),
+    QLatin1String("cheatsheet.toggle"),
+}};
+
+[[nodiscard]] QString humanizeIdentifier(const QString& raw)
+{
+    QString text = raw.trimmed();
+    text.replace(QLatin1Char('_'), QLatin1Char(' '));
+    text.replace(QLatin1Char('-'), QLatin1Char(' '));
+    text.replace(QLatin1Char('.'), QLatin1Char(' '));
+    text = text.simplified();
+    if (!text.isEmpty()) {
+        text[0] = text[0].toUpper();
+    }
+    return text;
+}
+
+[[nodiscard]] QString normalizeKeyToken(const QString& rawToken)
+{
+    const QString token = rawToken.trimmed();
+    if (token.isEmpty()) {
+        return {};
+    }
+    if (token.compare(QLatin1String("Super"), Qt::CaseInsensitive) == 0
+        || token.compare(QLatin1String("Super_L"), Qt::CaseInsensitive) == 0
+        || token.compare(QLatin1String("Super_R"), Qt::CaseInsensitive) == 0
+        || token.compare(QLatin1String("Mod4"), Qt::CaseInsensitive) == 0) {
+        return QStringLiteral("Meta");
+    }
+    if (token.compare(QLatin1String("Control"), Qt::CaseInsensitive) == 0
+        || token.compare(QLatin1String("Ctrl"), Qt::CaseInsensitive) == 0) {
+        return QStringLiteral("Ctrl");
+    }
+    if (token.compare(QLatin1String("Alt"), Qt::CaseInsensitive) == 0
+        || token.compare(QLatin1String("Mod1"), Qt::CaseInsensitive) == 0) {
+        return QStringLiteral("Alt");
+    }
+    if (token.compare(QLatin1String("Shift"), Qt::CaseInsensitive) == 0) {
+        return QStringLiteral("Shift");
+    }
+    if (token.compare(QLatin1String("space"), Qt::CaseInsensitive) == 0) {
+        return QStringLiteral("Space");
+    }
+    if (token.compare(QLatin1String("Return"), Qt::CaseInsensitive) == 0
+        || token.compare(QLatin1String("KP_Enter"), Qt::CaseInsensitive) == 0) {
+        return QStringLiteral("Return");
+    }
+    if (token.compare(QLatin1String("Escape"), Qt::CaseInsensitive) == 0) {
+        return QStringLiteral("Escape");
+    }
+    if (token.compare(QLatin1String("Tab"), Qt::CaseInsensitive) == 0) {
+        return QStringLiteral("Tab");
+    }
+    if (token.compare(QLatin1String("ISO_Left_Tab"), Qt::CaseInsensitive) == 0) {
+        return QStringLiteral("Backtab");
+    }
+    if (token.compare(QLatin1String("BackSpace"), Qt::CaseInsensitive) == 0) {
+        return QStringLiteral("Backspace");
+    }
+    if (token.compare(QLatin1String("Prior"), Qt::CaseInsensitive) == 0
+        || token.compare(QLatin1String("Page_Up"), Qt::CaseInsensitive) == 0) {
+        return QStringLiteral("PgUp");
+    }
+    if (token.compare(QLatin1String("Next"), Qt::CaseInsensitive) == 0
+        || token.compare(QLatin1String("Page_Down"), Qt::CaseInsensitive) == 0) {
+        return QStringLiteral("PgDown");
+    }
+    if (token.compare(QLatin1String("plus"), Qt::CaseInsensitive) == 0) {
+        return QStringLiteral("+");
+    }
+    if (token.compare(QLatin1String("minus"), Qt::CaseInsensitive) == 0) {
+        return QStringLiteral("-");
+    }
+    if (token.compare(QLatin1String("equal"), Qt::CaseInsensitive) == 0) {
+        return QStringLiteral("=");
+    }
+    if (token.compare(QLatin1String("slash"), Qt::CaseInsensitive) == 0) {
+        return QStringLiteral("/");
+    }
+    if (token.compare(QLatin1String("grave"), Qt::CaseInsensitive) == 0) {
+        return QStringLiteral("`");
+    }
+    if (token.size() == 1 && token[0].isLetter() && token[0].isLower()) {
+        return token.toUpper();
+    }
+    return token;
+}
+
+[[nodiscard]] QString canonicalShellVerb(const QString& verb)
+{
+    const QString lowered = verb.trimmed().toLower();
+    if (lowered == QLatin1String("launcher.toggle") || lowered == QLatin1String("launcher.show")) {
+        return QStringLiteral("launcher.toggle");
+    }
+    if (lowered == QLatin1String("dashboard.toggle") || lowered == QLatin1String("dashboard.show")) {
+        return QStringLiteral("dashboard.toggle");
+    }
+    if (lowered == QLatin1String("control-center.toggle") || lowered == QLatin1String("control-center.show")) {
+        return QStringLiteral("control-center.toggle");
+    }
+    if (lowered == QLatin1String("notify.toggle") || lowered == QLatin1String("notify.show")) {
+        return QStringLiteral("notify.toggle");
+    }
+    if (lowered == QLatin1String("power.toggle") || lowered == QLatin1String("power.show")) {
+        return QStringLiteral("power.toggle");
+    }
+    if (lowered == QLatin1String("picker.toggle") || lowered == QLatin1String("picker.show")) {
+        return QStringLiteral("picker.toggle");
+    }
+    if (lowered == QLatin1String("lock.lock")) {
+        return QStringLiteral("lock.lock");
+    }
+    if (lowered == QLatin1String("cheatsheet.toggle") || lowered == QLatin1String("cheatsheet.show")
+        || lowered == QLatin1String("cheatsheet.toggleforscreen")) {
+        return QStringLiteral("cheatsheet.toggle");
+    }
+    return {};
+}
 
 [[nodiscard]] QStringList jsonOrVariantToStringList(const QVariant& value)
 {
@@ -49,16 +179,25 @@ PhosphorLiveController::PhosphorLiveController(QObject* parent)
     m_refreshTimer.setInterval(RefreshCoalesceMs);
     QObject::connect(&m_refreshTimer, &QTimer::timeout, this, &PhosphorLiveController::requestLiveSnapshot);
 
+    m_sessionStatusRetryTimer.setSingleShot(true);
+    m_sessionStatusRetryTimer.setInterval(SessionStatusRetryMs);
+    QObject::connect(&m_sessionStatusRetryTimer, &QTimer::timeout, this, &PhosphorLiveController::requestSessionStatus);
+
     QObject::connect(&m_client, &PhosphorIpc::IpcClient::connected, this, [this]() {
         ++m_connectionGeneration;
         m_reconnectDelayMs = InitialReconnectDelayMs;
         m_reconnectTimer.stop();
+        m_sessionStatusRetryTimer.stop();
+        m_sessionStatusRetries = 0;
         if (!m_connected) {
             m_connected = true;
             Q_EMIT connectedChanged();
         }
         subscribeEvents();
         requestLiveSnapshot();
+        requestOverviewState();
+        requestSessionStatus();
+        requestBindsList();
     });
 
     QObject::connect(&m_client, &PhosphorIpc::IpcClient::closed, this, [this](const QString& reason) {
@@ -69,6 +208,8 @@ PhosphorLiveController::PhosphorLiveController(QObject* parent)
         qCDebug(lcPhosphorLive) << "Phosphor IPC closed:" << reason;
         ++m_connectionGeneration;
         m_refreshTimer.stop();
+        m_sessionStatusRetryTimer.stop();
+        m_sessionStatusRetries = 0;
         m_snapshotInFlight = false;
         m_snapshotPendingAfterFlight = false;
         if (m_connected) {
@@ -93,6 +234,7 @@ PhosphorLiveController::~PhosphorLiveController()
     ++m_connectionGeneration;
     m_reconnectTimer.stop();
     m_refreshTimer.stop();
+    m_sessionStatusRetryTimer.stop();
     m_client.disconnect(this);
 }
 
@@ -150,6 +292,8 @@ void PhosphorLiveController::stop()
     ++m_connectionGeneration;
     m_reconnectTimer.stop();
     m_refreshTimer.stop();
+    m_sessionStatusRetryTimer.stop();
+    m_sessionStatusRetries = 0;
     m_snapshotInFlight = false;
     m_snapshotPendingAfterFlight = false;
     m_client.close();
@@ -205,6 +349,9 @@ void PhosphorLiveController::subscribeEvents()
     sub(QStringLiteral("windows"), QStringLiteral("tabGroupsChanged"));
     sub(QStringLiteral("windows"), QStringLiteral("portalsChanged"));
     sub(QStringLiteral("windows"), QStringLiteral("scratchpadsChanged"));
+    sub(QStringLiteral("effects"), QStringLiteral("overviewChanged"));
+    sub(QStringLiteral("binds"), QStringLiteral("reloaded"));
+    sub(QStringLiteral("session"), QStringLiteral("lockedChanged"));
 }
 
 void PhosphorLiveController::scheduleSnapshotRefresh()
@@ -223,7 +370,30 @@ void PhosphorLiveController::refreshNow()
         return;
     }
     m_refreshTimer.stop();
+    m_sessionStatusRetryTimer.stop();
+    m_sessionStatusRetries = 0;
     requestLiveSnapshot();
+    requestOverviewState();
+    requestSessionStatus();
+    requestBindsList();
+}
+
+void PhosphorLiveController::refreshBinds()
+{
+    if (!m_connected) {
+        return;
+    }
+    requestBindsList();
+}
+
+void PhosphorLiveController::refreshSessionStatus()
+{
+    if (!m_connected) {
+        return;
+    }
+    m_sessionStatusRetryTimer.stop();
+    m_sessionStatusRetries = 0;
+    requestSessionStatus();
 }
 
 void PhosphorLiveController::requestLiveSnapshot()
@@ -258,6 +428,66 @@ void PhosphorLiveController::requestLiveSnapshot()
     if (id == 0) {
         m_snapshotInFlight = false;
     }
+}
+
+void PhosphorLiveController::requestOverviewState()
+{
+    if (!m_connected) {
+        return;
+    }
+    const QPointer<PhosphorLiveController> self(this);
+    const quint64 gen = m_connectionGeneration;
+    m_client.call(QStringLiteral("effects"), QStringLiteral("overviewState"), {},
+                  [self, gen](const PhosphorIpc::IpcReply& reply) {
+                      if (!self || self->m_connectionGeneration != gen || !self->m_connected) {
+                          return;
+                      }
+                      if (!reply.isError() && reply.result.isObject()) {
+                          self->applyOverviewState(reply.result.toObject().toVariantMap());
+                      } else if (reply.isError()) {
+                          qCDebug(lcPhosphorLive)
+                              << "effects.overviewState failed:" << reply.errorCode << reply.errorMessage;
+                      }
+                  });
+}
+
+void PhosphorLiveController::requestSessionStatus()
+{
+    if (!m_connected) {
+        return;
+    }
+    const QPointer<PhosphorLiveController> self(this);
+    const quint64 gen = m_connectionGeneration;
+    m_client.call(QStringLiteral("session"), QStringLiteral("status"), {},
+                  [self, gen](const PhosphorIpc::IpcReply& reply) {
+                      if (!self || self->m_connectionGeneration != gen || !self->m_connected) {
+                          return;
+                      }
+                      if (!reply.isError() && reply.result.isObject()) {
+                          self->applySessionStatus(reply.result.toObject().toVariantMap());
+                      } else if (reply.isError()) {
+                          qCDebug(lcPhosphorLive) << "session.status failed:" << reply.errorCode << reply.errorMessage;
+                      }
+                  });
+}
+
+void PhosphorLiveController::requestBindsList()
+{
+    if (!m_connected) {
+        return;
+    }
+    const QPointer<PhosphorLiveController> self(this);
+    const quint64 gen = m_connectionGeneration;
+    m_client.call(QStringLiteral("binds"), QStringLiteral("list"), {}, [self, gen](const PhosphorIpc::IpcReply& reply) {
+        if (!self || self->m_connectionGeneration != gen || !self->m_connected) {
+            return;
+        }
+        if (!reply.isError() && reply.result.isArray()) {
+            self->applyBinds(reply.result.toArray().toVariantList());
+        } else if (reply.isError()) {
+            qCDebug(lcPhosphorLive) << "binds.list failed:" << reply.errorCode << reply.errorMessage;
+        }
+    });
 }
 
 QString PhosphorLiveController::resolveActiveLayoutMode(const QVariantList& workspaces, int activeWorkspace)
@@ -340,10 +570,100 @@ void PhosphorLiveController::applyLiveSnapshot(const QVariantMap& snapshot)
     Q_EMIT snapshotChanged();
 }
 
+void PhosphorLiveController::applyOverviewState(const QVariantMap& state)
+{
+    const bool next = state.contains(QLatin1String("active")) ? state.value(QStringLiteral("active")).toBool()
+                                                              : state.value(QStringLiteral("overviewActive")).toBool();
+    if (m_overviewActive == next) {
+        return;
+    }
+    m_overviewActive = next;
+    Q_EMIT overviewActiveChanged();
+}
+
+void PhosphorLiveController::applySessionStatus(const QVariantMap& status)
+{
+    const bool hasRequiredKeys =
+        status.contains(QLatin1String("lockBeforeSleep")) && status.contains(QLatin1String("sleepInhibitorHeld"));
+    const bool nextKnown = hasRequiredKeys;
+    const bool nextLockBeforeSleep = hasRequiredKeys && status.value(QStringLiteral("lockBeforeSleep"), false).toBool();
+    const bool nextSleepInhibitorHeld =
+        hasRequiredKeys && status.value(QStringLiteral("sleepInhibitorHeld"), false).toBool();
+    const int nextIdleLock =
+        hasRequiredKeys ? std::max(0, status.value(QStringLiteral("idleLockTimeoutSec"), 0).toInt()) : 0;
+    const int nextIdleDpms =
+        hasRequiredKeys ? std::max(0, status.value(QStringLiteral("idleDpmsTimeoutSec"), 0).toInt()) : 0;
+
+    const bool changed = m_sessionStatusKnown != nextKnown || m_sessionLockBeforeSleep != nextLockBeforeSleep
+        || m_sessionSleepInhibitorHeld != nextSleepInhibitorHeld || m_compositorIdleLockTimeoutSec != nextIdleLock
+        || m_compositorIdleDpmsTimeoutSec != nextIdleDpms;
+    if (changed) {
+        m_sessionStatusKnown = nextKnown;
+        m_sessionLockBeforeSleep = nextLockBeforeSleep;
+        m_sessionSleepInhibitorHeld = nextSleepInhibitorHeld;
+        m_compositorIdleLockTimeoutSec = nextIdleLock;
+        m_compositorIdleDpmsTimeoutSec = nextIdleDpms;
+        Q_EMIT sessionStatusChanged();
+    }
+
+    if (m_connected && m_sessionStatusKnown && m_sessionLockBeforeSleep && !m_sessionSleepInhibitorHeld) {
+        if (m_sessionStatusRetries < MaxSessionStatusRetries && !m_sessionStatusRetryTimer.isActive()) {
+            ++m_sessionStatusRetries;
+            m_sessionStatusRetryTimer.start();
+        }
+    } else {
+        m_sessionStatusRetryTimer.stop();
+        m_sessionStatusRetries = 0;
+    }
+}
+
+void PhosphorLiveController::applyBinds(const QVariantList& binds)
+{
+    QVariantMap nextShellBindings;
+    const QVariantList nextRows = buildShortcutRowsFromBinds(binds, &nextShellBindings);
+    if (m_binds == binds && m_shortcutRows == nextRows && m_shellBindings == nextShellBindings) {
+        return;
+    }
+    m_binds = binds;
+    m_shortcutRows = nextRows;
+    m_shellBindings = nextShellBindings;
+    Q_EMIT bindsChanged();
+}
+
 void PhosphorLiveController::handleEvent(qint64 /*subscriptionId*/, const QString& target, const QString& signalName,
                                          const QJsonArray& args)
 {
     if (!m_connected) {
+        return;
+    }
+
+    if (target == QLatin1String("effects") && signalName == QLatin1String("overviewChanged")) {
+        if (!args.isEmpty()) {
+            const bool next = args.first().toBool();
+            if (m_overviewActive != next) {
+                m_overviewActive = next;
+                Q_EMIT overviewActiveChanged();
+            }
+        } else {
+            requestOverviewState();
+        }
+        return;
+    }
+
+    if (target == QLatin1String("binds") && signalName == QLatin1String("reloaded")) {
+        if (!args.isEmpty() && args.first().isArray()) {
+            applyBinds(args.first().toArray().toVariantList());
+        } else {
+            requestBindsList();
+        }
+        m_sessionStatusRetryTimer.stop();
+        m_sessionStatusRetries = 0;
+        requestSessionStatus();
+        return;
+    }
+
+    if (target == QLatin1String("session") && signalName == QLatin1String("lockedChanged")) {
+        refreshSessionStatus();
         return;
     }
 
@@ -413,7 +733,12 @@ void PhosphorLiveController::resetSnapshotState()
     const bool grpChanged = !m_tabGroups.isEmpty();
     const bool prtChanged = !m_portals.isEmpty();
     const bool padChanged = !m_scratchpads.isEmpty();
-    if (!wsChanged && !tgChanged && !winChanged && !grpChanged && !prtChanged && !padChanged) {
+    const bool overviewChanged = m_overviewActive;
+    const bool sessionChanged = m_sessionStatusKnown || m_sessionLockBeforeSleep || m_sessionSleepInhibitorHeld
+        || (m_compositorIdleLockTimeoutSec != 0) || (m_compositorIdleDpmsTimeoutSec != 0);
+    const bool bindsListChanged = !m_binds.isEmpty() || !m_shortcutRows.isEmpty() || !m_shellBindings.isEmpty();
+    if (!wsChanged && !tgChanged && !winChanged && !grpChanged && !prtChanged && !padChanged && !overviewChanged
+        && !sessionChanged && !bindsListChanged) {
         return;
     }
     m_activeWorkspace = 0;
@@ -427,6 +752,15 @@ void PhosphorLiveController::resetSnapshotState()
     m_tabGroups.clear();
     m_portals.clear();
     m_scratchpads.clear();
+    m_overviewActive = false;
+    m_sessionStatusKnown = false;
+    m_sessionLockBeforeSleep = false;
+    m_sessionSleepInhibitorHeld = false;
+    m_compositorIdleLockTimeoutSec = 0;
+    m_compositorIdleDpmsTimeoutSec = 0;
+    m_binds.clear();
+    m_shortcutRows.clear();
+    m_shellBindings.clear();
     if (wsChanged) {
         Q_EMIT workspacesChanged();
     }
@@ -445,7 +779,18 @@ void PhosphorLiveController::resetSnapshotState()
     if (padChanged) {
         Q_EMIT scratchpadsChanged();
     }
-    Q_EMIT snapshotChanged();
+    if (overviewChanged) {
+        Q_EMIT overviewActiveChanged();
+    }
+    if (sessionChanged) {
+        Q_EMIT sessionStatusChanged();
+    }
+    if (bindsListChanged) {
+        Q_EMIT bindsChanged();
+    }
+    if (wsChanged || tgChanged || winChanged || grpChanged || prtChanged || padChanged) {
+        Q_EMIT snapshotChanged();
+    }
 }
 
 void PhosphorLiveController::cycleLayoutMode(const QString& workspace)
@@ -503,6 +848,235 @@ void PhosphorLiveController::focusWindow(const QString& windowId)
         return;
     }
     m_client.call(QStringLiteral("windows"), QStringLiteral("focus"), QJsonArray{windowId});
+}
+
+bool PhosphorLiveController::setOverview(bool active)
+{
+    if (!m_connected) {
+        return false;
+    }
+    return m_client.call(QStringLiteral("effects"), QStringLiteral("setOverview"), QJsonArray{active}) != 0;
+}
+
+bool PhosphorLiveController::toggleOverview()
+{
+    if (!m_connected) {
+        return false;
+    }
+    return m_client.call(QStringLiteral("effects"), QStringLiteral("toggleOverview"), {}) != 0;
+}
+
+bool PhosphorLiveController::requestLogout()
+{
+    if (!m_connected) {
+        return false;
+    }
+    const QPointer<PhosphorLiveController> self(this);
+    const quint64 gen = m_connectionGeneration;
+    const qint64 id = m_client.call(
+        QStringLiteral("session"), QStringLiteral("quit"), {}, [self, gen](const PhosphorIpc::IpcReply& reply) {
+            if (!self || self->m_connectionGeneration != gen) {
+                return;
+            }
+            if (reply.fromClient && reply.errorCode == QLatin1String(PhosphorIpc::ClientErrorCode::ConnectionClosed)) {
+                return;
+            }
+            if (reply.isError() || (reply.result.isBool() && !reply.result.toBool())) {
+                const QString reason =
+                    reply.errorMessage.isEmpty() ? QStringLiteral("session.quit failed") : reply.errorMessage;
+                qCWarning(lcPhosphorLive) << "session.quit failed:" << reply.errorCode << reason;
+                Q_EMIT self->logoutFailed(reason);
+            }
+        });
+    return id != 0;
+}
+
+QString PhosphorLiveController::normalizeBindCombo(const QString& combo)
+{
+    const QString trimmed = combo.trimmed();
+    if (trimmed.isEmpty()) {
+        return {};
+    }
+    if (trimmed == QLatin1String("+")) {
+        return QStringLiteral("+");
+    }
+
+    QStringList parts;
+    const bool trailingPlusKey = trimmed.endsWith(QLatin1String("++"));
+    const QString body = trailingPlusKey ? trimmed.chopped(2) : trimmed;
+    const QStringList rawParts = body.split(QLatin1Char('+'), Qt::SkipEmptyParts);
+    parts.reserve(rawParts.size() + (trailingPlusKey ? 1 : 0));
+    for (const QString& raw : rawParts) {
+        const QString norm = normalizeKeyToken(raw);
+        if (!norm.isEmpty()) {
+            parts.append(norm);
+        }
+    }
+    if (trailingPlusKey) {
+        parts.append(QStringLiteral("+"));
+    }
+    return parts.join(QLatin1Char('+'));
+}
+
+QString PhosphorLiveController::resolveShellActionId(const QVariantMap& bind)
+{
+    const QStringList command = jsonOrVariantToStringList(bind.value(QStringLiteral("command")));
+    if (!command.isEmpty()) {
+        const QString exe = QFileInfo(command.first()).fileName();
+        if (exe == QLatin1String("lambentctl")) {
+            for (qsizetype i = 1; i + 1 < command.size(); ++i) {
+                if (command[i] == QLatin1String("call")) {
+                    const QString verb = canonicalShellVerb(command[i + 1]);
+                    if (!verb.isEmpty()) {
+                        return verb;
+                    }
+                    break;
+                }
+            }
+        } else if (exe == QLatin1String("phosphorctl")) {
+            for (qsizetype i = 1; i + 1 < command.size(); ++i) {
+                if (command[i] == QLatin1String("call")) {
+                    const QString verb = command[i + 1].trimmed().toLower();
+                    if (verb == QLatin1String("effects.toggleoverview")
+                        || verb == QLatin1String("effects.setoverview")) {
+                        return QStringLiteral("dashboard.toggle");
+                    }
+                    if (verb == QLatin1String("session.lock")) {
+                        return QStringLiteral("lock.lock");
+                    }
+                    break;
+                }
+            }
+        }
+    }
+
+    QString action = bind.value(QStringLiteral("action")).toString().trimmed().toLower();
+    action.replace(QLatin1Char('_'), QLatin1Char('-'));
+    if (action == QLatin1String("toggle-overview") || action == QLatin1String("overview")) {
+        return QStringLiteral("dashboard.toggle");
+    }
+    if (action == QLatin1String("lock") || action == QLatin1String("lock-session")) {
+        return QStringLiteral("lock.lock");
+    }
+    return {};
+}
+
+QVariantList PhosphorLiveController::buildShortcutRowsFromBinds(const QVariantList& binds,
+                                                                QVariantMap* outShellBindings)
+{
+    QHash<QString, QStringList> shellTriggers;
+    QHash<QString, QStringList> extraTriggers;
+    QHash<QString, QVariantMap> extraMeta;
+    QStringList extraOrder;
+
+    for (const QVariant& item : binds) {
+        const QVariantMap bind = item.toMap();
+        if (!bind.value(QStringLiteral("submap")).toString().trimmed().isEmpty()) {
+            continue;
+        }
+        const QString triggerKind = bind.value(QStringLiteral("trigger")).toString();
+        if (!triggerKind.isEmpty() && triggerKind != QLatin1String("key")
+            && triggerKind != QLatin1String("modifier-tap")) {
+            continue;
+        }
+        const QString combo = normalizeBindCombo(bind.value(QStringLiteral("combo")).toString());
+        if (combo.isEmpty()) {
+            continue;
+        }
+
+        const QString shellId = resolveShellActionId(bind);
+        if (!shellId.isEmpty()) {
+            QStringList& triggers = shellTriggers[shellId];
+            if (!triggers.contains(combo)) {
+                triggers.append(combo);
+            }
+            continue;
+        }
+
+        const QString kind = bind.value(QStringLiteral("kind")).toString();
+        if (kind == QLatin1String("shortcut")) {
+            // Placement daemon shortcuts are already served by ShortcutCatalog.
+            continue;
+        }
+
+        const QString action = bind.value(QStringLiteral("action")).toString().trimmed();
+        const QString bindId = bind.value(QStringLiteral("id")).toString().trimmed();
+        const QStringList command = jsonOrVariantToStringList(bind.value(QStringLiteral("command")));
+        const QString key = !action.isEmpty() ? action : (!bindId.isEmpty() ? bindId : command.join(QLatin1Char(' ')));
+        if (key.isEmpty()) {
+            continue;
+        }
+        const QString rowId = QStringLiteral("compositor:%1").arg(key);
+        if (!extraMeta.contains(rowId)) {
+            extraOrder.append(rowId);
+            const QString label = !action.isEmpty()
+                ? humanizeIdentifier(action)
+                : (!bindId.isEmpty() ? humanizeIdentifier(bindId) : QFileInfo(command.first()).fileName());
+            const QString descTarget = !action.isEmpty() ? action : (!label.isEmpty() ? label : key);
+            const QString desc = !command.isEmpty() ? QStringLiteral("Runs %1.").arg(command.join(QLatin1Char(' ')))
+                                                    : QStringLiteral("Compositor action %1.").arg(descTarget);
+            extraMeta.insert(rowId,
+                             QVariantMap{
+                                 {QStringLiteral("id"), rowId},
+                                 {QStringLiteral("label"), label},
+                                 {QStringLiteral("description"), desc},
+                                 {QStringLiteral("mode"), QStringLiteral("general")},
+                                 {QStringLiteral("category"), QStringLiteral("Compositor")},
+                             });
+        }
+        QStringList& triggers = extraTriggers[rowId];
+        if (!triggers.contains(combo)) {
+            triggers.append(combo);
+        }
+    }
+
+    if (outShellBindings) {
+        outShellBindings->clear();
+        for (const QLatin1String specId : kShellActionIds) {
+            const QString id(specId);
+            const QStringList triggers = shellTriggers.value(id);
+            if (!triggers.isEmpty()) {
+                outShellBindings->insert(id, triggers);
+            }
+        }
+    }
+
+    QVariantList rows;
+    rows.reserve(extraOrder.size());
+    for (const QString& rowId : extraOrder) {
+        QVariantMap row = extraMeta.value(rowId);
+        const QStringList triggers = extraTriggers.value(rowId);
+        row.insert(QStringLiteral("triggers"), triggers);
+        row.insert(QStringLiteral("assigned"), !triggers.isEmpty());
+        rows.append(row);
+    }
+    return rows;
+}
+
+QVariantList PhosphorLiveController::mergeShortcutCatalog(const QVariantList& daemonRows) const
+{
+    if (m_shortcutRows.isEmpty()) {
+        return daemonRows;
+    }
+    QSet<QString> existingIds;
+    existingIds.reserve(daemonRows.size());
+    QVariantList merged = daemonRows;
+    for (const QVariant& item : daemonRows) {
+        const QString id = item.toMap().value(QStringLiteral("id")).toString();
+        if (!id.isEmpty()) {
+            existingIds.insert(id);
+        }
+    }
+    for (const QVariant& item : m_shortcutRows) {
+        const QVariantMap row = item.toMap();
+        const QString id = row.value(QStringLiteral("id")).toString();
+        if (id.isEmpty() || existingIds.contains(id)) {
+            continue;
+        }
+        existingIds.insert(id);
+        merged.append(row);
+    }
+    return merged;
 }
 
 } // namespace PhosphorShellApp

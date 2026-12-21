@@ -20,11 +20,86 @@ import Phosphor.Service.Session
 QtObject {
     id: coordinator
 
-    property SessionHost session: SessionHost {
-        // An external polkit prompt cannot appear over ext-session-lock.
-        interactive: !coordinator.lock.locked
+    property QtObject session: null
+    property QtObject lock: null
+    property QtObject compositorLive: typeof CompositorLive !== "undefined" ? CompositorLive : null
+    property QtObject idleController: typeof IdleRegistry !== "undefined" ? IdleRegistry : null
+    property bool _awaitingSleepLock: false
+    property bool _relockOnUnlocked: false
+
+    property Component _defaultLockComponent: Component {
+        LockService {}
     }
-    property LockService lock: LockService {}
+
+    property Component _defaultSessionComponent: Component {
+        SessionHost {
+            // An external polkit prompt cannot appear over ext-session-lock.
+            interactive: !(coordinator.lock && coordinator.lock.locked)
+        }
+    }
+
+    Component.onCompleted: {
+        if (coordinator.lock === null)
+            coordinator.lock = _defaultLockComponent.createObject(coordinator);
+        if (coordinator.session === null)
+            coordinator.session = _defaultSessionComponent.createObject(coordinator);
+    }
+
+    function handleAboutToSleep(): void {
+        if (!coordinator.session)
+            return;
+
+        // When Phosphor is connected and reports its session policy, avoid
+        // racing its sleep delay inhibitor or overriding lockBeforeSleep=false.
+        if (coordinator.compositorLive && coordinator.compositorLive.connected && coordinator.compositorLive.sessionStatusKnown) {
+            if (!coordinator.compositorLive.sessionLockBeforeSleep || coordinator.compositorLive.compositorOwnsSleepLock) {
+                coordinator.session.allowSleep();
+                return;
+            }
+        }
+
+        // Unsupported lock service: release immediately so suspend never stalls.
+        if (!coordinator.lock || !coordinator.lock.supported) {
+            coordinator.session.allowSleep();
+            return;
+        }
+
+        const state = coordinator.lock.state;
+        // Already locked (idle or authenticating): release immediately.
+        if (state === LockService.Locked || state === LockService.Authenticating) {
+            coordinator.session.allowSleep();
+            return;
+        }
+        // A lock transition is already in flight (for example, from `lambentctl call lock.lock`):
+        // wait for onStateChanged to call allowSleep() without issuing a duplicate lock.
+        if (state === LockService.Locking) {
+            coordinator._awaitingSleepLock = true;
+            return;
+        }
+        // An unlock animation is finishing: wait for Unlocked before locking again.
+        if (state === LockService.Releasing) {
+            coordinator._relockOnUnlocked = true;
+            coordinator._awaitingSleepLock = true;
+            return;
+        }
+        if (state === LockService.Unlocked) {
+            coordinator._awaitingSleepLock = true;
+            coordinator.lock.lock();
+            if (coordinator._awaitingSleepLock && coordinator.lock.state !== LockService.Locking) {
+                coordinator._awaitingSleepLock = false;
+                coordinator.session.allowSleep();
+            }
+            return;
+        }
+        coordinator.session.allowSleep();
+    }
+
+    function handleLogoutRequested(): void {
+        if (coordinator.compositorLive && coordinator.compositorLive.connected && coordinator.compositorLive.requestLogout())
+            return;
+        if (coordinator.session)
+            coordinator.session.terminateSession();
+    }
 
     property Connections sessionConnections: Connections {
         target: coordinator.session
@@ -32,51 +107,67 @@ QtObject {
         // A lock was requested through logind (a hardware lock key, `loginctl
         // lock-session`, or our own session.lock()): raise the lock surface.
         function onLockRequested(): void {
-            coordinator.lock.lock();
+            if (coordinator.lock)
+                coordinator.lock.lock();
         }
 
         // The system is about to sleep and logind is holding on our delay
-        // inhibitor: lock now, before the machine suspends.
+        // inhibitor: coordinate with the compositor or lock now before suspend.
         function onAboutToSleep(): void {
-            // If the session is already locked (a manual lock, or a prior suspend
-            // that left it locked), the lock surface is already up: release the
-            // inhibitor immediately so suspend proceeds. Relying on a lock state
-            // transition here would never fire (lock() is a no-op when already
-            // locked) and would stall suspend until the library's safety timeout.
-            if (coordinator.lock.locked) {
-                coordinator.session.allowSleep();
-                return;
-            }
-            coordinator.lock.lock();
+            coordinator.handleAboutToSleep();
         }
 
-        // Log out has no destination of its own. SessionHost::logout() does
-        // no D-Bus at all — it only emits logoutRequested, on the theory
-        // that a compositor owns the graceful end-of-session path (close
-        // clients, save state). This shell is a layer-shell client on
-        // someone else's compositor and has no such path to ask for, so
-        // without a listener the menu's Log out entry would do nothing at
-        // all.
-        //
-        // Session.Terminate through logind is the honest mechanism
-        // available, and the same fallback the phosphor-service-session CLI
-        // example uses. It ends the session without app-state saving, which
-        // is why the menu treats it as a destructive action.
+        // On resume from sleep, clear any stale sleep-lock flags, refresh
+        // compositor session status, and wake idle-blanked displays.
+        function onPrepareForSleep(beforeSleep: bool): void {
+            if (!beforeSleep) {
+                coordinator._awaitingSleepLock = false;
+                coordinator._relockOnUnlocked = false;
+                if (coordinator.compositorLive && coordinator.compositorLive.connected)
+                    coordinator.compositorLive.refreshSessionStatus();
+                if (coordinator.idleController)
+                    coordinator.idleController.wakeOutputsFromIdle();
+            }
+        }
+
+        // Prefer graceful compositor shutdown (`session.quit` over Phosphor IPC)
+        // and fall back to logind `Session.Terminate` on other compositors.
         function onLogoutRequested(): void {
-            coordinator.session.terminateSession();
+            coordinator.handleLogoutRequested();
+        }
+    }
+
+    property Connections compositorConnections: Connections {
+        target: coordinator.compositorLive
+
+        function onLogoutFailed(): void {
+            if (coordinator.session)
+                coordinator.session.terminateSession();
         }
     }
 
     property Connections lockConnections: Connections {
         target: coordinator.lock
 
-        // Once the lock surface is actually up, drop the delay inhibitor so a
-        // pending suspend proceeds with the session already locked. Harmless
-        // when no suspend is pending (allowSleep just clears an already-released
-        // inhibitor).
-        function onLockedChanged(): void {
-            if (coordinator.lock.locked)
+        // Complete a pending sleep handshake when the lock settles (whether
+        // Locked, Authenticating, or refused back to Unlocked) and re-lock if
+        // sleep arrived during Releasing.
+        function onStateChanged(): void {
+            if (!coordinator.lock || !coordinator.session)
+                return;
+            if (coordinator._relockOnUnlocked && coordinator.lock.state === LockService.Unlocked) {
+                coordinator._relockOnUnlocked = false;
+                coordinator.lock.lock();
+                if (coordinator._awaitingSleepLock && coordinator.lock.state !== LockService.Locking) {
+                    coordinator._awaitingSleepLock = false;
+                    coordinator.session.allowSleep();
+                }
+                return;
+            }
+            if (coordinator._awaitingSleepLock && coordinator.lock.state !== LockService.Locking) {
+                coordinator._awaitingSleepLock = false;
                 coordinator.session.allowSleep();
+            }
         }
     }
 }

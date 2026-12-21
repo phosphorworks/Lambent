@@ -29,6 +29,12 @@ All notable changes to Lambent are documented in this file. The format is based 
 - Notification rules editor in the Notification Center (`NotificationRulesRegistry`, persisted to
   `~/.config/phosphor-works/lambent/notification-rules.json`) lets each app suppress popups while keeping history
   or override popup duration.
+- `IdleController` (`IdleRegistry`) configures `IdleService` stages from `~/.config/phosphor-works/lambent/idle.json`
+  and controls display DPMS through `PhosphorWayland::OutputPowerManager` (`zwlr_output_power_manager_v1`), waking
+  outputs on activity resume.
+- `PhosphorLiveController` delegates overview toggles to Phosphor `effects.toggleOverview` and `effects.setOverview` and
+  invokes `session.quit` for graceful logout. It also bridges Phosphor `binds.list` and `binds.reloaded` into the
+  shortcut cheatsheet. (phosphorworks/workspace#151)
 
 ### Changed
 
@@ -90,6 +96,10 @@ All notable changes to Lambent are documented in this file. The format is based 
 
 ### Fixed
 
+- `SessionLockCoordinator.qml` coordinates `PrepareForSleep` with Phosphor `SessionManager` to prevent duplicate
+  sleep lock attempts and falls back to logind `terminateSession()` outside Phosphor or when `session.quit` fails.
+- Polkit output targeting replaces the missing `WindowTracking.findWindowByPid` lookup with
+  `PolkitController::findWindowByPid`, matching requester PID ancestry, compositor windows, and foreign toplevels.
 - `LauncherController` connects `AppsProvider` to `WindowsProvider` so open windows resolve desktop entry icons in the
   launcher.
 - With a Qt before 6.12.2, Lambent turns off the incremental garbage collector of the QML engine

@@ -21,16 +21,22 @@ Item {
             implicitHeight: Screen.height
             screenName: Screen.name
             map: screenName ? PlacementMap.forScreen(screenName) : null
-            catalog: chords.rows
-            catalogAvailable: chords.available
+            readonly property bool _compositorConnected: typeof CompositorLive !== "undefined" && CompositorLive !== null && CompositorLive.connected
+            readonly property var _compositorRows: _compositorConnected ? CompositorLive.shortcutRows : []
+            catalog: _compositorConnected && _compositorRows.length > 0 ? CompositorLive.mergeShortcutCatalog(chords.rows) : chords.rows
+            catalogAvailable: chords.available || (_compositorConnected && _compositorRows.length > 0)
             catalogLoading: chords.loading
-            catalogError: chords.error
+            catalogError: (_compositorConnected && _compositorRows.length > 0) ? "" : chords.error
             layoutsAvailable: !!map && map.layoutsAvailable
             workspaceName: Workspaces.activeName
             decoration: ShellChrome.decorationComponent
             surfaceEffects: ShellEffects
             open: true
-            onRetryRequested: chords.retry()
+            onRetryRequested: {
+                chords.retry();
+                if (_compositorConnected)
+                    CompositorLive.refreshBinds();
+            }
             onCloseRequested: {
                 if (_popoutHost && _popoutHost.open)
                     Popouts.close(Popouts.handleFor("cheatsheet"));

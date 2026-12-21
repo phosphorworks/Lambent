@@ -21,10 +21,13 @@ namespace PhosphorShellApp {
  * @brief Optional live Phosphor compositor IPC bridge for Lambent bars and shells.
  *
  * Connects to `PHOSPHOR_SOCKET` (when set to an absolute path) through
- * `PhosphorIpc::IpcClient`. Subscribes to `workspaces` and `windows` events
- * and reads `workspaces.liveSnapshot()`. QML widgets read live layout modes,
- * active tags, tab group counts, scratchpads, and PiP portals. The controller
- * stays inert on compositors without `PHOSPHOR_SOCKET`.
+ * `PhosphorIpc::IpcClient`. Subscribes to `workspaces`, `windows`, `effects`,
+ * and `binds` events and reads `workspaces.liveSnapshot()`,
+ * `effects.overviewState()`, `session.status()`, and `binds.list()`. QML
+ * widgets read live layout modes, active tags, tab group counts, scratchpads,
+ * PiP portals, native overview state, session sleep/logout capabilities, and
+ * compositor keybinds. The controller stays inert on compositors without
+ * `PHOSPHOR_SOCKET`.
  */
 class PhosphorLiveController final : public QObject
 {
@@ -46,11 +49,23 @@ class PhosphorLiveController final : public QObject
     Q_PROPERTY(int tabGroupCount READ tabGroupCount NOTIFY tabGroupsChanged)
     Q_PROPERTY(int portalCount READ portalCount NOTIFY portalsChanged)
     Q_PROPERTY(int scratchpadCount READ scratchpadCount NOTIFY scratchpadsChanged)
+    Q_PROPERTY(bool overviewActive READ overviewActive NOTIFY overviewActiveChanged)
+    Q_PROPERTY(bool sessionStatusKnown READ sessionStatusKnown NOTIFY sessionStatusChanged)
+    Q_PROPERTY(bool sessionLockBeforeSleep READ sessionLockBeforeSleep NOTIFY sessionStatusChanged)
+    Q_PROPERTY(bool sessionSleepInhibitorHeld READ sessionSleepInhibitorHeld NOTIFY sessionStatusChanged)
+    Q_PROPERTY(bool compositorOwnsSleepLock READ compositorOwnsSleepLock NOTIFY sessionStatusChanged)
+    Q_PROPERTY(int compositorIdleLockTimeoutSec READ compositorIdleLockTimeoutSec NOTIFY sessionStatusChanged)
+    Q_PROPERTY(int compositorIdleDpmsTimeoutSec READ compositorIdleDpmsTimeoutSec NOTIFY sessionStatusChanged)
+    Q_PROPERTY(QVariantList binds READ binds NOTIFY bindsChanged)
+    Q_PROPERTY(QVariantList shortcutRows READ shortcutRows NOTIFY bindsChanged)
+    Q_PROPERTY(QVariantMap shellBindings READ shellBindings NOTIFY bindsChanged)
 
 public:
     static constexpr int InitialReconnectDelayMs = 500;
     static constexpr int MaxReconnectDelayMs = 5000;
     static constexpr int RefreshCoalesceMs = 16;
+    static constexpr int SessionStatusRetryMs = 250;
+    static constexpr int MaxSessionStatusRetries = 4;
 
     explicit PhosphorLiveController(QObject* parent = nullptr);
     ~PhosphorLiveController() override;
@@ -126,8 +141,50 @@ public:
     {
         return static_cast<int>(m_scratchpads.size());
     }
+    [[nodiscard]] bool overviewActive() const noexcept
+    {
+        return m_overviewActive;
+    }
+    [[nodiscard]] bool sessionStatusKnown() const noexcept
+    {
+        return m_sessionStatusKnown;
+    }
+    [[nodiscard]] bool sessionLockBeforeSleep() const noexcept
+    {
+        return m_sessionLockBeforeSleep;
+    }
+    [[nodiscard]] bool sessionSleepInhibitorHeld() const noexcept
+    {
+        return m_sessionSleepInhibitorHeld;
+    }
+    [[nodiscard]] bool compositorOwnsSleepLock() const noexcept
+    {
+        return m_connected && m_sessionStatusKnown && m_sessionLockBeforeSleep && m_sessionSleepInhibitorHeld;
+    }
+    [[nodiscard]] int compositorIdleLockTimeoutSec() const noexcept
+    {
+        return m_compositorIdleLockTimeoutSec;
+    }
+    [[nodiscard]] int compositorIdleDpmsTimeoutSec() const noexcept
+    {
+        return m_compositorIdleDpmsTimeoutSec;
+    }
+    [[nodiscard]] QVariantList binds() const
+    {
+        return m_binds;
+    }
+    [[nodiscard]] QVariantList shortcutRows() const
+    {
+        return m_shortcutRows;
+    }
+    [[nodiscard]] QVariantMap shellBindings() const
+    {
+        return m_shellBindings;
+    }
 
     Q_INVOKABLE void refreshNow();
+    Q_INVOKABLE void refreshBinds();
+    Q_INVOKABLE void refreshSessionStatus();
     Q_INVOKABLE void cycleLayoutMode(const QString& workspace = {});
     Q_INVOKABLE void toggleActiveTag(const QString& tag);
     Q_INVOKABLE void clearActiveTags();
@@ -135,6 +192,20 @@ public:
     Q_INVOKABLE void toggleScratchpad(const QString& name);
     Q_INVOKABLE void togglePortal(const QString& windowId);
     Q_INVOKABLE void focusWindow(const QString& windowId);
+    Q_INVOKABLE bool setOverview(bool active);
+    Q_INVOKABLE bool toggleOverview();
+    Q_INVOKABLE bool requestLogout();
+    [[nodiscard]] Q_INVOKABLE QVariantList mergeShortcutCatalog(const QVariantList& daemonRows) const;
+
+    /// Normalizes a compositor combo string (e.g. "Super+Return") into
+    /// portable Qt/cheatsheet trigger syntax ("Meta+Return").
+    [[nodiscard]] static QString normalizeBindCombo(const QString& combo);
+    /// Resolves a Phosphor `binds.list` entry to one of the canonical shell
+    /// action IDs (`launcher.toggle`, `dashboard.toggle`, etc.), or empty.
+    [[nodiscard]] static QString resolveShellActionId(const QVariantMap& bind);
+    /// Converts Phosphor `binds.list` entries into cheatsheet catalog rows.
+    [[nodiscard]] static QVariantList buildShortcutRowsFromBinds(const QVariantList& binds,
+                                                                 QVariantMap* outShellBindings = nullptr);
 
 Q_SIGNALS:
     void availableChanged();
@@ -146,6 +217,10 @@ Q_SIGNALS:
     void portalsChanged();
     void scratchpadsChanged();
     void snapshotChanged();
+    void overviewActiveChanged();
+    void sessionStatusChanged();
+    void bindsChanged();
+    void logoutFailed(const QString& error);
 
 private:
     void updateAvailability();
@@ -154,7 +229,13 @@ private:
     void subscribeEvents();
     void scheduleSnapshotRefresh();
     void requestLiveSnapshot();
+    void requestOverviewState();
+    void requestSessionStatus();
+    void requestBindsList();
     void applyLiveSnapshot(const QVariantMap& snapshot);
+    void applyOverviewState(const QVariantMap& state);
+    void applySessionStatus(const QVariantMap& status);
+    void applyBinds(const QVariantList& binds);
     void handleEvent(qint64 subscriptionId, const QString& target, const QString& signalName, const QJsonArray& args);
     void resetSnapshotState();
     [[nodiscard]] static QString resolveActiveLayoutMode(const QVariantList& workspaces, int activeWorkspace);
@@ -162,9 +243,11 @@ private:
     PhosphorIpc::IpcClient m_client;
     QTimer m_reconnectTimer;
     QTimer m_refreshTimer;
+    QTimer m_sessionStatusRetryTimer;
     std::optional<QString> m_socketOverride;
     quint64 m_connectionGeneration = 0;
     int m_reconnectDelayMs = InitialReconnectDelayMs;
+    int m_sessionStatusRetries = 0;
     bool m_started = false;
     bool m_available = false;
     bool m_connected = false;
@@ -182,6 +265,15 @@ private:
     QVariantList m_tabGroups;
     QVariantList m_portals;
     QVariantList m_scratchpads;
+    bool m_overviewActive = false;
+    bool m_sessionStatusKnown = false;
+    bool m_sessionLockBeforeSleep = false;
+    bool m_sessionSleepInhibitorHeld = false;
+    int m_compositorIdleLockTimeoutSec = 0;
+    int m_compositorIdleDpmsTimeoutSec = 0;
+    QVariantList m_binds;
+    QVariantList m_shortcutRows;
+    QVariantMap m_shellBindings;
 };
 
 } // namespace PhosphorShellApp
