@@ -38,6 +38,9 @@ Item {
     signal openCenterRequested
     signal closeCenterRequested
     signal toastFlashRequested(var notification, int timeoutMs)
+    // The notification of the shown toast changed. An OSD can cover the
+    // toast: then the toast returns with the change after the OSD.
+    signal toastUpdateRequested(var notification, int timeoutMs)
     signal toastDismissRequested
 
     IpcTarget {
@@ -110,7 +113,7 @@ Item {
                     root._releasePausedToast();
                 }
                 root._activeTimeoutMs = timeoutMs;
-                root.toastFlashRequested(notification, timeoutMs);
+                root.toastUpdateRequested(notification, timeoutMs);
             }
         }
 

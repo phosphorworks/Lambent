@@ -285,6 +285,7 @@ private Q_SLOTS:
     void detailPanelsForwardReturnFromForeignContext();
     void filePickerSurfaceCompiles();
     void notificationRulesSurfaceAndPanel();
+    void aToastUnderAnOsdKeepsItsNotification();
     void cheatsheetSurfaceWiresShellBindings();
 
 private:
@@ -292,6 +293,25 @@ private:
 };
 
 namespace {
+// A NotificationRegistry stand-in that records the expiry pause calls.
+constexpr char kNotificationRegistryStub[] = R"(
+        import QtQuick
+        QtObject {
+            property bool doNotDisturb: false
+            property bool popupsSuppressed: false
+            property bool serverActive: true
+            property int count: 0
+            property int unreadCount: 0
+            property bool canUndo: false
+            property var pausedCalls: []
+            signal entriesChanged
+            function setExpiryPaused(id, paused, holder) {
+                pausedCalls = pausedCalls.concat([{ "id": id, "paused": paused, "holder": holder }]);
+            }
+            function presentation(unreadOnly, byApp, expandedGroups) { return []; }
+            function send(summary, body) { return 1; }
+        }
+    )";
 constexpr auto kModuleRoot = ":/qt/qml/Phosphor";
 class PickerFixture : public QQmlPropertyMap
 {
@@ -831,25 +851,7 @@ void TestShellQmlCompiles::notificationRulesSurfaceAndPanel()
 
     // Minimal NotificationRegistry stand-in tracking expiry pause calls.
     QQmlComponent notifStubComp(&engine);
-    notifStubComp.setData(R"(
-        import QtQuick
-        QtObject {
-            property bool doNotDisturb: false
-            property bool popupsSuppressed: false
-            property bool serverActive: true
-            property int count: 0
-            property int unreadCount: 0
-            property bool canUndo: false
-            property var pausedCalls: []
-            signal entriesChanged
-            function setExpiryPaused(id, paused, holder) {
-                pausedCalls = pausedCalls.concat([{ "id": id, "paused": paused, "holder": holder }]);
-            }
-            function presentation(unreadOnly, byApp, expandedGroups) { return []; }
-            function send(summary, body) { return 1; }
-        }
-    )",
-                          QUrl(QStringLiteral("qrc:/notif-stub.qml")));
+    notifStubComp.setData(kNotificationRegistryStub, QUrl(QStringLiteral("qrc:/notif-stub.qml")));
     std::unique_ptr<QObject> notifStub(notifStubComp.create());
     QVERIFY2(notifStub, qPrintable(notifStubComp.errorString()));
 
@@ -870,6 +872,7 @@ void TestShellQmlCompiles::notificationRulesSurfaceAndPanel()
     QCOMPARE(toastController.hostCount(), 1);
 
     QSignalSpy flashSpy(surface.get(), SIGNAL(toastFlashRequested(QVariant, int)));
+    QSignalSpy updateSpy(surface.get(), SIGNAL(toastUpdateRequested(QVariant, int)));
 
     // Suppressed app drops popup without flashing.
     const int suppressedId =
@@ -909,22 +912,26 @@ void TestShellQmlCompiles::notificationRulesSurfaceAndPanel()
     QCOMPARE(flashSpy.count(), 3);
     QCOMPARE(flashSpy.last().at(1).toInt(), -1);
 
-    // Updating the active toast syncs pause/resume when the rule timeout changes.
+    // Updating the active toast syncs pause/resume when the rule timeout
+    // changes. An update asks for the toast again, apart from a new toast,
+    // so that an OSD over the toast keeps its time.
     QVERIFY(rules.addRule(QStringLiteral("org.example.other"), QStringLiteral("Other"), false, 5000));
     toastController.update({{QStringLiteral("id"), 13},
                             {QStringLiteral("desktopEntry"), QStringLiteral("org.example.other")},
                             {QStringLiteral("appName"), QStringLiteral("Other")},
                             {QStringLiteral("summary"), QStringLiteral("Updated custom")}});
-    QCOMPARE(flashSpy.count(), 4);
-    QCOMPARE(flashSpy.last().at(1).toInt(), 5000);
+    QCOMPARE(flashSpy.count(), 3);
+    QCOMPARE(updateSpy.count(), 1);
+    QCOMPARE(updateSpy.last().at(1).toInt(), 5000);
 
     QVERIFY(rules.setTimeout(QStringLiteral("org.example.other"), -1));
     toastController.update({{QStringLiteral("id"), 13},
                             {QStringLiteral("desktopEntry"), QStringLiteral("org.example.other")},
                             {QStringLiteral("appName"), QStringLiteral("Other")},
                             {QStringLiteral("summary"), QStringLiteral("Updated default")}});
-    QCOMPARE(flashSpy.count(), 5);
-    QCOMPARE(flashSpy.last().at(1).toInt(), -1);
+    QCOMPARE(flashSpy.count(), 3);
+    QCOMPARE(updateSpy.count(), 2);
+    QCOMPARE(updateSpy.last().at(1).toInt(), -1);
 
     // Blocked popups return -1 without pausing server auto-expiry or flashing.
     QVERIFY(surface->setProperty("popupBlocked", true));
@@ -933,7 +940,7 @@ void TestShellQmlCompiles::notificationRulesSurfaceAndPanel()
                                                 {QStringLiteral("appName"), QStringLiteral("Fast App")},
                                                 {QStringLiteral("summary"), QStringLiteral("Blocked")}});
     QCOMPARE(blockedId, -1);
-    QCOMPARE(flashSpy.count(), 5);
+    QCOMPARE(flashSpy.count(), 3);
     QVERIFY(surface->setProperty("popupBlocked", false));
 
     const QVariantList pausedCalls = notifStub->property("pausedCalls").toList();
@@ -982,6 +989,133 @@ void TestShellQmlCompiles::notificationRulesSurfaceAndPanel()
         for (const auto& error : qvariant_cast<QList<QQmlError>>(warning.first())) {
             messages.append(error.toString());
         }
+    }
+    QVERIFY2(messages.isEmpty(), qPrintable(messages.join(QLatin1Char('\n'))));
+}
+
+// The drawer's toast and OSD as shell.qml wires them to the notification
+// host: an OSD over a toast keeps the toast's notification, an update of that
+// notification waits for the end of the OSD, and a removed notification does
+// not come back.
+void TestShellQmlCompiles::aToastUnderAnOsdKeepsItsNotification()
+{
+    PhosphorIpc::IpcRouter ipcRouter;
+    PhosphorShellApp::ToastController toastController;
+    QQmlEngine engine;
+    PhosphorIpc::IpcEngine::install(&engine, &ipcRouter);
+    QQmlComponent notifStubComp(&engine);
+    notifStubComp.setData(kNotificationRegistryStub, QUrl(QStringLiteral("qrc:/notif-stub.qml")));
+    std::unique_ptr<QObject> notifStub(notifStubComp.create());
+    QVERIFY2(notifStub, qPrintable(notifStubComp.errorString()));
+    engine.rootContext()->setContextProperty(QStringLiteral("NotificationRegistry"), notifStub.get());
+    engine.rootContext()->setContextProperty(QStringLiteral("ToastRegistry"), &toastController);
+    QSignalSpy warnings(&engine, &QQmlEngine::warnings);
+
+    // shell.qml's wiring of TransientDrawer and NotificationSurfaces, with a
+    // spec in place of the drawer. The file sits beside both types.
+    const QString surfaceSource = QFINDTESTDATA("../shell/NotificationSurfaces.qml");
+    QVERIFY(!surfaceSource.isEmpty());
+    QQmlComponent wiringComp(&engine);
+    wiringComp.setData(
+        R"(
+        import QtQuick
+        Item {
+            id: shell
+            property var shown: null
+            readonly property int activeToastId: surfaces.activeToastId
+            function show(spec, durationMs) {
+                drawer.flash(spec, durationMs, shell.shown);
+                shell.shown = spec;
+            }
+            function osd() {
+                shell.show({ "id": "osd" }, 400);
+            }
+            function duration(timeoutMs) {
+                return timeoutMs === 0 ? 0 : (timeoutMs > 0 ? timeoutMs : 4000);
+            }
+            TransientDrawer {
+                id: drawer
+                onEnded: {
+                    drawer.stop();
+                    shell.shown = null;
+                }
+                onToastReturned: (spec, durationMs) => shell.show(spec, durationMs)
+            }
+            NotificationSurfaces {
+                id: surfaces
+                toastOpen: drawer.toastShown
+                onToastFlashRequested: (notification, timeoutMs) => shell.show({ "id": "toast", "notification": notification }, shell.duration(timeoutMs))
+                onToastUpdateRequested: (notification, timeoutMs) => {
+                    const spec = { "id": "toast", "notification": notification };
+                    if (!drawer.replaceHeld(spec, shell.duration(timeoutMs)))
+                        shell.show(spec, shell.duration(timeoutMs));
+                }
+                onToastDismissRequested: drawer.dropToast()
+            }
+        }
+    )",
+        QUrl::fromLocalFile(QFileInfo(surfaceSource).absolutePath() + QStringLiteral("/toast-under-osd-test.qml")));
+    std::unique_ptr<QObject> shell(wiringComp.create());
+    QVERIFY2(shell, qPrintable(wiringComp.errorString()));
+    QCOMPARE(toastController.hostCount(), 1);
+    const auto shownId = [&shell] {
+        return shell->property("shown").toMap().value(QStringLiteral("id")).toString();
+    };
+    const auto shownSummary = [&shell] {
+        return shell->property("shown")
+            .toMap()
+            .value(QStringLiteral("notification"))
+            .toMap()
+            .value(QStringLiteral("summary"))
+            .toString();
+    };
+    const auto notification = [](const QString& summary) {
+        return QVariantMap{{QStringLiteral("id"), 21},
+                           {QStringLiteral("appName"), QStringLiteral("Builder")},
+                           {QStringLiteral("summary"), summary}};
+    };
+
+    QCOMPARE(toastController.show(notification(QStringLiteral("Build finished"))), 21);
+    QCOMPARE(shownId(), QStringLiteral("toast"));
+    QVERIFY(QMetaObject::invokeMethod(shell.get(), "osd"));
+    QCOMPARE(shownId(), QStringLiteral("osd"));
+    QCOMPARE(shell->property("activeToastId").toInt(), 21);
+
+    // An update while the OSD shows: the OSD stays.
+    toastController.update(notification(QStringLiteral("Build finished again")));
+    QCOMPARE(shownId(), QStringLiteral("osd"));
+    QTRY_COMPARE_WITH_TIMEOUT(shownId(), QStringLiteral("toast"), 3000);
+    QCOMPARE(shownSummary(), QStringLiteral("Build finished again"));
+    QCOMPARE(shell->property("activeToastId").toInt(), 21);
+
+    // A notification that goes while the OSD covers its toast.
+    QVERIFY(QMetaObject::invokeMethod(shell.get(), "osd"));
+    toastController.remove(21);
+    QCOMPARE(shell->property("activeToastId").toInt(), 0);
+    QTRY_VERIFY_WITH_TIMEOUT(!shell->property("shown").isValid() || shell->property("shown").isNull(), 3000);
+    QTest::qWait(100);
+    QVERIFY(!shell->property("shown").isValid() || shell->property("shown").isNull());
+
+    shell.reset();
+
+    // shell.qml wires the same calls as the copy above. The drawer closes
+    // when the shell cannot show the returned toast (a modal or the lock).
+    QFile shellFile(QFileInfo(surfaceSource).absolutePath() + QStringLiteral("/shell.qml"));
+    QVERIFY(shellFile.open(QIODevice::ReadOnly | QIODevice::Text));
+    const QByteArray shellSource = shellFile.readAll();
+    for (const QByteArray& needle : {QByteArray("toastOpen: transientDrawer.toastShown"),
+                                     QByteArray("if (!transientDrawer.replaceHeld(spec, duration))"),
+                                     QByteArray("root._showTransient(spec, durationMs);\n            if (root.drawerId "
+                                                "=== \"osd\")\n                root.closeDrawer();"),
+                                     QByteArray("onToastDismissRequested: {\n            transientDrawer.dropToast();"),
+                                     QByteArray("onCloseCenterRequested: {\n            // A hide also takes the toast "
+                                                "that an OSD covers.\n            transientDrawer.dropToast();")})
+        QVERIFY2(shellSource.count(needle) == 1, needle.constData());
+
+    QStringList messages;
+    for (const auto& warning : warnings) {
+        for (const auto& error : qvariant_cast<QList<QQmlError>>(warning.first()))
+            messages.append(error.toString());
     }
     QVERIFY2(messages.isEmpty(), qPrintable(messages.join(QLatin1Char('\n'))));
 }

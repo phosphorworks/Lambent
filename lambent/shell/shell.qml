@@ -88,7 +88,7 @@ Item {
     property Item _lastPanelSource: null
 
     function closeDrawer(): void {
-        transientTimer.stop();
+        transientDrawer.stop();
         if (root.drawerId === "")
             return;
         root.drawerSpec = null;
@@ -100,7 +100,7 @@ Item {
     function openDrawer(id: string, anchor: string, content: Component, props: var, source: Item, screenName: string, opts: var): void {
         if (Popouts.modalActive || root.sessionLocked)
             return;
-        transientTimer.stop();
+        transientDrawer.stop();
         const target = screenName ? BarRegistry.screenNamed(screenName) : BarRegistry.screenOf(source);
         const resolvedScreen = target ? target.name : (screenName || "");
         root._lastPanelSource = source;
@@ -132,12 +132,11 @@ Item {
     // Flash a transient chip-anchored panel (OSD or arrival toast). Never
     // interrupts a user-opened drawer.
     function flashDrawer(id: string, anchor: string, content: Component, props: var, screenName: string, durationMs: int, opts: var): void {
-        if (Popouts.modalActive || root.sessionLocked)
-            return;
-        if (root.drawerId !== "" && root.drawerId !== "osd" && root.drawerId !== "toast")
-            return;
-        root._drawerRevision += 1;
-        root.drawerSpec = {
+        root._showTransient(root._transientSpec(id, anchor, content, props, screenName, opts), durationMs);
+    }
+
+    function _transientSpec(id: string, anchor: string, content: Component, props: var, screenName: string, opts: var): var {
+        return {
             "id": id,
             "anchor": anchor,
             "screen": screenName || "",
@@ -145,23 +144,53 @@ Item {
             "props": props || ({}),
             "interactive": opts?.interactive !== undefined ? opts.interactive : false,
             "keyboard": false,
-            "dismissOnOutsideClick": false,
-            "revision": root._drawerRevision
+            "dismissOnOutsideClick": false
         };
-        if (durationMs > 0) {
-            transientTimer.interval = Math.max(400, durationMs);
-            transientTimer.restart();
-        } else {
-            transientTimer.stop();
-        }
     }
 
-    Timer {
-        id: transientTimer
+    // The drawer's toast of a notification.
+    function _toastSpec(notification: var): var {
+        return root._transientSpec("toast", "notification", toastDrawerComponent, {
+            "notification": notification,
+            "hidePreview": !Appearance.notificationPreviews
+        }, "", {
+            "interactive": true
+        });
+    }
 
-        repeat: false
-        onTriggered: {
+    // The toast's time for timeoutMs from the notification rules: 0 for no
+    // limit, and -1 for the default 4 s.
+    function _toastDuration(timeoutMs: int): int {
+        return timeoutMs === 0 ? 0 : (timeoutMs > 0 ? timeoutMs : 4000);
+    }
+
+    function _showTransient(spec: var, durationMs: int): void {
+        if (Popouts.modalActive || root.sessionLocked)
+            return;
+        if (root.drawerId !== "" && root.drawerId !== "osd" && root.drawerId !== "toast")
+            return;
+        root._drawerRevision += 1;
+        const next = Object.assign({}, spec, {
+            "revision": root._drawerRevision
+        });
+        transientDrawer.flash(next, durationMs, root.drawerSpec);
+        root.drawerSpec = next;
+    }
+
+    // An OSD that comes over a toast holds it, and the toast comes back
+    // for the rest of its time after the OSD.
+    TransientDrawer {
+        id: transientDrawer
+
+        onEnded: {
             if (root.drawerId === "osd" || root.drawerId === "toast")
+                root.closeDrawer();
+        }
+        onToastReturned: (spec, durationMs) => {
+            if (root.drawerId !== "osd")
+                return;
+            root._showTransient(spec, durationMs);
+            if (root.drawerId === "osd")
                 root.closeDrawer();
         }
     }
@@ -330,6 +359,7 @@ Item {
             onDismissRequested: id => {
                 if (id > 0)
                     NotificationRegistry.setExpiryPaused(id, false, "toast");
+                transientDrawer.dropToast();
                 if (root.drawerId === "toast")
                     root.closeDrawer();
             }
@@ -347,26 +377,29 @@ Item {
 
         locked: root.sessionLocked
         centerOpen: root.drawerId === "notification"
-        toastOpen: root.drawerId === "toast"
+        toastOpen: transientDrawer.toastShown
         popupBlocked: Popouts.modalActive || (root.drawerId !== "" && root.drawerId !== "osd" && root.drawerId !== "toast")
         rules: NotificationRulesRegistry
         onOpenCenterRequested: root.toggleWidgetPanel("notification", null)
         onCloseCenterRequested: {
+            // A hide also takes the toast that an OSD covers.
+            transientDrawer.dropToast();
             if (root.drawerId === "notification" || root.drawerId === "toast")
                 root.closeDrawer();
         }
         onToastFlashRequested: (notification, timeoutMs) => {
-            const duration = timeoutMs === 0 ? 0 : (timeoutMs > 0 ? timeoutMs : 4000);
-            root.flashDrawer("toast", "notification", toastDrawerComponent, {
-                "notification": notification,
-                "hidePreview": !Appearance.notificationPreviews
-            }, "", duration, {
-                "interactive": true,
-                "keyboard": false,
-                "dismissOnOutsideClick": false
-            });
+            root._showTransient(root._toastSpec(notification), root._toastDuration(timeoutMs));
+        }
+        // An OSD that covers the toast keeps its time, and the toast
+        // returns with the change after it.
+        onToastUpdateRequested: (notification, timeoutMs) => {
+            const spec = root._toastSpec(notification);
+            const duration = root._toastDuration(timeoutMs);
+            if (!transientDrawer.replaceHeld(spec, duration))
+                root._showTransient(spec, duration);
         }
         onToastDismissRequested: {
+            transientDrawer.dropToast();
             if (root.drawerId === "toast")
                 root.closeDrawer();
         }

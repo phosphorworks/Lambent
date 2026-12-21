@@ -336,6 +336,19 @@ target_link_libraries(test_toast_controller
 target_include_directories(test_toast_controller PRIVATE ${LAMBENT_SOURCE_DIR}/src)
 add_test(NAME test_toast_controller COMMAND test_toast_controller)
 
+# The time of the drawer's OSD and arrival toast: a toast that an OSD covers
+# returns after it (TransientDrawer.qml of the shell module).
+add_executable(test_transient_drawer test_transient_drawer.cpp)
+target_link_libraries(test_transient_drawer
+    PRIVATE
+        Qt6::Test
+        Qt6::Core
+        Qt6::Qml
+        lambent_shell
+        lambent_shellplugin
+)
+add_test(NAME test_transient_drawer COMMAND test_transient_drawer)
+
 # Ties BarController's registered type names to the QML the Phosphor.Bar
 # module actually ships. Gated on the bar module target, since it links that
 # module and its plugin registrar to resolve the types.

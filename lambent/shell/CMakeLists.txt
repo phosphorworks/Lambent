@@ -72,6 +72,7 @@ qt_add_qml_module(lambent_shell
         DefaultWallpaper.qml
         SessionLockCoordinator.qml
         SessionLockScreens.qml
+        TransientDrawer.qml
     RESOURCES
         wallpapers/spectrum.png
         wallpapers/wallpaper.png
