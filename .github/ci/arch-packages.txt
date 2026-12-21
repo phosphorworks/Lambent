@@ -20,8 +20,6 @@ wayland-protocols
 # Qt declares QVulkanInstance only when the Vulkan headers are present, and
 # phosphor-libs' phosphor-surfaces uses it wherever Qt was built with Vulkan.
 vulkan-headers
-# KF6: the libraries draw their icons through Kirigami.
-kirigami
 # phosphor-shell-lock reads the keyboard layout and Caps Lock from the seat's
 # keymap; xkeyboard-config gives its test keymaps to compile.
 libxkbcommon

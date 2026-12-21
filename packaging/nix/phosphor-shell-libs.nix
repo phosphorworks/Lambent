@@ -60,8 +60,6 @@ stdenv.mkDerivation {
     wayland
     # Qt declares QVulkanInstance only with the Vulkan headers present.
     vulkan-headers
-    # The shell libraries draw their icons through Kirigami.
-    kdePackages.kirigami
     # phosphor-shell-lock reads the keyboard layout and Caps Lock from the
     # seat's keymap.
     libxkbcommon

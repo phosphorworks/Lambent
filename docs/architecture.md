@@ -191,8 +191,6 @@ changes apply live. The source watcher ignores saves of other settings files.
   supplies the registries of the application and the actions that cross services. Tests bind fakes at those points.
 - A delegate for one screen reads only context properties. `PerScreenPanels` and the popout transports make their
   objects in new contexts, so an id in `shell.qml` does not resolve in them.
-- Each QML module lists Kirigami as a `DEPENDENCIES` entry, never as an `IMPORTS` entry. Its `Theme` attached type
-  would hide ours.
 - Surfaces share the appearance tokens and support Paper and Ember. A surface keeps no private copy of a palette.
   [visual-identity.md](visual-identity.md) gives the material rules.
 

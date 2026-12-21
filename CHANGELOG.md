@@ -42,6 +42,8 @@ All notable changes to Lambent are documented in this file. The format is based 
 
 ### Changed
 
+- Shell surfaces render theme and app icons with native `ThemeIcon` through `Qt6::Svg` instead of `KF6::Kirigami`.
+  (phosphorworks/workspace#152)
 - `CheatsheetSurface` passes live compositor `shellBindings` to `Cheatsheet`, so shell actions display their bound
   keycaps. The cheatsheet stays available when only compositor shell bindings exist. (phosphorworks/workspace#151)
 - Notification actions ask the compositor for an xdg-activation token through phosphor-wayland, so the app that an
@@ -89,6 +91,7 @@ All notable changes to Lambent are documented in this file. The format is based 
 
 ### Removed
 
+- The `KF6::Kirigami` dependency from Lambent and its CI and Nix packages. (phosphorworks/workspace#152)
 - Unused engine-placed pane code (`PanePopoutTransport` and `PaneRules`) and the `phosphor-engine-libs` dependency.
   (phosphorworks/workspace#145)
 - Eleven unused shell QML files (`TopPanel`, `Taskbar`, `PanelPopupHost`, `PanelPopup`, `MenuContent`,

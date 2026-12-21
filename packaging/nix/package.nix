@@ -66,11 +66,11 @@ let
     };
   };
   phosphorShellLibsArchive = {
-    name = "phosphor-shell-libs-7c36e3f6d7d66ac442b9008cc9fe90908adeb8eb.tar.gz";
+    name = "phosphor-shell-libs-363bd18f291adacc9d702da08c2407a66d782d0c.tar.gz";
     path = fetchurl {
-      url = "https://github.com/phosphorworks/phosphor-shell-libs/archive/7c36e3f6d7d66ac442b9008cc9fe90908adeb8eb.tar.gz";
-      # sha256 b45d5029f20d99f2ecab8ff718436866cf67710187e6fb7762394a9735852721
-      hash = "sha256-tF1QKfINmfLsq4/3GENoZs9ncQGH5vt3YjlKlzWFJyE=";
+      url = "https://github.com/phosphorworks/phosphor-shell-libs/archive/363bd18f291adacc9d702da08c2407a66d782d0c.tar.gz";
+      # sha256 881a5833103beb708b92e6afdaede5686c164cf24c5c937a047aa354ba57f213
+      hash = "sha256-iBpYMxA763CLkuav2u3laGwWTPJMXJN6BHqjVLpX8hM=";
     };
   };
   depsArchives = linkFarm "lambent-deps-archives" [
@@ -153,11 +153,9 @@ stdenv.mkDerivation {
     pkg-config
     kdePackages.extra-cmake-modules
     wayland-scanner
-    # Wraps lambent and lambentctl so they find every Qt input's plugins and
-    # QML modules (QtQuick, Controls, Kirigami, each in its own store path),
-    # the layer-shell plugin of phosphorLibs too, and collects those
-    # directories into qtWrapperArgs, which preCheck turns into the test
-    # environment.
+    # Wraps lambent and lambentctl so they find Qt plugins, QML modules
+    # (QtQuick and Controls), and the phosphorLibs layer-shell plugin. It also
+    # collects those paths into qtWrapperArgs, which preCheck exports for tests.
     qt6.wrapQtAppsHook
   ];
 
@@ -174,8 +172,6 @@ stdenv.mkDerivation {
     # Qt declares QVulkanInstance only with the Vulkan headers present, and
     # phosphor-surfaces uses it when Qt has Vulkan, as nixpkgs' Qt does.
     vulkan-headers
-    # The shell draws its icons through Kirigami.
-    kdePackages.kirigami
     # The package of phosphor-shell-lock finds xkbcommon, which its static QML
     # module links.
     libxkbcommon
@@ -199,7 +195,7 @@ stdenv.mkDerivation {
   # nixpkgs' Qt finds QML modules through NIXPKGS_QT6_QML_IMPORT_PATH and
   # plugins through QT_PLUGIN_PATH, and wrapQtAppsHook puts both only into the
   # wrapper arguments of installed programs. Export the same entries here, so
-  # the tests that load QtQuick, Controls or Kirigami find them. Then the
+  # the tests that load QtQuick or Controls find them. Then the
   # offscreen platform for the GUI tests, and a writable HOME for the ones the
   # XDG sandbox does not cover.
   preCheck = ''

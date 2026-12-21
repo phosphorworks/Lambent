@@ -163,11 +163,10 @@ int main(int argc, char* argv[])
     PhosphorShellPicker::AppearanceLibrary::setSingletonDirectory(PhosphorPaths::appDataDir()
                                                                   + QStringLiteral("/appearance"));
 
-    // Guarantee named freedesktop icons resolve (bar widgets use
-    // Kirigami.Icon → QIcon::fromTheme). On a desktop session the platform
-    // theme usually sets a theme already; setting only the FALLBACK leaves
-    // the user's choice intact and just backstops a session that exposes
-    // none, so icons never silently come up blank.
+    // Ensure named freedesktop icons resolve (ThemeIcon and
+    // QIcon::fromTheme read QIcon::fallbackThemeName()). On a desktop session,
+    // the platform theme usually sets an icon theme. Setting only the fallback
+    // keeps the user's choice and avoids blank icons when no theme is set.
     if (QIcon::fallbackThemeName().isEmpty()) {
         QIcon::setFallbackThemeName(QStringLiteral("breeze"));
     }
