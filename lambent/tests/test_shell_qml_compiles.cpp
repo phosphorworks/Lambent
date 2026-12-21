@@ -54,6 +54,7 @@
 #include <QDir>
 #include <QDirIterator>
 #include <QElapsedTimer>
+#include <QScopeGuard>
 #include <QEvent>
 #include <QFile>
 #include <QFileInfo>
@@ -1308,8 +1309,6 @@ void TestShellQmlCompiles::cheatsheetSurfaceWiresShellBindings()
     }
 }
 
-QTEST_MAIN(TestShellQmlCompiles)
-
 // The shell draws its glass with WallpaperScheme::glassSurface, and every
 // Phosphor.Design surface with Theme.glassSurface. The two give one color.
 void TestShellQmlCompiles::theThemeAndTheShellDrawTheSameGlass()
@@ -1408,7 +1407,12 @@ QtObject {
     QVERIFY2(object, qPrintable(component.errorString()));
     auto* store = m_engine->singletonInstance<PhosphorTheme::AppearanceStore*>("Phosphor.Theme", "AppearanceStore");
     QVERIFY(store);
-    const int radius = store->values().value(QStringLiteral("radius")).toInt();
+    // The material also turns off the follow of the system color scheme:
+    // every value comes back, also when a check fails.
+    const QVariantMap saved = store->values();
+    const auto restore = qScopeGuard([store, saved] {
+        store->setValues(saved);
+    });
     object->setProperty("paletteChanges", 0);
     object->setProperty("shellPaletteChanges", 0);
     constexpr int kChanges = 200;
@@ -1420,12 +1424,11 @@ QtObject {
     qInfo("setValue of a setting that is not a color: %.3f ms per change", elapsed / 1e6 / kChanges);
     QCOMPARE(object->property("paletteChanges").toInt(), 0);
     QCOMPARE(object->property("shellPaletteChanges").toInt(), 0);
-    const QString material = store->values().value(QStringLiteral("material")).toString();
     QVERIFY(store->setValue(QStringLiteral("material"), QStringLiteral("light")));
     QVERIFY(object->property("paletteChanges").toInt() > 0);
     QVERIFY(object->property("shellPaletteChanges").toInt() > 0);
-    QVERIFY(store->setValue(QStringLiteral("material"), material));
-    QVERIFY(store->setValue(QStringLiteral("radius"), radius));
 }
+
+QTEST_MAIN(TestShellQmlCompiles)
 
 #include "test_shell_qml_compiles.moc"

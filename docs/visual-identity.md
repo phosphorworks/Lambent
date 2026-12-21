@@ -17,9 +17,9 @@ the primary, secondary and tertiary roles and the key color of the palette. The 
 typography and quiet color washes give that field depth.
 
 `AppearanceStore` saves the choices. `Appearance.qml`, `Tokens.qml` and `Spectrum.qml` resolve them. Surfaces use
-`ShellSurface` and `ShellButton`. Errors, warnings and good results use `Appearance.danger`, `warning` and `success`. These colors keep their meaning
-and turn toward the hue of the palette. Do not copy a private dark
-palette into a popup. Paper must stay readable in all of the shell.
+`ShellSurface` and `ShellButton`. Errors, warnings and good results use `Appearance.danger`, `warning` and
+`success`. These colors keep their meaning. They turn toward the hue of the palette when they stay apart from the
+accent and the focus. Do not copy a private dark palette into a popup. Paper must stay readable in all of the shell.
 
 ## Presentations
 

@@ -10,7 +10,6 @@
 import Phosphor.Bar
 import Phosphor.ControlCenter
 import Phosphor.Dashboard
-import Phosphor.Design as Design
 import Phosphor.Ipc
 import Phosphor.Launcher
 import Phosphor.Lock
