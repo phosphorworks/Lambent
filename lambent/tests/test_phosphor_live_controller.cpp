@@ -156,6 +156,146 @@ public:
     QStringList focusedWindows;
 };
 
+class MockEffectsTarget final : public QObject
+{
+    Q_OBJECT
+
+public:
+    explicit MockEffectsTarget(PhosphorIpc::IpcRouter* router, QObject* parent = nullptr)
+        : QObject(parent)
+        , m_router(router)
+    {
+    }
+
+    Q_INVOKABLE QVariantMap overviewState()
+    {
+        ++overviewStateCalls;
+        return QVariantMap{
+            {QStringLiteral("active"), overviewActive},
+            {QStringLiteral("overviewActive"), overviewActive},
+        };
+    }
+
+    Q_INVOKABLE bool setOverview(bool active)
+    {
+        setOverviewCalls.append(active);
+        overviewActive = active;
+        broadcastOverviewChanged(active);
+        return true;
+    }
+
+    Q_INVOKABLE bool toggleOverview()
+    {
+        ++toggleOverviewCalls;
+        overviewActive = !overviewActive;
+        broadcastOverviewChanged(overviewActive);
+        return overviewActive;
+    }
+
+    void broadcastOverviewChanged(bool active)
+    {
+        overviewActive = active;
+        if (m_router) {
+            m_router->broadcastEvent(QStringLiteral("effects"), QStringLiteral("overviewChanged"), QJsonArray{active});
+        }
+    }
+
+Q_SIGNALS:
+    void overviewChanged(bool active);
+
+public:
+    PhosphorIpc::IpcRouter* m_router = nullptr;
+    bool overviewActive = false;
+    int overviewStateCalls = 0;
+    int toggleOverviewCalls = 0;
+    QList<bool> setOverviewCalls;
+};
+
+class MockSessionTarget final : public QObject, protected PhosphorIpc::IpcCallContext
+{
+    Q_OBJECT
+
+public:
+    explicit MockSessionTarget(PhosphorIpc::IpcRouter* router, QObject* parent = nullptr)
+        : QObject(parent)
+        , m_router(router)
+    {
+    }
+
+    Q_INVOKABLE QVariantMap status()
+    {
+        ++statusCalls;
+        return statusMap;
+    }
+
+    Q_INVOKABLE bool quit()
+    {
+        ++quitCalls;
+        if (deferNextQuit) {
+            deferNextQuit = false;
+            pendingQuit = deferReply();
+            return true;
+        }
+        if (failNextQuit) {
+            failNextQuit = false;
+            sendErrorReply(QStringLiteral("Session quit refused"));
+            return false;
+        }
+        return true;
+    }
+
+Q_SIGNALS:
+    void lockedChanged(bool locked);
+
+public:
+    PhosphorIpc::IpcRouter* m_router = nullptr;
+    QVariantMap statusMap{
+        {QStringLiteral("running"), true},           {QStringLiteral("locked"), false},
+        {QStringLiteral("lockBeforeSleep"), true},   {QStringLiteral("sleepInhibitorHeld"), true},
+        {QStringLiteral("idleLockTimeoutSec"), 300}, {QStringLiteral("idleDpmsTimeoutSec"), 600},
+    };
+    int statusCalls = 0;
+    int quitCalls = 0;
+    bool failNextQuit = false;
+    bool deferNextQuit = false;
+    PhosphorIpc::IpcPendingReply pendingQuit;
+};
+
+class MockBindsTarget final : public QObject
+{
+    Q_OBJECT
+
+public:
+    explicit MockBindsTarget(PhosphorIpc::IpcRouter* router, QObject* parent = nullptr)
+        : QObject(parent)
+        , m_router(router)
+    {
+    }
+
+    Q_INVOKABLE QVariantList list()
+    {
+        ++listCalls;
+        return binds;
+    }
+
+    void broadcastReloaded(const QVariantList& nextBinds)
+    {
+        binds = nextBinds;
+        if (m_router) {
+            m_router->broadcastEvent(QStringLiteral("binds"), QStringLiteral("reloaded"),
+                                     QJsonArray{QJsonArray::fromVariantList(nextBinds)});
+        }
+    }
+
+Q_SIGNALS:
+    void reloaded(const QVariantList& binds);
+
+public:
+    PhosphorIpc::IpcRouter* m_router = nullptr;
+    QVariantList binds;
+    int listCalls = 0;
+};
+
 } // namespace
 
 class TestPhosphorLiveController final : public QObject
@@ -194,6 +334,7 @@ private Q_SLOTS:
 
         // Disconnected action calls are clean no-ops.
         ctrl.refreshNow();
+        ctrl.refreshBinds();
         ctrl.cycleLayoutMode();
         ctrl.toggleActiveTag(QStringLiteral("code"));
         ctrl.clearActiveTags();
@@ -201,6 +342,14 @@ private Q_SLOTS:
         ctrl.toggleScratchpad(QStringLiteral("term"));
         ctrl.togglePortal(QStringLiteral("win-1"));
         ctrl.focusWindow(QStringLiteral("win-1"));
+        QVERIFY(!ctrl.setOverview(true));
+        QVERIFY(!ctrl.toggleOverview());
+        QVERIFY(!ctrl.requestLogout());
+        QVERIFY(!ctrl.overviewActive());
+        QVERIFY(!ctrl.sessionStatusKnown());
+        QVERIFY(!ctrl.compositorOwnsSleepLock());
+        QVERIFY(ctrl.binds().isEmpty());
+        QVERIFY(ctrl.shortcutRows().isEmpty());
 
         // Relative env path is rejected.
         qputenv("PHOSPHOR_SOCKET", "relative/phosphor.sock");
@@ -448,6 +597,214 @@ private Q_SLOTS:
         ctrl.stop();
         routerB.stop();
         router.stop();
+    }
+
+    void overviewSessionAndBindsBridge()
+    {
+        // Pure normalization and shell action resolution helpers.
+        QCOMPARE(PhosphorShellApp::PhosphorLiveController::normalizeBindCombo(QStringLiteral("Super+space")),
+                 QStringLiteral("Meta+Space"));
+        QCOMPARE(PhosphorShellApp::PhosphorLiveController::normalizeBindCombo(QStringLiteral("Super+Shift+l")),
+                 QStringLiteral("Meta+Shift+L"));
+        QCOMPARE(PhosphorShellApp::PhosphorLiveController::normalizeBindCombo(QStringLiteral("Control+KP_Enter")),
+                 QStringLiteral("Ctrl+Return"));
+        QCOMPARE(PhosphorShellApp::PhosphorLiveController::normalizeBindCombo(QStringLiteral("Super++")),
+                 QStringLiteral("Meta++"));
+
+        QCOMPARE(PhosphorShellApp::PhosphorLiveController::resolveShellActionId(QVariantMap{
+                     {QStringLiteral("command"),
+                      QStringList{QStringLiteral("/usr/bin/lambentctl"), QStringLiteral("--socket"),
+                                  QStringLiteral("/tmp/lambent.sock"), QStringLiteral("call"),
+                                  QStringLiteral("launcher.toggle")}},
+                 }),
+                 QStringLiteral("launcher.toggle"));
+        QCOMPARE(PhosphorShellApp::PhosphorLiveController::resolveShellActionId(QVariantMap{
+                     {QStringLiteral("action"), QStringLiteral("toggle_overview")},
+                 }),
+                 QStringLiteral("dashboard.toggle"));
+        QCOMPARE(PhosphorShellApp::PhosphorLiveController::resolveShellActionId(QVariantMap{
+                     {QStringLiteral("command"),
+                      QStringList{QStringLiteral("phosphorctl"), QStringLiteral("call"),
+                                  QStringLiteral("effects.toggleOverview")}},
+                 }),
+                 QStringLiteral("dashboard.toggle"));
+
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString sockPath = dir.filePath(QStringLiteral("bridge.sock"));
+
+        PhosphorIpc::IpcRouter router;
+        MockWorkspacesTarget wsTarget(&router);
+        MockEffectsTarget effectsTarget(&router);
+        MockSessionTarget sessionTarget(&router);
+        MockBindsTarget bindsTarget(&router);
+
+        effectsTarget.overviewActive = true;
+        bindsTarget.binds = QVariantList{
+            QVariantMap{
+                {QStringLiteral("id"), QStringLiteral("launcher")},
+                {QStringLiteral("kind"), QStringLiteral("command")},
+                {QStringLiteral("trigger"), QStringLiteral("key")},
+                {QStringLiteral("combo"), QStringLiteral("Super+space")},
+                {QStringLiteral("command"),
+                 QStringList{QStringLiteral("lambentctl"), QStringLiteral("call"), QStringLiteral("launcher.toggle")}},
+            },
+            QVariantMap{
+                {QStringLiteral("id"), QStringLiteral("overview")},
+                {QStringLiteral("kind"), QStringLiteral("action")},
+                {QStringLiteral("trigger"), QStringLiteral("key")},
+                {QStringLiteral("combo"), QStringLiteral("Super+Tab")},
+                {QStringLiteral("action"), QStringLiteral("toggle-overview")},
+            },
+            QVariantMap{
+                {QStringLiteral("id"), QStringLiteral("close-win")},
+                {QStringLiteral("kind"), QStringLiteral("action")},
+                {QStringLiteral("trigger"), QStringLiteral("key")},
+                {QStringLiteral("combo"), QStringLiteral("Super+q")},
+                {QStringLiteral("action"), QStringLiteral("close-window")},
+            },
+            QVariantMap{
+                {QStringLiteral("id"), QStringLiteral("tap-launcher")},
+                {QStringLiteral("kind"), QStringLiteral("command")},
+                {QStringLiteral("trigger"), QStringLiteral("modifier-tap")},
+                {QStringLiteral("combo"), QStringLiteral("Super")},
+                {QStringLiteral("command"),
+                 QStringList{QStringLiteral("lambentctl"), QStringLiteral("call"), QStringLiteral("launcher.toggle")}},
+            },
+            QVariantMap{
+                {QStringLiteral("id"), QStringLiteral("id-only-action")},
+                {QStringLiteral("kind"), QStringLiteral("action")},
+                {QStringLiteral("trigger"), QStringLiteral("key")},
+                {QStringLiteral("combo"), QStringLiteral("Super+F1")},
+            },
+            // Non-key, submap, and placement-shortcut entries must not pollute shell/general binds.
+            QVariantMap{
+                {QStringLiteral("id"), QStringLiteral("resize-left")},
+                {QStringLiteral("kind"), QStringLiteral("action")},
+                {QStringLiteral("trigger"), QStringLiteral("key")},
+                {QStringLiteral("submap"), QStringLiteral("resize")},
+                {QStringLiteral("combo"), QStringLiteral("h")},
+                {QStringLiteral("action"), QStringLiteral("resize-left")},
+            },
+            QVariantMap{
+                {QStringLiteral("id"), QStringLiteral("mouse-move")},
+                {QStringLiteral("kind"), QStringLiteral("action")},
+                {QStringLiteral("trigger"), QStringLiteral("mouse")},
+                {QStringLiteral("combo"), QStringLiteral("Super+BTN_LEFT")},
+                {QStringLiteral("action"), QStringLiteral("move-window")},
+            },
+            QVariantMap{
+                {QStringLiteral("id"), QStringLiteral("focus_left")},
+                {QStringLiteral("kind"), QStringLiteral("shortcut")},
+                {QStringLiteral("trigger"), QStringLiteral("key")},
+                {QStringLiteral("combo"), QStringLiteral("Super+Left")},
+            },
+        };
+
+        QVERIFY(router.registerTarget(QStringLiteral("workspaces"), &wsTarget));
+        QVERIFY(router.registerTarget(QStringLiteral("effects"), &effectsTarget));
+        QVERIFY(router.registerTarget(QStringLiteral("session"), &sessionTarget));
+        QVERIFY(router.registerTarget(QStringLiteral("binds"), &bindsTarget));
+        QVERIFY(router.start(sockPath));
+
+        PhosphorShellApp::PhosphorLiveController ctrl;
+        ctrl.setSocketPathOverride(sockPath);
+        QSignalSpy overviewSpy(&ctrl, &PhosphorShellApp::PhosphorLiveController::overviewActiveChanged);
+        QSignalSpy sessionSpy(&ctrl, &PhosphorShellApp::PhosphorLiveController::sessionStatusChanged);
+        QSignalSpy bindsSpy(&ctrl, &PhosphorShellApp::PhosphorLiveController::bindsChanged);
+        QSignalSpy logoutFailedSpy(&ctrl, &PhosphorShellApp::PhosphorLiveController::logoutFailed);
+
+        ctrl.start();
+        QTRY_VERIFY_WITH_TIMEOUT(ctrl.connected(), 2000);
+        QTRY_VERIFY_WITH_TIMEOUT(ctrl.overviewActive(), 2000);
+        QTRY_VERIFY_WITH_TIMEOUT(ctrl.sessionStatusKnown(), 2000);
+        QTRY_VERIFY_WITH_TIMEOUT(!ctrl.shortcutRows().isEmpty(), 2000);
+
+        // Session status coordinates sleep lock ownership and idle timeouts.
+        QVERIFY(ctrl.sessionLockBeforeSleep());
+        QVERIFY(ctrl.sessionSleepInhibitorHeld());
+        QVERIFY(ctrl.compositorOwnsSleepLock());
+        QCOMPARE(ctrl.compositorIdleLockTimeoutSec(), 300);
+        QCOMPARE(ctrl.compositorIdleDpmsTimeoutSec(), 600);
+        QVERIFY(sessionSpy.count() >= 1);
+
+        // Overview IPC delegation invokes Phosphor effects target and tracks overviewChanged.
+        QVERIFY(ctrl.setOverview(false));
+        QTRY_VERIFY_WITH_TIMEOUT(!ctrl.overviewActive(), 2000);
+        QCOMPARE(effectsTarget.setOverviewCalls, QList<bool>{false});
+
+        QVERIFY(ctrl.toggleOverview());
+        QTRY_VERIFY_WITH_TIMEOUT(ctrl.overviewActive(), 2000);
+        QCOMPARE(effectsTarget.toggleOverviewCalls, 1);
+        QVERIFY(overviewSpy.count() >= 3);
+
+        // Binds are mapped into shellBindings and mergeable catalog rows.
+        QCOMPARE(ctrl.shellBindings().value(QStringLiteral("launcher.toggle")).toStringList(),
+                 (QStringList{QStringLiteral("Meta+Space"), QStringLiteral("Meta")}));
+        QCOMPARE(ctrl.shellBindings().value(QStringLiteral("dashboard.toggle")).toStringList(),
+                 QStringList{QStringLiteral("Meta+Tab")});
+        // Non-shell rows exclude submap and mouse entries and fall back cleanly when action is empty.
+        QCOMPARE(ctrl.shortcutRows().size(), 2);
+        QCOMPARE(ctrl.shortcutRows()[1].toMap().value(QStringLiteral("description")).toString(),
+                 QStringLiteral("Compositor action Id only action."));
+        const QVariantList daemonRows{
+            QVariantMap{{QStringLiteral("id"), QStringLiteral("focus_master")},
+                        {QStringLiteral("triggers"), QStringList{QStringLiteral("Meta+M")}}},
+        };
+        const QVariantList merged = ctrl.mergeShortcutCatalog(daemonRows);
+        QCOMPARE(merged.size(), 3); // 1 daemon + 2 non-shell compositor actions
+
+        // Live binds.reloaded event updates shellBindings and refreshes session status.
+        const int prevBindsSig = bindsSpy.count();
+        const int prevStatusCalls = sessionTarget.statusCalls;
+        bindsTarget.broadcastReloaded(QVariantList{
+            QVariantMap{
+                {QStringLiteral("id"), QStringLiteral("lock")},
+                {QStringLiteral("kind"), QStringLiteral("command")},
+                {QStringLiteral("trigger"), QStringLiteral("key")},
+                {QStringLiteral("combo"), QStringLiteral("Super+l")},
+                {QStringLiteral("command"),
+                 QStringList{QStringLiteral("lambentctl"), QStringLiteral("call"), QStringLiteral("lock.lock")}},
+            },
+        });
+        QTRY_VERIFY_WITH_TIMEOUT(bindsSpy.count() > prevBindsSig, 2000);
+        QTRY_VERIFY_WITH_TIMEOUT(sessionTarget.statusCalls > prevStatusCalls, 2000);
+        QCOMPARE(ctrl.shellBindings().value(QStringLiteral("lock.lock")).toStringList(),
+                 QStringList{QStringLiteral("Meta+L")});
+        QVERIFY(!ctrl.shellBindings().contains(QStringLiteral("launcher.toggle")));
+
+        // Missing sleep policy keys in session.status reset sessionStatusKnown to false.
+        sessionTarget.statusMap = QVariantMap{{QStringLiteral("running"), true}};
+        ctrl.refreshSessionStatus();
+        QTRY_VERIFY_WITH_TIMEOUT(!ctrl.sessionStatusKnown(), 2000);
+        QVERIFY(!ctrl.sessionLockBeforeSleep());
+        QVERIFY(!ctrl.sessionSleepInhibitorHeld());
+        QVERIFY(!ctrl.compositorOwnsSleepLock());
+
+        // Graceful logout calls session.quit. Failures emit logoutFailed for logind fallback.
+        QVERIFY(ctrl.requestLogout());
+        QTRY_COMPARE_WITH_TIMEOUT(sessionTarget.quitCalls, 1, 2000);
+        QCOMPARE(logoutFailedSpy.count(), 0);
+
+        sessionTarget.failNextQuit = true;
+        QVERIFY(ctrl.requestLogout());
+        QTRY_COMPARE_WITH_TIMEOUT(logoutFailedSpy.count(), 1, 2000);
+
+        // If the compositor closes the IPC socket while session.quit is in flight,
+        // ConnectionClosed must not trigger logoutFailed.
+        sessionTarget.deferNextQuit = true;
+        QVERIFY(ctrl.requestLogout());
+        QTRY_COMPARE_WITH_TIMEOUT(sessionTarget.quitCalls, 3, 2000);
+        router.stop();
+        QTRY_VERIFY_WITH_TIMEOUT(!ctrl.connected(), 2000);
+        QCOMPARE(logoutFailedSpy.count(), 1);
+        QVERIFY(!ctrl.overviewActive());
+        QVERIFY(!ctrl.sessionStatusKnown());
+        QVERIFY(!ctrl.compositorOwnsSleepLock());
+        QVERIFY(ctrl.binds().isEmpty());
+        QVERIFY(ctrl.shortcutRows().isEmpty());
+
+        ctrl.stop();
     }
 };
 

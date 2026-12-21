@@ -20,8 +20,6 @@ import Phosphor.Picker
 import Phosphor.Polkit
 import Phosphor.Popout
 import Phosphor.Power
-import Phosphor.Service.Mpris
-import Phosphor.Service.UPower
 import Phosphor.Shell
 import Phosphor.Theme
 import QtQuick
@@ -97,8 +95,10 @@ Item {
         BarRegistry.setOpenPanel("", null);
     }
 
+    readonly property bool sessionLocked: sessionCoordinator.lock ? sessionCoordinator.lock.state !== 0 : false
+
     function openDrawer(id: string, anchor: string, content: Component, props: var, source: Item, screenName: string, opts: var): void {
-        if (Popouts.modalActive || sessionCoordinator.lock.state !== 0)
+        if (Popouts.modalActive || root.sessionLocked)
             return;
         transientTimer.stop();
         const target = screenName ? BarRegistry.screenNamed(screenName) : BarRegistry.screenOf(source);
@@ -132,7 +132,7 @@ Item {
     // Flash a transient chip-anchored panel (OSD or arrival toast). Never
     // interrupts a user-opened drawer.
     function flashDrawer(id: string, anchor: string, content: Component, props: var, screenName: string, durationMs: int, opts: var): void {
-        if (Popouts.modalActive || sessionCoordinator.lock.state !== 0)
+        if (Popouts.modalActive || root.sessionLocked)
             return;
         if (root.drawerId !== "" && root.drawerId !== "osd" && root.drawerId !== "toast")
             return;
@@ -171,6 +171,27 @@ Item {
         function onModalActiveChanged(): void {
             if (Popouts.modalActive)
                 root.closeDrawer();
+        }
+    }
+
+    readonly property bool nativeOverviewAvailable: typeof CompositorLive !== "undefined" && CompositorLive !== null && CompositorLive.connected
+
+    Connections {
+        target: typeof CompositorLive !== "undefined" ? CompositorLive : null
+        function onOverviewActiveChanged(): void {
+            if (CompositorLive && CompositorLive.overviewActive) {
+                root.closeDrawer();
+                Popouts.close(Popouts.handleFor("dashboard"));
+            }
+        }
+    }
+
+    Connections {
+        target: typeof IdleRegistry !== "undefined" ? IdleRegistry : null
+        function onLockRequested(): void {
+            root.closeDrawer();
+            if (sessionCoordinator.lock)
+                sessionCoordinator.lock.lock();
         }
     }
 
@@ -267,7 +288,7 @@ Item {
 
                 delegate: DockHost {
                     appsModel: AppRegistry
-                    locked: sessionCoordinator.lock.state !== 0
+                    locked: root.sessionLocked
                 }
             }
         }
@@ -324,7 +345,7 @@ Item {
     NotificationSurfaces {
         id: notificationSurfaces
 
-        locked: sessionCoordinator.lock.state !== 0
+        locked: root.sessionLocked
         centerOpen: root.drawerId === "notification"
         toastOpen: root.drawerId === "toast"
         popupBlocked: Popouts.modalActive || (root.drawerId !== "" && root.drawerId !== "osd" && root.drawerId !== "toast")
@@ -352,13 +373,13 @@ Item {
     }
 
     AppearanceSurfaces {
-        locked: sessionCoordinator.lock.state !== 0
+        locked: root.sessionLocked
     }
 
     StatusIconSurfaces {
         id: statusSurfaces
 
-        locked: sessionCoordinator.lock.state !== 0
+        locked: root.sessionLocked
         drawerOpen: root.drawerId === "status-icons"
         onDrawerRequested: (content, props, source, screenName) => {
             root.openDrawer("status-icons", "controlcenter", content, props, source, screenName, {
@@ -734,8 +755,11 @@ Item {
         target: BarRegistry
 
         function onWidgetActivated(id: string, source: Item): void {
-            if (id !== "placementmap")
+            if (id !== "placementmap") {
                 Popouts.close(Popouts.handleFor("dashboard"));
+                if (root.nativeOverviewAvailable && CompositorLive.overviewActive)
+                    CompositorLive.setOverview(false);
+            }
             if (Popouts.modalActive && id !== "power")
                 return;
             if (id === "placementmap" && source)
@@ -1022,7 +1046,8 @@ Item {
 
         function lock(): void {
             root.closeDrawer();
-            sessionCoordinator.lock.lock();
+            if (sessionCoordinator.lock)
+                sessionCoordinator.lock.lock();
         }
     }
 
@@ -1080,21 +1105,23 @@ Item {
         root.closeDrawer();
         const request = PolkitRegistry.activeRequest;
         const pid = PolkitRegistry.requesterPid;
-        let windowId = "";
-        if (pid > 0 && typeof WindowTracking !== "undefined" && WindowTracking && typeof WindowTracking.findWindowByPid === "function") {
-            const found = WindowTracking.findWindowByPid(pid);
-            windowId = found === undefined || found === null ? "" : String(found);
-        }
-        let screenName = "";
+        const compositorWindows = typeof CompositorLive !== "undefined" && CompositorLive && CompositorLive.connected ? CompositorLive.windows : [];
+        const toplevelEntries = typeof Toplevels !== "undefined" && Toplevels && Toplevels.toplevels ? Toplevels.toplevels : [];
+        const matched = PolkitRegistry.findWindowByPid(pid, compositorWindows, toplevelEntries);
+        const windowId = matched && matched.windowId ? String(matched.windowId) : "";
+        let screenName = matched && matched.screenName ? String(matched.screenName) : "";
+        let anchorRect = matched && matched.anchorRect ? matched.anchorRect : Qt.rect(0, 0, 0, 0);
         if (windowId !== "") {
-            const names = PolkitRegistry.screenNames();
+            const names = screenName !== "" ? [screenName] : PolkitRegistry.screenNames();
             for (let i = 0; i < names.length; ++i) {
                 const map = PlacementMap.forScreen(names[i]);
                 if (!map)
                     continue;
                 const r = map.cellRect(windowId);
                 if (r && r.width > 0 && r.height > 0) {
-                    screenName = names[i];
+                    if (screenName === "")
+                        screenName = names[i];
+                    anchorRect = r;
                     break;
                 }
             }
@@ -1104,7 +1131,9 @@ Item {
             PolkitRegistry.cancel();
             return;
         }
-        PolkitRegistry.setPlacement(screen.name, Qt.rect(0, 0, 0, 0));
+        if (screenName !== "" && screen.name !== screenName)
+            anchorRect = Qt.rect(0, 0, 0, 0);
+        PolkitRegistry.setPlacement(screen.name, anchorRect);
         const handle = Popouts.open({
             "popoutId": "polkit",
             "content": polkitComponent,
@@ -1133,9 +1162,11 @@ Item {
     Connections {
         target: sessionCoordinator.lock
         function onStateChanged(): void {
-            if (sessionCoordinator.lock.state !== 0) {
+            if (root.sessionLocked) {
                 root.closeDrawer();
                 PolkitRegistry.cancel();
+                if (root.nativeOverviewAvailable && CompositorLive.overviewActive)
+                    CompositorLive.setOverview(false);
             }
         }
     }
@@ -1145,7 +1176,7 @@ Item {
 
         function onActiveRequestChanged(): void {
             if (PolkitRegistry.activeRequest) {
-                if (sessionCoordinator.lock.state === 0)
+                if (!root.sessionLocked)
                     root.openPolkitPrompt();
                 else
                     PolkitRegistry.cancel();
@@ -1170,6 +1201,22 @@ Item {
     }
 
     function toggleDashboard(target = null): void {
+        if (root.sessionLocked)
+            return;
+        if (root.nativeOverviewAvailable) {
+            if (CompositorLive.overviewActive) {
+                CompositorLive.setOverview(false);
+                return;
+            }
+            if (Popouts.modalActive)
+                return;
+            root.closeDrawer();
+            Popouts.close(Popouts.handleFor("dashboard"));
+            CompositorLive.toggleOverview();
+            return;
+        }
+        if (!Popouts.isOpen("dashboard") && Popouts.modalActive)
+            return;
         root.closeDrawer();
         const request = {
             "popoutId": "dashboard",
@@ -1188,6 +1235,14 @@ Item {
         target: "dashboard"
 
         function show(): void {
+            if (root.sessionLocked || Popouts.modalActive)
+                return;
+            if (root.nativeOverviewAvailable) {
+                root.closeDrawer();
+                Popouts.close(Popouts.handleFor("dashboard"));
+                CompositorLive.setOverview(true);
+                return;
+            }
             if (!Popouts.isOpen("dashboard"))
                 root.toggleDashboard();
         }
@@ -1197,15 +1252,17 @@ Item {
         }
 
         function hide(): void {
+            if (root.nativeOverviewAvailable)
+                CompositorLive.setOverview(false);
             Popouts.close(Popouts.handleFor("dashboard"));
         }
     }
 
     CheatsheetSurface {
-        locked: sessionCoordinator.lock.state !== 0
+        locked: root.sessionLocked
     }
 
     FilePickerSurface {
-        locked: sessionCoordinator.lock.state !== 0
+        locked: root.sessionLocked
     }
 }

@@ -17,7 +17,10 @@
 #include <QScreen>
 #include <QString>
 #include <QStringList>
+#include <QVariantList>
 #include <QVariantMap>
+
+#include <functional>
 
 namespace PhosphorLayer {
 class IScreenProvider;
@@ -107,6 +110,30 @@ public:
 
     /// `/proc/<pid>/comm`, or empty.
     [[nodiscard]] static QString processName(qint64 pid);
+
+    struct ProcessInfo
+    {
+        qint64 pid = 0;
+        qint64 ppid = 0;
+        QString comm;
+        QString exeName;
+    };
+    using ProcessInfoReader = std::function<ProcessInfo(qint64)>;
+
+    /// Reads `/proc/<pid>/{comm,exe,stat}` for PID ancestry and executable name.
+    [[nodiscard]] static ProcessInfo readProcessInfo(qint64 pid);
+
+    /// Resolves the best window and output (`windowId`, `screenName`,
+    /// `anchorRect`) for the requesting @p pid across compositor window
+    /// snapshots and foreign toplevel descriptors.
+    [[nodiscard]] Q_INVOKABLE QVariantMap findWindowByPid(qint64 pid, const QVariantList& compositorWindows,
+                                                          const QVariantList& toplevelWindows = {}) const;
+
+    /// Pure PID/ancestry window resolver with injectable process reader.
+    [[nodiscard]] static QVariantMap resolveWindowForPid(qint64 pid, const QStringList& extraAppHints,
+                                                         const QVariantList& compositorWindows,
+                                                         const QVariantList& toplevelWindows,
+                                                         const ProcessInfoReader& reader = {});
 
 Q_SIGNALS:
     void registeredChanged();

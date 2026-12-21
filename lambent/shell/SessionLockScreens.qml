@@ -51,7 +51,7 @@ Item {
                 anchors.fill: parent
                 controller: authController
                 decoration: ShellChrome.decorationComponent
-                userName: root.coordinator.lock.userName
+                userName: root.coordinator.lock ? root.coordinator.lock.userName : ""
                 keyboard: keyboardState
                 battery: batteryHost
                 session: root.coordinator.session
