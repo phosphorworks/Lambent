@@ -35,6 +35,10 @@ All notable changes to Lambent are documented in this file. The format is based 
 - `PhosphorLiveController` delegates overview toggles to Phosphor `effects.toggleOverview` and `effects.setOverview` and
   invokes `session.quit` for graceful logout. It also bridges Phosphor `binds.list` and `binds.reloaded` into the
   shortcut cheatsheet. (phosphorworks/workspace#151)
+- `InhibitPortal` implements `org.freedesktop.impl.portal.Inhibit` alongside `FileChooserPortal` on a shared
+  `PortalDesktopHost`, and `lambent.portal` advertises the interface. Idle inhibitions acquire reference-counted
+  cookies on `IdleController` and forward to `org.freedesktop.ScreenSaver`. `SessionLockCoordinator.qml` forwards lock
+  and logout transitions to active monitors. (phosphorworks/workspace#149)
 
 ### Changed
 

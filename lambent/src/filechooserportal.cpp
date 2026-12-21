@@ -569,6 +569,26 @@ FileChooserPortal::~FileChooserPortal()
     unregisterPortalInternal(false);
 }
 
+QString FileChooserPortal::desktopIntrospectionXml()
+{
+    return ::desktopIntrospectionXml();
+}
+
+void FileChooserPortal::setExternallyRegistered(bool registered)
+{
+    if (m_ownsDesktopRegistration || m_registered == registered) {
+        return;
+    }
+    const QPointer<FileChooserPortal> guard(this);
+    m_registered = registered;
+    if (!registered) {
+        abortPortalRequests(false, true);
+    }
+    if (guard) {
+        Q_EMIT registeredChanged();
+    }
+}
+
 bool FileChooserPortal::registerPortal()
 {
     if (m_registered) {
@@ -594,6 +614,7 @@ bool FileChooserPortal::registerPortal()
         }
         return false;
     }
+    m_ownsDesktopRegistration = true;
     m_registered = true;
     Q_EMIT registeredChanged();
     return true;
@@ -610,10 +631,13 @@ void FileChooserPortal::unregisterPortalInternal(bool emitSignals)
     if (!m_registered) {
         return;
     }
-    m_connection.unregisterObject(QString::fromLatin1(kDesktopObjectPath));
-    m_desktopObject.reset();
-    if (!m_serviceName.isEmpty()) {
-        m_connection.unregisterService(m_serviceName);
+    if (m_ownsDesktopRegistration) {
+        m_connection.unregisterObject(QString::fromLatin1(kDesktopObjectPath));
+        m_desktopObject.reset();
+        if (!m_serviceName.isEmpty()) {
+            m_connection.unregisterService(m_serviceName);
+        }
+        m_ownsDesktopRegistration = false;
     }
     m_registered = false;
     if (emitSignals) {

@@ -24,8 +24,10 @@ QtObject {
     property QtObject lock: null
     property QtObject compositorLive: typeof CompositorLive !== "undefined" ? CompositorLive : null
     property QtObject idleController: typeof IdleRegistry !== "undefined" ? IdleRegistry : null
+    property QtObject inhibitPortal: typeof InhibitRegistry !== "undefined" ? InhibitRegistry : null
     property bool _awaitingSleepLock: false
     property bool _relockOnUnlocked: false
+    property bool _awaitingLogoutQueryEnd: false
 
     property Component _defaultLockComponent: Component {
         LockService {}
@@ -43,6 +45,19 @@ QtObject {
             coordinator.lock = _defaultLockComponent.createObject(coordinator);
         if (coordinator.session === null)
             coordinator.session = _defaultSessionComponent.createObject(coordinator);
+        coordinator._syncScreensaverState();
+    }
+
+    onLockChanged: coordinator._syncScreensaverState()
+
+    onInhibitPortalChanged: {
+        coordinator._awaitingLogoutQueryEnd = false;
+        coordinator._syncScreensaverState();
+    }
+
+    function _syncScreensaverState(): void {
+        if (coordinator.inhibitPortal)
+            coordinator.inhibitPortal.setScreensaverActive(!!(coordinator.lock && coordinator.lock.locked));
     }
 
     function handleAboutToSleep(): void {
@@ -94,11 +109,31 @@ QtObject {
         coordinator.session.allowSleep();
     }
 
-    function handleLogoutRequested(): void {
+    function _performLogout(): void {
         if (coordinator.compositorLive && coordinator.compositorLive.connected && coordinator.compositorLive.requestLogout())
             return;
         if (coordinator.session)
             coordinator.session.terminateSession();
+    }
+
+    function handleLogoutRequested(): void {
+        if (coordinator._awaitingLogoutQueryEnd) {
+            if (coordinator.inhibitPortal && coordinator.inhibitPortal.queryEndActive)
+                return;
+            coordinator._awaitingLogoutQueryEnd = false;
+        }
+        if (coordinator.inhibitPortal && (coordinator.inhibitPortal.queryEndActive || coordinator.inhibitPortal.monitorCount > 0)) {
+            coordinator._awaitingLogoutQueryEnd = true;
+            if (!coordinator.inhibitPortal.beginSessionQueryEnd() && coordinator._awaitingLogoutQueryEnd) {
+                coordinator._awaitingLogoutQueryEnd = false;
+                coordinator.inhibitPortal.markSessionEnding();
+                coordinator._performLogout();
+            }
+            return;
+        }
+        if (coordinator.inhibitPortal)
+            coordinator.inhibitPortal.markSessionEnding();
+        coordinator._performLogout();
     }
 
     property Connections sessionConnections: Connections {
@@ -146,6 +181,23 @@ QtObject {
         }
     }
 
+    property Connections inhibitConnections: Connections {
+        target: coordinator.inhibitPortal
+
+        function onQueryEndCompleted(): void {
+            if (!coordinator._awaitingLogoutQueryEnd)
+                return;
+            coordinator._awaitingLogoutQueryEnd = false;
+            if (coordinator.inhibitPortal)
+                coordinator.inhibitPortal.markSessionEnding();
+            coordinator._performLogout();
+        }
+
+        function onQueryEndCanceled(): void {
+            coordinator._awaitingLogoutQueryEnd = false;
+        }
+    }
+
     property Connections lockConnections: Connections {
         target: coordinator.lock
 
@@ -153,6 +205,7 @@ QtObject {
         // Locked, Authenticating, or refused back to Unlocked) and re-lock if
         // sleep arrived during Releasing.
         function onStateChanged(): void {
+            coordinator._syncScreensaverState();
             if (!coordinator.lock || !coordinator.session)
                 return;
             if (coordinator._relockOnUnlocked && coordinator.lock.state === LockService.Unlocked) {

@@ -91,6 +91,96 @@ public:
     int wakeCalls = 0;
 };
 
+class FakeInhibitPortal final : public QObject
+{
+    Q_OBJECT
+    Q_PROPERTY(int monitorCount READ monitorCount NOTIFY monitorCountChanged)
+    Q_PROPERTY(bool queryEndActive READ queryEndActive NOTIFY queryEndActiveChanged)
+
+public:
+    explicit FakeInhibitPortal(QObject* parent = nullptr)
+        : QObject(parent)
+    {
+    }
+
+    [[nodiscard]] int monitorCount() const noexcept
+    {
+        return m_monitorCount;
+    }
+
+    [[nodiscard]] bool queryEndActive() const noexcept
+    {
+        return m_queryEndActive;
+    }
+
+    void setMonitorCount(int count)
+    {
+        if (m_monitorCount != count) {
+            m_monitorCount = count;
+            Q_EMIT monitorCountChanged();
+        }
+    }
+
+    Q_INVOKABLE void setScreensaverActive(bool active)
+    {
+        screensaverHistory.append(active);
+        screensaverActive = active;
+    }
+
+    Q_INVOKABLE bool beginSessionQueryEnd()
+    {
+        ++queryEndCalls;
+        if (failNextQueryEnd) {
+            failNextQueryEnd = false;
+            return false;
+        }
+        if (!m_queryEndActive) {
+            m_queryEndActive = true;
+            Q_EMIT queryEndActiveChanged();
+        }
+        return true;
+    }
+
+    Q_INVOKABLE void markSessionEnding()
+    {
+        ++endingCalls;
+    }
+
+    void completeQueryEnd(bool allResponded)
+    {
+        if (m_queryEndActive) {
+            m_queryEndActive = false;
+            Q_EMIT queryEndActiveChanged();
+        }
+        Q_EMIT queryEndCompleted(allResponded);
+    }
+
+    void cancelQueryEnd()
+    {
+        if (m_queryEndActive) {
+            m_queryEndActive = false;
+            Q_EMIT queryEndActiveChanged();
+        }
+        Q_EMIT queryEndCanceled();
+    }
+
+    bool screensaverActive = false;
+    bool failNextQueryEnd = false;
+    QList<bool> screensaverHistory;
+    int queryEndCalls = 0;
+    int endingCalls = 0;
+
+Q_SIGNALS:
+    void monitorCountChanged();
+    void queryEndActiveChanged();
+    void queryEndCompleted(bool allResponded);
+    void queryEndCanceled();
+
+private:
+    int m_monitorCount = 0;
+    bool m_queryEndActive = false;
+};
+
 class FakeLockService final : public QObject
 {
     Q_OBJECT
@@ -115,7 +205,8 @@ public:
     [[nodiscard]] bool locked() const noexcept
     {
         return m_state == static_cast<int>(PhosphorServiceLock::LockService::State::Locked)
-            || m_state == static_cast<int>(PhosphorServiceLock::LockService::State::Authenticating);
+            || m_state == static_cast<int>(PhosphorServiceLock::LockService::State::Authenticating)
+            || m_state == static_cast<int>(PhosphorServiceLock::LockService::State::Releasing);
     }
 
     void setSupported(bool on)
@@ -242,6 +333,7 @@ private Q_SLOTS:
         FakeSessionHost fakeSession;
         FakeLockService fakeLock;
         FakeIdleController fakeIdle;
+        FakeInhibitPortal fakeInhibit;
 
         QQmlComponent component(&engine, QUrl(QStringLiteral("qrc:/qt/qml/Lambent/Shell/SessionLockCoordinator.qml")));
         QVERIFY2(!component.isError(), qPrintable(component.errorString()));
@@ -347,6 +439,85 @@ private Q_SLOTS:
         fakeSession.triggerAboutToSleep();
         QCOMPARE(fakeLock.lockCalls, 3);
         QCOMPARE(fakeSession.allowSleepCalls, 7);
+
+        // 4. InhibitPortal coordination: lock state drives screensaverActive,
+        //    and logout runs QueryEnd -> queryEndCompleted -> Ending -> session.quit.
+        //    Attaching while already locked must sync screensaverActive immediately.
+        fakeLock.setState(PhosphorServiceLock::LockService::State::Locked);
+        coord->setProperty("inhibitPortal", QVariant::fromValue<QObject*>(&fakeInhibit));
+        QCOMPARE(fakeInhibit.screensaverActive, true);
+        QCOMPARE(fakeInhibit.screensaverHistory, QList<bool>{true});
+
+        fakeLock.setState(PhosphorServiceLock::LockService::State::Unlocked);
+        QCOMPARE(fakeInhibit.screensaverActive, false);
+        QCOMPARE(fakeInhibit.screensaverHistory, (QList<bool>{true, false}));
+
+        // With monitorCount == 0, logout skips QueryEnd and proceeds directly to Ending + session.quit.
+        const int quitsBeforeDirect = sessionIpc.quitCalls;
+        fakeSession.triggerLogoutRequested();
+        QCOMPARE(fakeInhibit.queryEndCalls, 0);
+        QCOMPARE(fakeInhibit.endingCalls, 1);
+        QTRY_COMPARE_WITH_TIMEOUT(sessionIpc.quitCalls, quitsBeforeDirect + 1, 2000);
+
+        // Unsolicited queryEndCompleted when not awaiting logout must be ignored.
+        fakeInhibit.completeQueryEnd(true);
+        QCOMPARE(fakeInhibit.endingCalls, 1);
+        QCOMPARE(sessionIpc.quitCalls, quitsBeforeDirect + 1);
+
+        // With monitors active, logout runs QueryEnd -> queryEndCompleted(true) -> Ending -> session.quit.
+        fakeInhibit.setMonitorCount(1);
+        const int quitsBeforeQueryEnd = sessionIpc.quitCalls;
+        fakeSession.triggerLogoutRequested();
+        QCOMPARE(fakeInhibit.queryEndCalls, 1);
+        QCOMPARE(fakeInhibit.endingCalls, 1);
+        QCOMPARE(sessionIpc.quitCalls, quitsBeforeQueryEnd);
+
+        // Duplicate logout request while QueryEnd is active must be ignored.
+        fakeSession.triggerLogoutRequested();
+        QCOMPARE(fakeInhibit.queryEndCalls, 1);
+
+        fakeInhibit.completeQueryEnd(true);
+        QCOMPARE(fakeInhibit.endingCalls, 2);
+        QTRY_COMPARE_WITH_TIMEOUT(sessionIpc.quitCalls, quitsBeforeQueryEnd + 1, 2000);
+
+        // Timeout completion (allResponded=false) also proceeds to Ending + session.quit.
+        const int quitsBeforeTimeout = sessionIpc.quitCalls;
+        fakeSession.triggerLogoutRequested();
+        QCOMPARE(fakeInhibit.queryEndCalls, 2);
+        fakeInhibit.completeQueryEnd(false);
+        QCOMPARE(fakeInhibit.endingCalls, 3);
+        QTRY_COMPARE_WITH_TIMEOUT(sessionIpc.quitCalls, quitsBeforeTimeout + 1, 2000);
+
+        // Canceling QueryEnd clears awaiting state so the next logout works cleanly.
+        const int quitsBeforeCancel = sessionIpc.quitCalls;
+        fakeSession.triggerLogoutRequested();
+        QCOMPARE(fakeInhibit.queryEndCalls, 3);
+        fakeInhibit.cancelQueryEnd();
+        QCOMPARE(fakeInhibit.endingCalls, 3);
+        QCOMPARE(sessionIpc.quitCalls, quitsBeforeCancel);
+
+        fakeSession.triggerLogoutRequested();
+        QCOMPARE(fakeInhibit.queryEndCalls, 4);
+        fakeInhibit.completeQueryEnd(true);
+        QCOMPARE(fakeInhibit.endingCalls, 4);
+        QTRY_COMPARE_WITH_TIMEOUT(sessionIpc.quitCalls, quitsBeforeCancel + 1, 2000);
+
+        // Detaching inhibitPortal while QueryEnd is in flight clears awaiting state so next logout works.
+        const int quitsBeforeDetach = sessionIpc.quitCalls;
+        fakeSession.triggerLogoutRequested();
+        QCOMPARE(fakeInhibit.queryEndCalls, 5);
+        coord->setProperty("inhibitPortal", QVariant::fromValue<QObject*>(nullptr));
+        fakeSession.triggerLogoutRequested();
+        QTRY_COMPARE_WITH_TIMEOUT(sessionIpc.quitCalls, quitsBeforeDetach + 1, 2000);
+
+        // Failed beginSessionQueryEnd() falls through to Ending + session.quit instead of wedging.
+        coord->setProperty("inhibitPortal", QVariant::fromValue<QObject*>(&fakeInhibit));
+        fakeInhibit.failNextQueryEnd = true;
+        const int quitsBeforeFail = sessionIpc.quitCalls;
+        fakeSession.triggerLogoutRequested();
+        QCOMPARE(fakeInhibit.queryEndCalls, 6);
+        QCOMPARE(fakeInhibit.endingCalls, 5);
+        QTRY_COMPARE_WITH_TIMEOUT(sessionIpc.quitCalls, quitsBeforeFail + 1, 2000);
 
         coord.reset();
         live.stop();

@@ -77,6 +77,11 @@ public:
     void unregisterPortal();
     [[nodiscard]] bool isRegistered() const;
 
+    /// Introspection XML fragment and message dispatcher for hosting on a shared `PortalDesktopHost`.
+    [[nodiscard]] static QString desktopIntrospectionXml();
+    bool handleDesktopMessage(const QDBusMessage& message);
+    void setExternallyRegistered(bool registered);
+
     [[nodiscard]] bool isActive() const;
     [[nodiscard]] QString mode() const;
     [[nodiscard]] QString title() const;
@@ -162,7 +167,6 @@ private:
         QPointer<RequestVirtualObject> requestObject;
     };
 
-    bool handleDesktopMessage(const QDBusMessage& message);
     void handleRequestClose(const QString& handlePath, const QDBusMessage& message);
     [[nodiscard]] bool hasHandlePath(const QString& handlePath) const;
     void activateNext();
@@ -176,6 +180,7 @@ private:
     QDBusConnection m_connection;
     QString m_serviceName;
     bool m_registered = false;
+    bool m_ownsDesktopRegistration = false;
     std::unique_ptr<DesktopVirtualObject> m_desktopObject;
     PhosphorShellFilePicker::FilePickerModel m_model;
     std::unique_ptr<PendingRequest> m_active;
