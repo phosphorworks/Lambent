@@ -33,7 +33,6 @@ Item {
     property var layoutsOverride: null
     readonly property string selectedOutput: Environment.get("LAMBENT_SHORTCUTS_SCREEN")
     readonly property bool layoutsSupported: layoutsOverride === null ? modeValue !== 1 : layoutsOverride
-    readonly property string workspaceLabel: modeValue === 2 ? qsTr("Listen") : modeValue === 0 ? qsTr("Build") : qsTr("Develop")
 
     Component.onCompleted: selectProfile("defaults")
 
@@ -285,7 +284,6 @@ Item {
                 height: root.viewportHeight > 0 ? Math.min(parent.height, root.viewportHeight) : parent.height
                 map: fixtureMap
                 screenName: modelData.name
-                workspaceName: root.workspaceLabel
                 catalog: root.catalogStatus === "ready" ? root.catalogRows : []
                 catalogAvailable: root.catalogStatus !== "unavailable"
                 catalogLoading: root.catalogStatus === "loading"

@@ -384,7 +384,6 @@ Item {
         brightness: PowerPolicyRegistry.brightnessHost
         profile: QuickSettings.powerProfile
         profileName: profile === "balanced" ? i18n("Balanced") : profile === "power-saver" ? i18n("Power saver") : profile === "performance" ? i18n("Performance") : profile
-        powerSource: !PowerPolicyRegistry.hasBattery ? "" : PowerPolicyRegistry.onBattery ? i18n("On battery") : i18n("Plugged in")
         onRequested: (kind, props) => osdDrawerBridge.showPanel(kind, props, "")
     }
 

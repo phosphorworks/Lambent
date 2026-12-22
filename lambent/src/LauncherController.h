@@ -128,6 +128,7 @@ private:
     QStringList m_pinnedIds;
     void syncFromAppearance();
     void persistPinnedIds();
+    void syncStartPage();
     void refreshNativeWindows();
     void syncCompositorWindows();
     void ensureToplevelFallbackConnected();

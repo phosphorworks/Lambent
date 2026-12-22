@@ -31,7 +31,6 @@ Item {
             catalogLoading: chords.loading
             catalogError: _hasCompositorShortcuts ? "" : chords.error
             layoutsAvailable: !!map && map.layoutsAvailable
-            workspaceName: Workspaces.activeName
             decoration: ShellChrome.decorationComponent
             surfaceEffects: ShellEffects
             open: true

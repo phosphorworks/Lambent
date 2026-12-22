@@ -113,6 +113,11 @@ All notable changes to Lambent are documented in this file. The format is based 
 - The system numbers panel has one row for each resource, and its details open in the row. The tray panel has only the
   grid, and the menu of an app is a page of the panel. The settings of the readings, the tray and the status icons have
   short names and no slogans.
+- The launcher starts with the pinned apps and then the open windows.
+- The notifications of one app are a stack that a press opens. The center has a title only for the days
+  before today.
+- The list of shortcuts has no workspace card.
+- The display of a power profile shows its name only, and not the power source.
 - The light mode reads each ground one role higher, as the dark mode does (phosphor-components#87,
   phosphor-shell-libs#83). The light grounds of the built-in palettes keep their colors. A saved light library palette,
   look or palette file of the first format moves to the new roles once, with the same colors. The light danger, success
