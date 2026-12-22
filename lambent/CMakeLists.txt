@@ -155,6 +155,9 @@ add_executable(lambent
     # Idle ladder and zwlr_output_power_manager_v1 DPMS owner.
     src/IdleController.h
     src/idlecontroller.cpp
+    # AC/battery profile switching, idle auto-suspend, and critical-battery power policy.
+    src/PowerPolicyController.h
+    src/powerpolicycontroller.cpp
 )
 
 target_link_libraries(lambent

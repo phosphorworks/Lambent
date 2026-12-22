@@ -228,6 +228,15 @@ uint NotificationController::send(const QString& summary, const QString& body)
 {
     return m_server->Notify(QStringLiteral("Phosphor"), 0, QStringLiteral("notifications"), summary, body, {}, {}, -1);
 }
+uint NotificationController::sendWithOptions(const QString& summary, const QString& body, const QString& icon,
+                                             int urgency, uint replacesId, int expireTimeoutMs)
+{
+    const uint clampedUrgency = static_cast<uint>(std::clamp(urgency, 0, 2));
+    const QVariantMap hints{{QStringLiteral("urgency"), clampedUrgency}};
+    const QString effectiveIcon = icon.isEmpty() ? QStringLiteral("notifications") : icon;
+    return m_server->Notify(QStringLiteral("Phosphor"), replacesId, effectiveIcon, summary, body, {}, hints,
+                            expireTimeoutMs);
+}
 void NotificationController::onNotificationAdded(Notification* notification)
 {
     if (!notification)

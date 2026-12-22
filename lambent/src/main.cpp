@@ -26,6 +26,7 @@
 #include "PhosphorLiveController.h"
 #include "PolkitController.h"
 #include "PortalDesktopHost.h"
+#include "PowerPolicyController.h"
 #include "QuitSignals.h"
 #include "SettingsPortal.h"
 #include "RoutingPopoutTransport.h"
@@ -559,6 +560,12 @@ int main(int argc, char* argv[])
                          inhibitPortal.setExternallyRegistered(portalHost.isRegistered());
                      });
 
+    // UPower AC/battery profile switcher, display dimmer, idle auto-suspend
+    // bridge, and critical-battery warning/sleep policy. Declared after
+    // `idleController`, `inhibitPortal`, and `notificationController` so
+    // reverse destruction tears it down first while all three are still alive.
+    PhosphorShellApp::PowerPolicyController powerPolicy(&idleController, &inhibitPortal, &notificationController);
+
     // org.freedesktop.impl.portal.GlobalShortcuts backend, bridged to Phosphor's
     // `shortcuts` IPC target when PHOSPHOR_SOCKET is set (non-blocking and inert
     // under other compositors). It starts when the host is on the bus (below).
@@ -797,6 +804,9 @@ int main(int argc, char* argv[])
     });
     engine.addEngineHook([&idleController](QQmlEngine* qmlEngine) {
         qmlEngine->rootContext()->setContextProperty(QStringLiteral("IdleRegistry"), &idleController);
+    });
+    engine.addEngineHook([&powerPolicy](QQmlEngine* qmlEngine) {
+        qmlEngine->rootContext()->setContextProperty(QStringLiteral("PowerPolicyRegistry"), &powerPolicy);
     });
 
     engine.addEngineHook([&controlCenterController](QQmlEngine* qmlEngine) {
