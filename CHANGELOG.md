@@ -204,6 +204,8 @@ All notable changes to Lambent are documented in this file. The format is based 
 - The desktop preview of Appearance shows the default wallpaper for a user who chose none. It was empty.
 - The desktop preview of the appearance page starts at the bar for each "Screen inset". It used the space of one fixed
   distance, so a bar far from the edge covered the start of the preview.
+- Quick settings shows no battery on a computer with none, and airplane mode and the power profiles are dim when their
+  service is not available. The wallpaper page shows the default picture when the user has chosen none.
 - The OSD, the arrival toasts and the drawers of the bar show over a fullscreen window. There, the OSD and the toasts use
   a surface of their own on the Overlay layer, so they show alone and the bar stays hidden. The bar rises to the
   Overlay layer only while it shows a panel that the user opened, and it keeps its exclusive zone, so no window moves.

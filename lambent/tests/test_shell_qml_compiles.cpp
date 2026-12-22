@@ -677,6 +677,11 @@ void TestShellQmlCompiles::quickSettingsForwardsAppearanceFromForeignContext()
         QVERIFY(loader);
         auto* panel = loader->property("item").value<QObject*>();
         QVERIFY(panel);
+        if (id == QLatin1String("wallpaper")) {
+            // The user has chosen no picture, so the page shows the one of the shell.
+            const QUrl picture = panel->property("defaultImage").toUrl();
+            QVERIFY2(QFileInfo::exists(picture.toLocalFile()), qPrintable(picture.toString()));
+        }
         if (id == QLatin1String("microphone"))
             QCOMPARE(panel->property("tab").toString(), QStringLiteral("input"));
         if (id == QLatin1String("darkmode") || id == QLatin1String("wallpaper")) {
@@ -700,6 +705,21 @@ void TestShellQmlCompiles::quickSettingsForwardsAppearanceFromForeignContext()
     popup->completeCreate();
     QVERIFY2(direct, qPrintable(popup->errorString()));
     QCOMPARE(direct->property("detailPanelId").toString(), QStringLiteral("power"));
+
+    // The surface says which services are there.
+    QVERIFY(direct->property("airplaneAvailable").toBool());
+    QVERIFY(direct->property("powerAvailable").toBool());
+    for (const auto& name : {QStringLiteral("Airplane"), QStringLiteral("QuickSettings")}) {
+        auto service = engine.rootContext()->contextProperty(name).toMap();
+        service.insert(QStringLiteral("available"), false);
+        service.insert(QStringLiteral("powerAvailable"), false);
+        engine.rootContext()->setContextProperty(name, service);
+    }
+    std::unique_ptr<QObject> without(popup->beginCreate(engine.rootContext()));
+    popup->completeCreate();
+    QVERIFY2(without, qPrintable(popup->errorString()));
+    QVERIFY(!without->property("airplaneAvailable").toBool());
+    QVERIFY(!without->property("powerAvailable").toBool());
 
     QStringList messages;
     for (const auto& warning : warnings)

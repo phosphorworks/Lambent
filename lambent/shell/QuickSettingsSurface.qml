@@ -88,7 +88,12 @@ ControlCenter {
         id: wallpaperPanel
         WallpaperPanel {
             screenName: root.outputName
+            // The desktop knows which picture it shows.
+            defaultImage: Qt.resolvedUrl(desktopWallpaper.source)
             onAppearanceRequested: page => root.openAppearance(page)
+            readonly property DefaultWallpaper desktopWallpaper: DefaultWallpaper {
+                visible: false
+            }
         }
     }
     Component {
@@ -120,7 +125,10 @@ ControlCenter {
     airplaneEnabled: Airplane.enabled
     airplaneSummary: !Airplane.available ? i18n("Unavailable") : Airplane.pending ? i18n("Updating") : Airplane.enabled ? i18n("On") : i18n("Off")
     wallpaperSummary: wallpaper.path ? wallpaper.path.split("/").pop() : i18n("Choose an image")
-    batterySummary: power.available && power.displayDevice && power.displayDevice.isPresent && Number.isFinite(power.displayDevice.percentage) ? Math.round(Math.max(0, Math.min(100, power.displayDevice.percentage))) + "%" : i18n("Battery")
+    airplaneAvailable: Airplane.available
+    batteryAvailable: power.available && power.displayDevice !== null && power.displayDevice.isPresent
+    powerAvailable: QuickSettings.powerAvailable
+    batterySummary: batteryAvailable && Number.isFinite(power.displayDevice.percentage) ? Math.round(Math.max(0, Math.min(100, power.displayDevice.percentage))) + "%" : i18n("Battery")
     powerSummary: QuickSettings.powerProfile === "balanced" ? i18n("Balanced") : QuickSettings.powerProfile === "power-saver" ? i18n("Power saver") : QuickSettings.powerProfile === "performance" ? i18n("Performance") : i18n("Unavailable")
     notificationSummary: NotificationRegistry.unreadCount ? i18n("%1 unread notifications").arg(NotificationRegistry.unreadCount) : i18n("No pending notifications")
     onFocusToggled: NotificationRegistry.doNotDisturb = !NotificationRegistry.doNotDisturb
