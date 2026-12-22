@@ -158,6 +158,9 @@ add_executable(lambent
     # AC/battery profile switching, idle auto-suspend, and critical-battery power policy.
     src/PowerPolicyController.h
     src/powerpolicycontroller.cpp
+    # System bell controller (xdg_system_bell_v1 forwarded over Phosphor IPC).
+    src/SystemBellController.h
+    src/systembellcontroller.cpp
 )
 
 target_link_libraries(lambent

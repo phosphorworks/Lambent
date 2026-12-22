@@ -37,6 +37,7 @@
 #include "ShellEffects.h"
 #include "ShellMotion.h"
 #include "SocketPopoutTransport.h"
+#include "SystemBellController.h"
 #include "NotificationController.h"
 #include "ToastController.h"
 
@@ -647,6 +648,25 @@ int main(int argc, char* argv[])
     PhosphorShellApp::ShellMotion shellMotion;
     shellMotion.publish();
 
+    // System bell handler for xdg_system_bell_v1 events forwarded over Phosphor
+    // IPC (`session.systemBell`). Declared after `notificationController`,
+    // `phosphorLive`, and `shellMotion` and before `engine` so reverse
+    // destruction clears QML bindings first and disconnects safely.
+    PhosphorShellApp::SystemBellController systemBellController;
+    systemBellController.attachCompositorLive(&phosphorLive);
+    systemBellController.setDoNotDisturb(notificationController.doNotDisturb());
+    QObject::connect(&notificationController, &PhosphorShellApp::NotificationController::doNotDisturbChanged,
+                     &systemBellController, [&notificationController, &systemBellController] {
+                         systemBellController.setDoNotDisturb(notificationController.doNotDisturb());
+                     });
+    bool appearanceMotionEnabled = true;
+    auto syncBellReducedMotion = [&shellMotion, &appearanceMotionEnabled, &systemBellController] {
+        systemBellController.setReducedMotion(shellMotion.reducedMotion() || !appearanceMotionEnabled);
+    };
+    syncBellReducedMotion();
+    QObject::connect(&shellMotion, &PhosphorShellApp::ShellMotion::reducedMotionChanged, &systemBellController,
+                     syncBellReducedMotion);
+
     // Surface packs on the chrome: the decoration tree and the pack
     // registry behind every DecorationSlot. The chain host is
     // SurfaceDecoration.qml from the org.phosphor.surface module linked into
@@ -780,6 +800,9 @@ int main(int argc, char* argv[])
     // bar band through ShellEffects.setBlurBehind.
     engine.addEngineHook([&shellMotion](QQmlEngine* qmlEngine) {
         qmlEngine->rootContext()->setContextProperty(QStringLiteral("ShellMotion"), &shellMotion);
+    });
+    engine.addEngineHook([&systemBellController](QQmlEngine* qmlEngine) {
+        qmlEngine->rootContext()->setContextProperty(QStringLiteral("SystemBellRegistry"), &systemBellController);
     });
     engine.addEngineHook([&shellChrome](QQmlEngine* qmlEngine) {
         // A fresh engine (startup, every hot reload): the decoration
@@ -930,11 +953,18 @@ int main(int argc, char* argv[])
         qCCritical(lcShell) << "shell engine failed:" << reason << "— the shell is now headless until the next reload";
     });
 
-    engine.addEngineHook([&engine, &shellChrome, &launcherController](QQmlEngine* qmlEngine) {
+    engine.addEngineHook([&engine, &shellChrome, &launcherController, &appearanceMotionEnabled,
+                          &syncBellReducedMotion](QQmlEngine* qmlEngine) {
         auto* appearance = qmlEngine->singletonInstance<PhosphorTheme::AppearanceStore*>(
             QStringLiteral("Phosphor.Theme"), QStringLiteral("AppearanceStore"));
         if (appearance) {
             launcherController.attachAppearanceStore(appearance);
+            auto syncAppearanceMotion = [appearance, &appearanceMotionEnabled, &syncBellReducedMotion] {
+                appearanceMotionEnabled = appearance->values().value(QStringLiteral("motion"), true).toBool();
+                syncBellReducedMotion();
+            };
+            syncAppearanceMotion();
+            QObject::connect(appearance, &PhosphorTheme::AppearanceStore::changed, qmlEngine, syncAppearanceMotion);
             auto* global = qvariant_cast<PhosphorShell::ShellGlobal*>(
                 qmlEngine->rootContext()->contextProperty(QStringLiteral("PhosphorShell")));
             if (global) {

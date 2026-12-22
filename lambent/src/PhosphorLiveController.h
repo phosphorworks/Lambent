@@ -266,6 +266,7 @@ Q_SIGNALS:
     void sessionStatusChanged();
     void bindsChanged();
     void logoutFailed(const QString& error);
+    void systemBellRequested(const QVariantMap& event);
 
 private:
     void updateAvailability();

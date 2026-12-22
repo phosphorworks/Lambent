@@ -996,6 +996,40 @@ target_link_libraries(test_session_lock_coordinator
 )
 add_test(NAME test_session_lock_coordinator COMMAND test_session_lock_coordinator)
 
+# System bell controller (xdg_system_bell_v1 forwarded over Phosphor IPC `session.systemBell`)
+# and SystemBellSurface.qml cue wiring.
+add_executable(test_system_bell
+    test_system_bell.cpp
+    ${LAMBENT_SOURCE_DIR}/src/PhosphorLiveController.h
+    ${LAMBENT_SOURCE_DIR}/src/phosphorlivecontroller.cpp
+    ${LAMBENT_SOURCE_DIR}/src/SystemBellController.h
+    ${LAMBENT_SOURCE_DIR}/src/systembellcontroller.cpp
+)
+target_include_directories(test_system_bell PRIVATE ${LAMBENT_SOURCE_DIR}/src)
+target_link_libraries(test_system_bell
+    PRIVATE
+        Qt6::Test
+        Qt6::Core
+        Qt6::Gui
+        Qt6::Qml
+        Qt6::Quick
+        PhosphorDesign::PhosphorDesignQml
+        PhosphorDesignQmlplugin
+        PhosphorIdentity::PhosphorIdentity
+        PhosphorIpc::PhosphorIpc
+        PhosphorLayer::PhosphorLayer
+        PhosphorPaths::PhosphorPaths
+        PhosphorShell::PhosphorShell
+        PhosphorShell::PhosphorShellQml
+        PhosphorShellQmlplugin
+        PhosphorTheme::PhosphorTheme
+        PhosphorTheme::PhosphorThemeQml
+        PhosphorThemeQmlplugin
+        lambent_shell
+        lambent_shellplugin
+)
+add_test(NAME test_system_bell COMMAND test_system_bell)
+
 # ═══════════════════════════════════════════════════════════════════════════════
 # Headless environment + config isolation
 # Apply a shared environment to every test in this directory so new tests added
@@ -1109,4 +1143,10 @@ if(TARGET test_power_policy)
     phosphor_append_test_environment(test_power_policy
         "XDG_SESSION_ID="
         "DBUS_SYSTEM_BUS_ADDRESS=unix:path=/nonexistent")
+endif()
+
+if(TARGET test_system_bell)
+    phosphor_append_test_environment(test_system_bell
+        "QT_QPA_PLATFORM=offscreen:configfile=${CMAKE_CURRENT_SOURCE_DIR}/two-screens.json"
+        "PHOSPHOR_SOCKET=")
 endif()
