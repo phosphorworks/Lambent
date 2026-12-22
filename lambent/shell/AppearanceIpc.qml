@@ -3,6 +3,7 @@
 
 import QtQuick
 import Phosphor.Ipc
+import Phosphor.Picker
 import Phosphor.Theme
 
 // The IPC target `appearance` of the shell socket.
@@ -60,18 +61,31 @@ IpcTarget {
     }
     // The wallpaper of every screen, from an image file. The path must be
     // absolute: the shell does not know the working directory of the caller.
+    // The library sets it as the picker does, with the colors of the image,
+    // so a shell that follows the wallpaper takes them. It reads the image
+    // in the background, so the wallpaper changes shortly after the reply.
     function wallpaper(path: string): bool {
         if (!path.startsWith("/")) {
             root.sendErrorReply("The path of the wallpaper must be absolute.");
             return false;
         }
-        return AppearanceStore.setWallpaper(path, "", "fill");
+        if (!AppearanceLibrary.chooseWallpaper(path, "", "fill")) {
+            root.sendErrorReply(AppearanceLibrary.error);
+            return false;
+        }
+        return true;
     }
     // While Appearance is open (show), each command above is a step of its
     // preview, which other programs do not see. apply() saves the preview
     // and closes Appearance, and discard() closes it with what was saved.
-    // apply() is false when Appearance is not open.
+    // apply() is false when Appearance is not open. It is also false while
+    // the library reads an image, as the Apply button of Appearance is: the
+    // end of the preview would drop a wallpaper that has not landed.
     function apply(): bool {
+        if (AppearanceLibrary.busy) {
+            root.sendErrorReply("The appearance library is still busy with an image. Try again when it is done.");
+            return false;
+        }
         return PickerRegistry.apply(true);
     }
     function discard(): void {
