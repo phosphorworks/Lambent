@@ -20,7 +20,9 @@
 #include <QQmlComponent>
 #include <QQmlContext>
 #include <QQmlEngine>
+#include <QQuickItem>
 #include <QQuickWindow>
+#include <QScopeGuard>
 #include <QScreen>
 #include <QSignalSpy>
 #include <QTemporaryDir>
@@ -437,6 +439,33 @@ private Q_SLOTS:
                      .value(QStringLiteral("path"))
                      .toString(),
                  second);
+    }
+    // The default wallpaper is a picture with nothing on it, for each palette.
+    void theDefaultWallpaperIsAPictureForEachPalette()
+    {
+        auto* store = AppearanceStore::create(nullptr, nullptr);
+        const auto before = store->values();
+        const auto restore = qScopeGuard([store, before] {
+            store->setValues(before);
+        });
+        QQmlEngine engine;
+        QQmlComponent component(&engine, QUrl(QStringLiteral("qrc:/qt/qml/Lambent/Shell/DefaultWallpaper.qml")));
+        std::unique_ptr<QObject> object(component.create());
+        QVERIFY2(object, qPrintable(component.errorString()));
+        auto* image = qobject_cast<QQuickItem*>(object.get());
+        QVERIFY(image);
+        QVERIFY(image->childItems().isEmpty());
+        const auto ready = [&] {
+            return image->property("status").toInt() == 1; // Image.Ready
+        };
+        for (const auto& palette : {QStringLiteral("spectrum"), QStringLiteral("wallpaper"), QStringLiteral("ember")}) {
+            QVERIFY(store->setValue(QStringLiteral("palette"), palette));
+            QTRY_VERIFY2(ready(), qPrintable(palette));
+        }
+        QVERIFY(store->setLibraryPalette(QStringLiteral("Evening"),
+                                         {{QStringLiteral("surface"), QStringLiteral("#181b29")},
+                                          {QStringLiteral("primary"), QStringLiteral("#e6a361")}}));
+        QTRY_VERIFY(ready());
     }
 };
 

@@ -62,6 +62,9 @@ packs. A preset keeps the presentation, the bar layout,
 the fonts, the motion, the visualizer, the wallpapers, and the tray and status-icon choices of the user. Surface packs
 are off until the user turns them on. The usual shared surfaces give the default look.
 
+A user who chose no wallpaper sees the picture that `DefaultWallpaper.qml` draws. It has no text. A palette with no
+picture of its own has the Spectrum picture.
+
 The Appearance workspace has the Wallpaper, Style, Bar and Presets pages. The user chooses a wallpaper for each
 display. The previews, the colors and the bar layout share one transaction, with Apply, Revert and a prompt for
 unsaved changes on close. The user can move a widget between the left, center and right regions, reorder it, hide it
