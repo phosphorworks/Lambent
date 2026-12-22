@@ -1469,14 +1469,17 @@ private Q_SLOTS:
         const int snapshotCallsBeforeGeom = wsTarget.snapshotCalls;
         QSignalSpy windowsSpy(&ctrl, &PhosphorShellApp::PhosphorLiveController::windowsChanged);
         QSignalSpy snapshotSpy(&ctrl, &PhosphorShellApp::PhosphorLiveController::snapshotChanged);
+        QSignalSpy settledSpy(&ctrl, &PhosphorShellApp::PhosphorLiveController::windowFramesSettled);
 
         QVariantMap resizedLeft = inactiveLeft;
         resizedLeft.insert(QStringLiteral("title"), QStringLiteral("Renamed Editor"));
         resizedLeft.insert(QStringLiteral("mapped"), true);
         resizedLeft.insert(QStringLiteral("maximized"), false);
         resizedLeft.insert(QStringLiteral("workspaceUuid"), QStringLiteral("ws-2-uuid"));
-        resizedLeft.insert(QStringLiteral("frameWidth"), 1440);
-        winTarget.broadcastWindowGeometryChanged(resizedLeft);
+        for (const int step : {1100, 1250, 1440}) {
+            resizedLeft.insert(QStringLiteral("frameWidth"), step);
+            winTarget.broadcastWindowGeometryChanged(resizedLeft);
+        }
         QTRY_COMPARE_WITH_TIMEOUT(map.windowMetadata().value(QStringLiteral("org.example.code|ws2-left")).frameGeometry,
                                   QRectF(0, 36, 1440, 1044), 2000);
         QCOMPARE(map.windowMetadata().value(QStringLiteral("ws2-left")).frameGeometry, QRectF(0, 36, 1440, 1044));
@@ -1484,6 +1487,17 @@ private Q_SLOTS:
         QCOMPARE(wsTarget.snapshotCalls, snapshotCallsBeforeGeom);
         QCOMPARE(windowsSpy.count(), 0);
         QCOMPARE(snapshotSpy.count(), 0);
+        // The end of the resize is one signal, and the list has the new frame.
+        QTRY_COMPARE_WITH_TIMEOUT(settledSpy.count(), 1, 2000);
+        QCOMPARE(windowsSpy.count(), 0);
+        const QVariantList settledWindows = ctrl.windows();
+        QVERIFY(std::any_of(settledWindows.cbegin(), settledWindows.cend(), [](const QVariant& entry) {
+            const QVariantMap window = entry.toMap();
+            return window.value(QStringLiteral("stableId")).toString() == QLatin1String("ws2-left")
+                && window.value(QStringLiteral("frameWidth")).toInt() == 1440;
+        }));
+        QTest::qWait(200);
+        QCOMPARE(settledSpy.count(), 1);
 
         // Flat-key update replaces a prior explicit frameGeometry key without shadowing.
         const QVariantMap rectWin{

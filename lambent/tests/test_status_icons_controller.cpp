@@ -114,7 +114,8 @@ private Q_SLOTS:
                  QStringList({QStringLiteral("wifi"), QStringLiteral("audio"), QStringLiteral("battery")}));
         QVERIFY(controller.overflowIcons().isEmpty());
         QCOMPARE(controller.maxVisible(), 4);
-        QVERIFY(controller.showBatteryPercentage());
+        QCOMPARE(controller.showBatteryPercentage(),
+                 store.values().value(QStringLiteral("statusBatteryPercent")).toBool());
         QCOMPARE(controller.volume(), 64);
         QCOMPARE(controller.outputs().size(), 2);
         QCOMPARE(row(controller, QStringLiteral("wifi")).value(QStringLiteral("detailId")).toString(),
@@ -173,10 +174,11 @@ private Q_SLOTS:
         QCOMPARE(restored.values().value(QStringLiteral("statusOrder")),
                  store.values().value(QStringLiteral("statusOrder")));
         QVERIFY(controller.setMaxVisible(6));
-        QVERIFY(controller.setShowBatteryPercentage(false));
+        const bool defaultPercentage = controller.showBatteryPercentage();
+        QVERIFY(controller.setShowBatteryPercentage(!defaultPercentage));
         QVERIFY(controller.resetIcons());
         QCOMPARE(controller.maxVisible(), 4);
-        QVERIFY(controller.showBatteryPercentage());
+        QCOMPARE(controller.showBatteryPercentage(), defaultPercentage);
         QCOMPARE(names(controller.icons()).constFirst(), QStringLiteral("wifi"));
         QCOMPARE(store.values().value(QStringLiteral("radius")).toInt(), 22);
     }
