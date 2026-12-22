@@ -104,6 +104,12 @@ find_package(Wayland REQUIRED COMPONENTS Client)
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(PipeWire REQUIRED IMPORTED_TARGET libpipewire-0.3>=1.0.0)
 add_feature_info("PipeWire" PipeWire_FOUND "PipeWire video streaming for ScreenCastPortal")
+if(NOT TARGET PkgConfig::XKBCOMMON)
+    pkg_check_modules(XKBCOMMON REQUIRED IMPORTED_TARGET GLOBAL xkbcommon)
+else()
+    set(XKBCOMMON_FOUND TRUE)
+endif()
+add_feature_info("xkbcommon" XKBCOMMON_FOUND "XKB keysym parsing for GlobalShortcutsPortal")
 
 # ═══════════════════════════════════════════════════════════════════════════════
 # The Phosphor libraries

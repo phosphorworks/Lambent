@@ -11,6 +11,11 @@ All notable changes to Lambent are documented in this file. The format is based 
 
 ### Added
 
+- `GlobalShortcutsPortal` upgrades `org.freedesktop.impl.portal.GlobalShortcuts` to version 2 with `ConfigureShortcuts`
+  and `ShortcutsChanged`. The shell opens a modal `GlobalShortcutsDialog` in the Phosphor design language to record,
+  clear, or reset session shortcuts with conflict detection. Saved changes update Phosphor shortcut sessions over IPC.
+  Lambent installs `org.freedesktop.impl.portal.desktop.lambent.service` and sets `Type=dbus` in `lambent.service` so
+  `xdg-desktop-portal` activates version 2 on demand. (phosphorworks/workspace#168)
 - Other programs follow the colors of the shell. The IPC target `appearance` gives the saved appearance: the mode, the
   role map and the focus choice. It is on the shell socket (`lambentctl call appearance.get`, `lambentctl subscribe
   appearance.changed`). It is also on a read-only socket: `$PHOSPHOR_APPEARANCE_SOCKET`, else

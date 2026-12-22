@@ -173,8 +173,8 @@ stdenv.mkDerivation {
     # Qt declares QVulkanInstance only with the Vulkan headers present, and
     # phosphor-surfaces uses it when Qt has Vulkan, as nixpkgs' Qt does.
     vulkan-headers
-    # The package of phosphor-shell-lock finds xkbcommon, which its static QML
-    # module links.
+    # phosphor-shell-lock links xkbcommon in its static QML module, and
+    # GlobalShortcutsPortal uses xkbcommon for XKB keysym parsing.
     libxkbcommon
     # ScreenCastPortal publishes captured frames directly over libpipewire-0.3.
     pipewire

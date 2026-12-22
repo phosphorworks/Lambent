@@ -1242,4 +1242,8 @@ Item {
     FilePickerSurface {
         locked: root.sessionLocked
     }
+
+    GlobalShortcutsSurface {
+        locked: root.sessionLocked
+    }
 }

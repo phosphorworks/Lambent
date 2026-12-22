@@ -265,6 +265,7 @@ target_link_libraries(lambent
         PhosphorWayland::PhosphorWayland
         Wayland::Client
         PkgConfig::PipeWire
+        PkgConfig::XKBCOMMON
         # Linked from shell/ (the bundled shell QML module): bakes the default shell.qml
         # tree into the binary as a qt-qml-module resource. Two effects:
         # (1) qmlcachegen / qmlsc run at build time (faster cold start,
@@ -297,8 +298,15 @@ install(FILES data/org.phosphor_works.Lambent.metainfo.xml DESTINATION ${KDE_INS
 if(NOT DEFINED KDE_INSTALL_SYSTEMDUSERUNITDIR)
     set(KDE_INSTALL_SYSTEMDUSERUNITDIR "${KDE_INSTALL_LIBDIR}/systemd/user")
 endif()
+if(NOT DEFINED KDE_INSTALL_DBUSSERVICEDIR)
+    set(KDE_INSTALL_DBUSSERVICEDIR "${KDE_INSTALL_DATADIR}/dbus-1/services")
+endif()
 configure_file(data/lambent.service.in "${PROJECT_BINARY_DIR}/lambent.service" @ONLY)
 install(FILES "${PROJECT_BINARY_DIR}/lambent.service" DESTINATION ${KDE_INSTALL_SYSTEMDUSERUNITDIR})
+configure_file(data/org.freedesktop.impl.portal.desktop.lambent.service.in
+               "${PROJECT_BINARY_DIR}/org.freedesktop.impl.portal.desktop.lambent.service" @ONLY)
+install(FILES "${PROJECT_BINARY_DIR}/org.freedesktop.impl.portal.desktop.lambent.service"
+        DESTINATION ${KDE_INSTALL_DBUSSERVICEDIR})
 install(FILES data/lambent.portal DESTINATION ${KDE_INSTALL_DATADIR}/xdg-desktop-portal/portals)
 
 # The icon, from the pinned branding release (cmake/LambentDependencies.cmake),

@@ -68,6 +68,8 @@ qt_add_qml_module(lambent_shell
         AppearanceSurfaces.qml
         CheatsheetSurface.qml
         FilePickerSurface.qml
+        GlobalShortcutsDialog.qml
+        GlobalShortcutsSurface.qml
         NotificationSurfaces.qml
         DefaultWallpaper.qml
         SessionLockCoordinator.qml

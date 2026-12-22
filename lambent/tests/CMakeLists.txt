@@ -171,6 +171,7 @@ if(TARGET PhosphorShellFilePicker::PhosphorShellFilePicker)
             PhosphorServiceIdle::PhosphorServiceIdle
             PhosphorShellFilePicker::PhosphorShellFilePicker
             PhosphorWayland::PhosphorWayland
+            PkgConfig::XKBCOMMON
     )
     target_compile_definitions(test_global_shortcuts_portal PRIVATE
         LAMBENT_DBUS_DAEMON="${LAMBENT_DBUS_DAEMON}" LAMBENT_TEST_BUS_CONFIG="${LAMBENT_TEST_BUS_CONFIG}")
