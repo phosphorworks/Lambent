@@ -658,18 +658,24 @@ void TestNotificationController::groupedPresentationAndSuppression()
     QCOMPARE(arrivals.count(), 1);
     m_controller->dismiss(critical);
     auto rows = m_controller->presentation(false, true, {});
-    QCOMPARE(rows.size(), 4); // Date, app group, newest card, earlier flap.
-    const QString key =
-        rows[1].toMap().value(QStringLiteral("payload")).toMap().value(QStringLiteral("groupKey")).toString();
-    QCOMPARE(m_controller->presentation(false, true, {key}).size(), 5);
-    QCOMPARE(m_controller->presentation(false, false, {}).size(), 3);
+    QCOMPARE(rows.size(), 1); // The newest card is the top of the stack. Today has no title.
+    const QVariantMap top = rows[0].toMap().value(QStringLiteral("payload")).toMap();
+    const QVariantList ids = top.value(QStringLiteral("groupIds")).toList();
+    QCOMPARE(ids.size(), 2);
+    QCOMPARE(ids.last().toUInt(), a);
+    rows = m_controller->presentation(false, true, {top.value(QStringLiteral("groupKey")).toString()});
+    QCOMPARE(rows.size(), 2);
+    QVERIFY(!rows[1].toMap().value(QStringLiteral("payload")).toMap().contains(QStringLiteral("groupIds")));
+    QCOMPARE(m_controller->presentation(false, false, {}).size(), 2);
     m_controller->markRead(a);
-    QCOMPARE(m_controller->presentation(true, false, {}).size(), 2);
-    m_controller->clearGroup(QStringLiteral("test-app"));
-    QCOMPARE(m_controller->rowCount(), 0);
+    QCOMPARE(m_controller->presentation(true, false, {}).size(), 1);
+    // Only the cards of the stack go away.
+    m_server->Notify(QStringLiteral("Notes"), 0, QString(), QStringLiteral("Saved"), QString(), {}, {}, 0);
+    m_controller->clearGroup(ids + QVariantList{9999u});
+    QCOMPARE(m_controller->rowCount(), 1);
     m_controller->undoClear();
-    QCOMPARE(m_controller->rowCount(), 2);
-    QCOMPARE(m_controller->unreadCount(), 1);
+    QCOMPARE(m_controller->rowCount(), 3);
+    QCOMPARE(m_controller->unreadCount(), 2);
 }
 void TestNotificationController::unreadCountsByAppUsesAppKeyAndAppName()
 {

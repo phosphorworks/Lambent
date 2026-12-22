@@ -94,7 +94,8 @@ public:
     Q_INVOKABLE void dismiss(uint id);
     Q_INVOKABLE void dismissPopup(uint id);
     Q_INVOKABLE void clear();
-    Q_INVOKABLE void clearGroup(const QString& key);
+    // Clears the cards of one stack: the groupIds of its payload.
+    Q_INVOKABLE void clearGroup(const QVariantList& ids);
     Q_INVOKABLE void undoClear();
     Q_INVOKABLE void invokeAction(uint id, const QString& actionKey, const QString& activationToken = QString());
     Q_INVOKABLE void activate(uint id, const QString& actionKey, QWindow* window);
