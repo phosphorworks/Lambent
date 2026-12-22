@@ -164,11 +164,12 @@ class FakeScreenCastStream final : public PhosphorShellApp::ScreenCastStream
 
 public:
     FakeScreenCastStream(QString name, PhosphorShellApp::ScreenCastVideoFormat initialFormat, quint32 initialNodeId,
-                         QObject* parent = nullptr)
+                         quint64 initialSerial = 0u, QObject* parent = nullptr)
         : ScreenCastStream(parent)
         , streamName(std::move(name))
         , currentFormat(initialFormat)
         , m_nodeId(initialNodeId)
+        , m_pipewireSerial(initialSerial)
         , m_state(initialNodeId > 0u ? State::Paused : State::Connecting)
     {
     }
@@ -176,6 +177,11 @@ public:
     quint32 nodeId() const override
     {
         return m_nodeId;
+    }
+
+    quint64 pipewireSerial() const override
+    {
+        return m_pipewireSerial;
     }
 
     State state() const override
@@ -215,9 +221,12 @@ public:
         m_stopped = true;
     }
 
-    void emitNodeId(quint32 id)
+    void emitNodeId(quint32 id, quint64 serial = 0u)
     {
         m_nodeId = id;
+        if (serial > 0u) {
+            m_pipewireSerial = serial;
+        }
         Q_EMIT nodeIdReady(id);
     }
 
@@ -249,6 +258,7 @@ public:
 
 private:
     quint32 m_nodeId = 0u;
+    quint64 m_pipewireSerial = 0u;
     State m_state = State::Connecting;
 };
 
@@ -264,14 +274,17 @@ public:
             return nullptr;
         }
         const quint32 id = deferNodeId ? 0u : nextNodeId++;
-        auto stream = std::make_unique<FakeScreenCastStream>(name, initialFormat, id, parent);
+        const quint64 serial = (deferNodeId || !provideSerial) ? 0u : nextSerial++;
+        auto stream = std::make_unique<FakeScreenCastStream>(name, initialFormat, id, serial, parent);
         streams.push_back(QPointer<FakeScreenCastStream>(stream.get()));
         return stream;
     }
 
     bool failCreate = false;
     bool deferNodeId = false;
+    bool provideSerial = true;
     quint32 nextNodeId = 100u;
+    quint64 nextSerial = 0x100000001ULL;
     int createCalls = 0;
     std::vector<QPointer<FakeScreenCastStream>> streams;
 };
@@ -1073,7 +1086,7 @@ private Q_SLOTS:
         const QDBusMessage verReply = getProp(QStringLiteral("version"));
         QCOMPARE(verReply.type(), QDBusMessage::ReplyMessage);
         QVERIFY(!verReply.arguments().isEmpty());
-        QCOMPARE(verReply.arguments().at(0).value<QDBusVariant>().variant().toUInt(), 4u);
+        QCOMPARE(verReply.arguments().at(0).value<QDBusVariant>().variant().toUInt(), 6u);
 
         QDBusMessage getAll = QDBusMessage::createMethodCall(
             m_serviceName, QString::fromLatin1(PhosphorShellApp::ScreenCastPortal::kDesktopObjectPath),
@@ -1085,7 +1098,7 @@ private Q_SLOTS:
         const QVariantMap allProps = demarshalScreenCastTestMap(allReply.arguments().at(0));
         QCOMPARE(allProps.value(QStringLiteral("AvailableSourceTypes")).toUInt(), 3u);
         QCOMPARE(allProps.value(QStringLiteral("AvailableCursorModes")).toUInt(), 3u);
-        QCOMPARE(allProps.value(QStringLiteral("version")).toUInt(), 4u);
+        QCOMPARE(allProps.value(QStringLiteral("version")).toUInt(), 6u);
 
         QDBusMessage setMsg = QDBusMessage::createMethodCall(
             m_serviceName, QString::fromLatin1(PhosphorShellApp::ScreenCastPortal::kDesktopObjectPath),
@@ -1165,6 +1178,10 @@ private Q_SLOTS:
         QCOMPARE(demarshalScreenCastTestPoint(streams[0].properties.value(QStringLiteral("size"))),
                  (PhosphorShellApp::PortalPoint{960, 540})); // logical size (1920x1080 / scale 2)
         QCOMPARE(streams[0].properties.value(QStringLiteral("source_type")).toUInt(), 1u);
+        QCOMPARE(streams[0].properties.value(QStringLiteral("mapping_id")).toString(), QStringLiteral("monitor:DP-1"));
+        const QVariant serialVar = streams[0].properties.value(QStringLiteral("pipewire-serial"));
+        QCOMPARE(serialVar.metaType().id(), static_cast<int>(QMetaType::ULongLong));
+        QCOMPARE(serialVar.toULongLong(), quint64{0x100000001ULL});
 
         const QDBusMessage closeReply = callSessionClose(*m_client, sessionPath);
         QCOMPARE(closeReply.type(), QDBusMessage::ReplyMessage);
@@ -1821,7 +1838,7 @@ private Q_SLOTS:
         const QVariantMap scProps = demarshalScreenCastTestMap(allReply.arguments().at(0));
         QCOMPARE(scProps.value(QStringLiteral("AvailableSourceTypes")).toUInt(), 3u);
         QCOMPARE(scProps.value(QStringLiteral("AvailableCursorModes")).toUInt(), 3u);
-        QCOMPARE(scProps.value(QStringLiteral("version")).toUInt(), 4u);
+        QCOMPARE(scProps.value(QStringLiteral("version")).toUInt(), 6u);
 
         // CreateSession through PortalDesktopHost + unregisterPortal emits Session.Closed.
         const QString sessPath = QStringLiteral("/org/freedesktop/portal/desktop/session/shared1");
@@ -2471,6 +2488,141 @@ private Q_SLOTS:
             demarshalScreenCastTestStreams(res.value(QStringLiteral("streams")));
         QCOMPARE(streams.size(), 1);
         QCOMPARE(streams[0].properties.value(QStringLiteral("source_type")).toUInt(), 2u);
+        QCOMPARE(streams[0].properties.value(QStringLiteral("mapping_id")).toString(),
+                 QStringLiteral("window:lazy-win-1"));
+    }
+
+    void v6MappingIdStabilityAndPipeWireSerialProperties()
+    {
+        FakeScreenCastCompositor comp;
+        auto detach = qScopeGuard([this]() {
+            m_portal->setWaylandDisplay(nullptr);
+            m_portal->setSourcePicker({});
+        });
+        comp.addOutput(FakeScreenCastCompositor::OutputConfig{
+            .name = "DP-1",
+            .x = 0,
+            .y = 0,
+            .modeWidth = 1920,
+            .modeHeight = 1080,
+            .scale = 1,
+        });
+        comp.addToplevel(FakeScreenCastCompositor::ToplevelConfig{
+            .identifier = "win-stable-7",
+            .title = "Stable Window",
+            .appId = "org.example.Stable",
+        });
+        comp.advertiseCaptureGlobals(/*withToplevels=*/true);
+
+        m_portal->setWaylandDisplay(comp.clientDisplay);
+        m_portal->ensureWaylandInitialized();
+        QVERIFY(comp.pump());
+
+        m_portal->setSourcePicker([](const PhosphorShellApp::ScreenCastPortal::SourcePickRequest&,
+                                     PhosphorShellApp::ScreenCastPortal::SourcePickerFinish finish) {
+            finish(0u,
+                   {
+                       PhosphorShellApp::ScreenCastPortal::SelectedSource{
+                           PhosphorShellApp::ScreenCastPortal::kSourceTypeMonitor, QStringLiteral("DP-1")},
+                       PhosphorShellApp::ScreenCastPortal::SelectedSource{
+                           PhosphorShellApp::ScreenCastPortal::kSourceTypeWindow, QStringLiteral("win-stable-7")},
+                   });
+            return PhosphorShellApp::ScreenCastPortal::SourcePickerCancel{};
+        });
+
+        // Session 1: both monitor and window streams carry stable mapping_id and 64-bit pipewire-serial.
+        const QString s1 = QStringLiteral("/org/freedesktop/portal/desktop/session/v6s1");
+        QVERIFY(verifyPortalReply(
+            createSession(*m_client, QStringLiteral("/org/freedesktop/portal/desktop/request/v6r1"), s1), 0u));
+        QVERIFY(verifyPortalReply(
+            selectSources(*m_client, QStringLiteral("/org/freedesktop/portal/desktop/request/v6r2"), s1,
+                          QVariantMap{{QStringLiteral("types"), 3u}, {QStringLiteral("multiple"), true}}),
+            0u));
+
+        QDBusPendingCall start1 =
+            startSessionAsync(*m_client, QStringLiteral("/org/freedesktop/portal/desktop/request/v6r3"), s1);
+        QVERIFY(waitForWayland(comp, [&comp]() {
+            return comp.sessions.size() == std::size_t{2};
+        }));
+        comp.sendSessionConstraints(comp.sessions[0].get(), 1920, 1080);
+        comp.sendSessionConstraints(comp.sessions[1].get(), 800, 600);
+        QVERIFY(comp.pump());
+
+        QVariantMap res1;
+        QVERIFY(verifyPortalReply(waitForPending(start1), 0u, &res1));
+        const PhosphorShellApp::ScreenCastStreamList streams1 =
+            demarshalScreenCastTestStreams(res1.value(QStringLiteral("streams")));
+        QCOMPARE(streams1.size(), 2);
+        QCOMPARE(streams1[0].properties.value(QStringLiteral("mapping_id")).toString(), QStringLiteral("monitor:DP-1"));
+        QCOMPARE(streams1[1].properties.value(QStringLiteral("mapping_id")).toString(),
+                 QStringLiteral("window:win-stable-7"));
+        QVERIFY(streams1[0].properties.value(QStringLiteral("mapping_id"))
+                != streams1[1].properties.value(QStringLiteral("mapping_id")));
+
+        const QVariant serial0 = streams1[0].properties.value(QStringLiteral("pipewire-serial"));
+        const QVariant serial1 = streams1[1].properties.value(QStringLiteral("pipewire-serial"));
+        QCOMPARE(serial0.metaType().id(), static_cast<int>(QMetaType::ULongLong));
+        QCOMPARE(serial1.metaType().id(), static_cast<int>(QMetaType::ULongLong));
+        QCOMPARE(serial0.toULongLong(), quint64{0x100000001ULL});
+        QCOMPARE(serial1.toULongLong(), quint64{0x100000002ULL});
+
+        QCOMPARE(callSessionClose(*m_client, s1).type(), QDBusMessage::ReplyMessage);
+
+        // Session 2: same sources get identical mapping_id values, monotonic new serials.
+        const QString s2 = QStringLiteral("/org/freedesktop/portal/desktop/session/v6s2");
+        QVERIFY(verifyPortalReply(
+            createSession(*m_client, QStringLiteral("/org/freedesktop/portal/desktop/request/v6r4"), s2), 0u));
+        QVERIFY(verifyPortalReply(
+            selectSources(*m_client, QStringLiteral("/org/freedesktop/portal/desktop/request/v6r5"), s2,
+                          QVariantMap{{QStringLiteral("types"), 3u}, {QStringLiteral("multiple"), true}}),
+            0u));
+        QDBusPendingCall start2 =
+            startSessionAsync(*m_client, QStringLiteral("/org/freedesktop/portal/desktop/request/v6r6"), s2);
+        QVERIFY(waitForWayland(comp, [&comp]() {
+            return comp.sessions.size() == std::size_t{4};
+        }));
+        comp.sendSessionConstraints(comp.sessions[2].get(), 1920, 1080);
+        comp.sendSessionConstraints(comp.sessions[3].get(), 800, 600);
+        QVERIFY(comp.pump());
+
+        QVariantMap res2;
+        QVERIFY(verifyPortalReply(waitForPending(start2), 0u, &res2));
+        const PhosphorShellApp::ScreenCastStreamList streams2 =
+            demarshalScreenCastTestStreams(res2.value(QStringLiteral("streams")));
+        QCOMPARE(streams2.size(), 2);
+        QCOMPARE(streams2[0].properties.value(QStringLiteral("mapping_id")).toString(),
+                 streams1[0].properties.value(QStringLiteral("mapping_id")).toString());
+        QCOMPARE(streams2[1].properties.value(QStringLiteral("mapping_id")).toString(),
+                 streams1[1].properties.value(QStringLiteral("mapping_id")).toString());
+        QVERIFY(streams2[0].properties.value(QStringLiteral("pipewire-serial")).toULongLong() > serial1.toULongLong());
+
+        QCOMPARE(callSessionClose(*m_client, s2).type(), QDBusMessage::ReplyMessage);
+
+        // Session 3: when backend provides no serial (0), pipewire-serial is omitted cleanly.
+        m_backend->provideSerial = false;
+        const QString s3 = QStringLiteral("/org/freedesktop/portal/desktop/session/v6s3");
+        QVERIFY(verifyPortalReply(
+            createSession(*m_client, QStringLiteral("/org/freedesktop/portal/desktop/request/v6r7"), s3), 0u));
+        QVERIFY(
+            verifyPortalReply(selectSources(*m_client, QStringLiteral("/org/freedesktop/portal/desktop/request/v6r8"),
+                                            s3, QVariantMap{{QStringLiteral("types"), 1u}}),
+                              0u));
+        m_portal->setSourcePicker({});
+        QDBusPendingCall start3 =
+            startSessionAsync(*m_client, QStringLiteral("/org/freedesktop/portal/desktop/request/v6r9"), s3);
+        QVERIFY(waitForWayland(comp, [&comp]() {
+            return comp.sessions.size() == std::size_t{5};
+        }));
+        comp.sendSessionConstraints(comp.sessions[4].get(), 1920, 1080);
+        QVERIFY(comp.pump());
+
+        QVariantMap res3;
+        QVERIFY(verifyPortalReply(waitForPending(start3), 0u, &res3));
+        const PhosphorShellApp::ScreenCastStreamList streams3 =
+            demarshalScreenCastTestStreams(res3.value(QStringLiteral("streams")));
+        QCOMPARE(streams3.size(), 1);
+        QCOMPARE(streams3[0].properties.value(QStringLiteral("mapping_id")).toString(), QStringLiteral("monitor:DP-1"));
+        QVERIFY(!streams3[0].properties.contains(QStringLiteral("pipewire-serial")));
     }
 };
 

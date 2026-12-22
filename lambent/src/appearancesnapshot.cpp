@@ -50,6 +50,8 @@ AppearanceSnapshot snapshotOf(const AppearanceSource& source)
     snapshot.dark = source.dark;
     snapshot.focusStop = std::clamp(source.focusStop, -1, 3);
     snapshot.followsSystem = source.followsSystem;
+    snapshot.highContrast = source.highContrast;
+    snapshot.reducedMotion = source.reducedMotion;
     snapshot.roles = source.roles;
     return snapshot;
 }

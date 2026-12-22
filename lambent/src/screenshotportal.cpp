@@ -26,6 +26,9 @@
 #include <QStandardPaths>
 #include <QTransform>
 #include <QUrl>
+#if QT_CONFIG(wayland)
+#include <QtGui/qguiapplication_platform.h>
+#endif
 
 #include <wayland-client-protocol.h>
 #include <wayland-client.h>
@@ -175,6 +178,7 @@ QString screenshotInterfaceXml()
         "    <arg type=\"u\" name=\"response\" direction=\"out\"/>"
         "    <arg type=\"a{sv}\" name=\"results\" direction=\"out\"/>"
         "  </method>"
+        "  <property name=\"AvailableTargets\" type=\"u\" access=\"read\"/>"
         "  <property name=\"version\" type=\"u\" access=\"read\"/>"
         "</interface>");
 }
@@ -275,6 +279,15 @@ private:
     QString m_handlePath;
 };
 
+ScreenshotPortal::WaylandSyncState::~WaylandSyncState()
+{
+    if (callback) {
+        wl_proxy_set_user_data(reinterpret_cast<struct wl_proxy*>(callback), nullptr);
+        wl_callback_destroy(callback);
+        callback = nullptr;
+    }
+}
+
 QRect ScreenshotPortal::BoundOutput::logicalRect() const noexcept
 {
     if (modeWidth <= 0 || modeHeight <= 0) {
@@ -342,7 +355,10 @@ QString ScreenshotPortal::desktopIntrospectionXml()
 
 QVariantMap ScreenshotPortal::desktopProperties()
 {
-    return QVariantMap{{QStringLiteral("version"), kScreenshotVersion}};
+    return QVariantMap{
+        {QStringLiteral("AvailableTargets"), kAvailableTargets},
+        {QStringLiteral("version"), kScreenshotVersion},
+    };
 }
 
 bool ScreenshotPortal::registerPortal()
@@ -472,14 +488,17 @@ void ScreenshotPortal::ensureWaylandInitialized()
             return;
         }
         m_waylandInitialized = true;
+        m_waylandSynced = false;
         m_sourceManager = std::make_unique<PhosphorWayland::ExtImageCaptureSourceManager>(this);
         m_captureManager = std::make_unique<PhosphorWayland::ExtImageCopyCaptureManager>(this);
+        m_toplevelList = std::make_unique<PhosphorWayland::ExtForeignToplevelList>(this);
         const QPointer<ScreenshotPortal> guard(this);
         const PhosphorWayland::CompositorLostCookie cookie = PhosphorWayland::addCompositorLostCallback([this]() {
             handleCompositorLost();
         });
         if (guard && !m_compositorLost && m_waylandInitialized) {
             m_compositorLostCookie = cookie;
+            beginInitialWaylandSync(/*remainingRounds=*/2);
         } else if (cookie != 0) {
             PhosphorWayland::removeCompositorLostCallback(cookie);
         }
@@ -490,9 +509,12 @@ void ScreenshotPortal::ensureWaylandInitialized()
         return;
     }
     m_waylandInitialized = true;
+    m_waylandSynced = false;
     m_sourceManager = std::make_unique<PhosphorWayland::ExtImageCaptureSourceManager>(m_explicitDisplay, this);
     m_captureManager = std::make_unique<PhosphorWayland::ExtImageCopyCaptureManager>(m_explicitDisplay, this);
+    m_toplevelList = std::make_unique<PhosphorWayland::ExtForeignToplevelList>(m_explicitDisplay, this);
     setupOutputRegistry();
+    beginInitialWaylandSync(/*remainingRounds=*/2);
 }
 
 bool ScreenshotPortal::canCaptureOutputs() const
@@ -501,9 +523,26 @@ bool ScreenshotPortal::canCaptureOutputs() const
         && m_captureManager->isAvailable() && m_captureManager->hasShm();
 }
 
+bool ScreenshotPortal::canCaptureToplevels() const
+{
+    return m_waylandInitialized && m_sourceManager && m_sourceManager->isToplevelSourceSupported() && m_captureManager
+        && m_captureManager->isAvailable() && m_captureManager->hasShm() && m_toplevelList
+        && m_toplevelList->isAvailable();
+}
+
 void ScreenshotPortal::setInteractiveScreenshotHandler(InteractiveScreenshotHandler handler)
 {
     m_interactiveScreenshotHandler = std::move(handler);
+}
+
+void ScreenshotPortal::setWindowPickerHandler(WindowPickerHandler handler)
+{
+    m_windowPickerHandler = std::move(handler);
+}
+
+void ScreenshotPortal::setActiveWindowProvider(ActiveWindowProvider provider)
+{
+    m_activeWindowProvider = std::move(provider);
 }
 
 void ScreenshotPortal::setInteractiveColorHandler(InteractiveColorHandler handler)
@@ -695,6 +734,7 @@ bool ScreenshotPortal::handlePropertiesCall(const QDBusMessage& message)
 {
     const QString member = message.member();
     const QVariantList args = message.arguments();
+    const QVariantMap props = desktopProperties();
 
     if (member == QLatin1String("Get")) {
         if (args.size() != 2 || args.at(0).metaType().id() != QMetaType::QString
@@ -706,20 +746,20 @@ bool ScreenshotPortal::handlePropertiesCall(const QDBusMessage& message)
         const QString targetIface = args.at(0).toString();
         const QString propName = args.at(1).toString();
         if (targetIface == QLatin1String(kScreenshotInterface)) {
-            if (propName != QLatin1String("version")) {
+            if (!props.contains(propName)) {
                 m_connection.send(message.createErrorReply(QDBusError::UnknownProperty,
                                                            QStringLiteral("Unknown Screenshot property")));
                 return true;
             }
             QDBusMessage reply = message.createReply();
-            reply << QVariant::fromValue(QDBusVariant(kScreenshotVersion));
+            reply << QVariant::fromValue(QDBusVariant(props.value(propName)));
             m_connection.send(reply);
             return true;
         }
         if (targetIface.isEmpty()) {
-            if (propName == QLatin1String("version")) {
+            if (props.contains(propName)) {
                 QDBusMessage reply = message.createReply();
-                reply << QVariant::fromValue(QDBusVariant(kScreenshotVersion));
+                reply << QVariant::fromValue(QDBusVariant(props.value(propName)));
                 m_connection.send(reply);
                 return true;
             }
@@ -748,7 +788,7 @@ bool ScreenshotPortal::handlePropertiesCall(const QDBusMessage& message)
         if (targetIface == QLatin1String(kScreenshotInterface)
             || (targetIface.isEmpty() && m_ownsDesktopRegistration)) {
             QDBusMessage reply = message.createReply();
-            reply << desktopProperties();
+            reply << props;
             m_connection.send(reply);
             return true;
         }
@@ -770,7 +810,7 @@ bool ScreenshotPortal::handlePropertiesCall(const QDBusMessage& message)
         const QString targetIface = args.at(0).toString();
         const QString propName = args.at(1).toString();
         if (targetIface == QLatin1String(kScreenshotInterface)) {
-            if (propName != QLatin1String("version")) {
+            if (!props.contains(propName)) {
                 m_connection.send(message.createErrorReply(QDBusError::UnknownProperty,
                                                            QStringLiteral("Unknown Screenshot property")));
                 return true;
@@ -780,7 +820,7 @@ bool ScreenshotPortal::handlePropertiesCall(const QDBusMessage& message)
             return true;
         }
         if (targetIface.isEmpty()) {
-            if (propName == QLatin1String("version")) {
+            if (props.contains(propName)) {
                 m_connection.send(message.createErrorReply(QDBusError::PropertyReadOnly,
                                                            QStringLiteral("Screenshot properties are read-only")));
                 return true;
@@ -826,6 +866,24 @@ bool ScreenshotPortal::handleScreenshotCall(const QDBusMessage& message)
         return true;
     }
 
+    std::optional<quint32> requestedTarget;
+    if (options.contains(QStringLiteral("target"))) {
+        const QVariant raw = options.value(QStringLiteral("target"));
+        if (raw.metaType().id() != QMetaType::UInt) {
+            m_connection.send(
+                message.createErrorReply(QDBusError::InvalidArgs, QStringLiteral("Option 'target' must be uint32")));
+            return true;
+        }
+        const quint32 value = raw.toUInt();
+        const bool isSingleTarget = value != 0u && (value & (value - 1u)) == 0u;
+        if (!isSingleTarget || (value & kAvailableTargets) == 0u) {
+            m_connection.send(message.createErrorReply(
+                QDBusError::InvalidArgs, QStringLiteral("Option 'target' must be a single available target")));
+            return true;
+        }
+        requestedTarget = value;
+    }
+
     if (m_quitting || QCoreApplication::closingDown() || hasActiveHandle(handlePath)
         || m_requests.size() >= kMaxPendingRequests) {
         sendPortalReply(message, 2u);
@@ -845,6 +903,7 @@ bool ScreenshotPortal::handleScreenshotCall(const QDBusMessage& message)
     request->ownerService = message.service();
     request->appId = args.at(1).toString();
     request->parentWindow = args.at(2).toString();
+    request->target = requestedTarget;
     if (const QVariant v = options.value(QStringLiteral("interactive")); v.metaType().id() == QMetaType::Bool) {
         request->interactive = v.toBool();
     }
@@ -885,18 +944,11 @@ bool ScreenshotPortal::handleScreenshotCall(const QDBusMessage& message)
     if (!live || live->finished) {
         return true;
     }
-    if (!beginOutputCaptures(*live, /*singleCursorOutput=*/false)) {
-        if (guard) {
-            finishRequest(requestId, 2u, {});
-        }
+    if (m_waylandInitialized && !m_waylandSynced && activeWaylandDisplay() != nullptr) {
+        beginAsyncWaylandSyncForRequest(requestId, /*remainingRounds=*/2);
         return true;
     }
-
-    if (guard) {
-        if (PendingRequest* armed = findRequestById(requestId); armed && !armed->finished && armed->timeoutTimer) {
-            armed->timeoutTimer->start(m_captureTimeoutMs);
-        }
-    }
+    continueRequestAfterWaylandReady(requestId);
     return true;
 }
 
@@ -1007,18 +1059,11 @@ bool ScreenshotPortal::handlePickColorCall(const QDBusMessage& message)
     if (!live || live->finished) {
         return true;
     }
-    if (!beginOutputCaptures(*live, /*singleCursorOutput=*/true)) {
-        if (guard) {
-            finishRequest(requestId, 2u, {});
-        }
+    if (m_waylandInitialized && !m_waylandSynced && activeWaylandDisplay() != nullptr) {
+        beginAsyncWaylandSyncForRequest(requestId, /*remainingRounds=*/2);
         return true;
     }
-
-    if (guard) {
-        if (PendingRequest* armed = findRequestById(requestId); armed && !armed->finished && armed->timeoutTimer) {
-            armed->timeoutTimer->start(m_captureTimeoutMs);
-        }
-    }
+    continueRequestAfterWaylandReady(requestId);
     return true;
 }
 
@@ -1164,6 +1209,7 @@ void ScreenshotPortal::sendPortalReply(const QDBusMessage& message, quint32 resp
 
 void ScreenshotPortal::cleanupRequestResources(PendingRequest& request, bool synchronous)
 {
+    request.waylandSync.reset();
     if (request.timeoutTimer) {
         request.timeoutTimer->stop();
         request.timeoutTimer.reset();
@@ -1268,6 +1314,344 @@ void ScreenshotPortal::abortAllRequests(bool synchronous, bool emitSignals)
     if (guard && emitSignals) {
         Q_EMIT guard->activeRequestCountChanged();
     }
+}
+
+struct wl_display* ScreenshotPortal::activeWaylandDisplay() const
+{
+    if (!m_useQtDisplay) {
+        return m_explicitDisplay;
+    }
+#if QT_CONFIG(wayland)
+    if (auto* guiApp = qobject_cast<QGuiApplication*>(QCoreApplication::instance())) {
+        if (auto* native = guiApp->nativeInterface<QNativeInterface::QWaylandApplication>()) {
+            return native->display();
+        }
+    }
+#endif
+    return nullptr;
+}
+
+void ScreenshotPortal::beginInitialWaylandSync(int remainingRounds)
+{
+    m_initSync.reset();
+    struct wl_display* display = activeWaylandDisplay();
+    if (!display || wl_display_get_error(display) != 0 || remainingRounds <= 0) {
+        m_waylandSynced = true;
+        return;
+    }
+    struct wl_callback* cb = wl_display_sync(display);
+    if (!cb) {
+        m_waylandSynced = true;
+        return;
+    }
+
+    auto syncState = std::make_unique<WaylandSyncState>();
+    syncState->owner = this;
+    syncState->remainingRounds = remainingRounds;
+    syncState->callback = cb;
+
+    static constexpr struct wl_callback_listener kInitSyncListener = {
+        .done =
+            [](void* data, struct wl_callback* callback, uint32_t) {
+                auto* state = static_cast<WaylandSyncState*>(data);
+                if (!state) {
+                    wl_callback_destroy(callback);
+                    return;
+                }
+                state->callback = nullptr;
+                wl_callback_destroy(callback);
+
+                const QPointer<ScreenshotPortal> owner = state->owner;
+                const int nextRounds = state->remainingRounds - 1;
+                if (!owner) {
+                    return;
+                }
+                owner->m_initSync.reset();
+                if (nextRounds > 0) {
+                    owner->beginInitialWaylandSync(nextRounds);
+                } else {
+                    owner->m_waylandSynced = true;
+                }
+            },
+    };
+    wl_callback_add_listener(cb, &kInitSyncListener, syncState.get());
+    m_initSync = std::move(syncState);
+    wl_display_flush(display);
+}
+
+void ScreenshotPortal::beginAsyncWaylandSyncForRequest(quint64 requestId, int remainingRounds)
+{
+    PendingRequest* req = findRequestById(requestId);
+    if (!req || req->finished) {
+        return;
+    }
+    struct wl_display* display = activeWaylandDisplay();
+    if (!display || wl_display_get_error(display) != 0 || remainingRounds <= 0) {
+        continueRequestAfterWaylandReady(requestId);
+        return;
+    }
+    struct wl_callback* cb = wl_display_sync(display);
+    if (!cb) {
+        continueRequestAfterWaylandReady(requestId);
+        return;
+    }
+
+    auto syncState = std::make_unique<WaylandSyncState>();
+    syncState->owner = this;
+    syncState->requestId = requestId;
+    syncState->remainingRounds = remainingRounds;
+    syncState->callback = cb;
+
+    static constexpr struct wl_callback_listener kRequestSyncListener = {
+        .done =
+            [](void* data, struct wl_callback* callback, uint32_t) {
+                auto* state = static_cast<WaylandSyncState*>(data);
+                if (!state) {
+                    wl_callback_destroy(callback);
+                    return;
+                }
+                state->callback = nullptr;
+                wl_callback_destroy(callback);
+
+                const QPointer<ScreenshotPortal> owner = state->owner;
+                const quint64 rid = state->requestId;
+                const int nextRounds = state->remainingRounds - 1;
+                if (!owner) {
+                    return;
+                }
+                PendingRequest* live = owner->findRequestById(rid);
+                if (!live || live->finished) {
+                    return;
+                }
+                live->waylandSync.reset();
+                if (nextRounds > 0) {
+                    owner->beginAsyncWaylandSyncForRequest(rid, nextRounds);
+                } else {
+                    owner->m_waylandSynced = true;
+                    owner->continueRequestAfterWaylandReady(rid);
+                }
+            },
+    };
+    wl_callback_add_listener(cb, &kRequestSyncListener, syncState.get());
+    req->waylandSync = std::move(syncState);
+    if (req->timeoutTimer && !req->timeoutTimer->isActive()) {
+        req->timeoutTimer->start(m_captureTimeoutMs);
+    }
+    wl_display_flush(display);
+}
+
+std::vector<ScreenshotPortal::WindowCandidate> ScreenshotPortal::collectAvailableWindows() const
+{
+    std::vector<WindowCandidate> windows;
+    if (!m_waylandInitialized || !m_toplevelList || !m_toplevelList->isAvailable()) {
+        return windows;
+    }
+    const QList<PhosphorWayland::ExtForeignToplevelHandle*> handles = m_toplevelList->toplevels();
+    for (PhosphorWayland::ExtForeignToplevelHandle* handle : handles) {
+        if (!handle || handle->isClosed() || handle->identifier().isEmpty()) {
+            continue;
+        }
+        windows.push_back(WindowCandidate{
+            .id = handle->identifier(),
+            .title = handle->title(),
+            .appId = handle->appId(),
+        });
+    }
+    return windows;
+}
+
+QString ScreenshotPortal::resolveDefaultWindowId(bool activeOnly) const
+{
+    if (!m_waylandInitialized || !m_toplevelList || !m_toplevelList->isAvailable()) {
+        return {};
+    }
+    if (m_activeWindowProvider) {
+        const QString activeId = m_activeWindowProvider().trimmed();
+        if (!activeId.isEmpty()) {
+            PhosphorWayland::ExtForeignToplevelHandle* handle = m_toplevelList->findByIdentifier(activeId);
+            if (handle && !handle->isClosed()) {
+                return activeId;
+            }
+        }
+    }
+    if (activeOnly) {
+        return {};
+    }
+    const QList<PhosphorWayland::ExtForeignToplevelHandle*> handles = m_toplevelList->toplevels();
+    for (PhosphorWayland::ExtForeignToplevelHandle* handle : handles) {
+        if (handle && !handle->isClosed() && !handle->identifier().isEmpty()) {
+            return handle->identifier();
+        }
+    }
+    return {};
+}
+
+void ScreenshotPortal::continueRequestAfterWaylandReady(quint64 requestId)
+{
+    const QPointer<ScreenshotPortal> guard(this);
+    PendingRequest* live = findRequestById(requestId);
+    if (!live || live->finished) {
+        return;
+    }
+    if (live->timeoutTimer) {
+        live->timeoutTimer->stop();
+    }
+
+    if (live->kind == RequestKind::PickColor) {
+        if (!beginOutputCaptures(*live, /*singleCursorOutput=*/true)) {
+            if (guard) {
+                finishRequest(requestId, 2u, {});
+            }
+            return;
+        }
+        if (guard) {
+            if (PendingRequest* armed = findRequestById(requestId); armed && !armed->finished && armed->timeoutTimer) {
+                armed->timeoutTimer->start(m_captureTimeoutMs);
+            }
+        }
+        return;
+    }
+
+    const quint32 target = live->target.value_or(kTargetScreen);
+    if (target == kTargetScreen || target == kTargetArea) {
+        if (!beginOutputCaptures(*live, /*singleCursorOutput=*/false)) {
+            if (guard) {
+                finishRequest(requestId, 2u, {});
+            }
+            return;
+        }
+        if (guard) {
+            if (PendingRequest* armed = findRequestById(requestId); armed && !armed->finished && armed->timeoutTimer) {
+                armed->timeoutTimer->start(m_captureTimeoutMs);
+            }
+        }
+        return;
+    }
+
+    if (target == kTargetActiveWindow) {
+        const QString windowId = resolveDefaultWindowId(/*activeOnly=*/true);
+        if (windowId.isEmpty() || !beginToplevelCapture(*live, windowId)) {
+            if (guard) {
+                finishRequest(requestId, 2u, {});
+            }
+            return;
+        }
+        if (guard) {
+            if (PendingRequest* armed = findRequestById(requestId); armed && !armed->finished && armed->timeoutTimer) {
+                armed->timeoutTimer->start(m_captureTimeoutMs);
+            }
+        }
+        return;
+    }
+
+    if (target == kTargetWindow) {
+        if (!canCaptureToplevels()) {
+            finishRequest(requestId, 2u, {});
+            return;
+        }
+        const std::vector<WindowCandidate> candidates = collectAvailableWindows();
+        if (candidates.empty()) {
+            finishRequest(requestId, 2u, {});
+            return;
+        }
+        if (m_windowPickerHandler) {
+            const WindowPickRequest pickReq{
+                .handlePath = live->handlePath,
+                .appId = live->appId,
+                .parentWindow = live->parentWindow,
+                .modal = live->modal,
+                .interactive = live->interactive,
+                .permissionStoreChecked = live->permissionStoreChecked,
+                .candidates = candidates,
+            };
+            auto cancelFn = m_windowPickerHandler(
+                pickReq, [guard, requestId](quint32 responseCode, const QString& selectedWindowId) {
+                    if (!guard) {
+                        return;
+                    }
+                    PendingRequest* active = guard->findRequestById(requestId);
+                    if (!active || active->finished || !active->captures.empty()) {
+                        return;
+                    }
+                    active->interactiveCancel = {};
+                    if (responseCode != 0u) {
+                        const quint32 normalized = (responseCode == 1u) ? 1u : 2u;
+                        guard->finishRequest(requestId, normalized, {});
+                        return;
+                    }
+                    if (selectedWindowId.isEmpty() || !guard->beginToplevelCapture(*active, selectedWindowId)) {
+                        if (guard) {
+                            guard->finishRequest(requestId, 2u, {});
+                        }
+                        return;
+                    }
+                    if (guard) {
+                        if (PendingRequest* armed = guard->findRequestById(requestId);
+                            armed && !armed->finished && armed->timeoutTimer) {
+                            armed->timeoutTimer->start(guard->m_captureTimeoutMs);
+                        }
+                    }
+                });
+            if (guard) {
+                if (PendingRequest* stillLive = guard->findRequestById(requestId);
+                    stillLive && !stillLive->finished && stillLive->captures.empty()) {
+                    stillLive->interactiveCancel = std::move(cancelFn);
+                }
+            }
+            return;
+        }
+
+        const QString windowId = resolveDefaultWindowId(/*activeOnly=*/false);
+        if (windowId.isEmpty() || !beginToplevelCapture(*live, windowId)) {
+            if (guard) {
+                finishRequest(requestId, 2u, {});
+            }
+            return;
+        }
+        if (guard) {
+            if (PendingRequest* armed = findRequestById(requestId); armed && !armed->finished && armed->timeoutTimer) {
+                armed->timeoutTimer->start(m_captureTimeoutMs);
+            }
+        }
+        return;
+    }
+
+    finishRequest(requestId, 2u, {});
+}
+
+bool ScreenshotPortal::beginToplevelCapture(PendingRequest& request, const QString& windowId)
+{
+    if (!canCaptureToplevels() || windowId.isEmpty()) {
+        return false;
+    }
+    PhosphorWayland::ExtForeignToplevelHandle* handle = m_toplevelList->findByIdentifier(windowId);
+    if (!handle || handle->isClosed()) {
+        return false;
+    }
+    PhosphorWayland::ExtImageCaptureSource source = m_sourceManager->createToplevelSource(handle);
+    if (!source.isValid()) {
+        return false;
+    }
+    auto session = m_captureManager->createSession(source, PhosphorWayland::ExtImageCopyCaptureManager::Option::None);
+    if (!session) {
+        return false;
+    }
+    auto cap = std::make_unique<OutputCapture>();
+    cap->outputName = windowId;
+    cap->logicalRect = QRect();
+    cap->scale = 1.0;
+    cap->source = std::move(source);
+    cap->session = std::move(session);
+    request.captures.push_back(std::move(cap));
+
+    const QPointer<ScreenshotPortal> guard(this);
+    const quint64 requestId = request.id;
+    wireOutputCapture(request, 0);
+    if (!guard) {
+        return false;
+    }
+    PendingRequest* afterWire = findRequestById(requestId);
+    return afterWire != nullptr && !afterWire->finished;
 }
 
 bool ScreenshotPortal::beginOutputCaptures(PendingRequest& request, bool singleCursorOutput)
@@ -1390,9 +1774,13 @@ bool ScreenshotPortal::beginOutputCaptures(PendingRequest& request, bool singleC
         return false;
     }
 
+    const QPointer<ScreenshotPortal> guard(this);
     const quint64 requestId = request.id;
     const std::size_t count = request.captures.size();
     for (std::size_t i = 0; i < count; ++i) {
+        if (!guard) {
+            return false;
+        }
         PendingRequest* live = findRequestById(requestId);
         if (!live || live->finished || i >= live->captures.size()) {
             return false;
@@ -1400,6 +1788,9 @@ bool ScreenshotPortal::beginOutputCaptures(PendingRequest& request, bool singleC
         wireOutputCapture(*live, i);
     }
 
+    if (!guard) {
+        return false;
+    }
     PendingRequest* afterWire = findRequestById(requestId);
     return afterWire != nullptr && !afterWire->finished;
 }
@@ -1657,7 +2048,8 @@ void ScreenshotPortal::onAllOutputsCaptured(quint64 requestId)
         return;
     }
 
-    if (req->interactive && m_interactiveScreenshotHandler) {
+    const bool requiresInteractive = req->interactive || (req->target.has_value() && *req->target == kTargetArea);
+    if (requiresInteractive && m_interactiveScreenshotHandler) {
         if (req->timeoutTimer) {
             req->timeoutTimer->stop();
         }
@@ -1669,6 +2061,7 @@ void ScreenshotPortal::onAllOutputsCaptured(quint64 requestId)
             .permissionStoreChecked = req->permissionStoreChecked,
             .image = composited,
             .logicalBounds = logicalBounds,
+            .target = req->target.value_or(0u),
         };
         const QPointer<ScreenshotPortal> guard(this);
         auto cancelFn = m_interactiveScreenshotHandler(
@@ -1844,11 +2237,14 @@ bool ScreenshotPortal::saveScreenshotPng(const QImage& image, QString* outPath) 
 
 void ScreenshotPortal::teardownWayland()
 {
+    m_initSync.reset();
+    m_waylandSynced = false;
     if (m_compositorLostCookie != 0) {
         PhosphorWayland::removeCompositorLostCallback(m_compositorLostCookie);
         m_compositorLostCookie = 0;
     }
     teardownOutputRegistry();
+    m_toplevelList.reset();
     m_captureManager.reset();
     m_sourceManager.reset();
     m_waylandInitialized = false;

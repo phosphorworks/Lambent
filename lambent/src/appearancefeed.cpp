@@ -61,6 +61,17 @@ void AppearanceFeed::sync()
     source.dirty = !m_store->matchesSaved();
     source.dark = m_dark;
     source.followsSystem = values.value(QStringLiteral("followSystemColorScheme")).toBool();
+    const QVariant rawContrast = values.value(QStringLiteral("highContrast"));
+    if (rawContrast.metaType().id() == QMetaType::Bool) {
+        source.highContrast = rawContrast.toBool();
+    } else {
+        const QVariant altContrast = values.value(QStringLiteral("contrast"));
+        source.highContrast = (altContrast.metaType().id() == QMetaType::UInt && altContrast.toUInt() == 1u)
+            || (altContrast.metaType().id() == QMetaType::Int && altContrast.toInt() == 1)
+            || (altContrast.metaType().id() == QMetaType::Bool && altContrast.toBool())
+            || (altContrast.metaType().id() == QMetaType::QString && altContrast.toString() == QLatin1String("high"));
+    }
+    source.reducedMotion = !values.value(QStringLiteral("motion"), true).toBool();
     source.focusStop = values.value(QStringLiteral("focusStop"), -1).toInt();
     source.roles = m_roles;
     m_publisher->publish(Appearance::nextSnapshot(m_publisher->snapshot(), source));

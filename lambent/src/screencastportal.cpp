@@ -588,6 +588,11 @@ public:
         return m_nodeId.load(std::memory_order_acquire);
     }
 
+    quint64 pipewireSerial() const override
+    {
+        return m_pipewireSerial.load(std::memory_order_acquire);
+    }
+
     State state() const override
     {
         return m_state.load(std::memory_order_acquire);
@@ -819,6 +824,15 @@ private:
         if ((newState == PW_STREAM_STATE_PAUSED || newState == PW_STREAM_STATE_STREAMING) && self->m_stream) {
             const uint32_t rawId = pw_stream_get_node_id(self->m_stream);
             if (rawId != PW_ID_ANY && rawId != 0u) {
+                uint64_t serial = 0u;
+                if (const struct pw_properties* props = pw_stream_get_properties(self->m_stream)) {
+                    if (pw_properties_fetch_uint64(props, PW_KEY_OBJECT_SERIAL, &serial) != 0) {
+                        serial = 0u;
+                    }
+                }
+                if (serial > 0u) {
+                    self->m_pipewireSerial.store(serial, std::memory_order_release);
+                }
                 quint32 expected = 0u;
                 if (self->m_nodeId.compare_exchange_strong(expected, rawId, std::memory_order_acq_rel)) {
                     announcedNodeId = rawId;
@@ -920,6 +934,7 @@ private:
     uint64_t m_frameSeq = 0;
 
     std::atomic<quint32> m_nodeId{0u};
+    std::atomic<quint64> m_pipewireSerial{0u};
     std::atomic<State> m_state{State::Connecting};
 };
 
@@ -1187,6 +1202,20 @@ void ScreenCastPortal::registerDBusTypes()
         qDBusRegisterMetaType<PortalRestoreData>();
         qRegisterMetaType<ScreenCastStream::State>();
     });
+}
+
+QString ScreenCastPortal::mappingIdForSource(quint32 sourceType, const QString& sourceId)
+{
+    if (sourceId.isEmpty()) {
+        return {};
+    }
+    if (sourceType == kSourceTypeMonitor) {
+        return QStringLiteral("monitor:") + sourceId;
+    }
+    if (sourceType == kSourceTypeWindow) {
+        return QStringLiteral("window:") + sourceId;
+    }
+    return {};
 }
 
 std::unique_ptr<ScreenCastStreamBackend> ScreenCastPortal::createPipeWireStreamBackend()
@@ -2573,6 +2602,7 @@ void ScreenCastPortal::beginSessionStreams(quint64 sessionId, const std::vector<
         auto streamEntry = std::make_unique<StreamEntry>();
         streamEntry->sourceType = sel.sourceType;
         streamEntry->sourceId = sel.id;
+        streamEntry->mappingId = mappingIdForSource(sel.sourceType, sel.id);
         streamEntry->streamName = streamName;
         streamEntry->logicalRect = logicalRect;
         streamEntry->source = std::move(source);
@@ -2718,7 +2748,11 @@ void ScreenCastPortal::onStreamNodeIdReady(quint64 sessionId, std::size_t stream
     if (!session || streamIndex >= session->streams.size() || !session->streams[streamIndex]) {
         return;
     }
-    session->streams[streamIndex]->nodeId = nodeId;
+    StreamEntry* entry = session->streams[streamIndex].get();
+    entry->nodeId = nodeId;
+    if (entry->stream) {
+        entry->pipewireSerial = entry->stream->pipewireSerial();
+    }
     if (session->state == SessionState::Starting) {
         checkStartCompleted(sessionId);
     }
@@ -3008,6 +3042,12 @@ void ScreenCastPortal::checkStartCompleted(quint64 sessionId)
         streamProps.insert(QStringLiteral("position"), QVariant::fromValue(pos));
         streamProps.insert(QStringLiteral("size"), QVariant::fromValue(sizePt));
         streamProps.insert(QStringLiteral("source_type"), entry->sourceType);
+        if (!entry->mappingId.isEmpty()) {
+            streamProps.insert(QStringLiteral("mapping_id"), entry->mappingId);
+        }
+        if (entry->pipewireSerial > 0u) {
+            streamProps.insert(QStringLiteral("pipewire-serial"), QVariant::fromValue(entry->pipewireSerial));
+        }
         streamList.append(ScreenCastStreamInfo{entry->nodeId, std::move(streamProps)});
     }
 

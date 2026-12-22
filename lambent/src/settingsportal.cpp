@@ -132,6 +132,8 @@ SettingsPortal::Values SettingsPortal::valuesOf(const std::optional<AppearanceSn
         constexpr double full = 65535.0;
         values.accentColor = std::array<double, 3>{color.red() / full, color.green() / full, color.blue() / full};
     }
+    values.contrast = snapshot->highContrast ? 1u : 0u;
+    values.reducedMotion = snapshot->reducedMotion ? 1u : 0u;
     return values;
 }
 
@@ -224,22 +226,40 @@ std::optional<QVariant> SettingsPortal::valueOf(const Values& values, Key key)
         const auto& color = *values.accentColor;
         return QVariant::fromValue(PortalColor{color[0], color[1], color[2]});
     }
+    if (key == Contrast && values.contrast) {
+        return QVariant::fromValue(*values.contrast);
+    }
+    if (key == ReducedMotion && values.reducedMotion) {
+        return QVariant::fromValue(*values.reducedMotion);
+    }
     return std::nullopt;
 }
 
 QVariant SettingsPortal::unsetValue(Key key)
 {
-    // color-scheme 0 is "no preference". An accent color out of the range
-    // 0 to 1 is "not set".
-    if (key == ColorScheme) {
-        return QVariant::fromValue(0u);
+    // color-scheme, contrast, and reduced-motion 0 mean "no preference". An
+    // accent color out of the range 0 to 1 is "not set".
+    if (key == AccentColor) {
+        return QVariant::fromValue(PortalColor{-1.0, -1.0, -1.0});
     }
-    return QVariant::fromValue(PortalColor{-1.0, -1.0, -1.0});
+    return QVariant::fromValue(0u);
 }
 
 QString SettingsPortal::keyName(Key key)
 {
-    return QString::fromLatin1(key == ColorScheme ? kColorSchemeKey : kAccentColorKey);
+    switch (key) {
+    case ColorScheme:
+        return QString::fromLatin1(kColorSchemeKey);
+    case AccentColor:
+        return QString::fromLatin1(kAccentColorKey);
+    case Contrast:
+        return QString::fromLatin1(kContrastKey);
+    case ReducedMotion:
+        return QString::fromLatin1(kReducedMotionKey);
+    case KeyCount:
+        break;
+    }
+    return {};
 }
 
 bool SettingsPortal::handleCall(const QDBusMessage& message)
@@ -354,16 +374,26 @@ void SettingsPortal::announceInherited(Key key, const QVariant& last)
     // clients. Read it through the frontend and tell them, when it differs
     // from what they have.
     const quint64 generation = ++m_keys[key].generation;
-    auto call =
-        QDBusMessage::createMethodCall(m_frontendService, QString::fromLatin1(PortalDesktopHost::kDesktopObjectPath),
-                                       FrontendInterface, QStringLiteral("Read"));
-    call << QString::fromLatin1(kAppearanceNamespace) << keyName(key);
     ++m_pendingReads;
+    readInherited(key, last, generation, QStringLiteral("ReadOne"));
+}
+
+void SettingsPortal::readInherited(Key key, const QVariant& last, quint64 generation, const QString& method)
+{
+    auto call = QDBusMessage::createMethodCall(
+        m_frontendService, QString::fromLatin1(PortalDesktopHost::kDesktopObjectPath), FrontendInterface, method);
+    call << QString::fromLatin1(kAppearanceNamespace) << keyName(key);
     auto* watcher = new QDBusPendingCallWatcher(m_host->connection().asyncCall(call, ReadTimeoutMs), this);
     connect(watcher, &QDBusPendingCallWatcher::finished, this,
-            [this, key, last, generation](QDBusPendingCallWatcher* finished) {
+            [this, key, last, generation, method](QDBusPendingCallWatcher* finished) {
                 finished->deleteLater();
                 const QDBusPendingReply<QDBusVariant> reply = *finished;
+                if (reply.isError() && method == QLatin1String("ReadOne")
+                    && reply.error().type() == QDBusError::UnknownMethod && generation == m_keys[key].generation
+                    && m_host && m_host->isRegistered() && !valueOf(served(), key)) {
+                    readInherited(key, last, generation, QStringLiteral("Read"));
+                    return;
+                }
                 if (generation == m_keys[key].generation && m_host && m_host->isRegistered()
                     && !valueOf(served(), key)) {
                     std::optional<QVariant> inherited;

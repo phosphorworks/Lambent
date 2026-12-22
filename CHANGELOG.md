@@ -71,6 +71,11 @@ All notable changes to Lambent are documented in this file. The format is based 
 
 ### Changed
 
+- `ScreenCastPortal` upgrades `org.freedesktop.impl.portal.ScreenCast` to version 6 and adds stable `mapping_id` and
+  64-bit `pipewire-serial` stream properties. `ScreenshotPortal` upgrades `org.freedesktop.impl.portal.Screenshot` to
+  version 3 with `AvailableTargets` and `target` handling for screen, window, area, and active window captures.
+  `SettingsPortal` exposes `contrast` and `reduced-motion` under `org.freedesktop.appearance`. Settings portal clients
+  call `ReadOne` first and fall back to `Read` only on `UnknownMethod`. (phosphorworks/workspace#169)
 - The dark mode panel shows the mode of the system only while the shell follows the system. When no settings backend
   has a color scheme, "follow system" goes back to the mode before it, and the panel tells why. A Discard or a Revert
   that brings back a saved "follow system" keeps it. When the portal frontend does not answer, the saved choice

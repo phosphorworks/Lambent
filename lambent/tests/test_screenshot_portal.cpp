@@ -13,12 +13,14 @@
 #include "PortalDesktopHost.h"
 #include "ScreenshotPortal.h"
 
+#include "ext-foreign-toplevel-list-v1-server-protocol.h"
 #include "ext-image-capture-source-v1-server-protocol.h"
 #include "ext-image-copy-capture-v1-server-protocol.h"
 
 #include <PhosphorPaths/SuiteDirectories.h>
 
 #include <QColor>
+#include <QCoreApplication>
 #include <QDBusArgument>
 #include <QDBusConnection>
 #include <QDBusError>
@@ -28,6 +30,8 @@
 #include <QDBusPendingCallWatcher>
 #include <QDBusVariant>
 #include <QDir>
+#include <QElapsedTimer>
+#include <QEventLoop>
 #include <QFileDevice>
 #include <QFileInfo>
 #include <QImage>
@@ -114,12 +118,28 @@ public:
         OutputConfig config;
     };
 
+    struct ToplevelConfig
+    {
+        std::string identifier;
+        std::string title;
+        std::string appId;
+    };
+
+    struct ToplevelRecord
+    {
+        FakeCaptureCompositor* comp = nullptr;
+        wl_resource* resource = nullptr;
+        ToplevelConfig config;
+        bool closed = false;
+    };
+
     struct SourceRecord
     {
         FakeCaptureCompositor* comp = nullptr;
         wl_resource* resource = nullptr;
         wl_resource* outputRes = nullptr;
         std::string outputName;
+        bool isWindow = false;
     };
 
     struct SessionRecord
@@ -128,6 +148,7 @@ public:
         wl_resource* resource = nullptr;
         wl_resource* sourceRes = nullptr;
         std::string outputName;
+        bool isWindow = false;
         uint32_t options = 0;
         wl_resource* activeFrame = nullptr;
     };
@@ -201,11 +222,50 @@ public:
         }
     }
 
-    void advertiseCaptureGlobals()
+    void addToplevel(ToplevelConfig cfg)
+    {
+        toplevelConfigs.push_back(cfg);
+        for (wl_resource* listRes : toplevelListResources) {
+            if (listRes) {
+                sendToplevelToList(listRes, cfg);
+            }
+        }
+    }
+
+    void closeToplevel(const std::string& identifier)
+    {
+        std::erase_if(toplevelConfigs, [&identifier](const ToplevelConfig& cfg) {
+            return cfg.identifier == identifier;
+        });
+        for (std::unique_ptr<ToplevelRecord>& tr : toplevels) {
+            if (tr && tr->resource && !tr->closed && tr->config.identifier == identifier) {
+                tr->closed = true;
+                ext_foreign_toplevel_handle_v1_send_closed(tr->resource);
+            }
+        }
+        for (std::unique_ptr<SessionRecord>& sess : sessions) {
+            if (sess && sess->resource && sess->isWindow && sess->outputName == identifier) {
+                stopSession(sess.get());
+            }
+        }
+    }
+
+    void advertiseCaptureGlobals(bool withToplevels = false)
     {
         if (!outputSourceGlobal) {
             outputSourceGlobal = wl_global_create(display, &ext_output_image_capture_source_manager_v1_interface, 1,
                                                   this, &FakeCaptureCompositor::bindOutputSourceMgr);
+        }
+        if (withToplevels) {
+            if (!toplevelSourceGlobal) {
+                toplevelSourceGlobal =
+                    wl_global_create(display, &ext_foreign_toplevel_image_capture_source_manager_v1_interface, 1, this,
+                                     &FakeCaptureCompositor::bindToplevelSourceMgr);
+            }
+            if (!toplevelListGlobal) {
+                toplevelListGlobal = wl_global_create(display, &ext_foreign_toplevel_list_v1_interface, 1, this,
+                                                      &FakeCaptureCompositor::bindToplevelList);
+            }
         }
         if (!captureManagerGlobal) {
             captureManagerGlobal = wl_global_create(display, &ext_image_copy_capture_manager_v1_interface, 1, this,
@@ -222,6 +282,14 @@ public:
         if (outputSourceGlobal) {
             wl_global_destroy(outputSourceGlobal);
             outputSourceGlobal = nullptr;
+        }
+        if (toplevelSourceGlobal) {
+            wl_global_destroy(toplevelSourceGlobal);
+            toplevelSourceGlobal = nullptr;
+        }
+        if (toplevelListGlobal) {
+            wl_global_destroy(toplevelListGlobal);
+            toplevelListGlobal = nullptr;
         }
         for (std::unique_ptr<OutputGlobalEntry>& entry : outputGlobals) {
             if (entry && entry->global) {
@@ -324,8 +392,13 @@ public:
     wl_display* clientDisplay = nullptr;
 
     wl_global* outputSourceGlobal = nullptr;
+    wl_global* toplevelSourceGlobal = nullptr;
+    wl_global* toplevelListGlobal = nullptr;
     wl_global* captureManagerGlobal = nullptr;
     std::vector<std::unique_ptr<OutputGlobalEntry>> outputGlobals;
+    std::vector<ToplevelConfig> toplevelConfigs;
+    std::vector<wl_resource*> toplevelListResources;
+    std::vector<std::unique_ptr<ToplevelRecord>> toplevels;
 
     std::vector<std::unique_ptr<SourceRecord>> sources;
     std::vector<std::unique_ptr<SessionRecord>> sessions;
@@ -379,6 +452,103 @@ private:
         }
     }
 
+    void sendToplevelToList(wl_resource* listRes, const ToplevelConfig& cfg)
+    {
+        wl_client* wlClient = wl_resource_get_client(listRes);
+        wl_resource* handleRes = wl_resource_create(wlClient, &ext_foreign_toplevel_handle_v1_interface, 1, 0);
+        auto rec = std::make_unique<ToplevelRecord>(ToplevelRecord{this, handleRes, cfg, false});
+        ToplevelRecord* raw = rec.get();
+        toplevels.push_back(std::move(rec));
+        static constexpr struct ext_foreign_toplevel_handle_v1_interface kHandleImpl = {
+            .destroy =
+                [](wl_client*, wl_resource* r) {
+                    wl_resource_destroy(r);
+                },
+        };
+        wl_resource_set_implementation(handleRes, &kHandleImpl, raw, [](wl_resource* r) {
+            if (auto* tr = static_cast<ToplevelRecord*>(wl_resource_get_user_data(r))) {
+                tr->resource = nullptr;
+            }
+        });
+        ext_foreign_toplevel_list_v1_send_toplevel(listRes, handleRes);
+        ext_foreign_toplevel_handle_v1_send_identifier(handleRes, cfg.identifier.c_str());
+        ext_foreign_toplevel_handle_v1_send_title(handleRes, cfg.title.c_str());
+        ext_foreign_toplevel_handle_v1_send_app_id(handleRes, cfg.appId.c_str());
+        ext_foreign_toplevel_handle_v1_send_done(handleRes);
+    }
+
+    static void bindToplevelList(wl_client* wlClient, void* data, uint32_t version, uint32_t id)
+    {
+        auto* self = static_cast<FakeCaptureCompositor*>(data);
+        wl_resource* res =
+            wl_resource_create(wlClient, &ext_foreign_toplevel_list_v1_interface, static_cast<int>(version), id);
+        static constexpr struct ext_foreign_toplevel_list_v1_interface kImpl = {
+            .stop =
+                [](wl_client*, wl_resource* r) {
+                    if (auto* comp = static_cast<FakeCaptureCompositor*>(wl_resource_get_user_data(r))) {
+                        std::erase(comp->toplevelListResources, r);
+                    }
+                    ext_foreign_toplevel_list_v1_send_finished(r);
+                },
+            .destroy =
+                [](wl_client*, wl_resource* r) {
+                    wl_resource_destroy(r);
+                },
+        };
+        wl_resource_set_implementation(res, &kImpl, self, [](wl_resource* r) {
+            if (auto* comp = static_cast<FakeCaptureCompositor*>(wl_resource_get_user_data(r))) {
+                std::erase(comp->toplevelListResources, r);
+            }
+        });
+        self->toplevelListResources.push_back(res);
+        for (const ToplevelConfig& cfg : self->toplevelConfigs) {
+            self->sendToplevelToList(res, cfg);
+        }
+    }
+
+    static void bindToplevelSourceMgr(wl_client* wlClient, void* data, uint32_t version, uint32_t id)
+    {
+        auto* self = static_cast<FakeCaptureCompositor*>(data);
+        wl_resource* res = wl_resource_create(wlClient, &ext_foreign_toplevel_image_capture_source_manager_v1_interface,
+                                              static_cast<int>(version), id);
+        static constexpr struct ext_foreign_toplevel_image_capture_source_manager_v1_interface kImpl = {
+            .create_source = &FakeCaptureCompositor::handleCreateToplevelSource,
+            .destroy =
+                [](wl_client*, wl_resource* r) {
+                    wl_resource_destroy(r);
+                },
+        };
+        wl_resource_set_implementation(res, &kImpl, self, nullptr);
+    }
+
+    static void handleCreateToplevelSource(wl_client* wlClient, wl_resource* mgrRes, uint32_t sourceId,
+                                           wl_resource* toplevelRes)
+    {
+        auto* self = static_cast<FakeCaptureCompositor*>(wl_resource_get_user_data(mgrRes));
+        wl_resource* srcRes = wl_resource_create(wlClient, &ext_image_capture_source_v1_interface, 1, sourceId);
+        std::string targetId;
+        if (auto* tr = static_cast<ToplevelRecord*>(wl_resource_get_user_data(toplevelRes))) {
+            targetId = tr->config.identifier;
+        }
+        auto rec = std::make_unique<SourceRecord>(SourceRecord{self, srcRes, toplevelRes, targetId, true});
+        SourceRecord* raw = rec.get();
+        self->sources.push_back(std::move(rec));
+        static constexpr struct ext_image_capture_source_v1_interface kSrcImpl = {
+            .destroy =
+                [](wl_client*, wl_resource* r) {
+                    wl_resource_destroy(r);
+                },
+        };
+        wl_resource_set_implementation(srcRes, &kSrcImpl, raw, [](wl_resource* r) {
+            auto* sr = static_cast<SourceRecord*>(wl_resource_get_user_data(r));
+            if (sr && sr->comp) {
+                sr->resource = nullptr;
+                ++sr->comp->sourcesDestroyed;
+            }
+        });
+        ++self->sourcesCreated;
+    }
+
     static void bindOutputSourceMgr(wl_client* wlClient, void* data, uint32_t version, uint32_t id)
     {
         auto* self = static_cast<FakeCaptureCompositor*>(data);
@@ -403,7 +573,7 @@ private:
         if (auto* outEntry = static_cast<OutputGlobalEntry*>(wl_resource_get_user_data(outputRes))) {
             outName = outEntry->config.name;
         }
-        auto rec = std::make_unique<SourceRecord>(SourceRecord{self, srcRes, outputRes, outName});
+        auto rec = std::make_unique<SourceRecord>(SourceRecord{self, srcRes, outputRes, outName, false});
         SourceRecord* raw = rec.get();
         self->sources.push_back(std::move(rec));
         static constexpr struct ext_image_capture_source_v1_interface kSrcImpl = {
@@ -447,10 +617,13 @@ private:
         auto* self = static_cast<FakeCaptureCompositor*>(wl_resource_get_user_data(mgrRes));
         wl_resource* sessRes = wl_resource_create(wlClient, &ext_image_copy_capture_session_v1_interface, 1, sessionId);
         std::string outName;
+        bool isWindow = false;
         if (auto* sr = static_cast<SourceRecord*>(wl_resource_get_user_data(sourceRes))) {
             outName = sr->outputName;
+            isWindow = sr->isWindow;
         }
-        auto rec = std::make_unique<SessionRecord>(SessionRecord{self, sessRes, sourceRes, outName, options, nullptr});
+        auto rec = std::make_unique<SessionRecord>(
+            SessionRecord{self, sessRes, sourceRes, outName, isWindow, options, nullptr});
         SessionRecord* raw = rec.get();
         self->sessions.push_back(std::move(rec));
 
@@ -1229,7 +1402,7 @@ private Q_SLOTS:
         QVERIFY(xml.contains(QLatin1String("org.freedesktop.impl.portal.Inhibit")));
         QVERIFY(xml.contains(QLatin1String("org.freedesktop.impl.portal.Screenshot")));
 
-        // Verify Screenshot.version == 2u and Inhibit.version == 3u independently via Properties.Get.
+        // Verify Screenshot.version == 3u, Screenshot.AvailableTargets == 15u, and Inhibit.version == 3u.
         QDBusMessage getShotVer = QDBusMessage::createMethodCall(
             sharedService, QString::fromLatin1(PhosphorShellApp::PortalDesktopHost::kDesktopObjectPath),
             QString::fromLatin1(PhosphorShellApp::PortalDesktopHost::kPropertiesInterface), QStringLiteral("Get"));
@@ -1238,7 +1411,17 @@ private Q_SLOTS:
         const QDBusMessage shotVerReply = callBlocking(*m_client, getShotVer);
         QCOMPARE(shotVerReply.type(), QDBusMessage::ReplyMessage);
         QCOMPARE(shotVerReply.arguments().size(), 1);
-        QCOMPARE(shotVerReply.arguments().at(0).value<QDBusVariant>().variant().toUInt(), 2u);
+        QCOMPARE(shotVerReply.arguments().at(0).value<QDBusVariant>().variant().toUInt(), 3u);
+
+        QDBusMessage getShotTargets = QDBusMessage::createMethodCall(
+            sharedService, QString::fromLatin1(PhosphorShellApp::PortalDesktopHost::kDesktopObjectPath),
+            QString::fromLatin1(PhosphorShellApp::PortalDesktopHost::kPropertiesInterface), QStringLiteral("Get"));
+        getShotTargets << QString::fromLatin1(PhosphorShellApp::ScreenshotPortal::kScreenshotInterface)
+                       << QStringLiteral("AvailableTargets");
+        const QDBusMessage shotTargetsReply = callBlocking(*m_client, getShotTargets);
+        QCOMPARE(shotTargetsReply.type(), QDBusMessage::ReplyMessage);
+        QCOMPARE(shotTargetsReply.arguments().size(), 1);
+        QCOMPARE(shotTargetsReply.arguments().at(0).value<QDBusVariant>().variant().toUInt(), 15u);
 
         QDBusMessage getInhVer = QDBusMessage::createMethodCall(
             sharedService, QString::fromLatin1(PhosphorShellApp::PortalDesktopHost::kDesktopObjectPath),
@@ -1717,6 +1900,468 @@ private Q_SLOTS:
         QCOMPARE(afterColorReply.type(), QDBusMessage::ReplyMessage);
         QCOMPARE(afterColorReply.arguments().size(), 2);
         QCOMPARE(afterColorReply.arguments().at(0).toUInt(), 2u);
+    }
+
+    void v3PropertiesIntrospectionAndTargetValidation()
+    {
+        QDBusMessage introspect = QDBusMessage::createMethodCall(
+            m_serviceName, QString::fromLatin1(PhosphorShellApp::ScreenshotPortal::kDesktopObjectPath),
+            QStringLiteral("org.freedesktop.DBus.Introspectable"), QStringLiteral("Introspect"));
+        const QDBusMessage xmlReply = callBlocking(*m_client, introspect);
+        QCOMPARE(xmlReply.type(), QDBusMessage::ReplyMessage);
+        const QString xml = xmlReply.arguments().value(0).toString();
+        QVERIFY(xml.contains(QLatin1String("AvailableTargets")));
+        QVERIFY(xml.contains(QLatin1String("version")));
+
+        auto getProp = [&](const QString& propName) {
+            QDBusMessage msg = QDBusMessage::createMethodCall(
+                m_serviceName, QString::fromLatin1(PhosphorShellApp::ScreenshotPortal::kDesktopObjectPath),
+                QStringLiteral("org.freedesktop.DBus.Properties"), QStringLiteral("Get"));
+            msg << QString::fromLatin1(PhosphorShellApp::ScreenshotPortal::kScreenshotInterface) << propName;
+            return callBlocking(*m_client, msg);
+        };
+
+        const QDBusMessage verReply = getProp(QStringLiteral("version"));
+        QCOMPARE(verReply.type(), QDBusMessage::ReplyMessage);
+        QCOMPARE(verReply.arguments().at(0).value<QDBusVariant>().variant().toUInt(), 3u);
+
+        const QDBusMessage targetsReply = getProp(QStringLiteral("AvailableTargets"));
+        QCOMPARE(targetsReply.type(), QDBusMessage::ReplyMessage);
+        QCOMPARE(targetsReply.arguments().at(0).value<QDBusVariant>().variant().toUInt(),
+                 PhosphorShellApp::ScreenshotPortal::kAvailableTargets);
+
+        QDBusMessage getAll = QDBusMessage::createMethodCall(
+            m_serviceName, QString::fromLatin1(PhosphorShellApp::ScreenshotPortal::kDesktopObjectPath),
+            QStringLiteral("org.freedesktop.DBus.Properties"), QStringLiteral("GetAll"));
+        getAll << QString::fromLatin1(PhosphorShellApp::ScreenshotPortal::kScreenshotInterface);
+        const QDBusMessage allReply = callBlocking(*m_client, getAll);
+        QCOMPARE(allReply.type(), QDBusMessage::ReplyMessage);
+        const QVariantMap props = demarshalMap(allReply.arguments().at(0));
+        QCOMPARE(props.value(QStringLiteral("version")).toUInt(), 3u);
+        QCOMPARE(props.value(QStringLiteral("AvailableTargets")).toUInt(), 15u);
+
+        QDBusMessage setTargets = QDBusMessage::createMethodCall(
+            m_serviceName, QString::fromLatin1(PhosphorShellApp::ScreenshotPortal::kDesktopObjectPath),
+            QStringLiteral("org.freedesktop.DBus.Properties"), QStringLiteral("Set"));
+        setTargets << QString::fromLatin1(PhosphorShellApp::ScreenshotPortal::kScreenshotInterface)
+                   << QStringLiteral("AvailableTargets") << QVariant::fromValue(QDBusVariant(1u));
+        const QDBusMessage setReply = callBlocking(*m_client, setTargets);
+        QCOMPARE(setReply.type(), QDBusMessage::ErrorMessage);
+        QCOMPARE(setReply.errorName(), QDBusError::errorString(QDBusError::PropertyReadOnly));
+
+        // Invalid target values: 0, bitmask (3 = Screen|Window), unknown bit (16), wrong type (string / int).
+        const QList<QVariant> invalidTargets{
+            QVariant::fromValue(0u),  QVariant::fromValue(3u),
+            QVariant::fromValue(16u), QVariant::fromValue(QStringLiteral("screen")),
+            QVariant::fromValue(-1),
+        };
+        for (int i = 0; i < invalidTargets.size(); ++i) {
+            QDBusPendingCall call =
+                startScreenshot(*m_client, QStringLiteral("/org/freedesktop/portal/desktop/request/v3/inv%1").arg(i),
+                                QVariantMap{{QStringLiteral("target"), invalidTargets.at(i)}});
+            const QDBusMessage reply = waitForPending(call);
+            QCOMPARE(reply.type(), QDBusMessage::ErrorMessage);
+            QCOMPARE(reply.errorName(), QDBusError::errorString(QDBusError::InvalidArgs));
+        }
+        QCOMPARE(m_portal->activeRequestCount(), 0);
+    }
+
+    void v3TargetsScreenAreaWindowAndActiveWindow()
+    {
+        FakeCaptureCompositor comp;
+        auto detach = qScopeGuard([this]() {
+            m_portal->setWaylandDisplay(nullptr);
+            m_portal->setInteractiveScreenshotHandler({});
+            m_portal->setWindowPickerHandler({});
+            m_portal->setActiveWindowProvider({});
+        });
+        comp.addOutput(FakeCaptureCompositor::OutputConfig{"DP-1", 0, 0, 8, 6, 1, WL_OUTPUT_TRANSFORM_NORMAL});
+        comp.addToplevel(FakeCaptureCompositor::ToplevelConfig{
+            .identifier = "win-1",
+            .title = "Browser",
+            .appId = "org.example.Browser",
+        });
+        comp.addToplevel(FakeCaptureCompositor::ToplevelConfig{
+            .identifier = "win-2",
+            .title = "Terminal",
+            .appId = "org.example.Terminal",
+        });
+        comp.advertiseCaptureGlobals(/*withToplevels=*/true);
+
+        m_portal->setWaylandDisplay(comp.clientDisplay);
+        m_portal->ensureWaylandInitialized();
+        QVERIFY(comp.pump());
+        QVERIFY(m_portal->canCaptureOutputs());
+        QVERIFY(m_portal->canCaptureToplevels());
+
+        // 1. target = Screen (1u), non-interactive: captures full output directly.
+        {
+            QDBusPendingCall pending = startScreenshot(
+                *m_client, QStringLiteral("/org/freedesktop/portal/desktop/request/v3/screen1"),
+                QVariantMap{{QStringLiteral("target"), PhosphorShellApp::ScreenshotPortal::kTargetScreen},
+                            {QStringLiteral("interactive"), false}});
+            QTRY_COMPARE_WITH_TIMEOUT(m_portal->activeRequestCount(), 1, 2000);
+            QVERIFY(comp.pump());
+            QCOMPARE(comp.sessions.size(), std::size_t{1});
+            QCOMPARE(comp.sessions.back()->isWindow, false);
+            comp.sendSessionConstraints(comp.sessions.back().get(), 8, 6);
+            QVERIFY(comp.pump());
+            QCOMPARE(comp.frames.size(), std::size_t{1});
+            comp.fillFrameAndReady(comp.frames.back().get(), [](int32_t, int32_t) -> uint32_t {
+                return 0xFF102030u;
+            });
+            QVERIFY(comp.pump());
+
+            const QDBusMessage reply = waitForPending(pending);
+            QCOMPARE(reply.type(), QDBusMessage::ReplyMessage);
+            QCOMPARE(reply.arguments().size(), 2);
+            QCOMPARE(reply.arguments().at(0).toUInt(), 0u);
+            const QString uri = demarshalMap(reply.arguments().at(1)).value(QStringLiteral("uri")).toString();
+            const QImage saved(QUrl(uri).toLocalFile());
+            QCOMPARE(saved.size(), QSize(8, 6));
+        }
+
+        // 2. target = Area (4u) with interactive=false STILL invokes interactive handler with target=4u.
+        {
+            quint32 observedTarget = 0u;
+            m_portal->setInteractiveScreenshotHandler(
+                [&observedTarget](const PhosphorShellApp::ScreenshotPortal::InteractiveRequest& req,
+                                  PhosphorShellApp::ScreenshotPortal::InteractiveScreenshotFinish finish) {
+                    observedTarget = req.target;
+                    finish(0u, req.image.copy(1, 1, 4, 3));
+                    return PhosphorShellApp::ScreenshotPortal::InteractiveCancel{};
+                });
+            QDBusPendingCall pending =
+                startScreenshot(*m_client, QStringLiteral("/org/freedesktop/portal/desktop/request/v3/area1"),
+                                QVariantMap{{QStringLiteral("target"), PhosphorShellApp::ScreenshotPortal::kTargetArea},
+                                            {QStringLiteral("interactive"), false}});
+            QTRY_COMPARE_WITH_TIMEOUT(m_portal->activeRequestCount(), 1, 2000);
+            QVERIFY(comp.pump());
+            QCOMPARE(comp.sessions.size(), std::size_t{2});
+            QCOMPARE(comp.sessions.back()->isWindow, false);
+            comp.sendSessionConstraints(comp.sessions.back().get(), 8, 6);
+            QVERIFY(comp.pump());
+            QCOMPARE(comp.frames.size(), std::size_t{2});
+            comp.fillFrameAndReady(comp.frames.back().get(), [](int32_t, int32_t) -> uint32_t {
+                return 0xFF405060u;
+            });
+            QVERIFY(comp.pump());
+
+            const QDBusMessage reply = waitForPending(pending);
+            QCOMPARE(reply.type(), QDBusMessage::ReplyMessage);
+            QCOMPARE(reply.arguments().size(), 2);
+            QCOMPARE(reply.arguments().at(0).toUInt(), 0u);
+            QCOMPARE(observedTarget, PhosphorShellApp::ScreenshotPortal::kTargetArea);
+            const QString uri = demarshalMap(reply.arguments().at(1)).value(QStringLiteral("uri")).toString();
+            const QImage saved(QUrl(uri).toLocalFile());
+            QCOMPARE(saved.size(), QSize(4, 3));
+            m_portal->setInteractiveScreenshotHandler({});
+        }
+
+        // 3. target = Window (2u) invokes window picker and captures chosen toplevel.
+        {
+            std::vector<QString> candidateIds;
+            m_portal->setWindowPickerHandler(
+                [&candidateIds](const PhosphorShellApp::ScreenshotPortal::WindowPickRequest& req,
+                                PhosphorShellApp::ScreenshotPortal::WindowPickerFinish finish) {
+                    for (const auto& cand : req.candidates) {
+                        candidateIds.push_back(cand.id);
+                    }
+                    finish(0u, QStringLiteral("win-2"));
+                    return PhosphorShellApp::ScreenshotPortal::InteractiveCancel{};
+                });
+            QDBusPendingCall pending = startScreenshot(
+                *m_client, QStringLiteral("/org/freedesktop/portal/desktop/request/v3/win1"),
+                QVariantMap{{QStringLiteral("target"), PhosphorShellApp::ScreenshotPortal::kTargetWindow}});
+            QTRY_COMPARE_WITH_TIMEOUT(m_portal->activeRequestCount(), 1, 2000);
+            QVERIFY(comp.pump());
+            QCOMPARE(candidateIds.size(), std::size_t{2});
+            QCOMPARE(comp.sessions.size(), std::size_t{3});
+            QCOMPARE(comp.sessions.back()->isWindow, true);
+            QCOMPARE(comp.sessions.back()->outputName, std::string("win-2"));
+            comp.sendSessionConstraints(comp.sessions.back().get(), 6, 4);
+            QVERIFY(comp.pump());
+            QCOMPARE(comp.frames.size(), std::size_t{3});
+            comp.fillFrameAndReady(comp.frames.back().get(), [](int32_t, int32_t) -> uint32_t {
+                return 0xFF22AA44u;
+            });
+            QVERIFY(comp.pump());
+
+            const QDBusMessage reply = waitForPending(pending);
+            QCOMPARE(reply.type(), QDBusMessage::ReplyMessage);
+            QCOMPARE(reply.arguments().size(), 2);
+            QCOMPARE(reply.arguments().at(0).toUInt(), 0u);
+            const QString uri = demarshalMap(reply.arguments().at(1)).value(QStringLiteral("uri")).toString();
+            const QImage saved(QUrl(uri).toLocalFile());
+            QCOMPARE(saved.size(), QSize(6, 4));
+            QCOMPARE(saved.pixelColor(0, 0), QColor(0x22, 0xAA, 0x44));
+
+            // User cancellation in window picker returns response=1.
+            m_portal->setWindowPickerHandler([](const PhosphorShellApp::ScreenshotPortal::WindowPickRequest&,
+                                                PhosphorShellApp::ScreenshotPortal::WindowPickerFinish finish) {
+                finish(1u, {});
+                return PhosphorShellApp::ScreenshotPortal::InteractiveCancel{};
+            });
+            QDBusPendingCall cancelled = startScreenshot(
+                *m_client, QStringLiteral("/org/freedesktop/portal/desktop/request/v3/wincancel"),
+                QVariantMap{{QStringLiteral("target"), PhosphorShellApp::ScreenshotPortal::kTargetWindow}});
+            const QDBusMessage cancelReply = waitForPending(cancelled);
+            QCOMPARE(cancelReply.type(), QDBusMessage::ReplyMessage);
+            QCOMPARE(cancelReply.arguments().size(), 2);
+            QCOMPARE(cancelReply.arguments().at(0).toUInt(), 1u);
+            m_portal->setWindowPickerHandler({});
+        }
+
+        // 4. target = Active Window (8u) without an ActiveWindowProvider returns response=2
+        // and never falls back to an arbitrary toplevel.
+        {
+            m_portal->setActiveWindowProvider({});
+            const std::size_t sessionsBefore = comp.sessions.size();
+            QDBusPendingCall noProvider = startScreenshot(
+                *m_client, QStringLiteral("/org/freedesktop/portal/desktop/request/v3/active_noprov"),
+                QVariantMap{{QStringLiteral("target"), PhosphorShellApp::ScreenshotPortal::kTargetActiveWindow}});
+            const QDBusMessage noProviderReply = waitForPending(noProvider);
+            QCOMPARE(noProviderReply.type(), QDBusMessage::ReplyMessage);
+            QCOMPARE(noProviderReply.arguments().size(), 2);
+            QCOMPARE(noProviderReply.arguments().at(0).toUInt(), 2u);
+            QCOMPARE(comp.sessions.size(), sessionsBefore);
+            QCOMPARE(m_portal->activeRequestCount(), 0);
+        }
+
+        // 5. target = Active Window (8u) uses ActiveWindowProvider and captures that toplevel.
+        {
+            QString activeId = QStringLiteral("win-1");
+            m_portal->setActiveWindowProvider([&activeId]() {
+                return activeId;
+            });
+            QDBusPendingCall pending = startScreenshot(
+                *m_client, QStringLiteral("/org/freedesktop/portal/desktop/request/v3/active1"),
+                QVariantMap{{QStringLiteral("target"), PhosphorShellApp::ScreenshotPortal::kTargetActiveWindow}});
+            QTRY_COMPARE_WITH_TIMEOUT(m_portal->activeRequestCount(), 1, 2000);
+            QVERIFY(comp.pump());
+            QCOMPARE(comp.sessions.size(), std::size_t{4});
+            QCOMPARE(comp.sessions.back()->isWindow, true);
+            QCOMPARE(comp.sessions.back()->outputName, std::string("win-1"));
+            comp.sendSessionConstraints(comp.sessions.back().get(), 5, 5);
+            QVERIFY(comp.pump());
+            QCOMPARE(comp.frames.size(), std::size_t{4});
+            comp.fillFrameAndReady(comp.frames.back().get(), [](int32_t, int32_t) -> uint32_t {
+                return 0xFFCC3311u;
+            });
+            QVERIFY(comp.pump());
+
+            const QDBusMessage reply = waitForPending(pending);
+            QCOMPARE(reply.type(), QDBusMessage::ReplyMessage);
+            QCOMPARE(reply.arguments().size(), 2);
+            QCOMPARE(reply.arguments().at(0).toUInt(), 0u);
+            const QString uri = demarshalMap(reply.arguments().at(1)).value(QStringLiteral("uri")).toString();
+            const QImage saved(QUrl(uri).toLocalFile());
+            QCOMPARE(saved.size(), QSize(5, 5));
+            QCOMPARE(saved.pixelColor(0, 0), QColor(0xCC, 0x33, 0x11));
+
+            // No active window returns response=2 cleanly.
+            activeId.clear();
+            QDBusPendingCall missing = startScreenshot(
+                *m_client, QStringLiteral("/org/freedesktop/portal/desktop/request/v3/active2"),
+                QVariantMap{{QStringLiteral("target"), PhosphorShellApp::ScreenshotPortal::kTargetActiveWindow}});
+            const QDBusMessage missingReply = waitForPending(missing);
+            QCOMPARE(missingReply.type(), QDBusMessage::ReplyMessage);
+            QCOMPARE(missingReply.arguments().size(), 2);
+            QCOMPARE(missingReply.arguments().at(0).toUInt(), 2u);
+            QCOMPARE(m_portal->activeRequestCount(), 0);
+        }
+
+        // Verify zero Wayland proxy leaks across all captures.
+        QVERIFY(comp.pump());
+        QCOMPARE(comp.framesDestroyed, comp.framesCreated);
+        QCOMPARE(comp.sessionsDestroyed, comp.sessionsCreated);
+        QCOMPARE(comp.sourcesDestroyed, comp.sourcesCreated);
+    }
+
+    void v3LazyWaylandSyncAndToplevelCloseEdgeCases()
+    {
+        auto waitForSessionCount = [](FakeCaptureCompositor& comp, std::size_t expected, int timeoutMs = 2000) {
+            QElapsedTimer timer;
+            timer.start();
+            while (timer.elapsed() < timeoutMs) {
+                QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
+                if (!comp.pump(2)) {
+                    return false;
+                }
+                if (comp.sessions.size() == expected) {
+                    return true;
+                }
+            }
+            return comp.sessions.size() == expected;
+        };
+
+        auto cleanup = qScopeGuard([this]() {
+            m_portal->setWaylandDisplay(nullptr);
+            m_portal->setWindowPickerHandler({});
+            m_portal->setActiveWindowProvider({});
+        });
+
+        // 1. Lazy first-call async Wayland sync for target=Window without prior ensureWaylandInitialized().
+        {
+            FakeCaptureCompositor comp;
+            auto detach = qScopeGuard([this]() {
+                m_portal->setWaylandDisplay(nullptr);
+            });
+            comp.addOutput(FakeCaptureCompositor::OutputConfig{"DP-1", 0, 0, 8, 6, 1, WL_OUTPUT_TRANSFORM_NORMAL});
+            comp.addToplevel(FakeCaptureCompositor::ToplevelConfig{
+                .identifier = "lazy-win-1",
+                .title = "Lazy Window",
+                .appId = "org.example.Lazy",
+            });
+            comp.advertiseCaptureGlobals(/*withToplevels=*/true);
+
+            m_portal->setWaylandDisplay(comp.clientDisplay);
+            QVERIFY(!m_portal->isWaylandInitialized());
+
+            QDBusPendingCall pending = startScreenshot(
+                *m_client, QStringLiteral("/org/freedesktop/portal/desktop/request/v3/lazy_win"),
+                QVariantMap{{QStringLiteral("target"), PhosphorShellApp::ScreenshotPortal::kTargetWindow}});
+            QVERIFY(waitForSessionCount(comp, 1));
+            QCOMPARE(comp.sessions[0]->isWindow, true);
+            QCOMPARE(comp.sessions[0]->outputName, std::string("lazy-win-1"));
+            comp.sendSessionConstraints(comp.sessions[0].get(), 4, 4);
+            QVERIFY(comp.pump());
+            QCOMPARE(comp.frames.size(), std::size_t{1});
+            comp.fillFrameAndReady(comp.frames[0].get(), [](int32_t, int32_t) -> uint32_t {
+                return 0xFF112233u;
+            });
+            QVERIFY(comp.pump());
+
+            const QDBusMessage reply = waitForPending(pending);
+            QCOMPARE(reply.type(), QDBusMessage::ReplyMessage);
+            QCOMPARE(reply.arguments().size(), 2);
+            QCOMPARE(reply.arguments().at(0).toUInt(), 0u);
+            QVERIFY(comp.pump());
+            QCOMPARE(comp.framesDestroyed, comp.framesCreated);
+            QCOMPARE(comp.sessionsDestroyed, comp.sessionsCreated);
+            QCOMPARE(comp.sourcesDestroyed, comp.sourcesCreated);
+        }
+
+        // 2. Lazy first-call async Wayland sync for target=ActiveWindow without prior ensureWaylandInitialized().
+        {
+            FakeCaptureCompositor comp;
+            auto detach = qScopeGuard([this]() {
+                m_portal->setWaylandDisplay(nullptr);
+                m_portal->setActiveWindowProvider({});
+            });
+            comp.addOutput(FakeCaptureCompositor::OutputConfig{"DP-1", 0, 0, 8, 6, 1, WL_OUTPUT_TRANSFORM_NORMAL});
+            comp.addToplevel(FakeCaptureCompositor::ToplevelConfig{
+                .identifier = "lazy-active-1",
+                .title = "Lazy Active",
+                .appId = "org.example.Active",
+            });
+            comp.advertiseCaptureGlobals(/*withToplevels=*/true);
+
+            m_portal->setActiveWindowProvider([]() {
+                return QStringLiteral("lazy-active-1");
+            });
+            m_portal->setWaylandDisplay(comp.clientDisplay);
+            QVERIFY(!m_portal->isWaylandInitialized());
+
+            QDBusPendingCall pending = startScreenshot(
+                *m_client, QStringLiteral("/org/freedesktop/portal/desktop/request/v3/lazy_active"),
+                QVariantMap{{QStringLiteral("target"), PhosphorShellApp::ScreenshotPortal::kTargetActiveWindow}});
+            QVERIFY(waitForSessionCount(comp, 1));
+            QCOMPARE(comp.sessions[0]->isWindow, true);
+            QCOMPARE(comp.sessions[0]->outputName, std::string("lazy-active-1"));
+            comp.sendSessionConstraints(comp.sessions[0].get(), 4, 3);
+            QVERIFY(comp.pump());
+            QCOMPARE(comp.frames.size(), std::size_t{1});
+            comp.fillFrameAndReady(comp.frames[0].get(), [](int32_t, int32_t) -> uint32_t {
+                return 0xFF445566u;
+            });
+            QVERIFY(comp.pump());
+
+            const QDBusMessage reply = waitForPending(pending);
+            QCOMPARE(reply.type(), QDBusMessage::ReplyMessage);
+            QCOMPARE(reply.arguments().size(), 2);
+            QCOMPARE(reply.arguments().at(0).toUInt(), 0u);
+            QVERIFY(comp.pump());
+            QCOMPARE(comp.framesDestroyed, comp.framesCreated);
+            QCOMPARE(comp.sessionsDestroyed, comp.sessionsCreated);
+            QCOMPARE(comp.sourcesDestroyed, comp.sourcesCreated);
+        }
+
+        // 3. Toplevel closes while window picker is open, and toplevel closes mid-capture.
+        {
+            FakeCaptureCompositor comp;
+            auto detach = qScopeGuard([this]() {
+                m_portal->setWaylandDisplay(nullptr);
+                m_portal->setWindowPickerHandler({});
+                m_portal->setActiveWindowProvider({});
+            });
+            comp.addOutput(FakeCaptureCompositor::OutputConfig{"DP-1", 0, 0, 8, 6, 1, WL_OUTPUT_TRANSFORM_NORMAL});
+            comp.addToplevel(FakeCaptureCompositor::ToplevelConfig{
+                .identifier = "closing-win",
+                .title = "Closing",
+                .appId = "org.example.Closing",
+            });
+            comp.addToplevel(FakeCaptureCompositor::ToplevelConfig{
+                .identifier = "midcap-win",
+                .title = "MidCapture",
+                .appId = "org.example.MidCapture",
+            });
+            comp.advertiseCaptureGlobals(/*withToplevels=*/true);
+
+            m_portal->setWaylandDisplay(comp.clientDisplay);
+            m_portal->ensureWaylandInitialized();
+            QVERIFY(comp.pump());
+
+            // 3a. Toplevel closes while picker is open, then user selects that closed toplevel.
+            PhosphorShellApp::ScreenshotPortal::WindowPickerFinish heldFinish;
+            m_portal->setWindowPickerHandler(
+                [&heldFinish](const PhosphorShellApp::ScreenshotPortal::WindowPickRequest&,
+                              PhosphorShellApp::ScreenshotPortal::WindowPickerFinish finish) {
+                    heldFinish = std::move(finish);
+                    return PhosphorShellApp::ScreenshotPortal::InteractiveCancel{};
+                });
+            QDBusPendingCall pickCall = startScreenshot(
+                *m_client, QStringLiteral("/org/freedesktop/portal/desktop/request/v3/close_picker"),
+                QVariantMap{{QStringLiteral("target"), PhosphorShellApp::ScreenshotPortal::kTargetWindow}});
+            QTRY_VERIFY_WITH_TIMEOUT(static_cast<bool>(heldFinish), 2000);
+            comp.closeToplevel("closing-win");
+            QVERIFY(comp.pump());
+            heldFinish(0u, QStringLiteral("closing-win"));
+
+            const QDBusMessage closedPickReply = waitForPending(pickCall);
+            QCOMPARE(closedPickReply.type(), QDBusMessage::ReplyMessage);
+            QCOMPARE(closedPickReply.arguments().size(), 2);
+            QCOMPARE(closedPickReply.arguments().at(0).toUInt(), 2u);
+            QCOMPARE(comp.sessions.size(), std::size_t{0});
+            QCOMPARE(m_portal->activeRequestCount(), 0);
+            m_portal->setWindowPickerHandler({});
+
+            // 3b. Toplevel closes mid-capture (emits closed + session.stopped).
+            m_portal->setActiveWindowProvider([]() {
+                return QStringLiteral("midcap-win");
+            });
+            QDBusPendingCall midCapCall = startScreenshot(
+                *m_client, QStringLiteral("/org/freedesktop/portal/desktop/request/v3/close_midcap"),
+                QVariantMap{{QStringLiteral("target"), PhosphorShellApp::ScreenshotPortal::kTargetActiveWindow}});
+            QTRY_COMPARE_WITH_TIMEOUT(m_portal->activeRequestCount(), 1, 2000);
+            QVERIFY(comp.pump());
+            QCOMPARE(comp.sessions.size(), std::size_t{1});
+            comp.sendSessionConstraints(comp.sessions[0].get(), 6, 4);
+            QVERIFY(comp.pump());
+            QCOMPARE(comp.frames.size(), std::size_t{1});
+
+            comp.closeToplevel("midcap-win");
+            QVERIFY(comp.pump());
+            const QDBusMessage midCapReply = waitForPending(midCapCall);
+            QCOMPARE(midCapReply.type(), QDBusMessage::ReplyMessage);
+            QCOMPARE(midCapReply.arguments().size(), 2);
+            QCOMPARE(midCapReply.arguments().at(0).toUInt(), 2u);
+            QCOMPARE(m_portal->activeRequestCount(), 0);
+            QVERIFY(comp.pump());
+            QCOMPARE(comp.framesDestroyed, comp.framesCreated);
+            QCOMPARE(comp.sessionsDestroyed, comp.sessionsCreated);
+            QCOMPARE(comp.sourcesDestroyed, comp.sourcesCreated);
+        }
     }
 };
 

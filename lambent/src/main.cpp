@@ -575,10 +575,28 @@ int main(int argc, char* argv[])
                          globalShortcutsPortal.setExternallyRegistered(portalHost.isRegistered());
                      });
 
-    // org.freedesktop.impl.portal.Screenshot backend (`Screenshot` and
-    // `PickColor` over ext-image-copy-capture-v1), hosted on `portalHost`.
-    // The bus name comes after the shell has loaded (below).
+    // org.freedesktop.impl.portal.Screenshot v3 backend (`Screenshot` with
+    // `AvailableTargets`/`target` and `PickColor` over
+    // ext-image-copy-capture-v1), hosted on `portalHost`. The bus name comes
+    // after the shell has loaded (below).
     PhosphorShellApp::ScreenshotPortal screenshotPortal;
+    screenshotPortal.setActiveWindowProvider([&phosphorLive]() -> QString {
+        if (!phosphorLive.connected()) {
+            return {};
+        }
+        const QVariantList windows = phosphorLive.windows();
+        for (const QVariant& item : windows) {
+            const QVariantMap win = item.toMap();
+            if (!win.value(QStringLiteral("focused")).toBool()) {
+                continue;
+            }
+            const QString foreignId = win.value(QStringLiteral("foreignToplevelId")).toString().trimmed();
+            if (!foreignId.isEmpty()) {
+                return foreignId;
+            }
+        }
+        return {};
+    });
     portalHost.addInterface(
         QString::fromLatin1(PhosphorShellApp::ScreenshotPortal::kScreenshotInterface),
         PhosphorShellApp::ScreenshotPortal::desktopIntrospectionXml(), &screenshotPortal,
@@ -591,9 +609,10 @@ int main(int argc, char* argv[])
                          screenshotPortal.setExternallyRegistered(portalHost.isRegistered());
                      });
 
-    // org.freedesktop.impl.portal.ScreenCast v4 backend (outputs and windows
-    // over ext-image-copy-capture-v1 published to PipeWire), hosted on
-    // `portalHost`. The bus name comes after the shell has loaded (below).
+    // org.freedesktop.impl.portal.ScreenCast v6 backend (outputs and windows
+    // over ext-image-copy-capture-v1 published to PipeWire with `mapping_id`
+    // and `pipewire-serial`), hosted on `portalHost`. The bus name comes after
+    // the shell has loaded (below).
     PhosphorShellApp::ScreenCastPortal screenCastPortal;
     portalHost.addInterface(
         QString::fromLatin1(PhosphorShellApp::ScreenCastPortal::kScreenCastInterface),
@@ -607,9 +626,10 @@ int main(int argc, char* argv[])
                          screenCastPortal.setExternallyRegistered(portalHost.isRegistered());
                      });
 
-    // org.freedesktop.impl.portal.Settings: color-scheme and accent-color of
-    // the published appearance, for the apps that are not of the suite.
-    // Registered with the host after the shell has loaded (below).
+    // org.freedesktop.impl.portal.Settings: color-scheme, accent-color,
+    // contrast, and reduced-motion of the published appearance, for the apps
+    // that are not of the suite. Registered with the host after the shell has
+    // loaded (below).
     PhosphorShellApp::SettingsPortal settingsPortal(&portalHost, &appearancePublisher);
 
     // The motion root: the profile registry every `shell.*` profile
@@ -940,8 +960,8 @@ int main(int argc, char* argv[])
     // starts. Before the name is on the bus, such a call fails at once and
     // the frontend goes on to the next backend. After it, the call waits
     // until this thread answers. Nothing in the load needs the name: the
-    // FileChooser, Inhibit, GlobalShortcuts and Screenshot portals follow
-    // registeredChanged.
+    // FileChooser, Inhibit, GlobalShortcuts, Screenshot, and ScreenCast portals
+    // follow registeredChanged.
     settingsPortal.registerPortal();
     if (portalHost.registerPortal()) {
         globalShortcutsPortal.start();
@@ -959,12 +979,13 @@ int main(int argc, char* argv[])
     // this backend first. So run it for WithdrawMs.
     //
     // Only Settings answers meanwhile. A FileChooser, Inhibit,
-    // GlobalShortcuts or Screenshot call would start a picker, an
-    // inhibition, a binding or a capture in a shell that stops.
+    // GlobalShortcuts, Screenshot, or ScreenCast call would start a picker, an
+    // inhibition, a binding, or a capture in a shell that stops.
     portalHost.removeInterface(QString::fromLatin1(PhosphorShellApp::FileChooserPortal::kFileChooserInterface));
     portalHost.removeInterface(QString::fromLatin1(PhosphorShellApp::InhibitPortal::kInhibitInterface));
     portalHost.removeInterface(QString::fromLatin1(PhosphorShellApp::GlobalShortcutsPortal::kGlobalShortcutsInterface));
     portalHost.removeInterface(QString::fromLatin1(PhosphorShellApp::ScreenshotPortal::kScreenshotInterface));
+    portalHost.removeInterface(QString::fromLatin1(PhosphorShellApp::ScreenCastPortal::kScreenCastInterface));
     QElapsedTimer withdrawal;
     withdrawal.start();
     appearanceFeed.stop();

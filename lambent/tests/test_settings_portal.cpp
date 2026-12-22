@@ -77,6 +77,8 @@ const QString ImplInterface = QStringLiteral("org.freedesktop.impl.portal.Settin
 const QString Namespace = QStringLiteral("org.freedesktop.appearance");
 const QString ColorScheme = QStringLiteral("color-scheme");
 const QString AccentColor = QStringLiteral("accent-color");
+const QString Contrast = QStringLiteral("contrast");
+const QString ReducedMotion = QStringLiteral("reduced-motion");
 const QString NotFound = QStringLiteral("org.freedesktop.portal.Error.NotFound");
 
 QVariant unwrapped(QVariant value)
@@ -102,11 +104,14 @@ std::optional<Color> colorOf(const QVariant& value)
     return color;
 }
 
-AppearanceSnapshot snapshot(bool dark, const QColor& primary, bool followsSystem = false)
+AppearanceSnapshot snapshot(bool dark, const QColor& primary, bool followsSystem = false, bool highContrast = false,
+                            bool reducedMotion = false)
 {
     AppearanceSnapshot s;
     s.dark = dark;
     s.followsSystem = followsSystem;
+    s.highContrast = highContrast;
+    s.reducedMotion = reducedMotion;
     if (primary.isValid()) {
         s.roles.insert(QStringLiteral("primary"), primary);
     }
@@ -165,7 +170,12 @@ public:
     // The second backend of the session, after the shell's.
     std::optional<quint32> systemScheme;
     std::optional<Color> systemAccent;
+    std::optional<quint32> systemContrast;
+    std::optional<quint32> systemReducedMotion;
+    bool rejectReadOne = false;
     int reads = 0;
+    int readOneCalls = 0;
+    int readCalls = 0;
 
     // The second backend announces a value. The frontend sends it on.
     void systemAnnounces(const QString& key, const QVariant& value)
@@ -173,16 +183,35 @@ public:
         Q_EMIT SettingChanged(Namespace, key, QDBusVariant(value));
     }
 public Q_SLOTS:
+    QDBusVariant ReadOne(const QString& group, const QString& key)
+    {
+        ++readOneCalls;
+        if (rejectReadOne) {
+            sendErrorReply(QDBusError::UnknownMethod, QStringLiteral("No such method ReadOne"));
+            return {};
+        }
+        ++reads;
+        forwardRead(group, key, /*doubleWrap=*/false);
+        return {};
+    }
     QDBusVariant Read(const QString& group, const QString& key)
     {
+        ++readCalls;
         ++reads;
+        forwardRead(group, key, /*doubleWrap=*/true);
+        return {};
+    }
+
+private:
+    void forwardRead(const QString& group, const QString& key, bool doubleWrap)
+    {
         setDelayedReply(true);
         const QDBusMessage request = message();
         auto call = QDBusMessage::createMethodCall(BackendService, DesktopPath, ImplInterface, QStringLiteral("Read"));
         call << group << key;
         auto* watcher = new QDBusPendingCallWatcher(m_bus.asyncCall(call, 2000), this);
         connect(watcher, &QDBusPendingCallWatcher::finished, this,
-                [this, request, group, key](QDBusPendingCallWatcher* finished) {
+                [this, request, group, key, doubleWrap](QDBusPendingCallWatcher* finished) {
                     finished->deleteLater();
                     const QDBusMessage reply = finished->reply();
                     std::optional<QVariant> value;
@@ -192,15 +221,23 @@ public Q_SLOTS:
                         value = QVariant::fromValue(QDBusVariant(QVariant::fromValue(*systemScheme)));
                     } else if (group == Namespace && key == AccentColor && systemAccent) {
                         value = QVariant::fromValue(QDBusVariant(QVariant::fromValue(*systemAccent)));
+                    } else if (group == Namespace && key == Contrast && systemContrast) {
+                        value = QVariant::fromValue(QDBusVariant(QVariant::fromValue(*systemContrast)));
+                    } else if (group == Namespace && key == ReducedMotion && systemReducedMotion) {
+                        value = QVariant::fromValue(QDBusVariant(QVariant::fromValue(*systemReducedMotion)));
                     }
                     if (!value) {
                         m_bus.send(request.createErrorReply(NotFound, QStringLiteral("Requested setting not found")));
                         return;
                     }
-                    // The legacy Read wraps the backend's variant once more.
-                    m_bus.send(request.createReply(QVariant::fromValue(QDBusVariant(*value))));
+                    if (doubleWrap) {
+                        // The legacy Read wraps the backend's variant once more.
+                        m_bus.send(request.createReply(QVariant::fromValue(QDBusVariant(*value))));
+                    } else {
+                        // ReadOne returns the backend's single-wrapped variant directly.
+                        m_bus.send(request.createReply(*value));
+                    }
                 });
-        return {};
     }
 private Q_SLOTS:
     void backendChanged(const QString& group, const QString& key, const QDBusVariant& value)
@@ -385,7 +422,7 @@ private Q_SLOTS:
     {
         start(snapshot(true, QColor(51, 102, 153)));
         for (const auto& [group, key] :
-             {std::pair{Namespace, QStringLiteral("contrast")},
+             {std::pair{Namespace, QStringLiteral("unknown-key")},
               std::pair{QStringLiteral("org.gnome.desktop.interface"), ColorScheme}, std::pair{QString(), QString()}}) {
             const QDBusMessage reply = read(group, key);
             QCOMPARE(reply.type(), QDBusMessage::ErrorMessage);
@@ -395,6 +432,8 @@ private Q_SLOTS:
         m_publisher->withdraw();
         QCOMPARE(read(Namespace, ColorScheme).errorName(), NotFound);
         QCOMPARE(read(Namespace, AccentColor).errorName(), NotFound);
+        QCOMPARE(read(Namespace, Contrast).errorName(), NotFound);
+        QCOMPARE(read(Namespace, ReducedMotion).errorName(), NotFound);
         QVERIFY(readAll({}).isEmpty());
     }
 
@@ -407,8 +446,10 @@ private Q_SLOTS:
             const auto all = readAll(matching);
             QCOMPARE(all.keys(), QStringList{Namespace});
             const QVariantMap appearance = all.value(Namespace);
-            QCOMPARE(appearance.keys(), (QStringList{AccentColor, ColorScheme}));
+            QCOMPARE(appearance.keys(), (QStringList{AccentColor, ColorScheme, Contrast, ReducedMotion}));
             QCOMPARE(appearance.value(ColorScheme).toUInt(), 2u);
+            QCOMPARE(appearance.value(Contrast).toUInt(), 0u);
+            QCOMPARE(appearance.value(ReducedMotion).toUInt(), 0u);
             const auto accent = colorOf(appearance.value(AccentColor));
             QVERIFY(accent);
             QCOMPARE(accent->red, 1.0);
@@ -657,7 +698,7 @@ private Q_SLOTS:
         start(snapshot(true, QColor(255, 0, 0), true));
         QCOMPARE(read(Namespace, ColorScheme).errorName(), NotFound);
         const QVariantMap appearance = readAll({}).value(Namespace);
-        QCOMPARE(appearance.keys(), QStringList{AccentColor});
+        QCOMPARE(appearance.keys(), (QStringList{AccentColor, Contrast, ReducedMotion}));
         QCOMPARE(read(Namespace, AccentColor).type(), QDBusMessage::ReplyMessage);
         settle();
         QCOMPARE(m_backendLog->count(ColorScheme), 0);
@@ -736,7 +777,7 @@ private Q_SLOTS:
 
         // Another namespace, and a key that is not served, get no answer.
         Q_EMIT m_frontend->SettingChanged(QStringLiteral("org.gnome.desktop.interface"), ColorScheme, QDBusVariant(2u));
-        m_frontend->systemAnnounces(QStringLiteral("contrast"), QVariant::fromValue(1u));
+        m_frontend->systemAnnounces(QStringLiteral("unknown-key"), QVariant::fromValue(1u));
         settle();
         QCOMPARE(m_backendLog->entries.size(), 2);
     }
@@ -1137,6 +1178,132 @@ private Q_SLOTS:
         QVERIFY(accent->red < 0 && accent->green < 0 && accent->blue < 0);
         settle();
         QCOMPARE(m_appLog->count(ColorScheme), 1);
+    }
+
+    void contrastAndReducedMotionReadsDeduplicationAndFeed()
+    {
+        start(snapshot(true, QColor(51, 102, 153), /*followsSystem=*/false, /*highContrast=*/false,
+                       /*reducedMotion=*/false));
+        settle();
+
+        // Initial Read values are uint32 0u (no preference).
+        QDBusMessage contrastReply = read(Namespace, Contrast);
+        QCOMPARE(contrastReply.type(), QDBusMessage::ReplyMessage);
+        const QVariant contrastVal = unwrapped(contrastReply.arguments().at(0));
+        QCOMPARE(contrastVal.metaType().id(), int(QMetaType::UInt));
+        QCOMPARE(contrastVal.toUInt(), 0u);
+
+        QDBusMessage motionReply = read(Namespace, ReducedMotion);
+        QCOMPARE(motionReply.type(), QDBusMessage::ReplyMessage);
+        const QVariant motionVal = unwrapped(motionReply.arguments().at(0));
+        QCOMPARE(motionVal.metaType().id(), int(QMetaType::UInt));
+        QCOMPARE(motionVal.toUInt(), 0u);
+
+        QCOMPARE(m_backendLog->count(Contrast), 1);
+        QCOMPARE(m_backendLog->count(ReducedMotion), 1);
+        m_backendLog->entries.clear();
+
+        // Unrelated appearance change emits neither contrast nor reduced-motion.
+        auto sameAccessibility = snapshot(false, QColor(51, 102, 153), false, false, false);
+        sameAccessibility.focusStop = 2;
+        m_publisher->publish(sameAccessibility);
+        settle();
+        QCOMPARE(m_backendLog->count(Contrast), 0);
+        QCOMPARE(m_backendLog->count(ReducedMotion), 0);
+        QCOMPARE(m_backendLog->count(ColorScheme), 1);
+
+        // Changing contrast alone emits SettingChanged once, and repeating it emits nothing.
+        m_backendLog->entries.clear();
+        m_publisher->publish(snapshot(false, QColor(51, 102, 153), false, /*highContrast=*/true, false));
+        settle();
+        QCOMPARE(m_backendLog->count(Contrast), 1);
+        QCOMPARE(m_backendLog->count(ReducedMotion), 0);
+        QCOMPARE(m_backendLog->last(Contrast).toUInt(), 1u);
+        QCOMPARE(unwrapped(read(Namespace, Contrast).arguments().at(0)).toUInt(), 1u);
+
+        // Re-publishing same contrast with another role changed does not re-emit contrast.
+        auto sameContrast = snapshot(false, QColor(51, 102, 153), false, true, false);
+        sameContrast.roles.insert(QStringLiteral("secondary"), QColor(Qt::cyan));
+        m_publisher->publish(sameContrast);
+        settle();
+        QCOMPARE(m_backendLog->count(Contrast), 1);
+
+        // Changing reduced-motion alone emits SettingChanged once.
+        m_backendLog->entries.clear();
+        m_publisher->publish(snapshot(false, QColor(51, 102, 153), false, true, /*reducedMotion=*/true));
+        settle();
+        QCOMPARE(m_backendLog->count(ReducedMotion), 1);
+        QCOMPARE(m_backendLog->count(Contrast), 0);
+        QCOMPARE(m_backendLog->last(ReducedMotion).toUInt(), 1u);
+        const QVariantMap all = readAll({Namespace}).value(Namespace);
+        QCOMPARE(all.value(Contrast).toUInt(), 1u);
+        QCOMPARE(all.value(ReducedMotion).toUInt(), 1u);
+
+        // Another backend announcing conflicting contrast or reduced-motion is re-asserted.
+        m_backendLog->entries.clear();
+        m_frontend->systemAnnounces(Contrast, QVariant::fromValue(0u));
+        m_frontend->systemAnnounces(ReducedMotion, QVariant::fromValue(0u));
+        QTRY_COMPARE(m_backendLog->count(Contrast), 1);
+        QTRY_COMPARE(m_backendLog->count(ReducedMotion), 1);
+        QCOMPARE(m_backendLog->last(Contrast).toUInt(), 1u);
+        QCOMPARE(m_backendLog->last(ReducedMotion).toUInt(), 1u);
+        settle();
+
+        // AppearanceFeed maps AppearanceStore "motion" -> reduced-motion cleanly.
+        AppearanceStore store{QString()};
+        AppearanceFeed feed(&store, m_publisher.get());
+        settle();
+        QCOMPARE(unwrapped(read(Namespace, ReducedMotion).arguments().at(0)).toUInt(), 0u);
+        m_backendLog->entries.clear();
+        QVERIFY(store.setValue(QStringLiteral("motion"), false));
+        settle();
+        QCOMPARE(unwrapped(read(Namespace, ReducedMotion).arguments().at(0)).toUInt(), 1u);
+        QCOMPARE(m_backendLog->count(ReducedMotion), 1);
+        QCOMPARE(m_backendLog->last(ReducedMotion).toUInt(), 1u);
+        QVERIFY(store.setValue(QStringLiteral("motion"), true));
+        settle();
+        QCOMPARE(unwrapped(read(Namespace, ReducedMotion).arguments().at(0)).toUInt(), 0u);
+        QCOMPARE(m_backendLog->count(ReducedMotion), 2);
+        QCOMPARE(m_backendLog->last(ReducedMotion).toUInt(), 0u);
+    }
+
+    void announceInheritedUsesReadOneAndFallsBackToReadOnV1Frontend()
+    {
+        // v2 frontend: SettingsPortal calls ReadOne and never deprecated Read.
+        m_frontend->systemScheme = 2u;
+        m_frontend->systemContrast = 1u;
+        m_frontend->systemReducedMotion = 1u;
+        start(snapshot(true, QColor(255, 0, 0), false, /*highContrast=*/false, /*reducedMotion=*/false));
+        settle();
+        m_appLog->entries.clear();
+        m_frontend->readOneCalls = 0;
+        m_frontend->readCalls = 0;
+
+        m_publisher->withdraw();
+        QVERIFY(m_portal->settle(2000));
+        QVERIFY(m_frontend->readOneCalls >= 4);
+        QCOMPARE(m_frontend->readCalls, 0);
+        settle();
+        QCOMPARE(m_appLog->last(ColorScheme).toUInt(), 2u);
+        QCOMPARE(m_appLog->last(Contrast).toUInt(), 1u);
+        QCOMPARE(m_appLog->last(ReducedMotion).toUInt(), 1u);
+
+        // v1 frontend (ReadOne returns UnknownMethod): falls back to deprecated Read.
+        m_frontend->rejectReadOne = true;
+        m_publisher->publish(snapshot(true, QColor(255, 0, 0), false, false, false));
+        settle();
+        m_appLog->entries.clear();
+        m_frontend->readOneCalls = 0;
+        m_frontend->readCalls = 0;
+
+        m_publisher->withdraw();
+        QVERIFY(m_portal->settle(2000));
+        QVERIFY(m_frontend->readOneCalls >= 4);
+        QVERIFY(m_frontend->readCalls >= 4);
+        settle();
+        QCOMPARE(m_appLog->last(ColorScheme).toUInt(), 2u);
+        QCOMPARE(m_appLog->last(Contrast).toUInt(), 1u);
+        QCOMPARE(m_appLog->last(ReducedMotion).toUInt(), 1u);
     }
 };
 

@@ -5,6 +5,7 @@
 #include "PortalColor.h"
 
 #include <PhosphorWayland/CompositorLost.h>
+#include <PhosphorWayland/ExtForeignToplevelList.h>
 #include <PhosphorWayland/ExtImageCaptureSource.h>
 #include <PhosphorWayland/ExtImageCopyCapture.h>
 #include <PhosphorWayland/ShmBuffer.h>
@@ -28,18 +29,22 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <vector>
 
+struct wl_callback;
 struct wl_display;
 struct wl_output;
 struct wl_registry;
 
 namespace PhosphorShellApp {
 
-/// D-Bus `org.freedesktop.impl.portal.Screenshot` backend (version 2).
+/// D-Bus `org.freedesktop.impl.portal.Screenshot` backend (version 3).
 ///
-/// Implements `Screenshot` and `PickColor` over `ext-image-copy-capture-v1`
-/// and `ext-image-capture-source-v1`, with per-request `org.freedesktop.impl.portal.Request`
+/// Implements `Screenshot` (v3 `AvailableTargets` and `target` for screen,
+/// window, area, and active window) and `PickColor` over
+/// `ext-image-copy-capture-v1`, `ext-image-capture-source-v1`, and
+/// `ext-foreign-toplevel-list-v1`. Supports `org.freedesktop.impl.portal.Request`
 /// cancellation (`Close`), lazy Wayland binding, multi-output compositing, and
 /// inverse `wl_output.transform` correction.
 class ScreenshotPortal final : public QObject
@@ -55,7 +60,13 @@ public:
     static constexpr const char* kRequestInterface = "org.freedesktop.impl.portal.Request";
     static constexpr const char* kPropertiesInterface = "org.freedesktop.DBus.Properties";
 
-    static constexpr quint32 kScreenshotVersion = 2u;
+    static constexpr quint32 kScreenshotVersion = 3u;
+    static constexpr quint32 kTargetScreen = 1u;
+    static constexpr quint32 kTargetWindow = 2u;
+    static constexpr quint32 kTargetArea = 4u;
+    static constexpr quint32 kTargetActiveWindow = 8u;
+    static constexpr quint32 kAvailableTargets = kTargetScreen | kTargetWindow | kTargetArea | kTargetActiveWindow;
+
     static constexpr std::size_t kMaxPendingRequests = 16;
     static constexpr int kDefaultCaptureTimeoutMs = 5000;
     static constexpr int kMaxConstraintRetries = 4;
@@ -71,6 +82,25 @@ public:
         bool permissionStoreChecked = false;
         QImage image;
         QRect logicalBounds;
+        quint32 target = 0u;
+    };
+
+    struct WindowCandidate
+    {
+        QString id;
+        QString title;
+        QString appId;
+    };
+
+    struct WindowPickRequest
+    {
+        QString handlePath;
+        QString appId;
+        QString parentWindow;
+        bool modal = true;
+        bool interactive = false;
+        bool permissionStoreChecked = false;
+        std::vector<WindowCandidate> candidates;
     };
 
     struct OutputImage
@@ -84,6 +114,10 @@ public:
     using InteractiveScreenshotFinish = std::function<void(quint32 responseCode, const QImage& finalImage)>;
     using InteractiveScreenshotHandler =
         std::function<InteractiveCancel(const InteractiveRequest& request, InteractiveScreenshotFinish finish)>;
+    using WindowPickerFinish = std::function<void(quint32 responseCode, const QString& selectedWindowId)>;
+    using WindowPickerHandler =
+        std::function<InteractiveCancel(const WindowPickRequest& request, WindowPickerFinish finish)>;
+    using ActiveWindowProvider = std::function<QString()>;
     using InteractiveColorFinish = std::function<void(quint32 responseCode, const PortalColor& color)>;
     using InteractiveColorHandler = std::function<InteractiveCancel(
         const QString& handlePath, const QString& appId, const QString& parentWindow, InteractiveColorFinish finish)>;
@@ -138,8 +172,11 @@ public:
         return m_waylandInitialized;
     }
     [[nodiscard]] bool canCaptureOutputs() const;
+    [[nodiscard]] bool canCaptureToplevels() const;
 
     void setInteractiveScreenshotHandler(InteractiveScreenshotHandler handler);
+    void setWindowPickerHandler(WindowPickerHandler handler);
+    void setActiveWindowProvider(ActiveWindowProvider provider);
     void setInteractiveColorHandler(InteractiveColorHandler handler);
     void setCursorPositionProvider(CursorPositionProvider provider);
 
@@ -198,6 +235,16 @@ private:
         QImage capturedImage;
     };
 
+    struct WaylandSyncState
+    {
+        QPointer<ScreenshotPortal> owner;
+        quint64 requestId = 0;
+        int remainingRounds = 0;
+        struct wl_callback* callback = nullptr;
+
+        ~WaylandSyncState();
+    };
+
     struct PendingRequest
     {
         quint64 id = 0;
@@ -209,10 +256,12 @@ private:
         bool interactive = false;
         bool modal = true;
         bool permissionStoreChecked = false;
+        std::optional<quint32> target;
         QPoint targetLogicalPos;
         QDBusMessage message;
         QPointer<RequestVirtualObject> requestObject;
         std::unique_ptr<QTimer> timeoutTimer;
+        std::unique_ptr<WaylandSyncState> waylandSync;
         InteractiveCancel interactiveCancel;
         std::vector<std::unique_ptr<OutputCapture>> captures;
         bool finished = false;
@@ -241,7 +290,15 @@ private:
     void abortAllRequests(bool synchronous, bool emitSignals);
     void unregisterPortalInternal(bool emitSignals);
 
+    [[nodiscard]] struct wl_display* activeWaylandDisplay() const;
+    void beginInitialWaylandSync(int remainingRounds);
+    void beginAsyncWaylandSyncForRequest(quint64 requestId, int remainingRounds);
+    void continueRequestAfterWaylandReady(quint64 requestId);
+    [[nodiscard]] std::vector<WindowCandidate> collectAvailableWindows() const;
+    [[nodiscard]] QString resolveDefaultWindowId(bool activeOnly) const;
+
     bool beginOutputCaptures(PendingRequest& request, bool singleCursorOutput);
+    bool beginToplevelCapture(PendingRequest& request, const QString& windowId);
     void wireOutputCapture(PendingRequest& request, std::size_t captureIndex);
     void onSessionConstraintsUpdated(quint64 requestId, std::size_t captureIndex);
     void startFrameCapture(quint64 requestId, std::size_t captureIndex);
@@ -290,15 +347,20 @@ private:
     bool m_useQtDisplay = true;
     struct wl_display* m_explicitDisplay = nullptr;
     bool m_waylandInitialized = false;
+    bool m_waylandSynced = false;
     bool m_compositorLost = false;
     bool m_quitting = false;
     PhosphorWayland::CompositorLostCookie m_compositorLostCookie = 0;
+    std::unique_ptr<WaylandSyncState> m_initSync;
     std::unique_ptr<PhosphorWayland::ExtImageCaptureSourceManager> m_sourceManager;
     std::unique_ptr<PhosphorWayland::ExtImageCopyCaptureManager> m_captureManager;
+    std::unique_ptr<PhosphorWayland::ExtForeignToplevelList> m_toplevelList;
     struct wl_registry* m_outputRegistry = nullptr;
     std::vector<std::unique_ptr<BoundOutput>> m_boundOutputs;
 
     InteractiveScreenshotHandler m_interactiveScreenshotHandler;
+    WindowPickerHandler m_windowPickerHandler;
+    ActiveWindowProvider m_activeWindowProvider;
     InteractiveColorHandler m_interactiveColorHandler;
     CursorPositionProvider m_cursorPositionProvider;
 };

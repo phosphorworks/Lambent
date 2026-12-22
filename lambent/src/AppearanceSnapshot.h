@@ -15,9 +15,9 @@ namespace PhosphorShellApp {
 /// The colors that the shell gives to other programs, as plain data.
 ///
 /// The IPC target `appearance` sends it to the apps of the suite, and the
-/// settings portal makes `color-scheme` and `accent-color` from it. Both
-/// read one snapshot, so no reader sees the roles of one mode with the other
-/// mode.
+/// settings portal makes `color-scheme`, `accent-color`, `contrast`, and
+/// `reduced-motion` from it. Both read one snapshot, so no reader sees the
+/// roles of one mode with the other mode.
 struct AppearanceSnapshot
 {
     /// The mode of the roles.
@@ -36,6 +36,13 @@ struct AppearanceSnapshot
     /// on the wire. The settings portal then serves no `color-scheme` and
     /// announces nothing for it until Apply.
     bool followIsDraft = false;
+    /// Higher contrast preference for `org.freedesktop.appearance` `contrast`
+    /// (`0` = no preference, `1` = higher contrast). Not on the IPC wire.
+    bool highContrast = false;
+    /// Reduced motion preference for `org.freedesktop.appearance`
+    /// `reduced-motion` (`0` = no preference, `1` = reduced motion). Not on
+    /// the IPC wire.
+    bool reducedMotion = false;
 
     bool operator==(const AppearanceSnapshot&) const = default;
 };
@@ -50,6 +57,8 @@ struct AppearanceSource
     bool dirty = false;
     bool dark = true;
     bool followsSystem = false;
+    bool highContrast = false;
+    bool reducedMotion = false;
     int focusStop = -1;
     /// The color roles of the store (Appearance::colorRoles).
     QMap<QString, QColor> roles;

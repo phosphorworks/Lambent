@@ -120,7 +120,7 @@ add_executable(lambent
     # and dispatches to the FileChooser backend (with the modal picker
     # coordinator), the Inhibit backend, the GlobalShortcuts backend, the
     # Screenshot backend, the ScreenCast backend and the Settings backend
-    # (color-scheme, accent-color).
+    # (color-scheme, accent-color, contrast, reduced-motion).
     src/PortalDesktopHost.h
     src/portaldesktophost.cpp
     src/FileChooserPortal.h
