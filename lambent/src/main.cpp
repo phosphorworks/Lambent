@@ -707,6 +707,10 @@ int main(int argc, char* argv[])
         socketTransport.drain();
     };
     QObject::connect(&engine, &PhosphorShell::ShellEngine::aboutToReload, &popouts, drainPopouts);
+    QObject::connect(&engine, &PhosphorShell::ShellEngine::aboutToReload, &globalShortcutsPortal,
+                     [&globalShortcutsPortal] {
+                         globalShortcutsPortal.cancelConfigure();
+                     });
     // A reload with a popout open drains to zero and starts the trim delay
     // while the new scene still builds. Start the delay again when it is up.
     QObject::connect(&engine, &PhosphorShell::ShellEngine::reloaded, &idleHeapTrim,
@@ -716,6 +720,9 @@ int main(int argc, char* argv[])
     // connection unwind. Without this the transport tears down during
     // static destruction, which is where Qt object graphs misbehave.
     QObject::connect(&app, &QGuiApplication::aboutToQuit, &popouts, drainPopouts);
+    QObject::connect(&app, &QGuiApplication::aboutToQuit, &globalShortcutsPortal, [&globalShortcutsPortal] {
+        globalShortcutsPortal.cancelConfigure();
+    });
 
     engine.addEngineHook([&popouts](QQmlEngine* qmlEngine) {
         // Context property rather than qmlRegisterSingletonInstance: the
@@ -856,6 +863,9 @@ int main(int argc, char* argv[])
     engine.addEngineHook([&inhibitPortal](QQmlEngine* qmlEngine) {
         qmlEngine->rootContext()->setContextProperty(QStringLiteral("InhibitRegistry"), &inhibitPortal);
     });
+    engine.addEngineHook([&globalShortcutsPortal](QQmlEngine* qmlEngine) {
+        qmlEngine->rootContext()->setContextProperty(QStringLiteral("GlobalShortcutsRegistry"), &globalShortcutsPortal);
+    });
 
     // The palette the picker committed last time. PaletteStore is a
     // per-engine QML singleton that starts at the built-in defaults, so
@@ -935,6 +945,9 @@ int main(int argc, char* argv[])
     settingsPortal.registerPortal();
     if (portalHost.registerPortal()) {
         globalShortcutsPortal.start();
+    } else if (qEnvironmentVariable("LAMBENT_REQUIRE_PORTAL_BUS") == QLatin1String("1")) {
+        qCCritical(lcShell) << "Could not register portal bus name while LAMBENT_REQUIRE_PORTAL_BUS=1. Exiting.";
+        return 1;
     }
 
     const int result = app.exec();

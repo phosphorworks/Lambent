@@ -150,6 +150,25 @@ public:
     {
         m_closedHandles.append(handle);
         if (handle == m_lastHandle && m_content) {
+            if (m_deferDelete) {
+                return;
+            }
+            if (auto* item = qobject_cast<QQuickItem*>(m_content.data())) {
+                item->setParentItem(nullptr);
+            }
+            m_content->deleteLater();
+            m_content = nullptr;
+        }
+    }
+
+    void setDeferDelete(bool defer)
+    {
+        m_deferDelete = defer;
+    }
+
+    void finishDeferredClose()
+    {
+        if (m_content) {
             if (auto* item = qobject_cast<QQuickItem*>(m_content.data())) {
                 item->setParentItem(nullptr);
             }
@@ -200,6 +219,7 @@ private:
     QVariantMap m_lastSpec;
     QStringList m_closedHandles;
     QPointer<QObject> m_content;
+    bool m_deferDelete = false;
 };
 
 class FakeCompositorLive : public QObject
@@ -296,6 +316,7 @@ private Q_SLOTS:
     void detailPanelsForwardReturnFromForeignContext();
     void theAppearanceTargetGivesThePublishedAppearance();
     void filePickerSurfaceCompiles();
+    void globalShortcutsSurfaceCompiles();
     void notificationRulesSurfaceAndPanel();
     void aToastUnderAnOsdKeepsItsNotification();
     void cheatsheetSurfaceWiresShellBindings();
@@ -997,6 +1018,280 @@ void TestShellQmlCompiles::filePickerSurfaceCompiles()
     QVERIFY(surface->setProperty("locked", true));
     QVERIFY(!portal.isActive());
     QCOMPARE(portal.lastOutcome(), QStringLiteral("closed"));
+
+    surface.reset();
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+
+    QStringList messages;
+    for (const auto& warning : warnings) {
+        for (const auto& error : qvariant_cast<QList<QQmlError>>(warning.first())) {
+            messages.append(error.toString());
+        }
+    }
+    QVERIFY2(messages.isEmpty(), qPrintable(messages.join(QLatin1Char('\n'))));
+}
+
+void TestShellQmlCompiles::globalShortcutsSurfaceCompiles()
+{
+    QQmlEngine engine;
+    FakePopoutController popouts(&engine);
+    PhosphorIpc::IpcRouter ipcRouter;
+    PhosphorIpc::IpcEngine::install(&engine, &ipcRouter);
+
+    // Lightweight QML stub matching GlobalShortcutsPortal's QML contract so
+    // GlobalShortcutsSurface + GlobalShortcutsDialog compile and run headless
+    // without needing a dbus-daemon in this QML compile test.
+    QQmlComponent stubComp(&engine);
+    stubComp.setData(
+        R"(
+        import QtQuick
+        QtObject {
+            id: reg
+            property bool configureOpen: false
+            property bool configureSaving: false
+            property string configureSessionHandle: "/org/freedesktop/portal/desktop/session/test/s1"
+            property string configureAppId: "org.example.Voice"
+            property string configureParentWindow: ""
+            property var configureShortcuts: [
+                {
+                    "id": "push_to_talk",
+                    "description": "Push to talk",
+                    "trigger": "CTRL+ALT+p",
+                    "triggerDescription": "Ctrl+Alt+P",
+                    "originalTrigger": "CTRL+ALT+p",
+                    "modified": false,
+                    "conflict": false,
+                    "conflictWith": ""
+                },
+                {
+                    "id": "toggle_mute",
+                    "description": "Toggle mute",
+                    "trigger": "",
+                    "triggerDescription": "",
+                    "originalTrigger": "",
+                    "modified": false,
+                    "conflict": false,
+                    "conflictWith": ""
+                }
+            ]
+            property string configureError: ""
+            property bool configureHasConflicts: false
+            property bool configureHasChanges: false
+            property int saveCount: 0
+            property int cancelCount: 0
+            property var clearedIds: []
+            property var resetIds: []
+            property var capturedCalls: []
+
+            signal configureStateChanged
+            signal configureFocusRequested
+
+            function _cloneWith(id: string, trigger: string, desc: string, modified: bool): void {
+                const next = [];
+                for (let i = 0; i < configureShortcuts.length; ++i) {
+                    const row = configureShortcuts[i];
+                    if (row.id === id) {
+                        next.push({
+                            "id": row.id,
+                            "description": row.description,
+                            "trigger": trigger,
+                            "triggerDescription": desc,
+                            "originalTrigger": row.originalTrigger,
+                            "modified": modified,
+                            "conflict": false,
+                            "conflictWith": ""
+                        });
+                    } else {
+                        next.push({
+                            "id": row.id,
+                            "description": row.description,
+                            "trigger": row.trigger,
+                            "triggerDescription": row.triggerDescription,
+                            "originalTrigger": row.originalTrigger,
+                            "modified": row.modified,
+                            "conflict": row.conflict,
+                            "conflictWith": row.conflictWith
+                        });
+                    }
+                }
+                configureShortcuts = next;
+            }
+            function open(): void {
+                configureSessionHandle = "/org/freedesktop/portal/desktop/session/test/s1";
+                configureAppId = "org.example.Voice";
+                configureOpen = true;
+                configureStateChanged();
+            }
+            function isModifierKey(qtKey: int): bool {
+                return qtKey === Qt.Key_Control || qtKey === Qt.Key_Shift || qtKey === Qt.Key_Alt || qtKey === Qt.Key_Meta;
+            }
+            function setConfigureShortcutTrigger(id: string, trigger: string): bool {
+                if (trigger === "")
+                    clearedIds = clearedIds.concat([id]);
+                _cloneWith(id, trigger, trigger, true);
+                return true;
+            }
+            function captureConfigureShortcutKey(id: string, qtKey: int, qtMods: int): bool {
+                capturedCalls = capturedCalls.concat([{ "id": id, "key": qtKey, "mods": qtMods }]);
+                _cloneWith(id, "CTRL+SHIFT+m", "Ctrl+Shift+M", true);
+                return true;
+            }
+            function resetConfigureShortcut(id: string): bool {
+                resetIds = resetIds.concat([id]);
+                for (let i = 0; i < configureShortcuts.length; ++i) {
+                    if (configureShortcuts[i].id === id) {
+                        _cloneWith(id, configureShortcuts[i].originalTrigger, configureShortcuts[i].originalTrigger, false);
+                        break;
+                    }
+                }
+                return true;
+            }
+            function commitConfigure(): bool {
+                saveCount += 1;
+                configureOpen = false;
+                configureSessionHandle = "";
+                configureAppId = "";
+                configureShortcuts = [];
+                configureStateChanged();
+                return true;
+            }
+            function cancelConfigure(): void {
+                cancelCount += 1;
+                configureOpen = false;
+                configureSessionHandle = "";
+                configureAppId = "";
+                configureShortcuts = [];
+                configureStateChanged();
+            }
+            function status(): var {
+                return { "version": 2, "configureOpen": configureOpen };
+            }
+        }
+        )",
+        QUrl(QStringLiteral("qrc:/gs-registry-stub.qml")));
+    std::unique_ptr<QObject> registry(stubComp.create());
+    QVERIFY2(registry, qPrintable(stubComp.errorString()));
+    // Assign a real C++ QVariantList (like GlobalShortcutsPortal::configureShortcuts())
+    // so bindings that check `shortcuts.length` are verified against Qt's QVariantList wrapper.
+    registry->setProperty("configureShortcuts",
+                          QVariantList{
+                              QVariantMap{
+                                  {QStringLiteral("id"), QStringLiteral("push_to_talk")},
+                                  {QStringLiteral("description"), QStringLiteral("Push to talk")},
+                                  {QStringLiteral("trigger"), QStringLiteral("CTRL+ALT+p")},
+                                  {QStringLiteral("triggerDescription"), QStringLiteral("Ctrl+Alt+P")},
+                                  {QStringLiteral("originalTrigger"), QStringLiteral("CTRL+ALT+p")},
+                                  {QStringLiteral("modified"), false},
+                                  {QStringLiteral("conflict"), false},
+                                  {QStringLiteral("conflictWith"), QString()},
+                              },
+                              QVariantMap{
+                                  {QStringLiteral("id"), QStringLiteral("toggle_mute")},
+                                  {QStringLiteral("description"), QStringLiteral("Toggle mute")},
+                                  {QStringLiteral("trigger"), QString()},
+                                  {QStringLiteral("triggerDescription"), QString()},
+                                  {QStringLiteral("originalTrigger"), QString()},
+                                  {QStringLiteral("modified"), false},
+                                  {QStringLiteral("conflict"), false},
+                                  {QStringLiteral("conflictWith"), QString()},
+                              },
+                          });
+
+    engine.rootContext()->setContextProperty(QStringLiteral("Popouts"), &popouts);
+    engine.rootContext()->setContextProperty(QStringLiteral("GlobalShortcutsRegistry"), registry.get());
+
+    QSignalSpy warnings(&engine, &QQmlEngine::warnings);
+    const auto source = QFINDTESTDATA("../shell/GlobalShortcutsSurface.qml");
+    QVERIFY(!source.isEmpty());
+    QQmlComponent component(&engine, QUrl::fromLocalFile(source));
+    QVERIFY2(!component.isError(), qPrintable(component.errorString()));
+
+    std::unique_ptr<QObject> surface(component.create());
+    QVERIFY2(surface, qPrintable(component.errorString()));
+
+    // Opening configure state mounts GlobalShortcutsDialog in a modal popout.
+    QVERIFY(QMetaObject::invokeMethod(registry.get(), "open"));
+    QTRY_VERIFY(popouts.content() != nullptr);
+    auto* dialog = qobject_cast<QQuickItem*>(popouts.content());
+    QVERIFY(dialog);
+
+    QQuickWindow window;
+    window.resize(700, 620);
+    dialog->setParentItem(window.contentItem());
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+
+    // Clicking / pressing Enter on a shortcut recorder starts capture; Escape cancels capture
+    // without closing the dialog.
+    auto* recorder = namedItem(dialog, QStringLiteral("recordShortcut_toggle_mute"));
+    QVERIFY(recorder);
+    recorder->forceActiveFocus();
+    QTest::keyClick(&window, Qt::Key_Return);
+    QCOMPARE(dialog->property("capturingId").toString(), QStringLiteral("toggle_mute"));
+    QTest::keyClick(&window, Qt::Key_Escape);
+    QCOMPARE(dialog->property("capturingId").toString(), QString());
+    QCOMPARE(registry->property("configureOpen").toBool(), true);
+
+    // Capturing a modifier+key invokes captureConfigureShortcutKey, replaces the
+    // configureShortcuts model (recreating Repeater delegates), exits capture mode,
+    // and restores focus to the recreated row recorder via Qt.callLater.
+    QTest::keyClick(&window, Qt::Key_Space);
+    QCOMPARE(dialog->property("capturingId").toString(), QStringLiteral("toggle_mute"));
+    QTest::keyClick(&window, Qt::Key_M, Qt::ControlModifier | Qt::ShiftModifier);
+    QCOMPARE(dialog->property("capturingId").toString(), QString());
+    QCOMPARE(registry->property("capturedCalls").toList().size(), 1);
+    QTRY_VERIFY([&]() {
+        auto* recreated = namedItem(dialog, QStringLiteral("recordShortcut_toggle_mute"));
+        return recreated != nullptr && recreated->hasActiveFocus();
+    }());
+
+    // Pressing Return on the focused Reset button resets the modified shortcut.
+    auto* resetBtn = namedItem(dialog, QStringLiteral("resetShortcut_toggle_mute"));
+    QVERIFY(resetBtn);
+    QVERIFY(resetBtn->isVisible());
+    resetBtn->forceActiveFocus();
+    QTest::keyClick(&window, Qt::Key_Return);
+    QCOMPARE(registry->property("resetIds").toList().size(), 1);
+    QTRY_VERIFY([&]() {
+        auto* recreated = namedItem(dialog, QStringLiteral("recordShortcut_toggle_mute"));
+        return recreated != nullptr && recreated->hasActiveFocus();
+    }());
+
+    // Backspace during capture clears the shortcut, and focus restores after model update.
+    QTest::keyClick(&window, Qt::Key_Return);
+    QCOMPARE(dialog->property("capturingId").toString(), QStringLiteral("toggle_mute"));
+    QTest::keyClick(&window, Qt::Key_Backspace);
+    QCOMPARE(dialog->property("capturingId").toString(), QString());
+    QCOMPARE(registry->property("clearedIds").toList().size(), 1);
+    QTRY_VERIFY([&]() {
+        auto* recreated = namedItem(dialog, QStringLiteral("recordShortcut_toggle_mute"));
+        return recreated != nullptr && recreated->hasActiveFocus();
+    }());
+
+    // Pressing Escape outside capture cancels and closes the dialog, while keeping
+    // the dialog's displayed appId and shortcuts frozen during popout close fade-out.
+    QPointer<QQuickItem> dialogGuard(dialog);
+    popouts.setDeferDelete(true);
+    QTest::keyClick(&window, Qt::Key_Escape);
+    QTRY_COMPARE(registry->property("configureOpen").toBool(), false);
+    QCOMPARE(registry->property("cancelCount").toInt(), 1);
+    QVERIFY(dialogGuard);
+    QCOMPARE(dialogGuard->property("appId").toString(), QStringLiteral("org.example.Voice"));
+    const QVariant rawShortcuts = dialogGuard->property("shortcuts");
+    const QVariantList frozenShortcuts = rawShortcuts.canConvert<QJSValue>()
+        ? rawShortcuts.value<QJSValue>().toVariant().toList()
+        : rawShortcuts.toList();
+    QCOMPARE(frozenShortcuts.size(), 2);
+    popouts.setDeferDelete(false);
+    popouts.finishDeferredClose();
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+
+    // Locking the session closes an open dialog via cancelConfigure().
+    QVERIFY(QMetaObject::invokeMethod(registry.get(), "open"));
+    QTRY_VERIFY(popouts.content() != nullptr);
+    QVERIFY(surface->setProperty("locked", true));
+    QCOMPARE(registry->property("configureOpen").toBool(), false);
+    QCOMPARE(registry->property("cancelCount").toInt(), 2);
 
     surface.reset();
     QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);

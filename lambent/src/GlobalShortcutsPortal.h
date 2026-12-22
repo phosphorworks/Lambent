@@ -6,6 +6,7 @@
 
 #include <QDBusArgument>
 #include <QDBusConnection>
+#include <QDBusError>
 #include <QDBusMessage>
 #include <QDBusServiceWatcher>
 #include <QJsonArray>
@@ -16,6 +17,7 @@
 #include <QSet>
 #include <QString>
 #include <QTimer>
+#include <QVariantList>
 #include <QVariantMap>
 
 #include <cstddef>
@@ -40,12 +42,12 @@ using PortalShortcutList = QList<PortalShortcut>;
 QDBusArgument& operator<<(QDBusArgument& argument, const PortalShortcut& shortcut);
 const QDBusArgument& operator>>(const QDBusArgument& argument, PortalShortcut& shortcut);
 
-/// D-Bus `org.freedesktop.impl.portal.GlobalShortcuts` backend (version 1).
+/// D-Bus `org.freedesktop.impl.portal.GlobalShortcuts` backend (version 2).
 ///
-/// Implements `CreateSession`, `BindShortcuts`, `ListShortcuts`, `Activated`,
-/// `Deactivated`, `ShortcutsChanged`, per-call `org.freedesktop.impl.portal.Request`
-/// (`Close`), and per-session `org.freedesktop.impl.portal.Session` (`Close`,
-/// `Closed`, `version`).
+/// Implements `CreateSession`, `BindShortcuts`, `ListShortcuts`,
+/// `ConfigureShortcuts`, `Activated`, `Deactivated`, `ShortcutsChanged`,
+/// per-call `org.freedesktop.impl.portal.Request` (`Close`), and per-session
+/// `org.freedesktop.impl.portal.Session` (`Close`, `Closed`, `version`).
 ///
 /// Connects asynchronously to Phosphor's `shortcuts` IPC target over
 /// `PHOSPHOR_SOCKET` (when set to an absolute path) without blocking startup.
@@ -58,6 +60,15 @@ class GlobalShortcutsPortal final : public QObject
     Q_PROPERTY(bool ipcAvailable READ isIpcAvailable NOTIFY ipcAvailableChanged)
     Q_PROPERTY(bool ipcConnected READ isIpcConnected NOTIFY ipcConnectedChanged)
     Q_PROPERTY(int sessionCount READ sessionCount NOTIFY sessionCountChanged)
+    Q_PROPERTY(bool configureOpen READ isConfigureOpen NOTIFY configureStateChanged)
+    Q_PROPERTY(bool configureSaving READ isConfigureSaving NOTIFY configureStateChanged)
+    Q_PROPERTY(QString configureSessionHandle READ configureSessionHandle NOTIFY configureStateChanged)
+    Q_PROPERTY(QString configureAppId READ configureAppId NOTIFY configureStateChanged)
+    Q_PROPERTY(QString configureParentWindow READ configureParentWindow NOTIFY configureStateChanged)
+    Q_PROPERTY(QVariantList configureShortcuts READ configureShortcuts NOTIFY configureShortcutsChanged)
+    Q_PROPERTY(QString configureError READ configureError NOTIFY configureErrorChanged)
+    Q_PROPERTY(bool configureHasConflicts READ configureHasConflicts NOTIFY configureShortcutsChanged)
+    Q_PROPERTY(bool configureHasChanges READ configureHasChanges NOTIFY configureShortcutsChanged)
 
 public:
     static constexpr const char* kDefaultServiceName = "org.freedesktop.impl.portal.desktop.lambent";
@@ -67,7 +78,7 @@ public:
     static constexpr const char* kSessionInterface = "org.freedesktop.impl.portal.Session";
     static constexpr const char* kPropertiesInterface = "org.freedesktop.DBus.Properties";
 
-    static constexpr quint32 kGlobalShortcutsVersion = 1u;
+    static constexpr quint32 kGlobalShortcutsVersion = 2u;
     static constexpr quint32 kSessionVersion = 1u;
     static constexpr std::size_t kMaxActiveSessions = 64;
     static constexpr std::size_t kMaxShortcutsPerSession = 128;
@@ -125,6 +136,55 @@ public:
         return static_cast<int>(m_sessions.size());
     }
 
+    [[nodiscard]] bool isConfigureOpen() const noexcept
+    {
+        return m_configureOpen;
+    }
+    [[nodiscard]] bool isConfigureSaving() const noexcept
+    {
+        return m_configureSaving;
+    }
+    [[nodiscard]] QString configureSessionHandle() const
+    {
+        return m_configureSessionHandle;
+    }
+    [[nodiscard]] QString configureAppId() const
+    {
+        return m_configureAppId;
+    }
+    [[nodiscard]] QString configureParentWindow() const
+    {
+        return m_configureParentWindow;
+    }
+    [[nodiscard]] QVariantList configureShortcuts() const;
+    [[nodiscard]] QString configureError() const
+    {
+        return m_configureError;
+    }
+    [[nodiscard]] bool configureHasConflicts() const noexcept;
+    [[nodiscard]] bool configureHasChanges() const noexcept;
+
+    /// Returns true if @p qtKey is a standalone modifier or lock key.
+    [[nodiscard]] Q_INVOKABLE bool isModifierKey(int qtKey) const noexcept;
+
+    /// Update a draft shortcut trigger using XDG/GTK/display syntax (empty clears).
+    Q_INVOKABLE bool setConfigureShortcutTrigger(const QString& shortcutId, const QString& trigger);
+
+    /// Update a draft shortcut trigger from a Qt key event (key + modifiers).
+    Q_INVOKABLE bool captureConfigureShortcutKey(const QString& shortcutId, int qtKey, int qtModifiers);
+
+    /// Restore a draft shortcut trigger back to its initial value for this dialog session.
+    Q_INVOKABLE bool resetConfigureShortcut(const QString& shortcutId);
+
+    /// Apply a list of `{id, trigger}` overrides to the open configure session and commit to Phosphor.
+    Q_INVOKABLE bool applyConfiguredShortcuts(const QVariantList& updatedShortcuts);
+
+    /// Persist the edited shortcuts to Phosphor IPC and emit `ShortcutsChanged`.
+    Q_INVOKABLE bool commitConfigure();
+
+    /// Close the configure dialog without pushing changes to Phosphor.
+    Q_INVOKABLE void cancelConfigure();
+
     /// Snapshot of current portal and IPC state for diagnostics.
     [[nodiscard]] Q_INVOKABLE QVariantMap status() const;
 
@@ -133,6 +193,10 @@ Q_SIGNALS:
     void ipcAvailableChanged();
     void ipcConnectedChanged();
     void sessionCountChanged();
+    void configureStateChanged();
+    void configureShortcutsChanged();
+    void configureErrorChanged();
+    void configureFocusRequested();
 
 private:
     class DesktopVirtualObject;
@@ -167,6 +231,33 @@ private:
         QPointer<SessionVirtualObject> sessionObject;
     };
 
+    struct ConfigureDraftShortcut
+    {
+        QString id;
+        QString description;
+        QString trigger;
+        QString triggerDescription;
+        QString originalTrigger;
+        QString originalTriggerDescription;
+        bool conflict = false;
+        QString conflictWith;
+
+        [[nodiscard]] bool operator==(const ConfigureDraftShortcut&) const = default;
+    };
+
+    struct PendingConfigureLoad
+    {
+        quint64 id = 0u;
+        quint64 connectionGeneration = 0u;
+        QString sessionHandle;
+        QString appId;
+        QString ownerService;
+        QString parentWindow;
+        QDBusMessage message;
+        std::vector<QDBusMessage> extraMessages;
+        QPointer<QTimer> timeoutTimer;
+    };
+
     void updateIpcAvailability();
     void attemptConnect();
     void scheduleReconnect();
@@ -179,10 +270,13 @@ private:
     bool handleCreateSessionCall(const QDBusMessage& message);
     bool handleBindShortcutsCall(const QDBusMessage& message);
     bool handleListShortcutsCall(const QDBusMessage& message);
+    bool handleConfigureShortcutsCall(const QDBusMessage& message);
     bool handlePropertiesCall(const QDBusMessage& message);
 
     void handleRequestClose(const QString& handlePath, const QDBusMessage& message);
     void handleRequestTimeout(quint64 requestId);
+    void handleConfigureLoadTimeout(quint64 loadId);
+    void handleConfigureSaveTimeout();
     void handleSessionClose(const QString& sessionHandle, const QDBusMessage& message);
     void handlePeerDisconnected(const QString& serviceName);
 
@@ -193,7 +287,16 @@ private:
     void watchPeer(const QString& serviceName);
     void unwatchPeerIfUnused(const QString& serviceName);
     void sendPortalReply(const QDBusMessage& message, quint32 responseCode, const QVariantMap& results = {}) const;
+    void emitShortcutsChanged(const QString& sessionHandle, const PortalShortcutList& shortcuts) const;
     void cleanupPendingRequest(PendingRequest& request, bool synchronous);
+    void cleanupConfigureLoad(PendingConfigureLoad& load, bool synchronous);
+    void abortConfigureLoad(bool sendError, QDBusError::ErrorType errorType, const QString& errorMessage,
+                            bool synchronous);
+    void closeConfigureDialog(bool emitQtSignals);
+    void setConfigureErrorText(const QString& error);
+    void recomputeConfigureConflicts();
+    void populateConfigureDrafts(const QJsonArray& ipcShortcuts);
+    void resyncConfigureDrafts(const QJsonArray& ipcShortcuts);
     void closeSessionEntry(ActiveSession& entry, bool emitClosedSignal, bool synchronous);
     void closeRemoteSession(const QString& sessionHandle);
     void abortPendingForSession(const QString& sessionHandle);
@@ -207,6 +310,21 @@ private:
     std::unique_ptr<DesktopVirtualObject> m_desktopObject;
     std::vector<PendingRequest> m_pendingRequests;
     std::vector<ActiveSession> m_sessions;
+
+    std::optional<PendingConfigureLoad> m_pendingConfigureLoad;
+    bool m_configureOpen = false;
+    bool m_configureSaving = false;
+    std::optional<PortalShortcutList> m_configureCommitIpcShortcuts;
+    quint64 m_configureGeneration = 0u;
+    quint64 m_configureSaveGeneration = 0u;
+    quint64 m_nextConfigureLoadId = 0u;
+    QString m_configureSessionHandle;
+    QString m_configureAppId;
+    QString m_configureParentWindow;
+    QString m_configureCommitSession;
+    QString m_configureError;
+    std::vector<ConfigureDraftShortcut> m_configureDrafts;
+    QTimer m_configureSaveTimer;
 
     PhosphorIpc::IpcClient m_client;
     QTimer m_reconnectTimer;

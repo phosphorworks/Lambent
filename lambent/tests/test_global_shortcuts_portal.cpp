@@ -145,8 +145,14 @@ public:
             const QString pref = req.value(QStringLiteral("preferredTrigger")).toString();
             QString triggerDesc;
             bool isBound = false;
-            if (pref == QLatin1String("CTRL+ALT+p")) {
+            if (!conflictTrigger.isEmpty() && pref == conflictTrigger) {
+                triggerDesc.clear();
+                isBound = false;
+            } else if (pref == QLatin1String("CTRL+ALT+p")) {
                 triggerDesc = QStringLiteral("Ctrl+Alt+P");
+                isBound = true;
+            } else if (pref == QLatin1String("LOGO+SHIFT+m")) {
+                triggerDesc = QStringLiteral("Super+Shift+M");
                 isBound = true;
             } else if (!pref.isEmpty()) {
                 triggerDesc = pref;
@@ -161,6 +167,9 @@ public:
             });
         }
         sessions.insert(sessionId, bound);
+        if (broadcastChangeOnBind) {
+            broadcastShortcutsChanged(sessionId, bound);
+        }
         return bound;
     }
 
@@ -244,6 +253,8 @@ public:
     bool deferNextCreate = false;
     bool deferNextBind = false;
     bool deferNextList = false;
+    bool broadcastChangeOnBind = false;
+    QString conflictTrigger;
     QString deferredCreateSessionId;
     QString deferredCreateAppId;
     PhosphorIpc::IpcPendingReply pendingCreate;
@@ -391,6 +402,18 @@ private:
         return msg;
     }
 
+    QDBusMessage makeConfigureShortcutsMsg(const QString& serviceName, const QString& sessionHandle,
+                                           const QString& parentWindow = QStringLiteral("wayland:w1"),
+                                           const QVariantMap& options = {})
+    {
+        QDBusMessage msg = QDBusMessage::createMethodCall(
+            serviceName, QString::fromLatin1(PhosphorShellApp::GlobalShortcutsPortal::kDesktopObjectPath),
+            QString::fromLatin1(PhosphorShellApp::GlobalShortcutsPortal::kGlobalShortcutsInterface),
+            QStringLiteral("ConfigureShortcuts"));
+        msg << QVariant::fromValue(QDBusObjectPath(sessionHandle)) << parentWindow << options;
+        return msg;
+    }
+
     QDBusMessage callRequestClose(QDBusConnection& conn, const QString& handlePath)
     {
         QDBusMessage msg = QDBusMessage::createMethodCall(
@@ -497,7 +520,7 @@ private Q_SLOTS:
             QByteArray(QDBusMetaType::typeToSignature(QMetaType::fromType<PhosphorShellApp::PortalShortcutList>())),
             QByteArrayLiteral("a(sa{sv})"));
 
-        // Verify GlobalShortcuts.version == 1 via org.freedesktop.DBus.Properties.
+        // Verify GlobalShortcuts.version == 2 via org.freedesktop.DBus.Properties.
         QDBusMessage getVer = QDBusMessage::createMethodCall(
             m_serviceName, QString::fromLatin1(PhosphorShellApp::GlobalShortcutsPortal::kDesktopObjectPath),
             QString::fromLatin1(PhosphorShellApp::GlobalShortcutsPortal::kPropertiesInterface), QStringLiteral("Get"));
@@ -506,7 +529,7 @@ private Q_SLOTS:
         const QDBusMessage getVerReply = callBlocking(*m_client, getVer);
         QCOMPARE(getVerReply.type(), QDBusMessage::ReplyMessage);
         QCOMPARE(getVerReply.arguments().size(), 1);
-        QCOMPARE(getVerReply.arguments().at(0).value<QDBusVariant>().variant().toUInt(), 1u);
+        QCOMPARE(getVerReply.arguments().at(0).value<QDBusVariant>().variant().toUInt(), 2u);
 
         QDBusMessage setVer = QDBusMessage::createMethodCall(
             m_serviceName, QString::fromLatin1(PhosphorShellApp::GlobalShortcutsPortal::kDesktopObjectPath),
@@ -1134,8 +1157,9 @@ private Q_SLOTS:
         QVERIFY(xml.contains(QLatin1String("org.freedesktop.impl.portal.FileChooser")));
         QVERIFY(xml.contains(QLatin1String("org.freedesktop.impl.portal.Inhibit")));
         QVERIFY(xml.contains(QLatin1String("org.freedesktop.impl.portal.GlobalShortcuts")));
+        QVERIFY(xml.contains(QLatin1String("ConfigureShortcuts")));
 
-        // Per-interface version properties remain distinct (Inhibit=3, GlobalShortcuts=1).
+        // Per-interface version properties remain distinct (Inhibit=3, GlobalShortcuts=2).
         QDBusMessage getInh = QDBusMessage::createMethodCall(
             sharedService, QString::fromLatin1(PhosphorShellApp::PortalDesktopHost::kDesktopObjectPath),
             QString::fromLatin1(PhosphorShellApp::PortalDesktopHost::kPropertiesInterface), QStringLiteral("Get"));
@@ -1153,7 +1177,7 @@ private Q_SLOTS:
         const QDBusMessage getGsReply = callBlocking(*m_client, getGs);
         QCOMPARE(getGsReply.type(), QDBusMessage::ReplyMessage);
         QVERIFY(!getGsReply.arguments().isEmpty());
-        QCOMPARE(getGsReply.arguments().at(0).value<QDBusVariant>().variant().toUInt(), 1u);
+        QCOMPARE(getGsReply.arguments().at(0).value<QDBusVariant>().variant().toUInt(), 2u);
 
         // Create a GlobalShortcuts session on the shared host and verify unregisterPortal tears it down.
         const QString sharedSess = QStringLiteral("/org/freedesktop/portal/desktop/session/shared/gs1");
@@ -1177,6 +1201,632 @@ private Q_SLOTS:
         QCOMPARE(globalShortcuts.sessionCount(), 0);
         QTRY_COMPARE_WITH_TIMEOUT(rx.closedCount, 1, 2000);
         QTRY_VERIFY_WITH_TIMEOUT(m_shortcutsTarget->closedSessions.contains(sharedSess), 2000);
+    }
+
+    void configureShortcutsRebindClearResetAndShortcutsChanged()
+    {
+        const QString sessionPath = QStringLiteral("/org/freedesktop/portal/desktop/session/c1/cfg1");
+        const QDBusMessage createReply = callBlocking(
+            *m_client,
+            makeCreateSessionMsg(m_serviceName, QStringLiteral("/org/freedesktop/portal/desktop/request/c1/cfgc1"),
+                                 sessionPath, QStringLiteral("org.example.Voice")));
+        QCOMPARE(createReply.type(), QDBusMessage::ReplyMessage);
+        QVERIFY(!createReply.arguments().isEmpty());
+        QCOMPARE(createReply.arguments().at(0).toUInt(), 0u);
+
+        PhosphorShellApp::PortalShortcutList initialShortcuts{
+            PhosphorShellApp::PortalShortcut{
+                .id = QStringLiteral("push_to_talk"),
+                .data =
+                    QVariantMap{
+                        {QStringLiteral("description"), QStringLiteral("Push to talk")},
+                        {QStringLiteral("preferred_trigger"), QStringLiteral("CTRL+ALT+p")},
+                    },
+            },
+            PhosphorShellApp::PortalShortcut{
+                .id = QStringLiteral("toggle_mute"),
+                .data =
+                    QVariantMap{
+                        {QStringLiteral("description"), QStringLiteral("Toggle mute")},
+                    },
+            },
+        };
+        const QDBusMessage bindReply = callBlocking(
+            *m_client,
+            makeBindShortcutsMsg(m_serviceName, QStringLiteral("/org/freedesktop/portal/desktop/request/c1/cfgb1"),
+                                 sessionPath, initialShortcuts));
+        QCOMPARE(bindReply.type(), QDBusMessage::ReplyMessage);
+        QVERIFY(!bindReply.arguments().isEmpty());
+        QCOMPARE(bindReply.arguments().at(0).toUInt(), 0u);
+
+        SignalReceiver rx;
+        QVERIFY(m_client->connect(
+            m_serviceName, QString::fromLatin1(PhosphorShellApp::GlobalShortcutsPortal::kDesktopObjectPath),
+            QString::fromLatin1(PhosphorShellApp::GlobalShortcutsPortal::kGlobalShortcutsInterface),
+            QStringLiteral("ShortcutsChanged"), &rx, SLOT(onShortcutsChangedMessage(QDBusMessage))));
+        roundTripBus(*m_client);
+
+        // ConfigureShortcuts returns a void reply and opens dialog state with the session's shortcuts.
+        const QDBusMessage cfgReply = callBlocking(
+            *m_client,
+            makeConfigureShortcutsMsg(m_serviceName, sessionPath, QStringLiteral("wayland:win42"),
+                                      QVariantMap{{QStringLiteral("activation_token"), QStringLiteral("tok-1")}}));
+        QCOMPARE(cfgReply.type(), QDBusMessage::ReplyMessage);
+        QVERIFY(cfgReply.arguments().isEmpty());
+        QVERIFY(m_portal->isConfigureOpen());
+        QCOMPARE(m_portal->configureSessionHandle(), sessionPath);
+        QCOMPARE(m_portal->configureAppId(), QStringLiteral("org.example.Voice"));
+        QCOMPARE(m_portal->configureParentWindow(), QStringLiteral("wayland:win42"));
+        QCOMPARE(m_portal->configureShortcuts().size(), 2);
+        QCOMPARE(m_portal->configureShortcuts().at(0).toMap().value(QStringLiteral("trigger")).toString(),
+                 QStringLiteral("CTRL+ALT+p"));
+        QCOMPARE(m_portal->configureShortcuts().at(0).toMap().value(QStringLiteral("triggerDescription")).toString(),
+                 QStringLiteral("Ctrl+Alt+P"));
+        QCOMPARE(m_portal->configureShortcuts().at(1).toMap().value(QStringLiteral("trigger")).toString(), QString());
+
+        // Plain letter without Ctrl/Alt/Super is rejected with a clear error message.
+        QVERIFY(!m_portal->captureConfigureShortcutKey(QStringLiteral("toggle_mute"), Qt::Key_M, Qt::NoModifier));
+        QVERIFY(!m_portal->configureError().isEmpty());
+        // Standalone modifier key is ignored cleanly.
+        QVERIFY(m_portal->isModifierKey(Qt::Key_Control));
+        QVERIFY(!m_portal->captureConfigureShortcutKey(QStringLiteral("toggle_mute"), Qt::Key_Control,
+                                                       Qt::ControlModifier));
+
+        // Duplicate trigger within the session is flagged as a conflict and blocks commitConfigure().
+        QVERIFY(
+            m_portal->setConfigureShortcutTrigger(QStringLiteral("toggle_mute"), QStringLiteral("<Control><Alt>P")));
+        QVERIFY(m_portal->configureHasConflicts());
+        QVERIFY(!m_portal->commitConfigure());
+
+        // Capture a distinct key combo via Qt key + modifiers (Super+Shift+M) and clear push_to_talk.
+        QVERIFY(m_portal->captureConfigureShortcutKey(QStringLiteral("toggle_mute"), Qt::Key_M,
+                                                      Qt::MetaModifier | Qt::ShiftModifier));
+        QVERIFY(!m_portal->configureHasConflicts());
+        QVERIFY(m_portal->configureError().isEmpty());
+        QVERIFY(m_portal->setConfigureShortcutTrigger(QStringLiteral("push_to_talk"), QString()));
+        QVERIFY(m_portal->configureHasChanges());
+
+        // Reset push_to_talk back to original, then clear it again to verify reset works.
+        QVERIFY(m_portal->resetConfigureShortcut(QStringLiteral("push_to_talk")));
+        QCOMPARE(m_portal->configureShortcuts().at(0).toMap().value(QStringLiteral("trigger")).toString(),
+                 QStringLiteral("CTRL+ALT+p"));
+        QVERIFY(m_portal->setConfigureShortcutTrigger(QStringLiteral("push_to_talk"), QString()));
+
+        // Commit to Phosphor (mock without IPC shortcutsChanged broadcast): updates IPC, closes dialog, emits once.
+        const int bindsBefore = m_shortcutsTarget->bindCalls.size();
+        QVERIFY(m_portal->commitConfigure());
+        QTRY_VERIFY_WITH_TIMEOUT(!m_portal->isConfigureOpen(), 2000);
+        QCOMPARE(m_shortcutsTarget->bindCalls.size(), bindsBefore + 1);
+        QTRY_COMPARE_WITH_TIMEOUT(rx.changedEvents.size(), 1, 2000);
+        QCOMPARE(rx.changedEvents.first().sessionHandle, sessionPath);
+        QCOMPARE(rx.changedEvents.first().wireSignature, QStringLiteral("a(sa{sv})"));
+        QCOMPARE(rx.changedEvents.first().shortcuts.size(), 2);
+        QCOMPARE(rx.changedEvents.first().shortcuts.at(0).id, QStringLiteral("push_to_talk"));
+        QCOMPARE(rx.changedEvents.first().shortcuts.at(0).data.value(QStringLiteral("trigger_description")).toString(),
+                 QString());
+        QCOMPARE(rx.changedEvents.first().shortcuts.at(1).id, QStringLiteral("toggle_mute"));
+        QCOMPARE(rx.changedEvents.first().shortcuts.at(1).data.value(QStringLiteral("trigger_description")).toString(),
+                 QStringLiteral("Super+Shift+M"));
+
+        // ListShortcuts reflects the updated bindings.
+        const QDBusMessage listReply = callBlocking(
+            *m_client,
+            makeListShortcutsMsg(m_serviceName, QStringLiteral("/org/freedesktop/portal/desktop/request/c1/cfgl1"),
+                                 sessionPath));
+        QCOMPARE(listReply.type(), QDBusMessage::ReplyMessage);
+        QVERIFY(listReply.arguments().size() >= 2);
+        const QVariantMap listResults = demarshalMap(listReply.arguments().at(1));
+        const auto listed = qdbus_cast<PhosphorShellApp::PortalShortcutList>(
+            listResults.value(QStringLiteral("shortcuts")).value<QDBusArgument>());
+        QCOMPARE(listed, rx.changedEvents.first().shortcuts);
+
+        // Re-open and commit via applyConfiguredShortcuts with real-Phosphor-style broadcastChangeOnBind=true:
+        // ShortcutsChanged must still be emitted exactly once (deduplicated).
+        m_shortcutsTarget->broadcastChangeOnBind = true;
+        const QDBusMessage cfgReply2 = callBlocking(*m_client, makeConfigureShortcutsMsg(m_serviceName, sessionPath));
+        QCOMPARE(cfgReply2.type(), QDBusMessage::ReplyMessage);
+        QVERIFY(m_portal->isConfigureOpen());
+        QVERIFY(m_portal->applyConfiguredShortcuts(QVariantList{
+            QVariantMap{{QStringLiteral("id"), QStringLiteral("push_to_talk")},
+                        {QStringLiteral("trigger"), QStringLiteral("CTRL+ALT+p")}},
+        }));
+        QTRY_VERIFY_WITH_TIMEOUT(!m_portal->isConfigureOpen(), 2000);
+        QTRY_COMPARE_WITH_TIMEOUT(rx.changedEvents.size(), 2, 2000);
+        roundTripBus(*m_client);
+        QTest::qWait(50);
+        QCOMPARE(rx.changedEvents.size(), 2);
+        QCOMPARE(rx.changedEvents.last().shortcuts.at(0).data.value(QStringLiteral("trigger_description")).toString(),
+                 QStringLiteral("Ctrl+Alt+P"));
+    }
+
+    void configureShortcutsCancelErrorsConflictAndConcurrentCalls()
+    {
+        const QString s1 = QStringLiteral("/org/freedesktop/portal/desktop/session/c1/cfgerr1");
+        const QString s2 = QStringLiteral("/org/freedesktop/portal/desktop/session/c1/cfgerr2");
+        const QDBusMessage ce1 = callBlocking(
+            *m_client,
+            makeCreateSessionMsg(m_serviceName, QStringLiteral("/org/freedesktop/portal/desktop/request/c1/ce1"), s1));
+        QCOMPARE(ce1.type(), QDBusMessage::ReplyMessage);
+        QVERIFY(!ce1.arguments().isEmpty());
+        QCOMPARE(ce1.arguments().at(0).toUInt(), 0u);
+
+        const QDBusMessage ce2 = callBlocking(
+            *m_client,
+            makeCreateSessionMsg(m_serviceName, QStringLiteral("/org/freedesktop/portal/desktop/request/c1/ce2"), s2));
+        QCOMPARE(ce2.type(), QDBusMessage::ReplyMessage);
+        QVERIFY(!ce2.arguments().isEmpty());
+        QCOMPARE(ce2.arguments().at(0).toUInt(), 0u);
+
+        PhosphorShellApp::PortalShortcutList shortcuts{
+            PhosphorShellApp::PortalShortcut{
+                .id = QStringLiteral("action1"),
+                .data = QVariantMap{{QStringLiteral("description"), QStringLiteral("Action One")},
+                                    {QStringLiteral("preferred_trigger"), QStringLiteral("CTRL+ALT+p")}},
+            },
+        };
+        const QDBusMessage ceb1 = callBlocking(
+            *m_client,
+            makeBindShortcutsMsg(m_serviceName, QStringLiteral("/org/freedesktop/portal/desktop/request/c1/ceb1"), s1,
+                                 shortcuts));
+        QCOMPARE(ceb1.type(), QDBusMessage::ReplyMessage);
+        QVERIFY(!ceb1.arguments().isEmpty());
+        QCOMPARE(ceb1.arguments().at(0).toUInt(), 0u);
+
+        // Unknown session -> InvalidArgs.
+        const QDBusMessage unknownReply =
+            callBlocking(*m_client,
+                         makeConfigureShortcutsMsg(m_serviceName,
+                                                   QStringLiteral("/org/freedesktop/portal/desktop/session/c1/nope")));
+        QCOMPARE(unknownReply.type(), QDBusMessage::ErrorMessage);
+        QCOMPARE(unknownReply.errorName(), QDBusError::errorString(QDBusError::InvalidArgs));
+
+        // Unauthorized peer -> AccessDenied.
+        const QDBusMessage deniedReply = callBlocking(*m_otherClient, makeConfigureShortcutsMsg(m_serviceName, s1));
+        QCOMPARE(deniedReply.type(), QDBusMessage::ErrorMessage);
+        QCOMPARE(deniedReply.errorName(), QDBusError::errorString(QDBusError::AccessDenied));
+
+        // Invalid activation_token type -> InvalidArgs.
+        const QDBusMessage badTokenReply =
+            callBlocking(*m_client,
+                         makeConfigureShortcutsMsg(m_serviceName, s1, QStringLiteral("wayland:w1"),
+                                                   QVariantMap{{QStringLiteral("activation_token"), 123}}));
+        QCOMPARE(badTokenReply.type(), QDBusMessage::ErrorMessage);
+        QCOMPARE(badTokenReply.errorName(), QDBusError::errorString(QDBusError::InvalidArgs));
+
+        SignalReceiver rx;
+        QVERIFY(m_client->connect(
+            m_serviceName, QString::fromLatin1(PhosphorShellApp::GlobalShortcutsPortal::kDesktopObjectPath),
+            QString::fromLatin1(PhosphorShellApp::GlobalShortcutsPortal::kGlobalShortcutsInterface),
+            QStringLiteral("ShortcutsChanged"), &rx, SLOT(onShortcutsChangedMessage(QDBusMessage))));
+        roundTripBus(*m_client);
+
+        // Open ConfigureShortcuts for s1.
+        QCOMPARE(callBlocking(*m_client, makeConfigureShortcutsMsg(m_serviceName, s1)).type(),
+                 QDBusMessage::ReplyMessage);
+        QVERIFY(m_portal->isConfigureOpen());
+
+        // Re-entrant ConfigureShortcuts for SAME session focuses without error or state loss.
+        QSignalSpy focusSpy(m_portal.get(), &PhosphorShellApp::GlobalShortcutsPortal::configureFocusRequested);
+        QCOMPARE(
+            callBlocking(*m_client, makeConfigureShortcutsMsg(m_serviceName, s1, QStringLiteral("wayland:w2"))).type(),
+            QDBusMessage::ReplyMessage);
+        QCOMPARE(focusSpy.count(), 1);
+        QCOMPARE(m_portal->configureParentWindow(), QStringLiteral("wayland:w2"));
+
+        // Concurrent ConfigureShortcuts for DIFFERENT session is rejected cleanly without disturbing s1.
+        const QDBusMessage busyReply = callBlocking(*m_client, makeConfigureShortcutsMsg(m_serviceName, s2));
+        QCOMPARE(busyReply.type(), QDBusMessage::ErrorMessage);
+        QCOMPARE(busyReply.errorName(), QDBusError::errorString(QDBusError::Failed));
+        QVERIFY(m_portal->isConfigureOpen());
+        QCOMPARE(m_portal->configureSessionHandle(), s1);
+
+        // Cancel makes NO IPC write and emits NO ShortcutsChanged.
+        const int bindsBeforeCancel = m_shortcutsTarget->bindCalls.size();
+        QVERIFY(m_portal->setConfigureShortcutTrigger(QStringLiteral("action1"), QStringLiteral("LOGO+SHIFT+m")));
+        m_portal->cancelConfigure();
+        QVERIFY(!m_portal->isConfigureOpen());
+        roundTripBus(*m_client);
+        QCOMPARE(m_shortcutsTarget->bindCalls.size(), bindsBeforeCancel);
+        QCOMPARE(rx.changedEvents.size(), 0);
+
+        // Re-open and simulate IPC bind failure: dialog stays open with error, stored bindings unchanged.
+        QCOMPARE(callBlocking(*m_client, makeConfigureShortcutsMsg(m_serviceName, s1)).type(),
+                 QDBusMessage::ReplyMessage);
+        QVERIFY(m_portal->isConfigureOpen());
+        m_shortcutsTarget->failNextBind = true;
+        QVERIFY(m_portal->setConfigureShortcutTrigger(QStringLiteral("action1"), QStringLiteral("LOGO+SHIFT+m")));
+        QVERIFY(m_portal->commitConfigure());
+        QTRY_VERIFY_WITH_TIMEOUT(!m_portal->isConfigureSaving(), 2000);
+        QVERIFY(m_portal->isConfigureOpen());
+        QVERIFY(!m_portal->configureError().isEmpty());
+        QCOMPARE(rx.changedEvents.size(), 0);
+
+        // Simulate compositor trigger conflict (bound=false for requested trigger):
+        // surfaces error, stays open, preserves pre-dialog originalTrigger, and rolls back Phosphor.
+        m_shortcutsTarget->conflictTrigger = QStringLiteral("LOGO+SHIFT+m");
+        QVERIFY(m_portal->commitConfigure());
+        QTRY_VERIFY_WITH_TIMEOUT(!m_portal->isConfigureSaving(), 2000);
+        QVERIFY(m_portal->isConfigureOpen());
+        QVERIFY(m_portal->configureError().contains(QLatin1String("conflicts")));
+        QCOMPARE(m_portal->configureShortcuts().at(0).toMap().value(QStringLiteral("originalTrigger")).toString(),
+                 QStringLiteral("CTRL+ALT+p"));
+        roundTripBus(*m_client);
+        QCOMPARE(rx.changedEvents.size(), 0);
+        m_shortcutsTarget->conflictTrigger.clear();
+        m_portal->cancelConfigure();
+        QVERIFY(!m_portal->isConfigureOpen());
+
+        // ListShortcuts still reports the rolled-back pre-dialog binding ("Ctrl+Alt+P").
+        const QDBusMessage afterRollbackList =
+            callBlocking(*m_client,
+                         makeListShortcutsMsg(m_serviceName,
+                                              QStringLiteral("/org/freedesktop/portal/desktop/request/c1/cerb1"), s1));
+        QCOMPARE(afterRollbackList.type(), QDBusMessage::ReplyMessage);
+        QVERIFY(afterRollbackList.arguments().size() >= 2);
+        const QVariantMap rbResults = demarshalMap(afterRollbackList.arguments().at(1));
+        const auto rbListed = qdbus_cast<PhosphorShellApp::PortalShortcutList>(
+            rbResults.value(QStringLiteral("shortcuts")).value<QDBusArgument>());
+        QCOMPARE(rbListed.size(), 1);
+        QCOMPARE(rbListed.at(0).data.value(QStringLiteral("trigger_description")).toString(),
+                 QStringLiteral("Ctrl+Alt+P"));
+    }
+
+    void configureShortcutsClosesOnSessionCloseAndPeerDisconnect()
+    {
+        // 1. Session.Close while configure dialog is open closes the dialog cleanly.
+        const QString s1 = QStringLiteral("/org/freedesktop/portal/desktop/session/c1/cfgclose1");
+        const QDBusMessage cc1 = callBlocking(
+            *m_client,
+            makeCreateSessionMsg(m_serviceName, QStringLiteral("/org/freedesktop/portal/desktop/request/c1/cc1"), s1));
+        QCOMPARE(cc1.type(), QDBusMessage::ReplyMessage);
+        QVERIFY(!cc1.arguments().isEmpty());
+        QCOMPARE(cc1.arguments().at(0).toUInt(), 0u);
+        QCOMPARE(callBlocking(*m_client, makeConfigureShortcutsMsg(m_serviceName, s1)).type(),
+                 QDBusMessage::ReplyMessage);
+        QVERIFY(m_portal->isConfigureOpen());
+
+        QSignalSpy stateSpy(m_portal.get(), &PhosphorShellApp::GlobalShortcutsPortal::configureStateChanged);
+        QCOMPARE(callSessionClose(*m_client, s1).type(), QDBusMessage::ReplyMessage);
+        QVERIFY(!m_portal->isConfigureOpen());
+        QVERIFY(m_portal->configureSessionHandle().isEmpty());
+        QVERIFY(stateSpy.count() >= 1);
+
+        // 2. Session.Close while ConfigureShortcuts IPC list is still in flight returns error cleanly.
+        const QString s2 = QStringLiteral("/org/freedesktop/portal/desktop/session/c1/cfgclose2");
+        const QDBusMessage cc2 = callBlocking(
+            *m_client,
+            makeCreateSessionMsg(m_serviceName, QStringLiteral("/org/freedesktop/portal/desktop/request/c1/cc2"), s2));
+        QCOMPARE(cc2.type(), QDBusMessage::ReplyMessage);
+        QVERIFY(!cc2.arguments().isEmpty());
+        QCOMPARE(cc2.arguments().at(0).toUInt(), 0u);
+        m_shortcutsTarget->deferNextList = true;
+        QDBusPendingCall cfgPending = m_client->asyncCall(makeConfigureShortcutsMsg(m_serviceName, s2));
+        QTRY_VERIFY_WITH_TIMEOUT(m_shortcutsTarget->pendingList.isValid(), 2000);
+
+        QCOMPARE(callSessionClose(*m_client, s2).type(), QDBusMessage::ReplyMessage);
+        QDBusPendingCallWatcher cfgWatcher(cfgPending);
+        QSignalSpy cfgDone(&cfgWatcher, &QDBusPendingCallWatcher::finished);
+        if (!cfgWatcher.isFinished()) {
+            QVERIFY(cfgDone.wait(2000));
+        }
+        QCOMPARE(cfgPending.reply().type(), QDBusMessage::ErrorMessage);
+        QVERIFY(!m_portal->isConfigureOpen());
+        m_shortcutsTarget->pendingList.finish(QJsonArray{});
+
+        // 3. Peer disconnect while configure dialog is open closes the dialog cleanly.
+        auto ephemeral =
+            std::make_unique<QDBusConnection>(QDBusConnection::connectToBus(m_address, QStringLiteral("gs-cfg-eph")));
+        auto cleanupEphemeral = qScopeGuard([&]() {
+            ephemeral.reset();
+            QDBusConnection::disconnectFromBus(QStringLiteral("gs-cfg-eph"));
+        });
+        QVERIFY(ephemeral->isConnected());
+        const QString s3 = QStringLiteral("/org/freedesktop/portal/desktop/session/eph/cfgclose3");
+        const QDBusMessage cc3 = callBlocking(
+            *ephemeral,
+            makeCreateSessionMsg(m_serviceName, QStringLiteral("/org/freedesktop/portal/desktop/request/eph/cc3"), s3));
+        QCOMPARE(cc3.type(), QDBusMessage::ReplyMessage);
+        QVERIFY(!cc3.arguments().isEmpty());
+        QCOMPARE(cc3.arguments().at(0).toUInt(), 0u);
+        QCOMPARE(callBlocking(*ephemeral, makeConfigureShortcutsMsg(m_serviceName, s3)).type(),
+                 QDBusMessage::ReplyMessage);
+        QVERIFY(m_portal->isConfigureOpen());
+
+        ephemeral.reset();
+        QDBusConnection::disconnectFromBus(QStringLiteral("gs-cfg-eph"));
+        QTRY_VERIFY_WITH_TIMEOUT(!m_portal->isConfigureOpen(), 2000);
+        QCOMPARE(m_portal->sessionCount(), 0);
+    }
+
+    void configureShortcutsTimeoutsAndQueuedConcurrentLoads()
+    {
+        m_portal->setRequestTimeoutMs(150);
+
+        const QString s1 = QStringLiteral("/org/freedesktop/portal/desktop/session/c1/cfgto1");
+        const QDBusMessage c1 = callBlocking(
+            *m_client,
+            makeCreateSessionMsg(m_serviceName, QStringLiteral("/org/freedesktop/portal/desktop/request/c1/to1"), s1));
+        QCOMPARE(c1.type(), QDBusMessage::ReplyMessage);
+        QVERIFY(!c1.arguments().isEmpty());
+        QCOMPARE(c1.arguments().at(0).toUInt(), 0u);
+
+        // 1. Concurrent ConfigureShortcuts during an in-flight load both succeed with the same reply.
+        m_shortcutsTarget->deferNextList = true;
+        QDBusPendingCall callA =
+            m_client->asyncCall(makeConfigureShortcutsMsg(m_serviceName, s1, QStringLiteral("wayland:wA")));
+        QTRY_VERIFY_WITH_TIMEOUT(m_shortcutsTarget->pendingList.isValid(), 2000);
+        QDBusPendingCall callB =
+            m_client->asyncCall(makeConfigureShortcutsMsg(m_serviceName, s1, QStringLiteral("wayland:wB")));
+        roundTripBus(*m_client);
+        m_shortcutsTarget->pendingList.finish(QJsonArray{});
+
+        for (QDBusPendingCall* pending : {&callA, &callB}) {
+            QDBusPendingCallWatcher watcher(*pending);
+            QSignalSpy done(&watcher, &QDBusPendingCallWatcher::finished);
+            if (!watcher.isFinished()) {
+                QVERIFY(done.wait(2000));
+            }
+            QCOMPARE(pending->reply().type(), QDBusMessage::ReplyMessage);
+            QVERIFY(pending->reply().arguments().isEmpty());
+        }
+        QVERIFY(m_portal->isConfigureOpen());
+        QCOMPARE(m_portal->configureParentWindow(), QStringLiteral("wayland:wB"));
+
+        // 2. commitConfigure() IPC timeout clears configureSaving and surfaces a timeout error.
+        m_shortcutsTarget->deferNextBind = true;
+        QVERIFY(m_portal->commitConfigure());
+        QVERIFY(m_portal->isConfigureSaving());
+        QTRY_VERIFY_WITH_TIMEOUT(!m_portal->isConfigureSaving(), 2000);
+        QVERIFY(m_portal->isConfigureOpen());
+        QVERIFY(m_portal->configureError().contains(QLatin1String("timed out"), Qt::CaseInsensitive));
+        m_shortcutsTarget->pendingBind.finish(QJsonArray{});
+        m_portal->cancelConfigure();
+        QVERIFY(!m_portal->isConfigureOpen());
+
+        // 3. ConfigureShortcuts load timeout replies TimedOut to both queued callers.
+        m_shortcutsTarget->deferNextList = true;
+        QDBusPendingCall toA = m_client->asyncCall(makeConfigureShortcutsMsg(m_serviceName, s1));
+        QTRY_VERIFY_WITH_TIMEOUT(m_shortcutsTarget->pendingList.isValid(), 2000);
+        QDBusPendingCall toB = m_client->asyncCall(makeConfigureShortcutsMsg(m_serviceName, s1));
+
+        for (QDBusPendingCall* pending : {&toA, &toB}) {
+            QDBusPendingCallWatcher watcher(*pending);
+            QSignalSpy done(&watcher, &QDBusPendingCallWatcher::finished);
+            if (!watcher.isFinished()) {
+                QVERIFY(done.wait(2000));
+            }
+            QCOMPARE(pending->reply().type(), QDBusMessage::ErrorMessage);
+            QCOMPARE(pending->reply().errorName(), QDBusError::errorString(QDBusError::TimedOut));
+        }
+        QVERIFY(!m_portal->isConfigureOpen());
+        m_shortcutsTarget->pendingList.finish(QJsonArray{});
+    }
+
+    void configureShortcutsResyncsOnConcurrentBindAndIpcChanges()
+    {
+        const QString s1 = QStringLiteral("/org/freedesktop/portal/desktop/session/c1/cfgsync1");
+        const QDBusMessage c1 = callBlocking(
+            *m_client,
+            makeCreateSessionMsg(m_serviceName, QStringLiteral("/org/freedesktop/portal/desktop/request/c1/sy1"), s1));
+        QCOMPARE(c1.type(), QDBusMessage::ReplyMessage);
+        QVERIFY(!c1.arguments().isEmpty());
+        QCOMPARE(c1.arguments().at(0).toUInt(), 0u);
+
+        PhosphorShellApp::PortalShortcutList initList{
+            PhosphorShellApp::PortalShortcut{
+                .id = QStringLiteral("a1"),
+                .data = QVariantMap{{QStringLiteral("description"), QStringLiteral("Action 1")},
+                                    {QStringLiteral("preferred_trigger"), QStringLiteral("CTRL+ALT+p")}},
+            },
+            PhosphorShellApp::PortalShortcut{
+                .id = QStringLiteral("a2"),
+                .data = QVariantMap{{QStringLiteral("description"), QStringLiteral("Action 2")}},
+            },
+        };
+        const QDBusMessage b1 = callBlocking(
+            *m_client,
+            makeBindShortcutsMsg(m_serviceName, QStringLiteral("/org/freedesktop/portal/desktop/request/c1/syb1"), s1,
+                                 initList));
+        QCOMPARE(b1.type(), QDBusMessage::ReplyMessage);
+        QVERIFY(!b1.arguments().isEmpty());
+        QCOMPARE(b1.arguments().at(0).toUInt(), 0u);
+
+        QCOMPARE(callBlocking(*m_client, makeConfigureShortcutsMsg(m_serviceName, s1)).type(),
+                 QDBusMessage::ReplyMessage);
+        QVERIFY(m_portal->isConfigureOpen());
+
+        // User edits a2 without saving yet.
+        QVERIFY(m_portal->setConfigureShortcutTrigger(QStringLiteral("a2"), QStringLiteral("LOGO+SHIFT+m")));
+
+        // Compositor broadcasts shortcutsChanged updating a1 and adding a3:
+        // a1 updates to the new authoritative trigger, a2 keeps the unsaved edit, and a3 is appended.
+        m_shortcutsTarget->broadcastShortcutsChanged(
+            s1,
+            QVariantList{
+                QVariantMap{{QStringLiteral("id"), QStringLiteral("a1")},
+                            {QStringLiteral("description"), QStringLiteral("Action 1 Updated")},
+                            {QStringLiteral("preferredTrigger"), QStringLiteral("CTRL+SHIFT+a")},
+                            {QStringLiteral("triggerDescription"), QStringLiteral("Ctrl+Shift+A")},
+                            {QStringLiteral("bound"), true}},
+                QVariantMap{{QStringLiteral("id"), QStringLiteral("a2")},
+                            {QStringLiteral("description"), QStringLiteral("Action 2")},
+                            {QStringLiteral("preferredTrigger"), QString()},
+                            {QStringLiteral("triggerDescription"), QString()},
+                            {QStringLiteral("bound"), false}},
+                QVariantMap{{QStringLiteral("id"), QStringLiteral("a3")},
+                            {QStringLiteral("description"), QStringLiteral("Action 3")},
+                            {QStringLiteral("preferredTrigger"), QString()},
+                            {QStringLiteral("triggerDescription"), QString()},
+                            {QStringLiteral("bound"), false}},
+            });
+        QTRY_COMPARE_WITH_TIMEOUT(m_portal->configureShortcuts().size(), 3, 2000);
+        const QVariantList afterIpc = m_portal->configureShortcuts();
+        QCOMPARE(afterIpc.at(0).toMap().value(QStringLiteral("trigger")).toString(), QStringLiteral("CTRL+SHIFT+a"));
+        QCOMPARE(afterIpc.at(0).toMap().value(QStringLiteral("originalTrigger")).toString(),
+                 QStringLiteral("CTRL+SHIFT+a"));
+        QCOMPARE(afterIpc.at(1).toMap().value(QStringLiteral("trigger")).toString(), QStringLiteral("LOGO+SHIFT+m"));
+        QCOMPARE(afterIpc.at(1).toMap().value(QStringLiteral("modified")).toBool(), true);
+        QCOMPARE(afterIpc.at(2).toMap().value(QStringLiteral("id")).toString(), QStringLiteral("a3"));
+
+        // Concurrent BindShortcuts while dialog is open also resyncs drafts.
+        PhosphorShellApp::PortalShortcutList rebindList{
+            PhosphorShellApp::PortalShortcut{
+                .id = QStringLiteral("a2"),
+                .data = QVariantMap{{QStringLiteral("description"), QStringLiteral("Action 2")},
+                                    {QStringLiteral("preferred_trigger"), QStringLiteral("CTRL+ALT+p")}},
+            },
+        };
+        const QDBusMessage b2 = callBlocking(
+            *m_client,
+            makeBindShortcutsMsg(m_serviceName, QStringLiteral("/org/freedesktop/portal/desktop/request/c1/syb2"), s1,
+                                 rebindList));
+        QCOMPARE(b2.type(), QDBusMessage::ReplyMessage);
+        QVERIFY(!b2.arguments().isEmpty());
+        QCOMPARE(b2.arguments().at(0).toUInt(), 0u);
+        QCOMPARE(m_portal->configureShortcuts().size(), 1);
+        QCOMPARE(m_portal->configureShortcuts().at(0).toMap().value(QStringLiteral("id")).toString(),
+                 QStringLiteral("a2"));
+        // Unsaved user edit on a2 is still preserved while originalTrigger reflects the new bind.
+        QCOMPARE(m_portal->configureShortcuts().at(0).toMap().value(QStringLiteral("trigger")).toString(),
+                 QStringLiteral("LOGO+SHIFT+m"));
+        QCOMPARE(m_portal->configureShortcuts().at(0).toMap().value(QStringLiteral("originalTrigger")).toString(),
+                 QStringLiteral("CTRL+ALT+p"));
+        m_portal->cancelConfigure();
+    }
+
+    void configureShortcutsTriggerNormalizationAndNumpadParity()
+    {
+        const QString s1 = QStringLiteral("/org/freedesktop/portal/desktop/session/c1/cfgnorm1");
+        const QDBusMessage c1 = callBlocking(
+            *m_client,
+            makeCreateSessionMsg(m_serviceName, QStringLiteral("/org/freedesktop/portal/desktop/request/c1/nm1"), s1));
+        QCOMPARE(c1.type(), QDBusMessage::ReplyMessage);
+        QVERIFY(!c1.arguments().isEmpty());
+        QCOMPARE(c1.arguments().at(0).toUInt(), 0u);
+
+        PhosphorShellApp::PortalShortcutList list{
+            PhosphorShellApp::PortalShortcut{.id = QStringLiteral("k1"),
+                                             .data =
+                                                 QVariantMap{{QStringLiteral("description"), QStringLiteral("K1")}}},
+            PhosphorShellApp::PortalShortcut{.id = QStringLiteral("k2"),
+                                             .data =
+                                                 QVariantMap{{QStringLiteral("description"), QStringLiteral("K2")}}},
+        };
+        const QDBusMessage b1 = callBlocking(
+            *m_client,
+            makeBindShortcutsMsg(m_serviceName, QStringLiteral("/org/freedesktop/portal/desktop/request/c1/nmb1"), s1,
+                                 list));
+        QCOMPARE(b1.type(), QDBusMessage::ReplyMessage);
+        QVERIFY(!b1.arguments().isEmpty());
+        QCOMPARE(b1.arguments().at(0).toUInt(), 0u);
+
+        QCOMPARE(callBlocking(*m_client, makeConfigureShortcutsMsg(m_serviceName, s1)).type(),
+                 QDBusMessage::ReplyMessage);
+        QVERIFY(m_portal->isConfigureOpen());
+
+        // XF86 media keys are canonicalized case-insensitively and permitted without modifiers.
+        QVERIFY(m_portal->setConfigureShortcutTrigger(QStringLiteral("k1"), QStringLiteral("xf86audioplay")));
+        QCOMPARE(m_portal->configureShortcuts().at(0).toMap().value(QStringLiteral("trigger")).toString(),
+                 QStringLiteral("XF86AudioPlay"));
+
+        // Re-setting the exact same trigger emits no redundant configureShortcutsChanged signal.
+        QSignalSpy listSpy(m_portal.get(), &PhosphorShellApp::GlobalShortcutsPortal::configureShortcutsChanged);
+        QVERIFY(m_portal->setConfigureShortcutTrigger(QStringLiteral("k1"), QStringLiteral("XF86AudioPlay")));
+        QCOMPARE(listSpy.count(), 0);
+
+        // Leading-zero function keys, unknown keysyms, and Level3/Level5 latch/lock modifiers are rejected.
+        QVERIFY(!m_portal->setConfigureShortcutTrigger(QStringLiteral("k1"), QStringLiteral("F01")));
+        QVERIFY(!m_portal->setConfigureShortcutTrigger(QStringLiteral("k1"), QStringLiteral("CTRL+F01")));
+        QVERIFY(!m_portal->setConfigureShortcutTrigger(QStringLiteral("k1"), QStringLiteral("CTRL+notakey")));
+        QVERIFY(!m_portal->setConfigureShortcutTrigger(QStringLiteral("k1"), QStringLiteral("CTRL+ISO_Level3_Latch")));
+        QVERIFY(!m_portal->setConfigureShortcutTrigger(QStringLiteral("k1"), QStringLiteral("CTRL+ISO_Level5_Lock")));
+
+        // Case-insensitive punctuation canonicalization & conflict detection.
+        QVERIFY(m_portal->setConfigureShortcutTrigger(QStringLiteral("k1"), QStringLiteral("CTRL+MINUS")));
+        QVERIFY(m_portal->setConfigureShortcutTrigger(QStringLiteral("k2"), QStringLiteral("CTRL+minus")));
+        QVERIFY(m_portal->configureHasConflicts());
+
+        // Numpad capture with Qt::KeypadModifier maps to XKB KP_* keysyms.
+        QVERIFY(m_portal->captureConfigureShortcutKey(QStringLiteral("k1"), Qt::Key_5,
+                                                      Qt::ControlModifier | Qt::KeypadModifier));
+        QCOMPARE(m_portal->configureShortcuts().at(0).toMap().value(QStringLiteral("trigger")).toString(),
+                 QStringLiteral("CTRL+KP_5"));
+        QVERIFY(m_portal->captureConfigureShortcutKey(QStringLiteral("k2"), Qt::Key_Enter,
+                                                      Qt::AltModifier | Qt::KeypadModifier));
+        QCOMPARE(m_portal->configureShortcuts().at(1).toMap().value(QStringLiteral("trigger")).toString(),
+                 QStringLiteral("ALT+KP_Enter"));
+        QVERIFY(!m_portal->configureHasConflicts());
+
+        // Non-keypad PageUp canonicalizes through XKB identically to "CTRL+Page_Up" ("CTRL+Prior").
+        QVERIFY(m_portal->captureConfigureShortcutKey(QStringLiteral("k1"), Qt::Key_PageUp, Qt::ControlModifier));
+        QCOMPARE(m_portal->configureShortcuts().at(0).toMap().value(QStringLiteral("trigger")).toString(),
+                 QStringLiteral("CTRL+Prior"));
+        QVERIFY(m_portal->setConfigureShortcutTrigger(QStringLiteral("k2"), QStringLiteral("CTRL+Page_Up")));
+        QCOMPARE(m_portal->configureShortcuts().at(1).toMap().value(QStringLiteral("trigger")).toString(),
+                 QStringLiteral("CTRL+Prior"));
+        QVERIFY(m_portal->configureHasConflicts());
+
+        // Closing emits configureStateChanged BEFORE configureShortcutsChanged so close-fade stays frozen.
+        QStringList closeSignalOrder;
+        QObject::connect(m_portal.get(), &PhosphorShellApp::GlobalShortcutsPortal::configureStateChanged, this,
+                         [&closeSignalOrder]() {
+                             closeSignalOrder.append(QStringLiteral("state"));
+                         });
+        QObject::connect(m_portal.get(), &PhosphorShellApp::GlobalShortcutsPortal::configureShortcutsChanged, this,
+                         [&closeSignalOrder]() {
+                             closeSignalOrder.append(QStringLiteral("shortcuts"));
+                         });
+        m_portal->cancelConfigure();
+        QCOMPARE(closeSignalOrder, (QStringList{QStringLiteral("state"), QStringLiteral("shortcuts")}));
+    }
+
+    void configureShortcutsStopAndCloseDuringSaving()
+    {
+        // 1. Session.Close while commitConfigure() is in flight cancels saving cleanly.
+        const QString s1 = QStringLiteral("/org/freedesktop/portal/desktop/session/c1/cfgsave1");
+        const QDBusMessage c1 = callBlocking(
+            *m_client,
+            makeCreateSessionMsg(m_serviceName, QStringLiteral("/org/freedesktop/portal/desktop/request/c1/sv1"), s1));
+        QCOMPARE(c1.type(), QDBusMessage::ReplyMessage);
+        QVERIFY(!c1.arguments().isEmpty());
+        QCOMPARE(c1.arguments().at(0).toUInt(), 0u);
+        QCOMPARE(callBlocking(*m_client, makeConfigureShortcutsMsg(m_serviceName, s1)).type(),
+                 QDBusMessage::ReplyMessage);
+
+        m_shortcutsTarget->deferNextBind = true;
+        QVERIFY(m_portal->commitConfigure());
+        QVERIFY(m_portal->isConfigureSaving());
+        QTRY_VERIFY_WITH_TIMEOUT(m_shortcutsTarget->pendingBind.isValid(), 2000);
+
+        QCOMPARE(callSessionClose(*m_client, s1).type(), QDBusMessage::ReplyMessage);
+        QVERIFY(!m_portal->isConfigureOpen());
+        QVERIFY(!m_portal->isConfigureSaving());
+        m_shortcutsTarget->pendingBind.finish(QJsonArray{});
+        QTest::qWait(50);
+        QVERIFY(!m_portal->isConfigureOpen());
+
+        // 2. stop() while commitConfigure() is in flight cancels saving cleanly.
+        const QString s2 = QStringLiteral("/org/freedesktop/portal/desktop/session/c1/cfgsave2");
+        const QDBusMessage c2 = callBlocking(
+            *m_client,
+            makeCreateSessionMsg(m_serviceName, QStringLiteral("/org/freedesktop/portal/desktop/request/c1/sv2"), s2));
+        QCOMPARE(c2.type(), QDBusMessage::ReplyMessage);
+        QVERIFY(!c2.arguments().isEmpty());
+        QCOMPARE(c2.arguments().at(0).toUInt(), 0u);
+        QCOMPARE(callBlocking(*m_client, makeConfigureShortcutsMsg(m_serviceName, s2)).type(),
+                 QDBusMessage::ReplyMessage);
+
+        m_shortcutsTarget->deferNextBind = true;
+        QVERIFY(m_portal->commitConfigure());
+        QVERIFY(m_portal->isConfigureSaving());
+        QTRY_VERIFY_WITH_TIMEOUT(m_shortcutsTarget->pendingBind.isValid(), 2000);
+
+        m_portal->stop();
+        QVERIFY(!m_portal->isConfigureOpen());
+        QVERIFY(!m_portal->isConfigureSaving());
+        m_shortcutsTarget->pendingBind.finish(QJsonArray{});
+        QTest::qWait(50);
+        QVERIFY(!m_portal->isConfigureOpen());
     }
 };
 
