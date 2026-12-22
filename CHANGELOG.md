@@ -51,8 +51,9 @@ All notable changes to Lambent are documented in this file. The format is based 
   `PortalDesktopHost`, and `lambent.portal` advertises the interface. Idle inhibitions acquire reference-counted
   cookies on `IdleController` and forward to `org.freedesktop.ScreenSaver`. `SessionLockCoordinator.qml` forwards lock
   and logout transitions to active monitors. (phosphorworks/workspace#149)
-- `PhosphorLiveController` forwards `iconName`, `appId`, and `title` from Phosphor IPC snapshots and window events into
-  active `PlacementMap` instances and `LauncherController`'s `WindowsProvider`. (phosphorworks/workspace#151)
+- `PhosphorLiveController` forwards `iconName`, `appId`, `title`, and validated `frameGeometry` from Phosphor IPC into
+  active `PlacementMap` instances for inactive-desktop previews. It also supplies live window metadata to
+  `LauncherController`'s `WindowsProvider`. (phosphorworks/workspace#151)
 - `GlobalShortcutsPortal` implements `org.freedesktop.impl.portal.GlobalShortcuts` v1 on `PortalDesktopHost`, and
   `lambent.portal` advertises it. It bridges `CreateSession`, `BindShortcuts`, `ListShortcuts`, and shortcut signals to
   Phosphor `shortcuts` IPC over `PHOSPHOR_SOCKET`. (phosphorworks/workspace#151)

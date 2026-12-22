@@ -24,7 +24,7 @@ The libraries are LGPL and own no policy. The shell process and its composition 
 | `phosphor-theme` | `Phosphor.Theme`: `Theme`, `Tokens`, `Motion`, `StateLayer`, `Spectrum`, `Appearance`, and the C++ `PaletteStore`, `AppearanceStore`, `FontFaces`, `MatugenRunner`, `TemplateEngine` |
 | `phosphor-shell-widgets` | `Phosphor.Widgets`: `SpectrumRail`, `SpectrumStroke`, `SpectrumUnderline`, `TabularText`, `PlacementMiniature` (with `MiniatureEdges.js`), `SettleAnimation`, `DecorationSlot`, `ShellSurface`, `ShellButton`, `WorkspaceNavigator`, `MediaCard`, `SpectrumVisualizer` |
 | `phosphor-shell` | `Phosphor.Shell`: `ShellEngine`, `PanelWindow`, `FloatingWindow`, `PerScreenPanels`, `PlacementMap` (the D-Bus model of the placement engines), `Toplevels`, `Workspaces`, `WallpaperService`, `SystemStats` |
-| `phosphor-shell-bar` | `Phosphor.Bar`: `BarHost`, `BarRegion`, `Slot`, `MapPane`, `PaneTether`, `CalendarPanel`, the connection and audio panels, `BatteryPanel`, `Stats/*`, `Status/*`, `Tray/*`, `Widgets/*` |
+| `phosphor-shell-bar` | `Phosphor.Bar`: `BarHost`, `BarRegion`, `Slot`, `MapPane`, `CalendarPanel`, the connection and audio panels, `BatteryPanel`, `Stats/*`, `Status/*`, `Tray/*`, `Widgets/*` |
 | `phosphor-shell-control-center` | `Phosphor.ControlCenter`: `ControlCenter`, `Tile`, `SliderTile` and the tiles |
 | `phosphor-shell-launcher` | `Phosphor.Launcher` and `PhosphorShellLauncher` (the providers and `FuzzyMatcher`, a port of the fzf matcher) |
 | `phosphor-shell-osd` | `Phosphor.OSD`: `OSDHost`, `OSDCard`, `VolumeOSD`, `BrightnessOSD`, `MicOSD`, `CapsLockOSD` |

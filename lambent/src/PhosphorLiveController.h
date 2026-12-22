@@ -10,6 +10,7 @@
 #include <QList>
 #include <QObject>
 #include <QPointer>
+#include <QRectF>
 #include <QString>
 #include <QStringList>
 #include <QTimer>
@@ -86,8 +87,8 @@ public:
     void stop();
 
     /// Attach a PlacementMap instance to receive live window metadata (`appId`,
-    /// `title`, `iconName`) from Phosphor IPC snapshots and window events.
-    /// Destroyed maps detach automatically via QPointer.
+    /// `title`, `iconName`, and `frameGeometry`) from Phosphor IPC snapshots
+    /// and window events. Destroyed maps detach automatically via QPointer.
     void attachPlacementMap(PhosphorShell::PlacementMap* map);
     void detachPlacementMap(PhosphorShell::PlacementMap* map);
 
@@ -233,7 +234,8 @@ public:
     /// and bare forms of `stableId`, `foreignToplevelId`, `windowId`, or `id`).
     [[nodiscard]] static QStringList windowMetadataKeysFor(const QVariantMap& window);
     /// Builds a `PlacementMap::setWindowMetadataSnapshot` payload from Phosphor
-    /// IPC window entries.
+    /// IPC window entries, including validated global logical frame geometry
+    /// (`frameX`, `frameY`, `frameWidth`, `frameHeight`).
     [[nodiscard]] static QVariantList buildWindowMetadataSnapshot(const QVariantList& windows);
 
 Q_SIGNALS:
@@ -265,10 +267,12 @@ private:
     void applyOverviewState(const QVariantMap& state);
     void applySessionStatus(const QVariantMap& status);
     void applyBinds(const QVariantList& binds);
-    bool applyWindowUpsert(const QVariantMap& window);
+    bool applyWindowUpsert(const QVariantMap& window, bool allowPureGeometryFastPath = false,
+                           bool* outPureGeometryUpdate = nullptr);
     bool applyWindowRemoved(const QString& closedId);
     void rebuildWindowMetadataKeys();
     void syncPlacementMapsFromWindows();
+    void pushWindowFrameGeometry(const QStringList& keys, const std::optional<QRectF>& frameGeometry);
     void prunePlacementMaps();
     void handleEvent(qint64 subscriptionId, const QString& target, const QString& signalName, const QJsonArray& args);
     void resetSnapshotState();
@@ -313,6 +317,8 @@ private:
     QVariantMap m_shellBindings;
     QList<QPointer<PhosphorShell::PlacementMap>> m_placementMaps;
     QHash<QString, QStringList> m_windowMetadataKeys;
+    QVariantMap m_lastPlacementMetadata;
+    bool m_placementMetadataCacheValid = false;
 };
 
 } // namespace PhosphorShellApp

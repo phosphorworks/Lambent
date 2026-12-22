@@ -7,11 +7,15 @@
 #include <PhosphorIpc/IpcCallContext.h>
 #include <PhosphorIpc/IpcRouter.h>
 #include <PhosphorShell/PlacementMap.h>
+#include <PhosphorShell/PlacementMapParser.h>
 
+#include <limits>
 #include <memory>
 
 #include <QJsonArray>
 #include <QJsonObject>
+#include <QRect>
+#include <QRectF>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
@@ -34,7 +38,7 @@ public:
     Q_INVOKABLE QVariantMap liveSnapshot()
     {
         ++snapshotCalls;
-        if (failNextSnapshot) {
+        if (failSnapshots || failNextSnapshot) {
             failNextSnapshot = false;
             sendErrorReply(QStringLiteral("Temporary snapshot failure"));
             return {};
@@ -83,6 +87,7 @@ public:
     QVariantMap snapshot;
     int snapshotCalls = 0;
     bool failNextSnapshot = false;
+    bool failSnapshots = false;
     QStringList cycledWorkspaces;
     QStringList toggledTags;
     int clearedTagCalls = 0;
@@ -154,6 +159,22 @@ public:
     {
         if (m_router) {
             m_router->broadcastEvent(QStringLiteral("windows"), QStringLiteral("windowMetadataChanged"),
+                                     QJsonArray{QJsonObject::fromVariantMap(window)});
+        }
+    }
+
+    void broadcastWindowGeometryChanged(const QVariantMap& window)
+    {
+        if (m_router) {
+            m_router->broadcastEvent(QStringLiteral("windows"), QStringLiteral("windowGeometryChanged"),
+                                     QJsonArray{QJsonObject::fromVariantMap(window)});
+        }
+    }
+
+    void broadcastWindowStateChanged(const QVariantMap& window)
+    {
+        if (m_router) {
+            m_router->broadcastEvent(QStringLiteral("windows"), QStringLiteral("windowStateChanged"),
                                      QJsonArray{QJsonObject::fromVariantMap(window)});
         }
     }
@@ -1020,6 +1041,465 @@ private Q_SLOTS:
         QTRY_VERIFY_WITH_TIMEOUT(!ctrl.connected(), 2000);
         QVERIFY(!ctrl.hasSnapshot());
         QVERIFY(!map.windowMetadata().contains(QStringLiteral("org.example.editor|win-1")));
+
+        ctrl.stop();
+    }
+
+    void buildsFrameGeometrySnapshotAndRejectsInvalidGeometry()
+    {
+        const double nan = std::numeric_limits<double>::quiet_NaN();
+        const double inf = std::numeric_limits<double>::infinity();
+
+        const QVariantList windows{
+            // Flat Phosphor IPC frame geometry (including negative multi-monitor origin).
+            QVariantMap{
+                {QStringLiteral("stableId"), QStringLiteral("win-flat")},
+                {QStringLiteral("appId"), QStringLiteral("org.example.term")},
+                {QStringLiteral("title"), QStringLiteral("Shell")},
+                {QStringLiteral("frameX"), -1920},
+                {QStringLiteral("frameY"), 36},
+                {QStringLiteral("frameWidth"), 960},
+                {QStringLiteral("frameHeight"), 1044},
+            },
+            // Frame-only window with empty labels must not be dropped.
+            QVariantMap{
+                {QStringLiteral("stableId"), QStringLiteral("win-geom-only")},
+                {QStringLiteral("frameX"), 1920},
+                {QStringLiteral("frameY"), 36},
+                {QStringLiteral("frameWidth"), 1280},
+                {QStringLiteral("frameHeight"), 1404},
+            },
+            // Explicit QRectF / QRect / QVariantMap frameGeometry formats.
+            QVariantMap{
+                {QStringLiteral("stableId"), QStringLiteral("win-rectf")},
+                {QStringLiteral("frameGeometry"), QRectF(10.5, 40.5, 400.0, 300.0)},
+            },
+            QVariantMap{
+                {QStringLiteral("stableId"), QStringLiteral("win-rect")},
+                {QStringLiteral("frameGeometry"), QRect(100, 200, 500, 600)},
+            },
+            QVariantMap{
+                {QStringLiteral("stableId"), QStringLiteral("win-map")},
+                {QStringLiteral("frameGeometry"),
+                 QVariantMap{
+                     {QStringLiteral("x"), 50},
+                     {QStringLiteral("y"), 60},
+                     {QStringLiteral("width"), 700},
+                     {QStringLiteral("height"), 800},
+                 }},
+            },
+            // Null frameGeometry falls through to valid flat keys.
+            QVariantMap{
+                {QStringLiteral("stableId"), QStringLiteral("win-null-fallthrough")},
+                {QStringLiteral("frameGeometry"), QVariant()},
+                {QStringLiteral("frameX"), 20},
+                {QStringLiteral("frameY"), 40},
+                {QStringLiteral("frameWidth"), 640},
+                {QStringLiteral("frameHeight"), 480},
+            },
+            // Explicit invalid non-null frameGeometry rejects without falling through to flat keys.
+            QVariantMap{
+                {QStringLiteral("stableId"), QStringLiteral("win-explicit-invalid")},
+                {QStringLiteral("title"), QStringLiteral("KeepLabel")},
+                {QStringLiteral("frameGeometry"), QRectF(0, 0, 0, 100)},
+                {QStringLiteral("frameX"), 20},
+                {QStringLiteral("frameY"), 40},
+                {QStringLiteral("frameWidth"), 640},
+                {QStringLiteral("frameHeight"), 480},
+            },
+            // Zero/negative dimensions omit frame geometry while preserving labels.
+            QVariantMap{
+                {QStringLiteral("stableId"), QStringLiteral("win-zero-size")},
+                {QStringLiteral("title"), QStringLiteral("Zero")},
+                {QStringLiteral("frameX"), 0},
+                {QStringLiteral("frameY"), 0},
+                {QStringLiteral("frameWidth"), 0},
+                {QStringLiteral("frameHeight"), 400},
+            },
+            QVariantMap{
+                {QStringLiteral("stableId"), QStringLiteral("win-negative-size")},
+                {QStringLiteral("title"), QStringLiteral("Negative")},
+                {QStringLiteral("frameX"), 0},
+                {QStringLiteral("frameY"), 0},
+                {QStringLiteral("frameWidth"), 400},
+                {QStringLiteral("frameHeight"), -20},
+            },
+            // Missing flat field omits frame geometry.
+            QVariantMap{
+                {QStringLiteral("stableId"), QStringLiteral("win-partial-flat")},
+                {QStringLiteral("title"), QStringLiteral("Partial")},
+                {QStringLiteral("frameX"), 0},
+                {QStringLiteral("frameY"), 36},
+                {QStringLiteral("frameWidth"), 960},
+            },
+            // Non-finite, bool, ULP-collapsed, and overflow values are rejected.
+            QVariantMap{
+                {QStringLiteral("stableId"), QStringLiteral("win-nan")},
+                {QStringLiteral("frameX"), nan},
+                {QStringLiteral("frameY"), 0},
+                {QStringLiteral("frameWidth"), 100},
+                {QStringLiteral("frameHeight"), 100},
+            },
+            QVariantMap{
+                {QStringLiteral("stableId"), QStringLiteral("win-inf")},
+                {QStringLiteral("frameX"), 0},
+                {QStringLiteral("frameY"), 0},
+                {QStringLiteral("frameWidth"), inf},
+                {QStringLiteral("frameHeight"), 100},
+            },
+            QVariantMap{
+                {QStringLiteral("stableId"), QStringLiteral("win-bool")},
+                {QStringLiteral("title"), QStringLiteral("BoolWidth")},
+                {QStringLiteral("frameX"), 0},
+                {QStringLiteral("frameY"), 0},
+                {QStringLiteral("frameWidth"), true},
+                {QStringLiteral("frameHeight"), 100},
+            },
+            QVariantMap{
+                {QStringLiteral("stableId"), QStringLiteral("win-ulp")},
+                {QStringLiteral("frameX"), 1000.0},
+                {QStringLiteral("frameY"), 100.0},
+                {QStringLiteral("frameWidth"), 1e-20},
+                {QStringLiteral("frameHeight"), 500.0},
+            },
+            QVariantMap{
+                {QStringLiteral("stableId"), QStringLiteral("win-overflow")},
+                {QStringLiteral("frameX"), 1e308},
+                {QStringLiteral("frameY"), 0.0},
+                {QStringLiteral("frameWidth"), 1e308},
+                {QStringLiteral("frameHeight"), 100.0},
+            },
+            // Content-only x/y/width/height without frame* keys does not synthesize frame geometry.
+            QVariantMap{
+                {QStringLiteral("stableId"), QStringLiteral("win-content-only")},
+                {QStringLiteral("title"), QStringLiteral("ContentOnly")},
+                {QStringLiteral("x"), 0},
+                {QStringLiteral("y"), 72},
+                {QStringLiteral("width"), 960},
+                {QStringLiteral("height"), 1008},
+            },
+            // Unmapped views are omitted from PlacementMap metadata snapshots.
+            QVariantMap{
+                {QStringLiteral("stableId"), QStringLiteral("win-unmapped")},
+                {QStringLiteral("appId"), QStringLiteral("org.example.hidden")},
+                {QStringLiteral("title"), QStringLiteral("Hidden")},
+                {QStringLiteral("mapped"), false},
+                {QStringLiteral("frameX"), 0},
+                {QStringLiteral("frameY"), 36},
+                {QStringLiteral("frameWidth"), 640},
+                {QStringLiteral("frameHeight"), 480},
+            },
+            // Explicitly mapped views remain included.
+            QVariantMap{
+                {QStringLiteral("stableId"), QStringLiteral("win-mapped")},
+                {QStringLiteral("appId"), QStringLiteral("org.example.visible")},
+                {QStringLiteral("title"), QStringLiteral("Visible")},
+                {QStringLiteral("mapped"), true},
+                {QStringLiteral("frameX"), 10},
+                {QStringLiteral("frameY"), 20},
+                {QStringLiteral("frameWidth"), 300},
+                {QStringLiteral("frameHeight"), 200},
+            },
+        };
+
+        const QVariantList snapshot = PhosphorShellApp::PhosphorLiveController::buildWindowMetadataSnapshot(windows);
+        PhosphorShell::PlacementMap map;
+        map.setWindowMetadataSnapshot(snapshot);
+        const auto meta = map.windowMetadata();
+
+        QCOMPARE(meta.value(QStringLiteral("org.example.term|win-flat")).frameGeometry, QRectF(-1920, 36, 960, 1044));
+        QCOMPARE(meta.value(QStringLiteral("win-flat")).frameGeometry, QRectF(-1920, 36, 960, 1044));
+        QCOMPARE(meta.value(QStringLiteral("win-geom-only")).frameGeometry, QRectF(1920, 36, 1280, 1404));
+        QCOMPARE(meta.value(QStringLiteral("win-rectf")).frameGeometry, QRectF(10.5, 40.5, 400.0, 300.0));
+        QCOMPARE(meta.value(QStringLiteral("win-rect")).frameGeometry, QRectF(100, 200, 500, 600));
+        QCOMPARE(meta.value(QStringLiteral("win-map")).frameGeometry, QRectF(50, 60, 700, 800));
+        QCOMPARE(meta.value(QStringLiteral("win-null-fallthrough")).frameGeometry, QRectF(20, 40, 640, 480));
+
+        QCOMPARE(meta.value(QStringLiteral("win-explicit-invalid")).title, QStringLiteral("KeepLabel"));
+        QVERIFY(meta.value(QStringLiteral("win-explicit-invalid")).frameGeometry.isNull());
+        QCOMPARE(meta.value(QStringLiteral("win-zero-size")).title, QStringLiteral("Zero"));
+        QVERIFY(meta.value(QStringLiteral("win-zero-size")).frameGeometry.isNull());
+        QCOMPARE(meta.value(QStringLiteral("win-negative-size")).title, QStringLiteral("Negative"));
+        QVERIFY(meta.value(QStringLiteral("win-negative-size")).frameGeometry.isNull());
+        QCOMPARE(meta.value(QStringLiteral("win-partial-flat")).title, QStringLiteral("Partial"));
+        QVERIFY(meta.value(QStringLiteral("win-partial-flat")).frameGeometry.isNull());
+        QCOMPARE(meta.value(QStringLiteral("win-bool")).title, QStringLiteral("BoolWidth"));
+        QVERIFY(meta.value(QStringLiteral("win-bool")).frameGeometry.isNull());
+        QCOMPARE(meta.value(QStringLiteral("win-content-only")).title, QStringLiteral("ContentOnly"));
+        QVERIFY(meta.value(QStringLiteral("win-content-only")).frameGeometry.isNull());
+
+        QVERIFY(!meta.contains(QStringLiteral("win-nan")));
+        QVERIFY(!meta.contains(QStringLiteral("win-inf")));
+        QVERIFY(!meta.contains(QStringLiteral("win-ulp")));
+        QVERIFY(!meta.contains(QStringLiteral("win-overflow")));
+        QVERIFY(!meta.contains(QStringLiteral("win-unmapped")));
+        QVERIFY(!meta.contains(QStringLiteral("org.example.hidden|win-unmapped")));
+        QCOMPARE(meta.value(QStringLiteral("org.example.visible|win-mapped")).frameGeometry, QRectF(10, 20, 300, 200));
+        QCOMPARE(meta.value(QStringLiteral("win-mapped")).title, QStringLiteral("Visible"));
+    }
+
+    void forwardsInactiveDesktopFrameGeometryToPlacementMap()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString sockPath = dir.filePath(QStringLiteral("frame-geom.sock"));
+
+        PhosphorIpc::IpcRouter router;
+        MockWorkspacesTarget wsTarget(&router);
+        MockWindowsTarget winTarget(&router);
+
+        // Workspace 1 is active, and workspace 2 is inactive.
+        // DP-1 holds three tiled windows, and DP-2 holds two scrolling windows.
+        const QVariantMap inactiveLeft{
+            {QStringLiteral("id"), QStringLiteral("10")},
+            {QStringLiteral("stableId"), QStringLiteral("ws2-left")},
+            {QStringLiteral("foreignToplevelId"), QStringLiteral("ft-10")},
+            {QStringLiteral("appId"), QStringLiteral("org.example.code")},
+            {QStringLiteral("title"), QStringLiteral("Editor")},
+            {QStringLiteral("output"), QStringLiteral("DP-1")},
+            {QStringLiteral("workspace"), 2},
+            {QStringLiteral("x"), 0},
+            {QStringLiteral("y"), 72},
+            {QStringLiteral("width"), 960},
+            {QStringLiteral("height"), 1008},
+            {QStringLiteral("frameX"), 0},
+            {QStringLiteral("frameY"), 36},
+            {QStringLiteral("frameWidth"), 960},
+            {QStringLiteral("frameHeight"), 1044},
+        };
+        const QVariantMap inactiveTopRight{
+            {QStringLiteral("id"), QStringLiteral("11")},
+            {QStringLiteral("stableId"), QStringLiteral("ws2-tr")},
+            {QStringLiteral("foreignToplevelId"), QStringLiteral("ft-11")},
+            {QStringLiteral("appId"), QStringLiteral("org.example.term")},
+            {QStringLiteral("title"), QStringLiteral("Terminal")},
+            {QStringLiteral("output"), QStringLiteral("DP-1")},
+            {QStringLiteral("workspace"), 2},
+            {QStringLiteral("frameX"), 960},
+            {QStringLiteral("frameY"), 36},
+            {QStringLiteral("frameWidth"), 960},
+            {QStringLiteral("frameHeight"), 522},
+        };
+        const QVariantMap inactiveBottomRight{
+            {QStringLiteral("id"), QStringLiteral("12")},
+            {QStringLiteral("stableId"), QStringLiteral("ws2-br")},
+            {QStringLiteral("foreignToplevelId"), QStringLiteral("ft-12")},
+            {QStringLiteral("appId"), QStringLiteral("org.example.logs")},
+            {QStringLiteral("title"), QStringLiteral("Logs")},
+            {QStringLiteral("output"), QStringLiteral("DP-1")},
+            {QStringLiteral("workspace"), 2},
+            {QStringLiteral("frameX"), 960},
+            {QStringLiteral("frameY"), 558},
+            {QStringLiteral("frameWidth"), 960},
+            {QStringLiteral("frameHeight"), 522},
+        };
+        const QVariantMap secondaryVisible{
+            {QStringLiteral("id"), QStringLiteral("13")},
+            {QStringLiteral("stableId"), QStringLiteral("ws2-sec-vis")},
+            {QStringLiteral("appId"), QStringLiteral("org.example.chat")},
+            {QStringLiteral("title"), QStringLiteral("Chat")},
+            {QStringLiteral("output"), QStringLiteral("DP-2")},
+            {QStringLiteral("workspace"), 2},
+            {QStringLiteral("frameX"), 1920},
+            {QStringLiteral("frameY"), 36},
+            {QStringLiteral("frameWidth"), 1280},
+            {QStringLiteral("frameHeight"), 1404},
+        };
+        const QVariantMap secondaryOffscreen{
+            {QStringLiteral("id"), QStringLiteral("14")},
+            {QStringLiteral("stableId"), QStringLiteral("ws2-sec-off")},
+            {QStringLiteral("appId"), QStringLiteral("org.example.mail")},
+            {QStringLiteral("title"), QStringLiteral("Mail")},
+            {QStringLiteral("output"), QStringLiteral("DP-2")},
+            {QStringLiteral("workspace"), 2},
+            {QStringLiteral("frameX"), 4480},
+            {QStringLiteral("frameY"), 36},
+            {QStringLiteral("frameWidth"), 1280},
+            {QStringLiteral("frameHeight"), 1404},
+        };
+
+        wsTarget.snapshot = QVariantMap{
+            {QStringLiteral("activeWorkspace"), 1},
+            {QStringLiteral("windows"),
+             QVariantList{inactiveLeft, inactiveTopRight, inactiveBottomRight, secondaryVisible, secondaryOffscreen}},
+        };
+
+        QVERIFY(router.registerTarget(QStringLiteral("workspaces"), &wsTarget));
+        QVERIFY(router.registerTarget(QStringLiteral("windows"), &winTarget));
+        QVERIFY(router.start(sockPath));
+
+        PhosphorShell::PlacementMap map;
+        PhosphorShellApp::PhosphorLiveController ctrl;
+        ctrl.setSocketPathOverride(sockPath);
+        ctrl.attachPlacementMap(&map);
+        ctrl.start();
+
+        QTRY_VERIFY_WITH_TIMEOUT(ctrl.connected(), 2000);
+        QTRY_VERIFY_WITH_TIMEOUT(ctrl.hasSnapshot(), 2000);
+        QTRY_COMPARE_WITH_TIMEOUT(map.windowMetadata().value(QStringLiteral("org.example.code|ws2-left")).frameGeometry,
+                                  QRectF(0, 36, 960, 1044), 2000);
+
+        // Verify primary monitor inactive-desktop tiling projection matches normalized work-area geometry.
+        const QRect dp1WorkArea(0, 36, 1920, 1044);
+        const QStringList dp1Ids{
+            QStringLiteral("org.example.code|ws2-left"),
+            QStringLiteral("org.example.term|ws2-tr"),
+            QStringLiteral("org.example.logs|ws2-br"),
+        };
+        const auto dp1Parse =
+            PhosphorShell::PlacementMapParser::parseDesktopWindows(dp1Ids, map.windowMetadata(), dp1WorkArea);
+        QVERIFY(dp1Parse.usedFrameGeometry);
+        QCOMPARE(dp1Parse.cells.size(), 3);
+        QCOMPARE(dp1Parse.cells[0].rect, QRectF(0.0, 0.0, 0.5, 1.0));
+        QCOMPARE(dp1Parse.cells[1].rect, QRectF(0.5, 0.0, 0.5, 0.5));
+        QCOMPARE(dp1Parse.cells[2].rect, QRectF(0.5, 0.5, 0.5, 0.5));
+
+        // Verify secondary monitor global-logical projection and scrolling offscreen overflow.
+        const QRect dp2WorkArea(1920, 36, 2560, 1404);
+        const QStringList dp2Ids{
+            QStringLiteral("org.example.chat|ws2-sec-vis"),
+            QStringLiteral("org.example.mail|ws2-sec-off"),
+        };
+        const auto dp2Parse =
+            PhosphorShell::PlacementMapParser::parseDesktopWindows(dp2Ids, map.windowMetadata(), dp2WorkArea);
+        QVERIFY(dp2Parse.usedFrameGeometry);
+        QCOMPARE(dp2Parse.cells.size(), 1);
+        QCOMPARE(dp2Parse.cells[0].rect, QRectF(0.0, 0.0, 0.5, 1.0));
+        QCOMPARE(dp2Parse.windows.size(), 2);
+        QVERIFY(dp2Parse.windows[1].offscreen);
+        QCOMPARE(dp2Parse.overflowLeft, 0);
+        QCOMPARE(dp2Parse.overflowRight, 1);
+
+        // Late-attached PlacementMap receives frame geometry immediately.
+        PhosphorShell::PlacementMap lateMap;
+        ctrl.attachPlacementMap(&lateMap);
+        QCOMPARE(lateMap.windowMetadata().value(QStringLiteral("org.example.code|ws2-left")).frameGeometry,
+                 QRectF(0, 36, 960, 1044));
+        ctrl.detachPlacementMap(&lateMap);
+        QVERIFY(lateMap.windowMetadata().isEmpty());
+
+        // Keep snapshot refreshes failing across the entire inline-event sequence so a
+        // coalesced 16 ms refresh cannot mask inline event bugs under load.
+        wsTarget.failSnapshots = true;
+
+        // Partial non-geometry windowMetadataChanged preserves existing frameGeometry.
+        const QVariantMap partialRename{
+            {QStringLiteral("stableId"), QStringLiteral("ws2-left")},
+            {QStringLiteral("title"), QStringLiteral("Renamed Editor")},
+        };
+        winTarget.broadcastWindowMetadataChanged(partialRename);
+        QTRY_COMPARE_WITH_TIMEOUT(map.windowMetadata().value(QStringLiteral("org.example.code|ws2-left")).title,
+                                  QStringLiteral("Renamed Editor"), 2000);
+        QCOMPARE(map.windowMetadata().value(QStringLiteral("org.example.code|ws2-left")).frameGeometry,
+                 QRectF(0, 36, 960, 1044));
+
+        // Let the metadata refresh timer settle before measuring pure-geometry fast path churn.
+        QTest::qWait(50);
+
+        // Pure windowGeometryChanged (even with extra describeView keys) updates PlacementMap
+        // in place without scheduling snapshot refreshes or emitting windowsChanged/snapshotChanged.
+        const int snapshotCallsBeforeGeom = wsTarget.snapshotCalls;
+        QSignalSpy windowsSpy(&ctrl, &PhosphorShellApp::PhosphorLiveController::windowsChanged);
+        QSignalSpy snapshotSpy(&ctrl, &PhosphorShellApp::PhosphorLiveController::snapshotChanged);
+
+        QVariantMap resizedLeft = inactiveLeft;
+        resizedLeft.insert(QStringLiteral("title"), QStringLiteral("Renamed Editor"));
+        resizedLeft.insert(QStringLiteral("mapped"), true);
+        resizedLeft.insert(QStringLiteral("maximized"), false);
+        resizedLeft.insert(QStringLiteral("workspaceUuid"), QStringLiteral("ws-2-uuid"));
+        resizedLeft.insert(QStringLiteral("frameWidth"), 1440);
+        winTarget.broadcastWindowGeometryChanged(resizedLeft);
+        QTRY_COMPARE_WITH_TIMEOUT(map.windowMetadata().value(QStringLiteral("org.example.code|ws2-left")).frameGeometry,
+                                  QRectF(0, 36, 1440, 1044), 2000);
+        QCOMPARE(map.windowMetadata().value(QStringLiteral("ws2-left")).frameGeometry, QRectF(0, 36, 1440, 1044));
+        QTest::qWait(50);
+        QCOMPARE(wsTarget.snapshotCalls, snapshotCallsBeforeGeom);
+        QCOMPARE(windowsSpy.count(), 0);
+        QCOMPARE(snapshotSpy.count(), 0);
+
+        // Flat-key update replaces a prior explicit frameGeometry key without shadowing.
+        const QVariantMap rectWin{
+            {QStringLiteral("id"), QStringLiteral("15")},
+            {QStringLiteral("stableId"), QStringLiteral("ws2-fg")},
+            {QStringLiteral("appId"), QStringLiteral("org.example.fg")},
+            {QStringLiteral("title"), QStringLiteral("RectWin")},
+            {QStringLiteral("output"), QStringLiteral("DP-1")},
+            {QStringLiteral("workspace"), 2},
+            {QStringLiteral("frameGeometry"),
+             QVariantMap{
+                 {QStringLiteral("x"), 10},
+                 {QStringLiteral("y"), 40},
+                 {QStringLiteral("width"), 500},
+                 {QStringLiteral("height"), 400},
+             }},
+        };
+        winTarget.broadcastWindowOpened(rectWin);
+        QTRY_COMPARE_WITH_TIMEOUT(map.windowMetadata().value(QStringLiteral("org.example.fg|ws2-fg")).frameGeometry,
+                                  QRectF(10, 40, 500, 400), 2000);
+        const QVariantMap flatReplace{
+            {QStringLiteral("stableId"), QStringLiteral("ws2-fg")},
+            {QStringLiteral("frameX"), 100},
+            {QStringLiteral("frameY"), 50},
+            {QStringLiteral("frameWidth"), 800},
+            {QStringLiteral("frameHeight"), 600},
+        };
+        winTarget.broadcastWindowGeometryChanged(flatReplace);
+        QTRY_COMPARE_WITH_TIMEOUT(map.windowMetadata().value(QStringLiteral("org.example.fg|ws2-fg")).frameGeometry,
+                                  QRectF(100, 50, 800, 600), 2000);
+
+        // Live windowStateChanged also upserts updated frameGeometry inline.
+        QVariantMap stateChangedLeft = resizedLeft;
+        stateChangedLeft.insert(QStringLiteral("frameWidth"), 1920);
+        winTarget.broadcastWindowStateChanged(stateChangedLeft);
+        QTRY_COMPARE_WITH_TIMEOUT(map.windowMetadata().value(QStringLiteral("org.example.code|ws2-left")).frameGeometry,
+                                  QRectF(0, 36, 1920, 1044), 2000);
+
+        // Invalidating frame geometry clears frameGeometry while keeping labels and falls back to stackedColumns().
+        const QVariantMap clearedLeft{
+            {QStringLiteral("stableId"), QStringLiteral("ws2-left")},
+            {QStringLiteral("frameWidth"), 0},
+            {QStringLiteral("frameHeight"), 0},
+        };
+        winTarget.broadcastWindowGeometryChanged(clearedLeft);
+        QTRY_VERIFY_WITH_TIMEOUT(
+            map.windowMetadata().value(QStringLiteral("org.example.code|ws2-left")).frameGeometry.isNull(), 2000);
+        QCOMPARE(map.windowMetadata().value(QStringLiteral("org.example.code|ws2-left")).title,
+                 QStringLiteral("Renamed Editor"));
+        const auto fallbackParse = PhosphorShell::PlacementMapParser::parseDesktopWindows(
+            QStringList{QStringLiteral("org.example.code|ws2-left")}, map.windowMetadata(), dp1WorkArea);
+        QVERIFY(!fallbackParse.usedFrameGeometry);
+        QCOMPARE(fallbackParse.cells.size(), 1);
+        QCOMPARE(fallbackParse.cells[0].rect, QRectF(0.0, 0.0, 1.0, 1.0));
+
+        // Marking a window unmapped removes it from PlacementMap metadata.
+        const QVariantMap unmappedFg{
+            {QStringLiteral("stableId"), QStringLiteral("ws2-fg")},
+            {QStringLiteral("mapped"), false},
+        };
+        winTarget.broadcastWindowStateChanged(unmappedFg);
+        QTRY_VERIFY_WITH_TIMEOUT(!map.windowMetadata().contains(QStringLiteral("org.example.fg|ws2-fg")), 2000);
+        QVERIFY(!map.windowMetadata().contains(QStringLiteral("ws2-fg")));
+
+        // Output crossing on windowGeometryChanged is not a pure geometry update and triggers refresh + signals.
+        wsTarget.failSnapshots = false;
+        const int snapshotCallsBeforeCrossing = wsTarget.snapshotCalls;
+        QSignalSpy crossingWinSpy(&ctrl, &PhosphorShellApp::PhosphorLiveController::windowsChanged);
+        const QVariantMap movedOutput{
+            {QStringLiteral("stableId"), QStringLiteral("ws2-tr")},
+            {QStringLiteral("output"), QStringLiteral("DP-2")},
+            {QStringLiteral("frameX"), 1920},
+            {QStringLiteral("frameY"), 36},
+            {QStringLiteral("frameWidth"), 1280},
+            {QStringLiteral("frameHeight"), 1404},
+        };
+        winTarget.broadcastWindowGeometryChanged(movedOutput);
+        QTRY_VERIFY_WITH_TIMEOUT(crossingWinSpy.count() >= 1, 2000);
+        QTRY_VERIFY_WITH_TIMEOUT(wsTarget.snapshotCalls > snapshotCallsBeforeCrossing, 2000);
+
+        // Compositor disconnect clears frame geometry on attached PlacementMaps.
+        router.stop();
+        QTRY_VERIFY_WITH_TIMEOUT(!ctrl.connected(), 2000);
+        QVERIFY(map.windowMetadata().isEmpty());
 
         ctrl.stop();
     }
