@@ -352,6 +352,10 @@ PhosphorLiveController::PhosphorLiveController(QObject* parent)
     m_refreshTimer.setInterval(RefreshCoalesceMs);
     QObject::connect(&m_refreshTimer, &QTimer::timeout, this, &PhosphorLiveController::requestLiveSnapshot);
 
+    m_framesTimer.setSingleShot(true);
+    m_framesTimer.setInterval(FramesSettleMs);
+    QObject::connect(&m_framesTimer, &QTimer::timeout, this, &PhosphorLiveController::windowFramesSettled);
+
     m_sessionStatusRetryTimer.setSingleShot(true);
     m_sessionStatusRetryTimer.setInterval(SessionStatusRetryMs);
     QObject::connect(&m_sessionStatusRetryTimer, &QTimer::timeout, this, &PhosphorLiveController::requestSessionStatus);
@@ -381,6 +385,7 @@ PhosphorLiveController::PhosphorLiveController(QObject* parent)
         qCDebug(lcPhosphorLive) << "Phosphor IPC closed:" << reason;
         ++m_connectionGeneration;
         m_refreshTimer.stop();
+        m_framesTimer.stop();
         m_sessionStatusRetryTimer.stop();
         m_sessionStatusRetries = 0;
         m_snapshotInFlight = false;
@@ -408,6 +413,7 @@ PhosphorLiveController::~PhosphorLiveController()
     ++m_connectionGeneration;
     m_reconnectTimer.stop();
     m_refreshTimer.stop();
+    m_framesTimer.stop();
     m_sessionStatusRetryTimer.stop();
     m_client.disconnect(this);
 }
@@ -466,6 +472,7 @@ void PhosphorLiveController::stop()
     ++m_connectionGeneration;
     m_reconnectTimer.stop();
     m_refreshTimer.stop();
+    m_framesTimer.stop();
     m_sessionStatusRetryTimer.stop();
     m_sessionStatusRetries = 0;
     m_snapshotInFlight = false;
@@ -1610,6 +1617,7 @@ bool PhosphorLiveController::applyWindowUpsert(const QVariantMap& window, bool a
                 const std::optional<QRectF> newFrame = extractFrameGeometry(geomUpdated);
                 if (geomUpdated != existing) {
                     m_windows[existingIdx] = geomUpdated;
+                    m_framesTimer.start();
                 }
                 if (oldFrame != newFrame) {
                     pushWindowFrameGeometry(existingKeys, newFrame);

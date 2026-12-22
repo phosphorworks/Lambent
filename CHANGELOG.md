@@ -23,6 +23,8 @@ All notable changes to Lambent are documented in this file. The format is based 
 - "Gap between windows" in Appearance sets the gap of the compositor. `WindowGapController` keeps the setting and
   `innerGap` of `org.phosphor_works.Placement.Settings` the same. A preview shows on the desktop at once, and Revert
   takes it back. On a compositor without that service, the control does not show.
+- `CompositorLive.windowFramesSettled` comes once after a window of Phosphor was moved or resized. The window map of the
+  bar draws the floating windows from it.
 - `SystemBellController` (`SystemBellRegistry`) and `SystemBellSurface` handle `xdg_system_bell_v1` bell events from
   Phosphor (`session.systemBell`). The controller loads `~/.config/phosphor-works/lambent/bell.json` and enforces a
   configurable minimum interval. It respects Do Not Disturb and reduced motion, plays non-blocking alerts, and shows a

@@ -78,6 +78,7 @@ public:
     static constexpr int InitialReconnectDelayMs = 500;
     static constexpr int MaxReconnectDelayMs = 5000;
     static constexpr int RefreshCoalesceMs = 16;
+    static constexpr int FramesSettleMs = 120;
     static constexpr int SessionStatusRetryMs = 250;
     static constexpr int MaxSessionStatusRetries = 4;
 
@@ -257,6 +258,9 @@ Q_SIGNALS:
     void workspacesChanged();
     void tagsChanged();
     void windowsChanged();
+    /// The frames in `windows` changed and now rest. A move or a resize sends no
+    /// `windowsChanged`, because it would come for each step of the pointer.
+    void windowFramesSettled();
     void tabGroupsChanged();
     void portalsChanged();
     void scratchpadsChanged();
@@ -298,6 +302,7 @@ private:
     PhosphorIpc::IpcClient m_client;
     QTimer m_reconnectTimer;
     QTimer m_refreshTimer;
+    QTimer m_framesTimer;
     QTimer m_sessionStatusRetryTimer;
     std::optional<QString> m_socketOverride;
     quint64 m_connectionGeneration = 0;
