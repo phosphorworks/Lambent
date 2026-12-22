@@ -176,6 +176,11 @@ void PowerPolicyController::initCommon()
     }
 }
 
+QObject* PowerPolicyController::brightnessHost() const
+{
+    return m_brightnessHost.get();
+}
+
 void PowerPolicyController::initDbusServices()
 {
     if (!m_sysfsRoot.isEmpty()) {

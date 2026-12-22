@@ -1682,11 +1682,22 @@ void TestShellQmlCompiles::theServicesShowTheirDisplays()
                 property int maxBrightness: 4
             }
             property QtObject player: QtObject {
+                property string serviceName: "one"
                 property string trackTitle: "First"
+                property string trackArtist: "Artist"
+                property bool isPlaying: false
+            }
+            property QtObject other: QtObject {
+                property string serviceName: "two"
+                property string trackTitle: "Third"
                 property string trackArtist: "Artist"
                 property bool isPlaying: true
             }
+            function addPlayer() {
+                triggers.players = [player, other];
+            }
             property OsdTriggers triggers: OsdTriggers {
+                startTime: 600
                 keyboards: [test.keyboard]
                 players: [test.player]
                 profile: "balanced"
@@ -1705,8 +1716,9 @@ void TestShellQmlCompiles::theServicesShowTheirDisplays()
     auto* keyboard = test->property("keyboard").value<QObject*>();
     auto* triggers = test->property("triggers").value<QObject*>();
 
-    // The state at the start is no change.
-    QTest::qWait(400);
+    // The state at the start is no change, also when the player reports it late.
+    QVERIFY(player->setProperty("isPlaying", true));
+    QTest::qWait(900);
     QCOMPARE(shown(), QStringList());
 
     QVERIFY(keyboard->setProperty("brightness", 2));
@@ -1732,6 +1744,12 @@ void TestShellQmlCompiles::theServicesShowTheirDisplays()
     QCOMPARE(shown().last(), QStringLiteral("track Second"));
     QTest::qWait(400);
     QCOMPARE(shown().size(), 3);
+    // A new player shows its track. The player that was there shows nothing.
+    QVERIFY(QMetaObject::invokeMethod(test.get(), "addPlayer"));
+    QTRY_COMPARE(shown().size(), 4);
+    QCOMPARE(shown().last(), QStringLiteral("track Third"));
+    QTest::qWait(400);
+    QCOMPARE(shown().size(), 4);
 }
 
 void TestShellQmlCompiles::cheatsheetSurfaceWiresShellBindings()

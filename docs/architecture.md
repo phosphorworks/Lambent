@@ -27,7 +27,7 @@ The libraries are LGPL and own no policy. The shell process and its composition 
 | `phosphor-shell-bar` | `Phosphor.Bar`: `BarHost`, `BarRegion`, `Slot`, `MapPane`, `CalendarPanel`, the connection and audio panels, `BatteryPanel`, `Stats/*`, `Status/*`, `Tray/*`, `Widgets/*` |
 | `phosphor-shell-control-center` | `Phosphor.ControlCenter`: `ControlCenter`, `Tile`, `SliderTile` and the tiles |
 | `phosphor-shell-launcher` | `Phosphor.Launcher` and `PhosphorShellLauncher` (the providers and `FuzzyMatcher`, a port of the fzf matcher) |
-| `phosphor-shell-osd` | `Phosphor.OSD`: `OSDHost`, `OSDCard`, `VolumeOSD`, `BrightnessOSD`, `MicOSD`, `CapsLockOSD` |
+| `phosphor-shell-osd` | `Phosphor.OSD`: `OSDHost`, `OSDCard`, `VolumeOSD`, `BrightnessOSD`, `KeyboardOSD`, `MicOSD`, `CapsLockOSD` |
 | `phosphor-shell-notifications` | `Phosphor.Notifications`: `ToastHost`, `Toast`, `NotificationCenter` |
 | `phosphor-shell-power` | `Phosphor.Power`: `PowerMenu`, the word column |
 | `phosphor-shell-lock` | `Phosphor.Lock`: `LockScreen`, `LockController`, `LockCard`, `LockBackdrop`, `LockClock`, `LockAuthField`, `LockMedia`, `LockPowerMenu` |

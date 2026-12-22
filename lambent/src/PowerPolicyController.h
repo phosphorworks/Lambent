@@ -72,6 +72,8 @@ class PowerPolicyController final : public QObject
     Q_PROPERTY(CriticalAction criticalAction READ criticalAction WRITE setCriticalAction NOTIFY policyChanged)
     Q_PROPERTY(bool overrideSuspendInhibitOnCritical READ overrideSuspendInhibitOnCritical WRITE
                    setOverrideSuspendInhibitOnCritical NOTIFY policyChanged)
+    // The backlights and the keyboard lights of the machine, or null.
+    Q_PROPERTY(QObject* brightnessHost READ brightnessHost CONSTANT)
     Q_PROPERTY(bool criticalGraceActive READ isCriticalGraceActive NOTIFY criticalGraceActiveChanged)
     Q_PROPERTY(bool lowWarningActive READ isLowWarningSent NOTIFY batteryStateChanged)
     Q_PROPERTY(bool criticalWarningActive READ isCriticalWarningSent NOTIFY batteryStateChanged)
@@ -145,6 +147,7 @@ public:
 
     ~PowerPolicyController() override;
 
+    [[nodiscard]] QObject* brightnessHost() const;
     [[nodiscard]] bool hasBattery() const noexcept
     {
         return m_batteryState.hasBattery;
