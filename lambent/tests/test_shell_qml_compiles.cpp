@@ -321,6 +321,7 @@ private Q_SLOTS:
     void aToastUnderAnOsdKeepsItsNotification();
     void cheatsheetSurfaceWiresShellBindings();
     void theThemeAndTheShellDrawTheSameGlass();
+    void theThemeAndTheShellOpenTheSameGlass();
     void aSettingThatIsNotAColorLeavesTheThemeAlone();
 
 private:
@@ -1833,6 +1834,107 @@ QtObject {
     }
     object->setProperty("active", false);
     QCOMPARE(theme->property("backdropLuminance").toDouble(), before);
+}
+
+// With the darkest and the lightest part of the wallpaper, the shell opens
+// its glass with WallpaperScheme::openGlassSurface, and Phosphor.Design with
+// Theme.openGlassSurface. The two copies give one color, in each mode and
+// without the two parts.
+void TestShellQmlCompiles::theThemeAndTheShellOpenTheSameGlass()
+{
+    QQmlComponent component(m_engine.get());
+    component.setData(R"(
+import QtQuick
+import Phosphor.Design as Design
+QtObject {
+    id: root
+    property real luminance: -1
+    property real low: -1
+    property real high: -1
+    property string scheme: "dark"
+    property bool active: true
+    property Binding schemeBinding: Binding {
+        target: Design.Theme
+        property: "scheme"
+        value: root.scheme
+        when: root.active
+    }
+    property Binding backdrop: Binding {
+        target: Design.Theme
+        property: "backdropLuminance"
+        value: root.luminance
+        when: root.active
+    }
+    property Binding backdropLow: Binding {
+        target: Design.Theme
+        property: "backdropLuminanceLow"
+        value: root.low
+        when: root.active
+    }
+    property Binding backdropHigh: Binding {
+        target: Design.Theme
+        property: "backdropLuminanceHigh"
+        value: root.high
+        when: root.active
+    }
+    function glass(c: color, alpha: real, luminance: real, low: real, high: real): color {
+        root.luminance = luminance;
+        root.low = low;
+        root.high = high;
+        return Design.Theme.openGlassSurface(c, alpha);
+    }
+}
+)",
+                      QUrl(QStringLiteral("qrc:/open-glass.qml")));
+    auto* theme = m_engine->singletonInstance<QObject*>("Phosphor.Design", "Theme");
+    QVERIFY(theme);
+    const QVariant before[] = {theme->property("scheme"), theme->property("backdropLuminance"),
+                               theme->property("backdropLuminanceLow"), theme->property("backdropLuminanceHigh")};
+    std::unique_ptr<QObject> object(component.create());
+    QVERIFY2(object, qPrintable(component.errorString()));
+    struct Backdrop
+    {
+        double mean, low, high;
+    };
+    for (const QString& scheme : {QStringLiteral("dark"), QStringLiteral("light")}) {
+        object->setProperty("scheme", scheme);
+        const bool dark = theme->property("dark").toBool();
+        QCOMPARE(dark, scheme == QLatin1String("dark"));
+        const QColor text = theme->property("text").value<QColor>();
+        const QColor muted = theme->property("muted").value<QColor>();
+        for (const QColor& surface :
+             {theme->property("surface").value<QColor>(), theme->property("card").value<QColor>()}) {
+            for (const double opacity : {0.5, 0.78, 0.95}) {
+                for (const Backdrop b : {Backdrop{0.05, 0.001, 0.08}, Backdrop{0.25, 0.01, 0.72},
+                                         Backdrop{0.02, 0.0, 1.0}, Backdrop{0.6, 0.2, 1.0}, Backdrop{0.85, 0.7, 0.95},
+                                         Backdrop{0.05, 0.3, 0.4}, Backdrop{0.3, -1, -1}}) {
+                    QColor qml;
+                    QVERIFY(QMetaObject::invokeMethod(
+                        object.get(), "glass", Q_RETURN_ARG(QColor, qml), Q_ARG(QColor, surface),
+                        Q_ARG(double, opacity), Q_ARG(double, b.mean), Q_ARG(double, b.low), Q_ARG(double, b.high)));
+                    const QColor native = PhosphorTheme::WallpaperScheme::openGlassSurface(
+                        surface, opacity, b.mean, dark ? b.high : b.low, text, muted, dark ? 0.6 : 0.12);
+                    const auto close = [](float x, float y) {
+                        return std::abs(x - y) <= 1.5f / 255.0f;
+                    };
+                    QVERIFY2(close(qml.redF(), native.redF()) && close(qml.greenF(), native.greenF())
+                                 && close(qml.blueF(), native.blueF()) && close(qml.alphaF(), native.alphaF()),
+                             qPrintable(QStringLiteral("%1 at %2 over %3/%4/%5: QML %6, C++ %7")
+                                            .arg(surface.name())
+                                            .arg(opacity)
+                                            .arg(b.mean)
+                                            .arg(b.low)
+                                            .arg(b.high)
+                                            .arg(qml.name(QColor::HexArgb), native.name(QColor::HexArgb))));
+                }
+            }
+        }
+    }
+    object->setProperty("active", false);
+    QCOMPARE(theme->property("scheme"), before[0]);
+    QCOMPARE(theme->property("backdropLuminance"), before[1]);
+    QCOMPARE(theme->property("backdropLuminanceLow"), before[2]);
+    QCOMPARE(theme->property("backdropLuminanceHigh"), before[3]);
 }
 
 // Design.Theme computes its colors again only when a color of the shell
