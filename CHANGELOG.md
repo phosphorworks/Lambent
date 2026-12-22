@@ -163,6 +163,7 @@ All notable changes to Lambent are documented in this file. The format is based 
 
 ### Removed
 
+- The text "PHOSPHOR" and "your windows, in place" on the default wallpaper.
 - The `KF6::Kirigami` dependency from Lambent and its CI and Nix packages. (phosphorworks/workspace#152)
 - Unused engine-placed pane code (`PanePopoutTransport` and `PaneRules`) and the `phosphor-engine-libs` dependency.
   (phosphorworks/workspace#145)
@@ -177,6 +178,7 @@ All notable changes to Lambent are documented in this file. The format is based 
 
 ### Fixed
 
+- The default wallpaper shows with a palette from the list. The shell looked for a picture that does not exist.
 - The OSD, the arrival toasts and the drawers of the bar show over a fullscreen window. There, the OSD and the toasts use
   a surface of their own on the Overlay layer, so they show alone and the bar stays hidden. The bar rises to the
   Overlay layer only while it shows a panel that the user opened, and it keeps its exclusive zone, so no window moves.
