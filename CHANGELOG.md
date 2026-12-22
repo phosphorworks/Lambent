@@ -71,6 +71,14 @@ All notable changes to Lambent are documented in this file. The format is based 
 
 ### Changed
 
+- The shell follows the wallpaper more closely. The wallpaper palette tints its grounds toward the key color of the
+  picture, the dark grounds are one step lighter so that the hue shows, and the glass lets the wallpaper show through
+  as far as the text stays readable over its lightest part. A dark picture with a little color gets a colored scheme,
+  and a gray picture no longer gets a blue stop. The quick settings stand on the card, lighter than their drawer.
+  (phosphorworks/phosphor-components#85, phosphorworks/phosphor-shell-libs#81)
+- The tray gives a status item an activation token when the item asks for one (`ProvideXdgActivationToken`), shows a
+  menu that the item replaces (`NewMenu`), and reads a window id of 32 bits. These come with the phosphor-shell-libs
+  pin.
 - `ScreenCastPortal` upgrades `org.freedesktop.impl.portal.ScreenCast` to version 6 and adds stable `mapping_id` and
   64-bit `pipewire-serial` stream properties. `ScreenshotPortal` upgrades `org.freedesktop.impl.portal.Screenshot` to
   version 3 with `AvailableTargets` and `target` handling for screen, window, area, and active window captures.
