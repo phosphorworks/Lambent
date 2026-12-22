@@ -29,6 +29,7 @@
   wayland,
   wayland-scanner,
   libxkbcommon,
+  pipewire,
   vulkan-headers,
   dbus,
   makeFontsConf,
@@ -175,6 +176,8 @@ stdenv.mkDerivation {
     # The package of phosphor-shell-lock finds xkbcommon, which its static QML
     # module links.
     libxkbcommon
+    # ScreenCastPortal publishes captured frames directly over libpipewire-0.3.
+    pipewire
   ];
 
   # dbus-run-session gives each test a private session bus

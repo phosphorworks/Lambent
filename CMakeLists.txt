@@ -101,6 +101,9 @@ foreach(_lambent_private GuiPrivate ShaderToolsPrivate WaylandClientPrivate)
     endif()
 endforeach()
 find_package(Wayland REQUIRED COMPONENTS Client)
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(PipeWire REQUIRED IMPORTED_TARGET libpipewire-0.3>=1.0.0)
+add_feature_info("PipeWire" PipeWire_FOUND "PipeWire video streaming for ScreenCastPortal")
 
 # ═══════════════════════════════════════════════════════════════════════════════
 # The Phosphor libraries
