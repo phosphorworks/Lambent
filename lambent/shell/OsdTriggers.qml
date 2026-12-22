@@ -17,17 +17,27 @@ QtObject {
     property string profileName: ""
     property string powerSource: ""
 
+    // The BrightnessHost of the shell. A host of its own would scan the monitors.
+    property var brightness: null
+
     // Show the display @p kind with @p props of OsdDrawerPanel.
     signal requested(string kind, var props)
 
-    property BrightnessHost _brightness: BrightnessHost {}
+    // The time in which the services report the state at the start.
+    property int startTime: 3000
+    // The last track of each player. The list of players makes new watchers.
+    readonly property var _tracks: ({})
+    property Timer _starting: Timer {
+        interval: root.startTime
+        running: true
+    }
     property MprisHost _mpris: MprisHost {}
     property string _shownProfile: ""
 
     function _keyboards(): var {
         const list = [];
-        for (let i = 0; i < root._brightness.deviceCount; ++i) {
-            const device = root._brightness.deviceAt(i);
+        for (let i = 0; i < (root.brightness?.deviceCount ?? 0); ++i) {
+            const device = root.brightness.deviceAt(i);
             if (device && device.kind === BrightnessDevice.Keyboard)
                 list.push(device);
         }
@@ -86,9 +96,6 @@ QtObject {
             required property var modelData
             readonly property string track: modelData ? modelData.trackTitle + "\n" + modelData.trackArtist : ""
             readonly property bool playing: modelData ? modelData.isPlaying : false
-            // A track that plays when the shell starts does not start now.
-            property string shown
-
             onTrackChanged: settle.restart()
             onPlayingChanged: settle.restart()
 
@@ -98,16 +105,20 @@ QtObject {
 
                 interval: 250
                 onTriggered: {
-                    if (!watch.playing || !watch.modelData.trackTitle || watch.track === watch.shown)
+                    const player = watch.modelData?.serviceName ?? "";
+                    if (!watch.playing || !watch.modelData.trackTitle || watch.track === root._tracks[player])
                         return;
-                    watch.shown = watch.track;
+                    root._tracks[player] = watch.track;
+                    // A track that plays when the shell starts does not start now.
+                    if (root._starting.running)
+                        return;
                     root.requested("track", {
                         "text": watch.modelData.trackTitle,
                         "subtext": watch.modelData.trackArtist
                     });
                 }
             }
-            Component.onCompleted: watch.shown = watch.playing ? watch.track : ""
+            Component.onCompleted: settle.restart()
         }
     }
 }
