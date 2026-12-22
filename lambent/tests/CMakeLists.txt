@@ -85,6 +85,21 @@ add_executable(test_color_mode_controller
 target_link_libraries(test_color_mode_controller PRIVATE Qt6::Test Qt6::DBus PhosphorTheme::PhosphorTheme)
 add_test(NAME test_color_mode_controller COMMAND test_color_mode_controller)
 
+# The gap between windows, against a stand-in of the compositor's settings.
+add_executable(test_window_gap_controller
+    test_window_gap_controller.cpp
+    ${LAMBENT_SOURCE_DIR}/src/WindowGapController.h
+    ${LAMBENT_SOURCE_DIR}/src/windowgapcontroller.cpp
+)
+target_link_libraries(test_window_gap_controller
+    PRIVATE
+        Qt6::Test
+        Qt6::DBus
+        PhosphorProtocol::PhosphorProtocol
+        PhosphorTheme::PhosphorTheme
+)
+add_test(NAME test_window_gap_controller COMMAND test_window_gap_controller)
+
 add_executable(test_status_icons_controller
     test_status_icons_controller.cpp
     ${LAMBENT_SOURCE_DIR}/src/StatusIconsController.h

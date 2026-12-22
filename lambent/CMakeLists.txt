@@ -59,6 +59,8 @@ add_executable(lambent
     src/airplanecontroller.cpp
     src/ColorModeController.h
     src/colormodecontroller.cpp
+    src/WindowGapController.h
+    src/windowgapcontroller.cpp
     src/QuickSettingsController.h
     src/quicksettingscontroller.cpp
     src/StatusIconsController.h

@@ -17,6 +17,9 @@ All notable changes to Lambent are documented in this file. The format is based 
   exposes `org.phosphor_works.Appearance` at `/org/phosphor_works/Appearance` with `Mode()`, `FocusStop()`, `Colors()`,
   `PaletteJson()`, and `PaletteChanged(mode, colors)`. Uncommitted picker previews do not trigger template writes or
   D-Bus signals. (phosphorworks/workspace#190)
+- "Gap between windows" in Appearance sets the gap of the compositor. `WindowGapController` keeps the setting and
+  `innerGap` of `org.phosphor_works.Placement.Settings` the same. A preview shows on the desktop at once, and Revert
+  takes it back. On a compositor without that service, the control does not show.
 - `SystemBellController` (`SystemBellRegistry`) and `SystemBellSurface` handle `xdg_system_bell_v1` bell events from
   Phosphor (`session.systemBell`). The controller loads `~/.config/phosphor-works/lambent/bell.json` and enforces a
   configurable minimum interval. It respects Do Not Disturb and reduced motion, plays non-blocking alerts, and shows a
@@ -173,6 +176,7 @@ All notable changes to Lambent are documented in this file. The format is based 
 ### Removed
 
 - The text "PHOSPHOR" and "your windows, in place" on the default wallpaper.
+- "Surface effects" and "Match desktop windows" in Appearance, which had no effect.
 - The `KF6::Kirigami` dependency from Lambent and its CI and Nix packages. (phosphorworks/workspace#152)
 - Unused engine-placed pane code (`PanePopoutTransport` and `PaneRules`) and the `phosphor-engine-libs` dependency.
   (phosphorworks/workspace#145)
@@ -187,7 +191,9 @@ All notable changes to Lambent are documented in this file. The format is based 
 
 ### Fixed
 
+- To open Appearance no longer changes the wallpaper of a user who chose none.
 - The default wallpaper shows with a palette from the list. The shell looked for a picture that does not exist.
+- The desktop preview of Appearance shows the default wallpaper for a user who chose none. It was empty.
 - The OSD, the arrival toasts and the drawers of the bar show over a fullscreen window. There, the OSD and the toasts use
   a surface of their own on the Overlay layer, so they show alone and the bar stays hidden. The bar rises to the
   Overlay layer only while it shows a panel that the user opened, and it keeps its exclusive zone, so no window moves.

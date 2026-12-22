@@ -42,6 +42,7 @@
 #include "SystemBellController.h"
 #include "NotificationController.h"
 #include "ToastController.h"
+#include "WindowGapController.h"
 
 #include <PhosphorShellLauncher/AppStripModel.h>
 #include <PhosphorShellFilePicker/QmlRegistration.h>
@@ -406,6 +407,7 @@ int main(int argc, char* argv[])
     PhosphorShellApp::AppearanceFeed appearanceFeed(PhosphorTheme::AppearanceStore::create(nullptr, nullptr),
                                                     &appearancePublisher);
     PhosphorShellApp::ColorModeController colorMode(PhosphorTheme::AppearanceStore::create(nullptr, nullptr));
+    PhosphorShellApp::WindowGapController windowGap(PhosphorTheme::AppearanceStore::create(nullptr, nullptr));
     PhosphorShellApp::StatusIconsController statusIcons(PhosphorTheme::AppearanceStore::create(nullptr, nullptr),
                                                         &quickSettings, &airplane, &notificationController);
     // The appearance library measures the wallpaper and runs PaletteGenerator
@@ -777,6 +779,10 @@ int main(int argc, char* argv[])
     QObject::connect(&app, &QGuiApplication::aboutToQuit, &globalShortcutsPortal, [&globalShortcutsPortal] {
         globalShortcutsPortal.cancelConfigure();
     });
+    // The Ping at the end of this function uses the same connection, so the
+    // value is on the bus before the process exits.
+    QObject::connect(&app, &QGuiApplication::aboutToQuit, &windowGap,
+                     &PhosphorShellApp::WindowGapController::dropDraft);
 
     engine.addEngineHook([&popouts](QQmlEngine* qmlEngine) {
         // Context property rather than qmlRegisterSingletonInstance: the
@@ -869,12 +875,13 @@ int main(int argc, char* argv[])
     // `model: NotificationRegistry` and reads serverActive / unreadCount
     // off the same object.
     engine.addEngineHook(
-        [&quickSettings, &airplane, &colorMode, &statusIcons, &appearanceTarget](QQmlEngine* qmlEngine) {
+        [&quickSettings, &airplane, &colorMode, &windowGap, &statusIcons, &appearanceTarget](QQmlEngine* qmlEngine) {
             auto* localized = new PhosphorControl::LocalizedContext(qmlEngine);
             localized->setTranslationContext(QStringLiteral("phosphorshell"));
             qmlEngine->rootContext()->setContextObject(localized);
             qmlEngine->rootContext()->setContextProperty(QStringLiteral("Airplane"), &airplane);
             qmlEngine->rootContext()->setContextProperty(QStringLiteral("ColorMode"), &colorMode);
+            qmlEngine->rootContext()->setContextProperty(QStringLiteral("WindowGap"), &windowGap);
             qmlEngine->rootContext()->setContextProperty(QStringLiteral("PublishedAppearance"), &appearanceTarget);
             qmlEngine->rootContext()->setContextProperty(QStringLiteral("QuickSettings"), &quickSettings);
             qmlEngine->rootContext()->setContextProperty(QStringLiteral("StatusIcons"), &statusIcons);

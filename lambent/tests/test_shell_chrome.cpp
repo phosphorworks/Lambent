@@ -117,16 +117,16 @@ private Q_SLOTS:
         QVERIFY(
             chrome.setTreeJson(treeJson(path, {QStringLiteral("glow")},
                                         {{QStringLiteral("glow"), QVariantMap{{QStringLiteral("glowSize"), 23}}}})));
-        chrome.setAppearance(settings); // None still respects an explicit user chain.
+        chrome.setAppearance(settings);
         QCOMPARE(chrome.chainFor(path).size(), 1);
         QCOMPARE(chrome.outerPaddingFor(path), 23.0);
-        settings[QStringLiteral("surfacePacks")] = true;
-        settings[QStringLiteral("surfaceEffect")] = QStringLiteral("glass");
+        settings[QStringLiteral("material")] = QStringLiteral("solid");
+        settings[QStringLiteral("glow")] = false;
         chrome.setAppearance(settings);
         const auto stage = chrome.chainFor(path).first().toMap();
         QVERIFY(stage.value(QStringLiteral("source")).toString().contains(QLatin1String("glow")));
         QCOMPARE(chrome.outerPaddingFor(path), 23.0);
-        // Conversely, an explicit OFF from the daemon cannot be re-enabled by appearance.
+        // Conversely, appearance cannot turn on what the tree turned off.
         QVERIFY(chrome.setTreeJson(treeJson(path, {})));
         QVERIFY(chrome.chainFor(path).isEmpty());
         QCOMPARE(chrome.outerPaddingFor(path), 0.0);
