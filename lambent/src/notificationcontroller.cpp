@@ -300,14 +300,18 @@ void NotificationController::clear()
     if (!ids.isEmpty())
         removeEntries(ids);
 }
-void NotificationController::clearGroup(const QString& key)
+void NotificationController::clearGroup(const QVariantList& ids)
 {
-    QList<uint> ids;
-    for (const auto& e : m_entries)
-        if (e.appKey == key)
-            ids.append(e.id);
-    if (!ids.isEmpty())
-        removeEntries(ids);
+    QList<uint> known;
+    for (const QVariant& value : ids) {
+        const uint id = value.toUInt();
+        if (indexOf(id) >= 0) {
+            known.append(id);
+        }
+    }
+    if (!known.isEmpty()) {
+        removeEntries(known);
+    }
 }
 void NotificationController::removeEntries(const QList<uint>& ids)
 {
@@ -491,20 +495,19 @@ QVariantList NotificationController::presentation(bool unreadOnly, bool byApp, c
     auto card = [&](const Entry* e) {
         append(QStringLiteral("notification"), QStringLiteral("n%1").arg(e->id), payload(*e));
     };
-    if (!urgent.isEmpty()) {
-        append(QStringLiteral("section"), QStringLiteral("urgent"), {{QStringLiteral("label"), tr("Needs attention")}});
-        for (auto* e : urgent)
-            card(e);
-    }
+    for (auto* e : urgent)
+        card(e);
     QSet<QString> visited;
     for (const auto* entry : normal) {
         const auto date = entry->timestamp.date();
         const QString dateKey = date.toString(Qt::ISODate);
         if (!visited.contains(dateKey)) {
             visited.insert(dateKey);
-            append(QStringLiteral("section"), dateKey,
-                   {{QStringLiteral("label"),
-                     date == QDate::currentDate() ? tr("Today") : QLocale().toString(date, QLocale::ShortFormat)}});
+            // The notifications of today are the first ones and need no title.
+            if (date != QDate::currentDate()) {
+                append(QStringLiteral("section"), dateKey,
+                       {{QStringLiteral("label"), QLocale().toString(date, QLocale::ShortFormat)}});
+            }
         }
         if (!byApp || entry->skipGrouping) {
             card(entry);
@@ -518,16 +521,20 @@ QVariantList NotificationController::presentation(bool unreadOnly, bool byApp, c
         for (const auto* other : normal)
             if (!other->skipGrouping && other->appKey == entry->appKey && other->timestamp.date() == date)
                 group.append(other);
-        auto info = payload(*entry);
-        info.insert(QStringLiteral("count"), group.size());
-        info.insert(QStringLiteral("groupKey"), groupKey);
-        append(QStringLiteral("group"), QStringLiteral("g/") + groupKey, info);
-        card(group.first());
+        // The newest card is the top of the stack and knows the others.
+        auto top = payload(*entry);
+        if (group.size() > 1) {
+            QVariantList ids;
+            for (const auto* other : group) {
+                ids.append(other->id);
+            }
+            top.insert(QStringLiteral("groupKey"), groupKey);
+            top.insert(QStringLiteral("groupIds"), ids);
+        }
+        append(QStringLiteral("notification"), QStringLiteral("n%1").arg(entry->id), top);
         if (expanded.contains(groupKey))
             for (int i = 1; i < group.size(); ++i)
                 card(group[i]);
-        if (group.size() > 1)
-            append(QStringLiteral("earlier"), QStringLiteral("e/") + groupKey, info);
     }
     return rows;
 }
