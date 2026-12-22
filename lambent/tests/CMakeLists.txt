@@ -177,8 +177,8 @@ if(TARGET PhosphorShellFilePicker::PhosphorShellFilePicker)
     add_test(NAME test_global_shortcuts_portal COMMAND test_global_shortcuts_portal)
 endif()
 
-# D-Bus org.freedesktop.impl.portal.Screenshot backend over a private dbus-daemon
-# and an in-process libwayland capture server over a socket pair.
+# D-Bus org.freedesktop.impl.portal.Screenshot and ScreenCast backends over a
+# private dbus-daemon and an in-process libwayland capture server.
 if(TARGET PhosphorShellFilePicker::PhosphorShellFilePicker)
     find_package(Wayland REQUIRED COMPONENTS Client Server)
     find_program(LAMBENT_WAYLAND_SCANNER wayland-scanner REQUIRED)
@@ -248,6 +248,44 @@ if(TARGET PhosphorShellFilePicker::PhosphorShellFilePicker)
     target_compile_definitions(test_screenshot_portal PRIVATE
         LAMBENT_DBUS_DAEMON="${LAMBENT_DBUS_DAEMON}" LAMBENT_TEST_BUS_CONFIG="${LAMBENT_TEST_BUS_CONFIG}")
     add_test(NAME test_screenshot_portal COMMAND test_screenshot_portal)
+
+    add_executable(test_screencast_portal
+        test_screencast_portal.cpp
+        ${LAMBENT_SOURCE_DIR}/src/FileChooserPortal.h
+        ${LAMBENT_SOURCE_DIR}/src/filechooserportal.cpp
+        ${LAMBENT_SOURCE_DIR}/src/IdleController.h
+        ${LAMBENT_SOURCE_DIR}/src/idlecontroller.cpp
+        ${LAMBENT_SOURCE_DIR}/src/InhibitPortal.h
+        ${LAMBENT_SOURCE_DIR}/src/inhibitportal.cpp
+        ${LAMBENT_SOURCE_DIR}/src/PortalColor.h
+        ${LAMBENT_SOURCE_DIR}/src/portalcolor.cpp
+        ${LAMBENT_SOURCE_DIR}/src/PortalDesktopHost.h
+        ${LAMBENT_SOURCE_DIR}/src/portaldesktophost.cpp
+        ${LAMBENT_SOURCE_DIR}/src/ScreenCastPortal.h
+        ${LAMBENT_SOURCE_DIR}/src/screencastportal.cpp
+        ${LAMBENT_SOURCE_DIR}/src/ScreenshotPortal.h
+        ${LAMBENT_SOURCE_DIR}/src/screenshotportal.cpp
+    )
+    target_include_directories(test_screencast_portal PRIVATE ${LAMBENT_SOURCE_DIR}/src)
+    target_link_libraries(test_screencast_portal
+        PRIVATE
+            Qt6::Test
+            Qt6::Core
+            Qt6::Gui
+            Qt6::DBus
+            PhosphorPaths::PhosphorPaths
+            PhosphorServiceIdle::PhosphorServiceIdle
+            PhosphorShellFilePicker::PhosphorShellFilePicker
+            PhosphorWayland::PhosphorWayland
+            Wayland::Client
+            PkgConfig::PipeWire
+            lambent_test_capture_server
+    )
+    target_compile_definitions(test_screencast_portal PRIVATE
+        LAMBENT_DBUS_DAEMON="${LAMBENT_DBUS_DAEMON}" LAMBENT_TEST_BUS_CONFIG="${LAMBENT_TEST_BUS_CONFIG}")
+    # PkgConfig::PipeWire adds -D_REENTRANT, which does not match the shared test PCH flags.
+    set_target_properties(test_screencast_portal PROPERTIES DISABLE_PRECOMPILE_HEADERS ON)
+    add_test(NAME test_screencast_portal COMMAND test_screencast_portal)
 endif()
 
 # The appearance that other programs follow. The snapshot rule and the wire

@@ -29,6 +29,7 @@
 #include "QuitSignals.h"
 #include "SettingsPortal.h"
 #include "RoutingPopoutTransport.h"
+#include "ScreenCastPortal.h"
 #include "ScreenshotPortal.h"
 #include "ShellChrome.h"
 #include "ShellDecorationSurfaces.h"
@@ -503,8 +504,8 @@ int main(int argc, char* argv[])
     PhosphorShellApp::SocketPopoutTransport socketTransport(&controlCenterController);
     // Shared `/org/freedesktop/portal/desktop` D-Bus host for Lambent's
     // portal backends (`FileChooser`, `Inhibit`, `GlobalShortcuts`,
-    // `Screenshot` and `Settings`). Declared before the portals so reverse
-    // destruction tears down each portal first.
+    // `Screenshot`, `ScreenCast`, and `Settings`). Declared before the portals
+    // so reverse destruction tears down each portal first.
     PhosphorShellApp::PortalDesktopHost portalHost;
     // org.freedesktop.impl.portal.FileChooser backend and modal picker coordinator.
     // Declared before `popouts` so `&popouts` stays the shortest-lived capture in
@@ -541,9 +542,10 @@ int main(int argc, char* argv[])
 
     // org.freedesktop.impl.portal.Inhibit backend, wired to `idleController`
     // for refcounted idle inhibition and hosted on `portalHost` alongside
-    // `FileChooserPortal`, `GlobalShortcutsPortal` and `ScreenshotPortal`. The
-    // shared portal bus name comes after the shell has loaded, with every
-    // interface attached, so callers never observe a partial interface set.
+    // `FileChooserPortal`, `GlobalShortcutsPortal`, `ScreenshotPortal`,
+    // `ScreenCastPortal`, and `SettingsPortal`. The shared portal bus name
+    // comes after the shell has loaded, with every interface attached, so
+    // callers never observe a partial interface set.
     PhosphorShellApp::InhibitPortal inhibitPortal(&idleController);
     portalHost.addInterface(
         QString::fromLatin1(PhosphorShellApp::InhibitPortal::kInhibitInterface),
@@ -587,6 +589,22 @@ int main(int argc, char* argv[])
     QObject::connect(&portalHost, &PhosphorShellApp::PortalDesktopHost::registeredChanged, &screenshotPortal,
                      [&portalHost, &screenshotPortal]() {
                          screenshotPortal.setExternallyRegistered(portalHost.isRegistered());
+                     });
+
+    // org.freedesktop.impl.portal.ScreenCast v4 backend (outputs and windows
+    // over ext-image-copy-capture-v1 published to PipeWire), hosted on
+    // `portalHost`. The bus name comes after the shell has loaded (below).
+    PhosphorShellApp::ScreenCastPortal screenCastPortal;
+    portalHost.addInterface(
+        QString::fromLatin1(PhosphorShellApp::ScreenCastPortal::kScreenCastInterface),
+        PhosphorShellApp::ScreenCastPortal::desktopIntrospectionXml(), &screenCastPortal,
+        [&screenCastPortal](const QDBusMessage& message) {
+            return screenCastPortal.handleDesktopMessage(message);
+        },
+        &PhosphorShellApp::ScreenCastPortal::desktopProperties);
+    QObject::connect(&portalHost, &PhosphorShellApp::PortalDesktopHost::registeredChanged, &screenCastPortal,
+                     [&portalHost, &screenCastPortal]() {
+                         screenCastPortal.setExternallyRegistered(portalHost.isRegistered());
                      });
 
     // org.freedesktop.impl.portal.Settings: color-scheme and accent-color of

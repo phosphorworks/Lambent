@@ -119,8 +119,8 @@ add_executable(lambent
     # The portal backend: the shared host owns the bus name and the object,
     # and dispatches to the FileChooser backend (with the modal picker
     # coordinator), the Inhibit backend, the GlobalShortcuts backend, the
-    # Screenshot backend and the Settings backend (color-scheme,
-    # accent-color).
+    # Screenshot backend, the ScreenCast backend and the Settings backend
+    # (color-scheme, accent-color).
     src/PortalDesktopHost.h
     src/portaldesktophost.cpp
     src/FileChooserPortal.h
@@ -131,6 +131,8 @@ add_executable(lambent
     src/globalshortcutsportal.cpp
     src/ScreenshotPortal.h
     src/screenshotportal.cpp
+    src/ScreenCastPortal.h
+    src/screencastportal.cpp
     # The (ddd) color of the Screenshot and Settings portals.
     src/PortalColor.h
     src/portalcolor.cpp
@@ -262,6 +264,7 @@ target_link_libraries(lambent
         PhosphorLayer::Wayland
         PhosphorWayland::PhosphorWayland
         Wayland::Client
+        PkgConfig::PipeWire
         # Linked from shell/ (the bundled shell QML module): bakes the default shell.qml
         # tree into the binary as a qt-qml-module resource. Two effects:
         # (1) qmlcachegen / qmlsc run at build time (faster cold start,

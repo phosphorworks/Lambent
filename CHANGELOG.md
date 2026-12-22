@@ -59,6 +59,9 @@ All notable changes to Lambent are documented in this file. The format is based 
 - `ScreenshotPortal` implements `org.freedesktop.impl.portal.Screenshot` (`Screenshot` and `PickColor`) on
   `PortalDesktopHost` over `ext-image-copy-capture-v1`. `lambent.portal` advertises the interface.
   (phosphorworks/workspace#151)
+- `ScreenCastPortal` implements `org.freedesktop.impl.portal.ScreenCast` v4 on `PortalDesktopHost`, capturing outputs
+  and windows over `ext-image-copy-capture-v1` and publishing raw SHM video streams to PipeWire. `lambent.portal`
+  advertises the interface. (phosphorworks/workspace#151)
 
 ### Changed
 
