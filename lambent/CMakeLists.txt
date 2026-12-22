@@ -116,7 +116,11 @@ add_executable(lambent
     src/polkitcontroller.cpp
     src/PickerController.h
     src/pickercontroller.cpp
-    # D-Bus org.freedesktop.impl.portal.FileChooser, Inhibit, GlobalShortcuts, and Screenshot backends and shared desktop host.
+    # The portal backend: the shared host owns the bus name and the object,
+    # and dispatches to the FileChooser backend (with the modal picker
+    # coordinator), the Inhibit backend, the GlobalShortcuts backend, the
+    # Screenshot backend and the Settings backend (color-scheme,
+    # accent-color).
     src/PortalDesktopHost.h
     src/portaldesktophost.cpp
     src/FileChooserPortal.h
@@ -127,6 +131,22 @@ add_executable(lambent
     src/globalshortcutsportal.cpp
     src/ScreenshotPortal.h
     src/screenshotportal.cpp
+    # The (ddd) color of the Screenshot and Settings portals.
+    src/PortalColor.h
+    src/portalcolor.cpp
+    src/SettingsPortal.h
+    src/settingsportal.cpp
+    # The appearance that other programs follow: the snapshot (plain data),
+    # its owner, the feed from the appearance store and the IPC target.
+    src/DesktopFollow.h
+    src/AppearanceSnapshot.h
+    src/appearancesnapshot.cpp
+    src/AppearancePublisher.h
+    src/appearancepublisher.cpp
+    src/AppearanceFeed.h
+    src/appearancefeed.cpp
+    src/AppearanceIpcTarget.h
+    src/appearanceipctarget.cpp
     # Optional live Phosphor compositor IPC bridge (inert when PHOSPHOR_SOCKET is unset).
     src/PhosphorLiveController.h
     src/phosphorlivecontroller.cpp

@@ -111,7 +111,9 @@ void PickerController::discard()
 }
 bool PickerController::apply(bool close)
 {
-    if (!appearance()->applyPreview())
+    // Only a preview can be applied. Outside one there is nothing to save,
+    // and the store would report an error.
+    if (!appearance()->editing() || !appearance()->applyPreview())
         return false;
     if (close)
         discard();

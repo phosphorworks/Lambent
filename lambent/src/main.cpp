@@ -5,7 +5,11 @@
 #include "ControlCenterController.h"
 #include "QuickSettingsController.h"
 #include "AirplaneController.h"
+#include "AppearanceFeed.h"
+#include "AppearanceIpcTarget.h"
+#include "AppearancePublisher.h"
 #include "ColorModeController.h"
+#include "DesktopFollow.h"
 #include "StatusIconsController.h"
 #include <PhosphorControl/LocalizedContext.h>
 #include <PhosphorPaths/QmlRuntime.h>
@@ -23,6 +27,7 @@
 #include "PolkitController.h"
 #include "PortalDesktopHost.h"
 #include "QuitSignals.h"
+#include "SettingsPortal.h"
 #include "RoutingPopoutTransport.h"
 #include "ScreenshotPortal.h"
 #include "ShellChrome.h"
@@ -77,6 +82,10 @@
 
 #include <QCommandLineParser>
 #include <QCoreApplication>
+#include <QDBusConnection>
+#include <QDBusMessage>
+#include <QElapsedTimer>
+#include <QEventLoop>
 #include <QFileInfo>
 #include <QGuiApplication>
 #include <QIcon>
@@ -84,12 +93,22 @@
 #include <QQmlContext>
 #include <QQmlEngine>
 #include <QQuickStyle>
+#include <QTimer>
 #include <QUrl>
 
 #include <memory>
 #include <utility>
 
 Q_LOGGING_CATEGORY(lcShell, "phosphorshell.main")
+
+namespace {
+// Every app of the suite opens the appearance socket, and each connection
+// holds a descriptor: the cap keeps other programs from using them all.
+constexpr int AppearanceSocketMaxConnections = 256;
+// A clean shutdown gives the clients this long to take the withdrawn
+// appearance, so that a client that does not read cannot hold the exit.
+constexpr int WithdrawMs = 200;
+} // namespace
 
 int main(int argc, char* argv[])
 {
@@ -142,6 +161,8 @@ int main(int argc, char* argv[])
     // The application ID: its .desktop file, AppStream id and icon.
     app.setDesktopFileName(Lambent::APP_ID);
     app.setQuitOnLastWindowClosed(false);
+    // Before any QML: the shell never follows its own appearance socket.
+    PhosphorShellApp::turnDesktopFollowOff(app);
     // A session stop sends SIGTERM. Leave through the event loop, so that the
     // popouts, the engine and the services go down in order.
     Lambent::installQuitSignals(&app);
@@ -369,6 +390,16 @@ int main(int argc, char* argv[])
     notificationRules.setStateFilePath(PhosphorPaths::appConfigDir() + QStringLiteral("/notification-rules.json"));
     PhosphorShellApp::QuickSettingsController quickSettings;
     PhosphorShellApp::AirplaneController airplane;
+    // The appearance that other programs follow: the snapshot of the store
+    // that is saved, for the apps of the suite (the IPC target below) and
+    // for every other app (the settings portal below). The color mode
+    // controller below reads color-scheme without a wait, and the portal
+    // starts later. By timing, the answer comes from this portal or from the
+    // next backend. The controller takes no value as the system's while the
+    // shell has a mode of its own, so either answer is safe.
+    PhosphorShellApp::AppearancePublisher appearancePublisher;
+    PhosphorShellApp::AppearanceFeed appearanceFeed(PhosphorTheme::AppearanceStore::create(nullptr, nullptr),
+                                                    &appearancePublisher);
     PhosphorShellApp::ColorModeController colorMode(PhosphorTheme::AppearanceStore::create(nullptr, nullptr));
     PhosphorShellApp::StatusIconsController statusIcons(PhosphorTheme::AppearanceStore::create(nullptr, nullptr),
                                                         &quickSettings, &airplane, &notificationController);
@@ -417,6 +448,29 @@ int main(int argc, char* argv[])
         qCInfo(lcShell) << "IPC socket:" << ipcRouter.socketPath();
     }
 
+    // The appearance socket, $PHOSPHOR_APPEARANCE_SOCKET or
+    // $XDG_RUNTIME_DIR/phosphor-appearance.sock. Every app of the suite that
+    // follows the desktop opens it (Phosphor.Design's Theme), so its router
+    // has the read-only `appearance` target and nothing else: the shell API
+    // stays on the shell's own socket. There, the QML target `appearance`
+    // (AppearanceIpc.qml) gives the same call and event beside its commands,
+    // through the PublishedAppearance context property below, for
+    // `lambentctl call appearance.get`.
+    PhosphorIpc::IpcRouter appearanceRouter;
+    appearanceRouter.setMaxConnections(AppearanceSocketMaxConnections);
+    PhosphorShellApp::AppearanceIpcTarget appearanceTarget(&appearancePublisher);
+    const QString appearanceSocketPath = PhosphorShellApp::AppearanceIpcTarget::socketPath();
+    if (!appearanceTarget.attach(&appearanceRouter) || appearanceSocketPath.isEmpty()
+        || !appearanceRouter.start(appearanceSocketPath)) {
+        qCWarning(lcShell) << "the appearance socket failed to bind"
+                           << (appearanceSocketPath.isEmpty()
+                                   ? QStringLiteral("(no XDG_RUNTIME_DIR, or a relative PHOSPHOR_APPEARANCE_SOCKET)")
+                                   : appearanceSocketPath)
+                           << ": the apps of the suite will not follow the shell colors";
+    } else {
+        qCInfo(lcShell) << "appearance socket:" << appearanceRouter.socketPath();
+    }
+
     // Popout infrastructure, declared BEFORE the engine for the same
     // reverse-destruction reason as barController: the engine must die (and
     // clear every QML binding to these) before they do.
@@ -448,9 +502,9 @@ int main(int argc, char* argv[])
     // the controller down first.
     PhosphorShellApp::SocketPopoutTransport socketTransport(&controlCenterController);
     // Shared `/org/freedesktop/portal/desktop` D-Bus host for Lambent's
-    // portal backends (`FileChooser`, `Inhibit`, `GlobalShortcuts`, and
-    // `Screenshot`). Declared before the portals so reverse destruction
-    // tears down each portal first.
+    // portal backends (`FileChooser`, `Inhibit`, `GlobalShortcuts`,
+    // `Screenshot` and `Settings`). Declared before the portals so reverse
+    // destruction tears down each portal first.
     PhosphorShellApp::PortalDesktopHost portalHost;
     // org.freedesktop.impl.portal.FileChooser backend and modal picker coordinator.
     // Declared before `popouts` so `&popouts` stays the shortest-lived capture in
@@ -487,7 +541,9 @@ int main(int argc, char* argv[])
 
     // org.freedesktop.impl.portal.Inhibit backend, wired to `idleController`
     // for refcounted idle inhibition and hosted on `portalHost` alongside
-    // `FileChooserPortal`, `GlobalShortcutsPortal`, and `ScreenshotPortal`.
+    // `FileChooserPortal`, `GlobalShortcutsPortal` and `ScreenshotPortal`. The
+    // shared portal bus name comes after the shell has loaded, with every
+    // interface attached, so callers never observe a partial interface set.
     PhosphorShellApp::InhibitPortal inhibitPortal(&idleController);
     portalHost.addInterface(
         QString::fromLatin1(PhosphorShellApp::InhibitPortal::kInhibitInterface),
@@ -503,7 +559,7 @@ int main(int argc, char* argv[])
 
     // org.freedesktop.impl.portal.GlobalShortcuts backend, bridged to Phosphor's
     // `shortcuts` IPC target when PHOSPHOR_SOCKET is set (non-blocking and inert
-    // under other compositors).
+    // under other compositors). It starts when the host is on the bus (below).
     PhosphorShellApp::GlobalShortcutsPortal globalShortcutsPortal;
     portalHost.addInterface(
         QString::fromLatin1(PhosphorShellApp::GlobalShortcutsPortal::kGlobalShortcutsInterface),
@@ -519,8 +575,7 @@ int main(int argc, char* argv[])
 
     // org.freedesktop.impl.portal.Screenshot backend (`Screenshot` and
     // `PickColor` over ext-image-copy-capture-v1), hosted on `portalHost`.
-    // Register the shared portal bus name once every interface is attached so
-    // callers never observe a partial interface set.
+    // The bus name comes after the shell has loaded (below).
     PhosphorShellApp::ScreenshotPortal screenshotPortal;
     portalHost.addInterface(
         QString::fromLatin1(PhosphorShellApp::ScreenshotPortal::kScreenshotInterface),
@@ -533,9 +588,11 @@ int main(int argc, char* argv[])
                      [&portalHost, &screenshotPortal]() {
                          screenshotPortal.setExternallyRegistered(portalHost.isRegistered());
                      });
-    if (portalHost.registerPortal()) {
-        globalShortcutsPortal.start();
-    }
+
+    // org.freedesktop.impl.portal.Settings: color-scheme and accent-color of
+    // the published appearance, for the apps that are not of the suite.
+    // Registered with the host after the shell has loaded (below).
+    PhosphorShellApp::SettingsPortal settingsPortal(&portalHost, &appearancePublisher);
 
     // The motion root: the profile registry every `shell.*` profile
     // binding resolves against, and the session's reduced-motion
@@ -726,17 +783,19 @@ int main(int argc, char* argv[])
     // controller IS the model, so the panel binds it directly as
     // `model: NotificationRegistry` and reads serverActive / unreadCount
     // off the same object.
-    engine.addEngineHook([&quickSettings, &airplane, &colorMode, &statusIcons](QQmlEngine* qmlEngine) {
-        auto* localized = new PhosphorControl::LocalizedContext(qmlEngine);
-        localized->setTranslationContext(QStringLiteral("phosphorshell"));
-        qmlEngine->rootContext()->setContextObject(localized);
-        qmlEngine->rootContext()->setContextProperty(QStringLiteral("Airplane"), &airplane);
-        qmlEngine->rootContext()->setContextProperty(QStringLiteral("ColorMode"), &colorMode);
-        qmlEngine->rootContext()->setContextProperty(QStringLiteral("QuickSettings"), &quickSettings);
-        qmlEngine->rootContext()->setContextProperty(QStringLiteral("StatusIcons"), &statusIcons);
-        statusIcons.setAudioHost(qmlEngine->singletonInstance<PhosphorServicePipeWire::PipeWireHost*>(
-            "Phosphor.Service.PipeWire", "PipeWireHost"));
-    });
+    engine.addEngineHook(
+        [&quickSettings, &airplane, &colorMode, &statusIcons, &appearanceTarget](QQmlEngine* qmlEngine) {
+            auto* localized = new PhosphorControl::LocalizedContext(qmlEngine);
+            localized->setTranslationContext(QStringLiteral("phosphorshell"));
+            qmlEngine->rootContext()->setContextObject(localized);
+            qmlEngine->rootContext()->setContextProperty(QStringLiteral("Airplane"), &airplane);
+            qmlEngine->rootContext()->setContextProperty(QStringLiteral("ColorMode"), &colorMode);
+            qmlEngine->rootContext()->setContextProperty(QStringLiteral("PublishedAppearance"), &appearanceTarget);
+            qmlEngine->rootContext()->setContextProperty(QStringLiteral("QuickSettings"), &quickSettings);
+            qmlEngine->rootContext()->setContextProperty(QStringLiteral("StatusIcons"), &statusIcons);
+            statusIcons.setAudioHost(qmlEngine->singletonInstance<PhosphorServicePipeWire::PipeWireHost*>(
+                "Phosphor.Service.PipeWire", "PipeWireHost"));
+        });
     engine.addEngineHook([&notificationController, &notificationRules](QQmlEngine* qmlEngine) {
         qmlEngine->rootContext()->setContextProperty(QStringLiteral("NotificationRegistry"), &notificationController);
         qmlEngine->rootContext()->setContextProperty(QStringLiteral("NotificationRulesRegistry"), &notificationRules);
@@ -846,5 +905,60 @@ int main(int argc, char* argv[])
         return 1;
     }
 
-    return app.exec();
+    // The portal backends go on the bus only now, when the event loop starts
+    // at once. The load is synchronous, and the host answers on this thread.
+    // The frontend asks this backend first for each Settings call of every
+    // app, and the platform theme of Qt does a blocking ReadAll when an app
+    // starts. Before the name is on the bus, such a call fails at once and
+    // the frontend goes on to the next backend. After it, the call waits
+    // until this thread answers. Nothing in the load needs the name: the
+    // FileChooser, Inhibit, GlobalShortcuts and Screenshot portals follow
+    // registeredChanged.
+    settingsPortal.registerPortal();
+    if (portalHost.registerPortal()) {
+        globalShortcutsPortal.start();
+    }
+
+    const int result = app.exec();
+    // A clean shutdown withdraws the appearance: each app goes back to its
+    // own colors, and the portal tells its clients the values of the next
+    // backend. After a crash nothing is sent, and the apps keep the last
+    // colors. The event loop has ended, and both need it: the routers
+    // deliver from it, and the frontend answers the portal's reads by asking
+    // this backend first. So run it for WithdrawMs.
+    //
+    // Only Settings answers meanwhile. A FileChooser, Inhibit,
+    // GlobalShortcuts or Screenshot call would start a picker, an
+    // inhibition, a binding or a capture in a shell that stops.
+    portalHost.removeInterface(QString::fromLatin1(PhosphorShellApp::FileChooserPortal::kFileChooserInterface));
+    portalHost.removeInterface(QString::fromLatin1(PhosphorShellApp::InhibitPortal::kInhibitInterface));
+    portalHost.removeInterface(QString::fromLatin1(PhosphorShellApp::GlobalShortcutsPortal::kGlobalShortcutsInterface));
+    portalHost.removeInterface(QString::fromLatin1(PhosphorShellApp::ScreenshotPortal::kScreenshotInterface));
+    QElapsedTimer withdrawal;
+    withdrawal.start();
+    appearanceFeed.stop();
+    appearanceRouter.stop(PhosphorIpc::IpcRouter::StopMode::Flush, WithdrawMs);
+    ipcRouter.stop(PhosphorIpc::IpcRouter::StopMode::Flush, WithdrawMs);
+    settingsPortal.settle(WithdrawMs);
+    // The routers deliver from the event loop, and they tell no one when
+    // they are done. So the loop runs for the rest of WithdrawMs, also when
+    // the portal had nothing to wait for.
+    const qint64 left = WithdrawMs - withdrawal.elapsed();
+    if (left > 0) {
+        QEventLoop delivery;
+        QTimer::singleShot(int(left), &delivery, &QEventLoop::quit);
+        delivery.exec();
+    }
+    // A signal goes to the bus daemon from a queue of the connection. One
+    // blocking call that the daemon answers comes after the last
+    // SettingChanged, so that one is written before the process exits.
+    portalHost.connection().call(
+        QDBusMessage::createMethodCall(QStringLiteral("org.freedesktop.DBus"), QStringLiteral("/org/freedesktop/DBus"),
+                                       QStringLiteral("org.freedesktop.DBus.Peer"), QStringLiteral("Ping")),
+        QDBus::Block, WithdrawMs);
+    // The event loop ran again after aboutToQuit drained the popouts, and a
+    // request in that time can have opened one. Drain them once more before
+    // the engine goes.
+    drainPopouts();
+    return result;
 }

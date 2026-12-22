@@ -228,6 +228,8 @@ if(TARGET PhosphorShellFilePicker::PhosphorShellFilePicker)
         ${LAMBENT_SOURCE_DIR}/src/portaldesktophost.cpp
         ${LAMBENT_SOURCE_DIR}/src/ScreenshotPortal.h
         ${LAMBENT_SOURCE_DIR}/src/screenshotportal.cpp
+        ${LAMBENT_SOURCE_DIR}/src/PortalColor.h
+        ${LAMBENT_SOURCE_DIR}/src/portalcolor.cpp
     )
     target_include_directories(test_screenshot_portal PRIVATE ${LAMBENT_SOURCE_DIR}/src)
     target_link_libraries(test_screenshot_portal
@@ -247,6 +249,61 @@ if(TARGET PhosphorShellFilePicker::PhosphorShellFilePicker)
         LAMBENT_DBUS_DAEMON="${LAMBENT_DBUS_DAEMON}" LAMBENT_TEST_BUS_CONFIG="${LAMBENT_TEST_BUS_CONFIG}")
     add_test(NAME test_screenshot_portal COMMAND test_screenshot_portal)
 endif()
+
+# The appearance that other programs follow. The snapshot rule and the wire
+# form are plain data. The IPC target answers real calls on two routers with
+# private sockets, as the shell socket and the appearance socket.
+add_executable(test_appearance_ipc
+    test_appearance_ipc.cpp
+    ${LAMBENT_SOURCE_DIR}/src/AppearanceSnapshot.h
+    ${LAMBENT_SOURCE_DIR}/src/appearancesnapshot.cpp
+    ${LAMBENT_SOURCE_DIR}/src/AppearancePublisher.h
+    ${LAMBENT_SOURCE_DIR}/src/appearancepublisher.cpp
+    ${LAMBENT_SOURCE_DIR}/src/AppearanceFeed.h
+    ${LAMBENT_SOURCE_DIR}/src/appearancefeed.cpp
+    ${LAMBENT_SOURCE_DIR}/src/AppearanceIpcTarget.h
+    ${LAMBENT_SOURCE_DIR}/src/appearanceipctarget.cpp
+)
+target_link_libraries(test_appearance_ipc PRIVATE Qt6::Test Qt6::Gui PhosphorIpc::PhosphorIpc
+    PhosphorTheme::PhosphorTheme)
+add_test(NAME test_appearance_ipc COMMAND test_appearance_ipc)
+
+# The shell never reads its own appearance socket: the process-wide switch
+# that main.cpp sets, against a router on that socket and a scene that reads
+# the theme of Phosphor.Design.
+add_executable(test_shell_desktop_follow
+    test_shell_desktop_follow.cpp
+    ${LAMBENT_SOURCE_DIR}/src/DesktopFollow.h
+)
+target_link_libraries(test_shell_desktop_follow PRIVATE Qt6::Test Qt6::Quick PhosphorIpc::PhosphorIpc
+    PhosphorDesign::PhosphorDesignQml PhosphorDesignQmlplugin)
+add_test(NAME test_shell_desktop_follow COMMAND test_shell_desktop_follow)
+
+# D-Bus org.freedesktop.impl.portal.Settings backend and the portal host, over
+# a private dbus-daemon, with a stand-in for the frontend that asks its
+# backends as xdg-desktop-portal does. The loop guard runs the real color mode
+# controller against it.
+add_executable(test_settings_portal
+    test_settings_portal.cpp
+    ${LAMBENT_SOURCE_DIR}/src/PortalDesktopHost.h
+    ${LAMBENT_SOURCE_DIR}/src/portaldesktophost.cpp
+    ${LAMBENT_SOURCE_DIR}/src/SettingsPortal.h
+    ${LAMBENT_SOURCE_DIR}/src/settingsportal.cpp
+    ${LAMBENT_SOURCE_DIR}/src/PortalColor.h
+    ${LAMBENT_SOURCE_DIR}/src/portalcolor.cpp
+    ${LAMBENT_SOURCE_DIR}/src/AppearanceSnapshot.h
+    ${LAMBENT_SOURCE_DIR}/src/appearancesnapshot.cpp
+    ${LAMBENT_SOURCE_DIR}/src/AppearancePublisher.h
+    ${LAMBENT_SOURCE_DIR}/src/appearancepublisher.cpp
+    ${LAMBENT_SOURCE_DIR}/src/AppearanceFeed.h
+    ${LAMBENT_SOURCE_DIR}/src/appearancefeed.cpp
+    ${LAMBENT_SOURCE_DIR}/src/ColorModeController.h
+    ${LAMBENT_SOURCE_DIR}/src/colormodecontroller.cpp
+)
+target_link_libraries(test_settings_portal PRIVATE Qt6::Test Qt6::Gui Qt6::DBus PhosphorTheme::PhosphorTheme)
+target_compile_definitions(test_settings_portal PRIVATE
+    LAMBENT_DBUS_DAEMON="${LAMBENT_DBUS_DAEMON}" LAMBENT_TEST_BUS_CONFIG="${LAMBENT_TEST_BUS_CONFIG}")
+add_test(NAME test_settings_portal COMMAND test_settings_portal)
 
 # The notification center. The server under it runs on a private
 # peer-to-peer bus, so this needs no session daemon.
@@ -487,6 +544,12 @@ endif()
 if(TARGET PhosphorShellBar::PhosphorShellBarQml AND TARGET PhosphorServiceNetwork::PhosphorServiceNetwork)
     add_executable(test_shell_qml_compiles
         test_shell_qml_compiles.cpp
+        ${LAMBENT_SOURCE_DIR}/src/AppearanceSnapshot.h
+        ${LAMBENT_SOURCE_DIR}/src/appearancesnapshot.cpp
+        ${LAMBENT_SOURCE_DIR}/src/AppearancePublisher.h
+        ${LAMBENT_SOURCE_DIR}/src/appearancepublisher.cpp
+        ${LAMBENT_SOURCE_DIR}/src/AppearanceIpcTarget.h
+        ${LAMBENT_SOURCE_DIR}/src/appearanceipctarget.cpp
         ${LAMBENT_SOURCE_DIR}/src/ControlCenterController.h
         ${LAMBENT_SOURCE_DIR}/src/controlcentercontroller.cpp
         ${LAMBENT_SOURCE_DIR}/src/FileChooserPortal.h

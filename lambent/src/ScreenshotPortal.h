@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include "PortalColor.h"
+
 #include <PhosphorWayland/CompositorLost.h>
 #include <PhosphorWayland/ExtImageCaptureSource.h>
 #include <PhosphorWayland/ExtImageCopyCapture.h>
@@ -33,20 +35,6 @@ struct wl_output;
 struct wl_registry;
 
 namespace PhosphorShellApp {
-
-/// RGB color tuple (`(ddd)`) returned by `org.freedesktop.impl.portal.Screenshot.PickColor`.
-/// Each channel is normalized to `[0.0, 1.0]`.
-struct PortalColor
-{
-    double red = 0.0;
-    double green = 0.0;
-    double blue = 0.0;
-
-    [[nodiscard]] bool operator==(const PortalColor&) const = default;
-};
-
-QDBusArgument& operator<<(QDBusArgument& argument, const PortalColor& color);
-const QDBusArgument& operator>>(const QDBusArgument& argument, PortalColor& color);
 
 /// D-Bus `org.freedesktop.impl.portal.Screenshot` backend (version 2).
 ///
@@ -316,5 +304,3 @@ private:
 };
 
 } // namespace PhosphorShellApp
-
-Q_DECLARE_METATYPE(PhosphorShellApp::PortalColor)

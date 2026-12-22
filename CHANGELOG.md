@@ -11,6 +11,18 @@ All notable changes to Lambent are documented in this file. The format is based 
 
 ### Added
 
+- Other programs follow the colors of the shell. The IPC target `appearance` gives the saved appearance: the mode, the
+  role map and the focus choice. It is on the shell socket (`lambentctl call appearance.get`, `lambentctl subscribe
+  appearance.changed`). It is also on a read-only socket: `$PHOSPHOR_APPEARANCE_SOCKET`, else
+  `$XDG_RUNTIME_DIR/phosphor-appearance.sock`. The apps of the suite read that socket through `Theme.followDesktop` of
+  Phosphor.Design. A change goes out on Apply, not for each step of a preview.
+- Lambent implements `org.freedesktop.impl.portal.Settings` with `color-scheme` and `accent-color`. GTK and Qt apps
+  and browsers follow the mode, and an app that reads the accent follows the accent, where `portals.conf` lists `lambent` for
+  `org.freedesktop.impl.portal.Settings`, as the Phosphor session does.
+- The IPC target `appearance` has `colorMode`, `palette`, `wallpaper`, `apply` and `discard`. `lambentctl call
+  appearance.wallpaper --arg path=FILE` sets the wallpaper from an absolute path, and `appearance.colorMode --arg
+  mode=dark` (or `light`, `system`) sets the color mode, for a compositor bind. While Appearance is open, each command
+  is a step of its preview, `apply` saves it and `discard` drops it.
 - Lambent is its own repository. It was split out of PlasmaZones with its history, where it was the `phosphor-shell`
   tier, and builds against pinned commits of phosphor-libs and phosphor-shell-libs rather than in-tree copies.
 - A Nix flake that builds Lambent and runs its tests, and CI on Arch, Fedora and Nix.
@@ -50,6 +62,10 @@ All notable changes to Lambent are documented in this file. The format is based 
 
 ### Changed
 
+- The dark mode panel shows the mode of the system only while the shell follows the system. When no settings backend
+  has a color scheme, "follow system" goes back to the mode before it, and the panel tells why. A Discard or a Revert
+  that brings back a saved "follow system" keeps it. When the portal frontend does not answer, the saved choice
+  stays, and the next read finishes the choice.
 - Shell surfaces render theme and app icons with native `ThemeIcon` through `Qt6::Svg` instead of `KF6::Kirigami`.
   (phosphorworks/workspace#152)
 - `StageOverview` receives `screenName` from `shell.qml` for live window and workspace thumbnails.

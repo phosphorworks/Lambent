@@ -820,39 +820,8 @@ Item {
         }
     }
 
-    // Typed commands also drive the nested harness through its private socket.
-    IpcTarget {
-        target: "appearance"
-        function show(): bool {
-            return PickerRegistry.show();
-        }
-        function presentation(name: string): bool {
-            return AppearanceStore.setValue("presentation", name);
-        }
-        function edge(name: string): bool {
-            return AppearanceStore.setValue("edge", name);
-        }
-        function drawerFused(enabled: bool): bool {
-            return AppearanceStore.setValue("drawerFused", enabled);
-        }
-        function preset(name: string): bool {
-            return AppearanceStore.applyPreset(name);
-        }
-        function font(kind: string, family: string): bool {
-            if (kind !== "uiFont" && kind !== "monoFont")
-                return false;
-            return AppearanceStore.setValue(kind, family);
-        }
-        function widget(id: string, region: string, index: int): bool {
-            return AppearanceStore.moveWidget(id, region, index);
-        }
-        function visualizer(name: string): bool {
-            return AppearanceStore.setValue("visualizer", name);
-        }
-        function motion(enabled: bool): bool {
-            return AppearanceStore.setValue("motion", enabled);
-        }
-    }
+    // The appearance commands, and the appearance that other programs follow.
+    AppearanceIpc {}
 
     IpcTarget {
         target: "bar"

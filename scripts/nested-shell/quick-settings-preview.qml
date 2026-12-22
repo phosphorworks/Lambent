@@ -437,6 +437,9 @@ Item {
         id: colorMode
         property string mode: "dark"
         property bool systemAvailable: true
+        // As the controller of the shell: the mode of the system is known
+        // only while the shell follows it.
+        readonly property bool systemKnown: mode === "system" && systemAvailable
         property bool systemDark: true
         readonly property bool effectiveDark: mode === "dark" || mode === "system" && systemDark
         property bool previewActive: false
@@ -731,7 +734,8 @@ Item {
                 colorMode: {
                     mode: colorMode.mode,
                     effectiveDark: colorMode.effectiveDark,
-                    systemAvailable: colorMode.systemAvailable
+                    systemAvailable: colorMode.systemAvailable,
+                    systemKnown: colorMode.systemKnown
                 },
                 battery: {
                     available: batteryHost.available,
