@@ -640,7 +640,9 @@ target_link_libraries(test_phosphor_live_controller
     PRIVATE
         Qt6::Test
         Qt6::Core
+        PhosphorIdentity::PhosphorIdentity
         PhosphorIpc::PhosphorIpc
+        PhosphorShell::PhosphorShell
 )
 add_test(NAME test_phosphor_live_controller COMMAND test_phosphor_live_controller)
 
@@ -660,6 +662,8 @@ if(TARGET PhosphorShellLauncher::PhosphorShellLauncher AND TARGET PhosphorServic
         test_launcher_controller.cpp
         ${LAMBENT_SOURCE_DIR}/src/LauncherController.h
         ${LAMBENT_SOURCE_DIR}/src/launchercontroller.cpp
+        ${LAMBENT_SOURCE_DIR}/src/PhosphorLiveController.h
+        ${LAMBENT_SOURCE_DIR}/src/phosphorlivecontroller.cpp
     )
     target_include_directories(test_launcher_controller PRIVATE ${LAMBENT_SOURCE_DIR}/src)
     target_link_libraries(test_launcher_controller
@@ -667,6 +671,8 @@ if(TARGET PhosphorShellLauncher::PhosphorShellLauncher AND TARGET PhosphorServic
             Qt6::Test
             Qt6::Core
             Qt6::Gui
+            PhosphorIdentity::PhosphorIdentity
+            PhosphorIpc::PhosphorIpc
             PhosphorPaths::PhosphorPaths
             PhosphorRegistry::PhosphorRegistry
             PhosphorServiceClipboard::PhosphorServiceClipboard
@@ -676,6 +682,24 @@ if(TARGET PhosphorShellLauncher::PhosphorShellLauncher AND TARGET PhosphorServic
     )
     add_test(NAME test_launcher_controller COMMAND test_launcher_controller)
 endif()
+
+# Compositor blur and overview mask regions.
+add_executable(test_shell_effects
+    test_shell_effects.cpp
+    ${LAMBENT_SOURCE_DIR}/src/ShellEffects.h
+    ${LAMBENT_SOURCE_DIR}/src/shelleffects.cpp
+)
+target_include_directories(test_shell_effects PRIVATE ${LAMBENT_SOURCE_DIR}/src)
+target_link_libraries(test_shell_effects
+    PRIVATE
+        Qt6::Test
+        Qt6::Core
+        Qt6::Gui
+        Qt6::Qml
+        Qt6::Quick
+        PhosphorWayland::PhosphorWayland
+)
+add_test(NAME test_shell_effects COMMAND test_shell_effects)
 
 # Idle ladder and zwlr_output_power_manager_v1 DPMS controller.
 add_executable(test_idle_controller
@@ -726,9 +750,11 @@ target_link_libraries(test_session_lock_coordinator
         Qt6::Core
         Qt6::Qml
         Qt6::Quick
+        PhosphorIdentity::PhosphorIdentity
         PhosphorIpc::PhosphorIpc
         PhosphorServiceLock::PhosphorServiceLock
         PhosphorServiceSession::PhosphorServiceSession
+        PhosphorShell::PhosphorShell
         lambent_shellplugin
 )
 add_test(NAME test_session_lock_coordinator COMMAND test_session_lock_coordinator)
@@ -821,6 +847,10 @@ endif()
 
 if(TARGET test_phosphor_live_controller)
     phosphor_append_test_environment(test_phosphor_live_controller "PHOSPHOR_SOCKET=")
+endif()
+
+if(TARGET test_launcher_controller)
+    phosphor_append_test_environment(test_launcher_controller "PHOSPHOR_SOCKET=")
 endif()
 
 if(TARGET test_polkit_output_targeting)

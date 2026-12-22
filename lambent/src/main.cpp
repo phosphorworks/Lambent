@@ -62,6 +62,7 @@
 #include <PhosphorServiceSession/QmlRegistration.h>
 #include <PhosphorServiceSni/QmlRegistration.h>
 #include <PhosphorServiceUPower/QmlRegistration.h>
+#include <PhosphorShell/PlacementMap.h>
 #include <PhosphorShell/ShellEngine.h>
 #include <PhosphorShell/ShellLoader.h>
 #include <PhosphorWayland/LayerShellPluginLoader.h>
@@ -334,6 +335,11 @@ int main(int argc, char* argv[])
     // same reverse-destruction reason as barController.
     PhosphorShellApp::ControlCenterController controlCenterController;
 
+    // Optional live Phosphor IPC bridge (inert unless PHOSPHOR_SOCKET is set).
+    // Declared before launcherController so reverse destruction detaches
+    // launcherController cleanly before phosphorLive is torn down.
+    PhosphorShellApp::PhosphorLiveController phosphorLive;
+
     // The launcher's registry owner, process-global for the same reason
     // as the two controllers above: the apps scan, clipboard history and
     // window list it holds must survive every hot-reload engine rebuild.
@@ -458,8 +464,6 @@ int main(int argc, char* argv[])
 
     // Compositor-side effects the QML asks for (blur behind the bar band).
     PhosphorShellApp::ShellEffects shellEffects;
-    // Optional live Phosphor IPC bridge (inert unless PHOSPHOR_SOCKET is set).
-    PhosphorShellApp::PhosphorLiveController phosphorLive;
     phosphorLive.start();
 
     // Idle ladder and zwlr_output_power_manager_v1 DPMS owner, declared before
@@ -643,6 +647,10 @@ int main(int argc, char* argv[])
     });
     engine.addEngineHook([&phosphorLive](QQmlEngine* qmlEngine) {
         qmlEngine->rootContext()->setContextProperty(QStringLiteral("CompositorLive"), &phosphorLive);
+        if (auto* placementMap = qmlEngine->singletonInstance<PhosphorShell::PlacementMap*>(
+                QStringLiteral("Phosphor.Shell"), QStringLiteral("PlacementMap"))) {
+            phosphorLive.attachPlacementMap(placementMap);
+        }
     });
     engine.addEngineHook([&idleController](QQmlEngine* qmlEngine) {
         qmlEngine->rootContext()->setContextProperty(QStringLiteral("IdleRegistry"), &idleController);
@@ -706,6 +714,7 @@ int main(int argc, char* argv[])
     QObject::connect(&notificationController, &PhosphorShellApp::NotificationController::entriesChanged,
                      &launcherController, syncNotificationCounts);
     syncNotificationCounts();
+    launcherController.attachCompositorLive(&phosphorLive);
     QObject::connect(&phosphorLive, &PhosphorShellApp::PhosphorLiveController::workspacesChanged, &launcherController,
                      [&phosphorLive, &launcherController] {
                          const int activeWs =

@@ -3,8 +3,12 @@
 
 #include "PhosphorLiveController.h"
 
+#include <PhosphorIdentity/WindowId.h>
 #include <PhosphorIpc/IpcCallContext.h>
 #include <PhosphorIpc/IpcRouter.h>
+#include <PhosphorShell/PlacementMap.h>
+
+#include <memory>
 
 #include <QJsonArray>
 #include <QJsonObject>
@@ -135,6 +139,29 @@ public:
         if (m_router) {
             m_router->broadcastEvent(QStringLiteral("windows"), QStringLiteral("scratchpadsChanged"),
                                      QJsonArray{QJsonArray::fromVariantList(pads)});
+        }
+    }
+
+    void broadcastWindowOpened(const QVariantMap& window)
+    {
+        if (m_router) {
+            m_router->broadcastEvent(QStringLiteral("windows"), QStringLiteral("windowOpened"),
+                                     QJsonArray{QJsonObject::fromVariantMap(window)});
+        }
+    }
+
+    void broadcastWindowMetadataChanged(const QVariantMap& window)
+    {
+        if (m_router) {
+            m_router->broadcastEvent(QStringLiteral("windows"), QStringLiteral("windowMetadataChanged"),
+                                     QJsonArray{QJsonObject::fromVariantMap(window)});
+        }
+    }
+
+    void broadcastWindowClosed(const QString& windowId)
+    {
+        if (m_router) {
+            m_router->broadcastEvent(QStringLiteral("windows"), QStringLiteral("windowClosed"), QJsonArray{windowId});
         }
     }
 
@@ -803,6 +830,196 @@ private Q_SLOTS:
         QVERIFY(!ctrl.compositorOwnsSleepLock());
         QVERIFY(ctrl.binds().isEmpty());
         QVERIFY(ctrl.shortcutRows().isEmpty());
+
+        ctrl.stop();
+    }
+
+    void forwardsWindowMetadataAndIconsToPlacementMaps()
+    {
+        // Verify canonical windowId resolution correlates with WindowThumbnail's extractInstanceId.
+        const QVariantMap sampleWin{
+            {QStringLiteral("id"), QStringLiteral("11")},
+            {QStringLiteral("stableId"), QStringLiteral("view-1")},
+            {QStringLiteral("foreignToplevelId"), QStringLiteral("phosphor-9")},
+            {QStringLiteral("appId"), QStringLiteral("org.example.editor")},
+            {QStringLiteral("title"), QStringLiteral("Notes")},
+            {QStringLiteral("iconName"), QStringLiteral("accessories-text-editor")},
+        };
+        const QString resolved = PhosphorShellApp::PhosphorLiveController::resolveWindowId(sampleWin);
+        QCOMPARE(resolved, QStringLiteral("org.example.editor|phosphor-9"));
+        QCOMPARE(PhosphorIdentity::WindowId::extractInstanceId(resolved), QStringLiteral("phosphor-9"));
+
+        const QStringList keys = PhosphorShellApp::PhosphorLiveController::windowMetadataKeysFor(sampleWin);
+        QVERIFY(keys.contains(QStringLiteral("org.example.editor|view-1")));
+        QVERIFY(keys.contains(QStringLiteral("view-1")));
+        QVERIFY(keys.contains(QStringLiteral("org.example.editor|phosphor-9")));
+        QVERIFY(keys.contains(QStringLiteral("phosphor-9")));
+
+        // Composite '|' identifiers also yield the extracted instanceId and appId|instanceId keys.
+        const QVariantMap compositeWin{
+            {QStringLiteral("windowId"), QStringLiteral("legacy.app|inst-42")},
+            {QStringLiteral("appId"), QStringLiteral("org.example.modern")},
+            {QStringLiteral("title"), QStringLiteral("Modern")},
+            {QStringLiteral("iconName"), QStringLiteral("text-x-generic")},
+        };
+        const QStringList compositeKeys = PhosphorShellApp::PhosphorLiveController::windowMetadataKeysFor(compositeWin);
+        QVERIFY(compositeKeys.contains(QStringLiteral("legacy.app|inst-42")));
+        QVERIFY(compositeKeys.contains(QStringLiteral("org.example.modern|inst-42")));
+        QVERIFY(compositeKeys.contains(QStringLiteral("inst-42")));
+
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString sockPath = dir.filePath(QStringLiteral("meta.sock"));
+
+        PhosphorIpc::IpcRouter router;
+        MockWorkspacesTarget wsTarget(&router);
+        MockWindowsTarget winTarget(&router);
+
+        const QVariantMap win1{
+            {QStringLiteral("id"), QStringLiteral("1")},
+            {QStringLiteral("stableId"), QStringLiteral("win-1")},
+            {QStringLiteral("foreignToplevelId"), QStringLiteral("win-1")},
+            {QStringLiteral("appId"), QStringLiteral("org.example.editor")},
+            {QStringLiteral("title"), QStringLiteral("Notes")},
+            {QStringLiteral("iconName"), QStringLiteral("accessories-text-editor")},
+        };
+        wsTarget.snapshot = QVariantMap{
+            {QStringLiteral("activeWorkspace"), 1},
+            {QStringLiteral("windows"), QVariantList{win1}},
+        };
+
+        QVERIFY(router.registerTarget(QStringLiteral("workspaces"), &wsTarget));
+        QVERIFY(router.registerTarget(QStringLiteral("windows"), &winTarget));
+        QVERIFY(router.start(sockPath));
+
+        PhosphorShell::PlacementMap map;
+        PhosphorShellApp::PhosphorLiveController ctrl;
+        ctrl.setSocketPathOverride(sockPath);
+        ctrl.attachPlacementMap(&map);
+        QVERIFY(!ctrl.hasSnapshot());
+        ctrl.start();
+
+        QTRY_VERIFY_WITH_TIMEOUT(ctrl.connected(), 2000);
+        QTRY_VERIFY_WITH_TIMEOUT(ctrl.hasSnapshot(), 2000);
+        QTRY_VERIFY_WITH_TIMEOUT(map.windowMetadata().contains(QStringLiteral("org.example.editor|win-1")), 2000);
+        QCOMPARE(map.windowMetadata().value(QStringLiteral("org.example.editor|win-1")).iconName,
+                 QStringLiteral("accessories-text-editor"));
+        QCOMPARE(map.windowMetadata().value(QStringLiteral("org.example.editor|win-1")).title, QStringLiteral("Notes"));
+        QCOMPARE(map.windowMetadata().value(QStringLiteral("win-1")).iconName,
+                 QStringLiteral("accessories-text-editor"));
+
+        // Late-attached PlacementMap (hot-reload simulation) receives current metadata immediately.
+        auto reloadedMap = std::make_unique<PhosphorShell::PlacementMap>();
+        ctrl.attachPlacementMap(reloadedMap.get());
+        QCOMPARE(reloadedMap->windowMetadata().value(QStringLiteral("org.example.editor|win-1")).iconName,
+                 QStringLiteral("accessories-text-editor"));
+        // Destroying an attached PlacementMap detaches cleanly without dangling pointers.
+        reloadedMap.reset();
+
+        // Explicit detachPlacementMap clears metadata and stops further updates on that map.
+        PhosphorShell::PlacementMap detachedMap;
+        ctrl.attachPlacementMap(&detachedMap);
+        QVERIFY(detachedMap.windowMetadata().contains(QStringLiteral("org.example.editor|win-1")));
+        ctrl.detachPlacementMap(&detachedMap);
+        QVERIFY(detachedMap.windowMetadata().isEmpty());
+
+        // Block coalesced snapshot refreshes while asserting inline events so snapshot fallback
+        // cannot mask bugs in inline windowOpened / windowMetadataChanged / windowClosed paths.
+        wsTarget.failNextSnapshot = true;
+
+        // Live windowOpened event adds metadata immediately (WITHOUT mutating wsTarget.snapshot).
+        const QVariantMap win2{
+            {QStringLiteral("id"), QStringLiteral("2")},
+            {QStringLiteral("foreignToplevelId"), QStringLiteral("ft-2")},
+            {QStringLiteral("appId"), QStringLiteral("org.example.browser")},
+            {QStringLiteral("title"), QStringLiteral("Docs")},
+            {QStringLiteral("iconName"), QStringLiteral("web-browser")},
+        };
+        winTarget.broadcastWindowOpened(win2);
+        QTRY_VERIFY_WITH_TIMEOUT(map.windowMetadata().contains(QStringLiteral("org.example.browser|ft-2")), 2000);
+        QCOMPARE(map.windowMetadata().value(QStringLiteral("org.example.browser|ft-2")).iconName,
+                 QStringLiteral("web-browser"));
+        QVERIFY(detachedMap.windowMetadata().isEmpty());
+
+        // Live windowMetadataChanged adding stableId (changing logicalWindowKey from ft-2 to win-2)
+        // and changing appId updates in place without duplicating entries or leaking stale keys.
+        wsTarget.failNextSnapshot = true;
+        const QVariantMap win2Updated{
+            {QStringLiteral("id"), QStringLiteral("2")},
+            {QStringLiteral("stableId"), QStringLiteral("win-2")},
+            {QStringLiteral("foreignToplevelId"), QStringLiteral("ft-2")},
+            {QStringLiteral("appId"), QStringLiteral("org.example.reader")},
+            {QStringLiteral("title"), QStringLiteral("Handbook")},
+            {QStringLiteral("iconName"), QStringLiteral("document-open")},
+        };
+        winTarget.broadcastWindowMetadataChanged(win2Updated);
+        QTRY_COMPARE_WITH_TIMEOUT(map.windowMetadata().value(QStringLiteral("org.example.reader|win-2")).iconName,
+                                  QStringLiteral("document-open"), 2000);
+        QCOMPARE(ctrl.windows().size(), 2);
+        QCOMPARE(map.windowMetadata().value(QStringLiteral("org.example.reader|win-2")).title,
+                 QStringLiteral("Handbook"));
+        QCOMPARE(map.windowMetadata().value(QStringLiteral("org.example.reader|ft-2")).iconName,
+                 QStringLiteral("document-open"));
+        QVERIFY(!map.windowMetadata().contains(QStringLiteral("org.example.browser|ft-2")));
+
+        // Clearing iconName via windowMetadataChanged drops the previous iconName override inline.
+        wsTarget.failNextSnapshot = true;
+        const QVariantMap win2ClearedIcon{
+            {QStringLiteral("id"), QStringLiteral("2")},
+            {QStringLiteral("stableId"), QStringLiteral("win-2")},
+            {QStringLiteral("foreignToplevelId"), QStringLiteral("ft-2")},
+            {QStringLiteral("appId"), QStringLiteral("org.example.reader")},
+            {QStringLiteral("title"), QStringLiteral("Handbook")},
+            {QStringLiteral("iconName"), QString()},
+        };
+        winTarget.broadcastWindowMetadataChanged(win2ClearedIcon);
+        QTRY_VERIFY_WITH_TIMEOUT(
+            map.windowMetadata().value(QStringLiteral("org.example.reader|win-2")).iconName.isEmpty(), 2000);
+
+        // Two windows sharing a secondary key: closing one preserves the other's metadata.
+        wsTarget.failNextSnapshot = true;
+        const QVariantMap win3{
+            {QStringLiteral("id"), QStringLiteral("3")},
+            {QStringLiteral("stableId"), QStringLiteral("win-3")},
+            {QStringLiteral("windowId"), QStringLiteral("legacy.app|win-3")},
+            {QStringLiteral("appId"), QStringLiteral("org.example.editor")},
+            {QStringLiteral("title"), QStringLiteral("Second Note")},
+            {QStringLiteral("iconName"), QStringLiteral("accessories-text-editor")},
+        };
+        winTarget.broadcastWindowOpened(win3);
+        QTRY_VERIFY_WITH_TIMEOUT(map.windowMetadata().contains(QStringLiteral("org.example.editor|win-3")), 2000);
+        QVERIFY(map.windowMetadata().contains(QStringLiteral("legacy.app|win-3")));
+
+        // Symmetric composite '|' matching on windowClosed removes win-3 while preserving win-1.
+        wsTarget.failNextSnapshot = true;
+        winTarget.broadcastWindowClosed(QStringLiteral("other.app|win-3"));
+        QTRY_VERIFY_WITH_TIMEOUT(!map.windowMetadata().contains(QStringLiteral("org.example.editor|win-3")), 2000);
+        QVERIFY(!map.windowMetadata().contains(QStringLiteral("legacy.app|win-3")));
+        QVERIFY(!map.windowMetadata().contains(QStringLiteral("win-3")));
+        QVERIFY(map.windowMetadata().contains(QStringLiteral("org.example.editor|win-1")));
+        QCOMPARE(map.windowMetadata().value(QStringLiteral("org.example.editor|win-1")).iconName,
+                 QStringLiteral("accessories-text-editor"));
+
+        // Live windowClosed removes all metadata keys for win-2 inline before snapshot converges.
+        wsTarget.failNextSnapshot = true;
+        winTarget.broadcastWindowClosed(QStringLiteral("win-2"));
+        QTRY_VERIFY_WITH_TIMEOUT(!map.windowMetadata().contains(QStringLiteral("org.example.reader|win-2")), 2000);
+        QVERIFY(!map.windowMetadata().contains(QStringLiteral("win-2")));
+        QVERIFY(!map.windowMetadata().contains(QStringLiteral("ft-2")));
+        QVERIFY(map.windowMetadata().contains(QStringLiteral("org.example.editor|win-1")));
+
+        // Snapshot convergence keeps win-1 intact.
+        wsTarget.failNextSnapshot = false;
+        wsTarget.snapshot.insert(QStringLiteral("windows"), QVariantList{win1});
+        ctrl.refreshNow();
+        QTRY_COMPARE_WITH_TIMEOUT(ctrl.windows().size(), 1, 2000);
+        QVERIFY(map.windowMetadata().contains(QStringLiteral("org.example.editor|win-1")));
+
+        // Stopping the compositor clears remaining shell-supplied metadata and resets hasSnapshot().
+        router.stop();
+        QTRY_VERIFY_WITH_TIMEOUT(!ctrl.connected(), 2000);
+        QVERIFY(!ctrl.hasSnapshot());
+        QVERIFY(!map.windowMetadata().contains(QStringLiteral("org.example.editor|win-1")));
 
         ctrl.stop();
     }

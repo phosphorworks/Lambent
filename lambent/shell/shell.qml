@@ -1222,14 +1222,27 @@ Item {
         id: dashboardComponent
 
         StageOverview {
+            id: stageOverview
+
+            property Item _popoutHost: null
+
             implicitWidth: Screen.width
             implicitHeight: Screen.height
+            screenName: Screen.name || ""
             workspaces: Workspaces
             surfaceEffects: ShellEffects
             mapFor: index => Screen.name ? PlacementMap.forScreenDesktop(Screen.name, index) : null
             open: true
             onCloseRequested: open = false
             onReleased: Popouts.close(Popouts.handleFor("dashboard"))
+
+            Connections {
+                target: stageOverview._popoutHost
+                function onOpenChanged(): void {
+                    if (stageOverview._popoutHost && !stageOverview._popoutHost.open)
+                        stageOverview.open = false;
+                }
+            }
         }
     }
 

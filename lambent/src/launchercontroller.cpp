@@ -3,6 +3,9 @@
 
 #include "LauncherController.h"
 
+#include "PhosphorLiveController.h"
+
+#include <PhosphorIdentity/WindowId.h>
 #include <PhosphorPaths/SuiteDirectories.h>
 #include <PhosphorServiceClipboard/ClipboardService.h>
 #include <PhosphorShell/Toplevels.h>
@@ -21,6 +24,8 @@
 #include <QClipboard>
 #include <QCoreApplication>
 #include <QGuiApplication>
+#include <QMetaMethod>
+#include <QMetaObject>
 #include <QScreen>
 #include <QTimer>
 #include <QLoggingCategory>
@@ -31,7 +36,20 @@
 
 namespace {
 Q_LOGGING_CATEGORY(lcLauncher, "phosphorshell.launcher")
+
+[[nodiscard]] QString displayAppName(const QString& rawAppId)
+{
+    QString cleaned = rawAppId.trimmed();
+    if (cleaned.endsWith(QLatin1String(".desktop"), Qt::CaseInsensitive)) {
+        cleaned.chop(8);
+    }
+    QString shortName = PhosphorIdentity::WindowId::deriveShortName(cleaned);
+    if (!shortName.isEmpty()) {
+        shortName[0] = shortName[0].toUpper();
+    }
+    return shortName;
 }
+} // namespace
 
 namespace PhosphorShellApp {
 
@@ -154,6 +172,22 @@ LauncherController::LauncherController(QObject* parent)
     m_appStrip->setAppsProvider(m_apps);
     if (m_windows) {
         m_windows->setAppsProvider(m_apps);
+        connect(m_windows, &PhosphorShellLauncher::WindowsProvider::nativeWindowActivated, this,
+                [this](const QString& id) {
+                    if (m_usingCompositorWindows && m_compositorLive && m_compositorLive->connected()) {
+                        m_compositorLive->focusWindow(id);
+                        return;
+                    }
+                    if (m_usingToplevelFallback) {
+                        if (QObject* toplevel = m_toplevelFallbackObjects.value(id).data()) {
+                            QMetaObject::invokeMethod(toplevel, "activate");
+                        }
+                        return;
+                    }
+                    if (auto* map = m_windowMaps.value(id)) {
+                        map->activateNavigationWindow(id);
+                    }
+                });
     }
     connect(m_appStrip, &PhosphorShellLauncher::AppStripModel::pinnedIdsChanged, this, [this] {
         if (m_syncingPinned) {
@@ -183,12 +217,6 @@ LauncherController::LauncherController(QObject* parent)
         connect(desktops->model(), &QAbstractItemModel::dataChanged, this, schedule);
         connect(qGuiApp, &QGuiApplication::screenAdded, this, schedule);
         connect(qGuiApp, &QGuiApplication::screenRemoved, this, schedule);
-        connect(m_windows, &PhosphorShellLauncher::WindowsProvider::nativeWindowActivated, this,
-                [this](const QString& id) {
-                    if (auto* map = m_windowMaps.value(id)) {
-                        map->activateNavigationWindow(id);
-                    }
-                });
         connect(m_appStrip, &PhosphorShellLauncher::AppStripModel::nativeWindowActivateRequested, this,
                 [this](const QString& id) {
                     if (auto* map = m_windowMaps.value(id)) {
@@ -200,7 +228,18 @@ LauncherController::LauncherController(QObject* parent)
     qCDebug(lcLauncher) << "launcher ready with" << m_model->providerObjects().size() << "provider(s)";
 }
 
-LauncherController::~LauncherController() = default;
+LauncherController::~LauncherController()
+{
+    m_usingCompositorWindows = false;
+    m_usingToplevelFallback = false;
+    if (m_compositorLive) {
+        disconnect(m_compositorLive, nullptr, this, nullptr);
+        if (m_placement) {
+            m_compositorLive->detachPlacementMap(m_placement);
+        }
+        m_compositorLive.clear();
+    }
+}
 
 PhosphorShellLauncher::LauncherModel* LauncherController::model() const
 {
@@ -215,6 +254,51 @@ PhosphorShellLauncher::AppStripModel* LauncherController::appStrip() const
 PhosphorShellLauncher::EmojiProvider* LauncherController::emojiProvider() const
 {
     return m_emoji.data();
+}
+
+PhosphorShellLauncher::WindowsProvider* LauncherController::windowsProvider() const
+{
+    return m_windows;
+}
+
+PhosphorShell::PlacementMap* LauncherController::placementMap() const
+{
+    return m_placement;
+}
+
+void LauncherController::attachCompositorLive(PhosphorLiveController* compositorLive)
+{
+    if (m_compositorLive == compositorLive) {
+        return;
+    }
+    if (m_compositorLive) {
+        disconnect(m_compositorLive, nullptr, this, nullptr);
+        if (m_placement) {
+            m_compositorLive->detachPlacementMap(m_placement);
+        }
+    }
+    m_compositorLive = compositorLive;
+    if (m_compositorLive) {
+        if (m_placement) {
+            m_compositorLive->attachPlacementMap(m_placement);
+        }
+        connect(m_compositorLive, &PhosphorLiveController::connectedChanged, this,
+                &LauncherController::syncCompositorWindows);
+        connect(m_compositorLive, &PhosphorLiveController::windowsChanged, this,
+                &LauncherController::syncCompositorWindows);
+        connect(m_compositorLive, &PhosphorLiveController::workspacesChanged, this,
+                &LauncherController::syncCompositorWindows);
+        connect(m_compositorLive, &PhosphorLiveController::snapshotChanged, this,
+                &LauncherController::syncCompositorWindows);
+        connect(m_compositorLive, &QObject::destroyed, this, [this] {
+            m_compositorLive.clear();
+            if (m_placement) {
+                m_placement->setWindowMetadataSnapshot({});
+            }
+            syncCompositorWindows();
+        });
+    }
+    syncCompositorWindows();
 }
 
 void LauncherController::attachAppearanceStore(PhosphorTheme::AppearanceStore* store)
@@ -316,6 +400,9 @@ bool LauncherController::launchPinned(const QString& id)
 
 void LauncherController::refreshNativeWindows()
 {
+    if (!m_placement) {
+        return;
+    }
     QVariantList windows;
     m_windowMaps.clear();
     auto* desktops = m_placement->workspaces();
@@ -348,10 +435,169 @@ void LauncherController::refreshNativeWindows()
             }
         }
     }
-    m_windows->setNativeWindows(windows);
+    if (!m_usingCompositorWindows && m_windows) {
+        m_windows->setNativeWindows(windows);
+    }
     const int activeWs = desktops->activeIndex() > 0 ? desktops->activeIndex() - 1 : -1;
     m_appStrip->setActiveWorkspace(activeWs);
     m_appStrip->setNativeWindows(windows);
+}
+
+void LauncherController::syncCompositorWindows()
+{
+    if (!m_windows) {
+        return;
+    }
+    if (!m_compositorLive || !m_compositorLive->connected() || !m_compositorLive->hasSnapshot()) {
+        if (!m_usingCompositorWindows) {
+            return;
+        }
+        m_usingCompositorWindows = false;
+        if (m_placement) {
+            refreshNativeWindows();
+        } else {
+            m_usingToplevelFallback = true;
+            ensureToplevelFallbackConnected();
+            refreshToplevelFallbackWindows();
+        }
+        return;
+    }
+
+    QHash<int, QString> workspaceNames;
+    const QVariantList workspaces = m_compositorLive->workspaces();
+    for (const QVariant& item : workspaces) {
+        const QVariantMap ws = item.toMap();
+        const int number = ws.value(QStringLiteral("number")).toInt();
+        if (number <= 0) {
+            continue;
+        }
+        const QString name = ws.value(QStringLiteral("name")).toString().trimmed();
+        workspaceNames.insert(number, name.isEmpty() ? QString::number(number) : name);
+    }
+
+    QVariantList nativeWindows;
+    QSet<QString> seenIds;
+    const QVariantList compositorWindows = m_compositorLive->windows();
+    nativeWindows.reserve(compositorWindows.size());
+    for (const QVariant& item : compositorWindows) {
+        const QVariantMap win = item.toMap();
+        if (win.contains(QStringLiteral("mapped")) && !win.value(QStringLiteral("mapped")).toBool()) {
+            continue;
+        }
+        const QString windowId = PhosphorLiveController::resolveWindowId(win);
+        if (windowId.isEmpty() || seenIds.contains(windowId)) {
+            continue;
+        }
+        seenIds.insert(windowId);
+
+        const QString appId = win.value(QStringLiteral("appId")).toString();
+        const QString title = win.value(QStringLiteral("title")).toString();
+        const QString iconName = win.value(QStringLiteral("iconName")).toString();
+        const int wsNum = win.value(QStringLiteral("workspace")).toInt();
+        const QString wsName = workspaceNames.value(wsNum);
+
+        const QString app = displayAppName(appId);
+        QString subtitle = app;
+        if (!wsName.isEmpty()) {
+            subtitle = subtitle.isEmpty() ? wsName : QString(subtitle + QStringLiteral(" · ") + wsName);
+        }
+
+        QVariantMap entry{
+            {QStringLiteral("windowId"), windowId},
+            {QStringLiteral("title"), title},
+            {QStringLiteral("appId"), appId},
+            {QStringLiteral("subtitle"), subtitle},
+            {QStringLiteral("focused"), win.value(QStringLiteral("focused")).toBool()},
+        };
+        if (!iconName.isEmpty()) {
+            entry.insert(QStringLiteral("iconName"), iconName);
+        }
+        if (wsNum > 0) {
+            entry.insert(QStringLiteral("workspace"), wsNum - 1);
+        }
+        nativeWindows.append(std::move(entry));
+    }
+
+    m_usingToplevelFallback = false;
+    m_toplevelFallbackObjects.clear();
+    m_usingCompositorWindows = true;
+    m_windows->setNativeWindows(nativeWindows);
+}
+
+void LauncherController::ensureToplevelFallbackConnected()
+{
+    if (m_toplevelFallbackConnected || !m_toplevels || !m_toplevels->model()) {
+        return;
+    }
+    m_toplevelFallbackConnected = true;
+    auto* model = m_toplevels->model();
+    const auto refresh = [this] {
+        if (m_usingToplevelFallback) {
+            refreshToplevelFallbackWindows();
+        }
+    };
+    connect(model, &QAbstractItemModel::rowsInserted, this, refresh);
+    connect(model, &QAbstractItemModel::rowsRemoved, this, refresh);
+    connect(model, &QAbstractItemModel::modelReset, this, refresh);
+    connect(model, &QAbstractItemModel::dataChanged, this, refresh);
+    connect(model, &QAbstractItemModel::rowsMoved, this, refresh);
+    connect(model, &QAbstractItemModel::layoutChanged, this, refresh);
+}
+
+void LauncherController::refreshToplevelFallbackWindows()
+{
+    if (!m_windows || !m_usingToplevelFallback) {
+        return;
+    }
+    m_toplevelFallbackObjects.clear();
+    QVariantList fallbackWindows;
+    QAbstractItemModel* model = m_toplevels ? m_toplevels->model() : nullptr;
+    if (model) {
+        const int rows = model->rowCount();
+        fallbackWindows.reserve(rows);
+        for (int row = 0; row < rows; ++row) {
+            QObject* obj =
+                model->data(model->index(row, 0), PhosphorShell::ToplevelListModel::ToplevelRole).value<QObject*>();
+            if (!obj || obj->property("closed").toBool()) {
+                continue;
+            }
+            if (!m_watchedFallbackToplevels.contains(obj)) {
+                m_watchedFallbackToplevels.insert(obj);
+                connect(obj, &QObject::destroyed, this, [this, obj] {
+                    m_watchedFallbackToplevels.remove(obj);
+                });
+                const QMetaObject* meta = obj->metaObject();
+                const QMetaMethod refreshSlot =
+                    metaObject()->method(metaObject()->indexOfSlot("refreshToplevelFallbackWindows()"));
+                const auto connectIfPresent = [this, obj, meta, &refreshSlot](const char* sig) {
+                    const int idx = meta->indexOfSignal(sig);
+                    if (idx >= 0 && refreshSlot.isValid()) {
+                        connect(obj, meta->method(idx), this, refreshSlot);
+                    }
+                };
+                connectIfPresent("titleChanged()");
+                connectIfPresent("appIdChanged()");
+                connectIfPresent("iconNameChanged()");
+                connectIfPresent("closedChanged()");
+            }
+            const QString id = QString::number(reinterpret_cast<quintptr>(obj));
+            const QString appId = obj->property("appId").toString();
+            const QString title = obj->property("title").toString();
+            const QString iconName = obj->property("iconName").toString();
+            m_toplevelFallbackObjects.insert(id, obj);
+            QVariantMap entry{
+                {QStringLiteral("windowId"), id},
+                {QStringLiteral("title"), title},
+                {QStringLiteral("appId"), appId},
+                {QStringLiteral("subtitle"), appId},
+            };
+            if (!iconName.isEmpty()) {
+                entry.insert(QStringLiteral("iconName"), iconName);
+            }
+            fallbackWindows.append(std::move(entry));
+        }
+    }
+    m_windows->setNativeWindows(fallbackWindows);
 }
 
 } // namespace PhosphorShellApp

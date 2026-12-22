@@ -39,6 +39,8 @@ class AppearanceStore;
 
 namespace PhosphorShellApp {
 
+class PhosphorLiveController;
+
 // ILauncherProviderFactory over a construction function, for the shell's
 // built-in providers. Same helper the launcher demo carries (each host
 // keeps its own copy, as the bar's and control center's factories do).
@@ -88,7 +90,10 @@ public:
     [[nodiscard]] PhosphorShellLauncher::LauncherModel* model() const;
     [[nodiscard]] PhosphorShellLauncher::AppStripModel* appStrip() const;
     [[nodiscard]] PhosphorShellLauncher::EmojiProvider* emojiProvider() const;
+    [[nodiscard]] PhosphorShellLauncher::WindowsProvider* windowsProvider() const;
+    [[nodiscard]] PhosphorShell::PlacementMap* placementMap() const;
     void attachAppearanceStore(PhosphorTheme::AppearanceStore* store);
+    void attachCompositorLive(PhosphorLiveController* compositorLive);
     [[nodiscard]] QVariantList pinnedApplications() const;
     Q_INVOKABLE bool launchPinned(const QString& id);
     Q_INVOKABLE bool isPinned(const QString& id) const;
@@ -108,13 +113,24 @@ private:
     PhosphorShellLauncher::WindowsProvider* m_windows = nullptr;
     PhosphorShell::PlacementMap* m_placement = nullptr;
     QPointer<PhosphorTheme::AppearanceStore> m_appearance;
+    QPointer<PhosphorLiveController> m_compositorLive;
     bool m_syncingPinned = false;
+    bool m_usingCompositorWindows = false;
+    bool m_usingToplevelFallback = false;
+    bool m_toplevelFallbackConnected = false;
     QHash<QString, PhosphorShell::PlacementMapScreen*> m_windowMaps;
     QSet<PhosphorShell::PlacementMapScreen*> m_watchedMaps;
+    QHash<QString, QPointer<QObject>> m_toplevelFallbackObjects;
+    QSet<QObject*> m_watchedFallbackToplevels;
     QStringList m_pinnedIds;
     void syncFromAppearance();
     void persistPinnedIds();
     void refreshNativeWindows();
+    void syncCompositorWindows();
+    void ensureToplevelFallbackConnected();
+
+private Q_SLOTS:
+    void refreshToplevelFallbackWindows();
 };
 
 } // namespace PhosphorShellApp
