@@ -224,6 +224,9 @@ Item {
             focusEnabled: statusFixture.focusEnabled
             nightLightEnabled: quickSettings.nightLightRunning
             nightLightAvailable: quickSettings.nightLightAvailable
+            batteryAvailable: batteryHost.available && laptopBattery.isPresent
+            airplaneAvailable: airplane.available
+            powerAvailable: quickSettings.powerAvailable
             batterySummary: statusFixture.icons.find(item => item.id === "battery").summary
             powerSummary: statusFixture.icons.find(item => item.id === "power").summary
             nightLightSummary: statusFixture.icons.find(item => item.id === "nightlight").summary
