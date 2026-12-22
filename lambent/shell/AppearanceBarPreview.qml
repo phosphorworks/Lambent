@@ -82,6 +82,6 @@ Item {
         screenWidth: root.width
         screenName: root.screenName
         narrow: root.narrow
-        overflowChipEnabled: true
+        collapseFromStart: true
     }
 }

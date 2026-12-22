@@ -116,9 +116,9 @@ Item {
             Item {
                 visible: surface.opened && PickerRegistry.desktopPreview
                 x: 0
-                y: Appearance.bottom ? 0 : Appearance.barHeight + 24
+                y: Appearance.bottom ? 0 : Tokens.bar_thickness
                 width: parent.width
-                height: parent.height - Appearance.barHeight - 24
+                height: parent.height - Tokens.bar_thickness
                 clip: true
                 // Preserve the desktop's full-output crop while leaving the
                 // real bar visible above this overlay.
@@ -181,7 +181,7 @@ Item {
                 objectName: "appearancePreviewActions"
                 visible: surface.opened && PickerRegistry.desktopPreview
                 anchors.horizontalCenter: parent.horizontalCenter
-                y: Appearance.bottom ? parent.height - Appearance.barHeight - 108 : parent.height - 84
+                y: Appearance.bottom ? parent.height - Tokens.bar_thickness - 84 : parent.height - 84
                 width: previewActions.implicitWidth + 32
                 height: 52
                 accented: true
