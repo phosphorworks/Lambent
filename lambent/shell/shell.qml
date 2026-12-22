@@ -10,6 +10,7 @@
 import Phosphor.Bar
 import Phosphor.ControlCenter
 import Phosphor.Dashboard
+import Phosphor.Design as Design
 import Phosphor.Ipc
 import Phosphor.Launcher
 import Phosphor.Lock
@@ -106,7 +107,8 @@ Item {
             "props": props || ({}),
             "interactive": opts?.interactive !== undefined ? opts.interactive : false,
             "keyboard": false,
-            "dismissOnOutsideClick": false
+            "dismissOnOutsideClick": false,
+            "transient": true
         };
     }
 
@@ -217,6 +219,29 @@ Item {
         }
     }
 
+    // The bars, for the surfaces of their transient panels.
+    property var _barHosts: []
+
+    // The outputs where a fullscreen window covers the bar now. The overview
+    // shows the bar over each window. Phosphor knows which windows are visible,
+    // and with another compositor the window list gives the answer.
+    readonly property var _fullscreenOutputs: {
+        if (root.nativeOverviewAvailable && CompositorLive.overviewActive)
+            return [];
+        if (root.nativeOverviewAvailable && CompositorLive.fullscreenOutputsKnown)
+            return CompositorLive.fullscreenOutputs;
+        return Toplevels.fullscreenOutputs;
+    }
+
+    function _fullscreenOn(screen: var): bool {
+        return screen ? root._fullscreenOutputs.indexOf(screen.name) >= 0 : false;
+    }
+
+    // Appearance covers the output, and the bar stays in view behind it.
+    function _appearanceOn(screen: var): bool {
+        return screen ? PickerRegistry.openScreen === screen.name : false;
+    }
+
     PerScreenPanels {
         id: bars
 
@@ -229,6 +254,7 @@ Item {
 
             decoration: ShellChrome.decorationComponent
             drawerSpec: bar._drawerHere ? root.drawerSpec : null
+            covered: root._fullscreenOn(bar.screen) || root._appearanceOn(bar.screen)
             onDrawerCloseRequested: root.closeDrawer()
 
             paneAnchor: "controlcenter"
@@ -254,7 +280,9 @@ Item {
             onMapBlurRadiusChanged: applyBlur()
             Component.onCompleted: {
                 applyBlur();
+                root._barHosts = root._barHosts.concat([bar]);
             }
+            Component.onDestruction: root._barHosts = root._barHosts.filter(host => host !== bar)
 
             paneContent: Component {
                 QuickSettingsSurface {
@@ -262,6 +290,33 @@ Item {
                     onCloseRequested: root.closeDrawer()
                 }
             }
+        }
+    }
+
+    // The OSD and the arrival toasts of each bar while a window covers it.
+    PerScreenPanels {
+        id: transientSurfaces
+
+        model: PhosphorShell.screens
+
+        delegate: TransientSurface {
+            id: transientSurface
+
+            bar: root._barHosts.find(host => host.screen === transientSurface.screen) ?? null
+
+            // Appearance leaves the band in view, so the panel goes next to it.
+            readonly property bool _bandInView: root._appearanceOn(transientSurface.screen) && !root._fullscreenOn(transientSurface.screen)
+            edgeOffset: Appearance.barOffset + (transientSurface._bandInView ? Appearance.barHeight + Design.Metrics.surfaceGap : 0)
+
+            readonly property var surfaceWindow: transientSurface.contentHost.Window.window
+            readonly property rect blurRect: Appearance.settings.material !== "solid" ? transientSurface.glassRect : Qt.rect(0, 0, 0, 0)
+            function applyBlur(): void {
+                if (transientSurface.surfaceWindow)
+                    ShellEffects.setBlurBehind(transientSurface.contentHost, transientSurface.blurRect, Qt.rect(0, 0, 0, 0), transientSurface.glassRadius);
+            }
+            onSurfaceWindowChanged: applyBlur()
+            onBlurRectChanged: applyBlur()
+            onGlassRadiusChanged: applyBlur()
         }
     }
 
