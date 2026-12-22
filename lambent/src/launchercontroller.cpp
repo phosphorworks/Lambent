@@ -229,6 +229,8 @@ LauncherController::LauncherController(QObject* parent)
     }
     connect(m_apps, &PhosphorShellLauncher::AppsProvider::entriesChanged, this,
             &LauncherController::pinnedApplicationsChanged);
+    connect(this, &LauncherController::pinnedApplicationsChanged, this, &LauncherController::syncStartPage);
+    syncStartPage();
     if (!m_toplevels->isSupported()) {
         m_placement = new PhosphorShell::PlacementMap(this);
         auto* refreshTimer = new QTimer(this);
@@ -366,6 +368,13 @@ void LauncherController::syncFromAppearance()
         m_pinnedIds = std::move(nextPinned);
         Q_EMIT pinnedApplicationsChanged();
     }
+}
+
+// The start page has the pinned apps and then the windows.
+void LauncherController::syncStartPage()
+{
+    m_apps->setPinnedIds(m_pinnedIds);
+    m_model->setPinnedApps(m_pinnedIds);
 }
 
 void LauncherController::persistPinnedIds()

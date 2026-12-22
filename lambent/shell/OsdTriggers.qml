@@ -15,7 +15,6 @@ QtObject {
     property var players: root._players()
     property string profile: ""
     property string profileName: ""
-    property string powerSource: ""
 
     // The BrightnessHost of the shell. A host of its own would scan the monitors.
     property var brightness: null
@@ -66,8 +65,7 @@ QtObject {
     function _showProfile(): void {
         root.requested("profile", {
             "profile": root.profile,
-            "text": root.profileName,
-            "subtext": root.powerSource
+            "text": root.profileName
         });
     }
 

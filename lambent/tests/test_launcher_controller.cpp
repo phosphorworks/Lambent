@@ -17,6 +17,7 @@
 
 #include <QByteArray>
 #include <QClipboard>
+#include <QDir>
 #include <QFile>
 #include <QGuiApplication>
 #include <QJsonArray>
@@ -110,6 +111,7 @@ private Q_SLOTS:
     void initTestCase();
     void registersEmojiProviderWithPersistenceAndClipboard();
     void theActionsFilterListsTheShellActions();
+    void theStartPageHasNoAppThatIsNotPinned();
     void forwardsCompositorWindowsAndIconsToWindowsProvider();
 };
 
@@ -155,6 +157,39 @@ void LauncherControllerTest::registersEmojiProviderWithPersistenceAndClipboard()
     QVERIFY(model->rowCount() > 0);
     QCOMPARE(model->data(model->index(0), LauncherModel::ProviderIdRole).toString(), QStringLiteral("emoji"));
     QCOMPARE(model->data(model->index(0), LauncherModel::TitleRole).toString(), QStringLiteral("Fire"));
+}
+
+void LauncherControllerTest::theStartPageHasNoAppThatIsNotPinned()
+{
+    QTemporaryDir data;
+    QVERIFY(QDir(data.path()).mkpath(QStringLiteral("applications")));
+    QFile entry(data.filePath(QStringLiteral("applications/org.example.App.desktop")));
+    QVERIFY(entry.open(QIODevice::WriteOnly));
+    entry.write("[Desktop Entry]\nType=Application\nName=Example\nExec=true\n");
+    entry.close();
+    const QByteArray previous = qgetenv("XDG_DATA_HOME");
+    const auto restore = qScopeGuard([&previous] {
+        previous.isNull() ? qunsetenv("XDG_DATA_HOME") : qputenv("XDG_DATA_HOME", previous);
+    });
+    qputenv("XDG_DATA_HOME", data.path().toUtf8());
+
+    LauncherController controller;
+    LauncherModel* model = controller.model();
+    const auto apps = [model] {
+        int count = 0;
+        for (int i = 0; i < model->rowCount(); ++i) {
+            count += model->data(model->index(i), LauncherModel::ProviderIdRole).toString() == QLatin1String("apps");
+        }
+        return count;
+    };
+    model->setProviderFilter(QStringLiteral("apps"));
+    QTRY_VERIFY(apps() > 0);
+    model->setProviderFilter(QString());
+    QCOMPARE(apps(), 0);
+
+    controller.togglePinned(QStringLiteral("org.example.App"));
+    QCOMPARE(apps(), 1);
+    QCOMPARE(model->data(model->index(0), LauncherModel::TitleRole).toString(), QStringLiteral("Example"));
 }
 
 void LauncherControllerTest::theActionsFilterListsTheShellActions()
