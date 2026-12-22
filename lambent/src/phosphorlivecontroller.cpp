@@ -5,6 +5,7 @@
 
 #include <PhosphorIdentity/WindowId.h>
 #include <PhosphorShell/PlacementMap.h>
+#include <PhosphorShell/PlacementMapParser.h>
 
 #include <QDir>
 #include <QFileInfo>
@@ -13,10 +14,13 @@
 #include <QJsonObject>
 #include <QLoggingCategory>
 #include <QPointer>
+#include <QRect>
+#include <QRectF>
 #include <QSet>
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <utility>
 
 namespace PhosphorShellApp {
@@ -166,6 +170,172 @@ constexpr std::array<QLatin1String, 8> kShellActionIds{{
         }
     }
     return out;
+}
+
+[[nodiscard]] bool readFiniteDouble(const QVariant& value, double& out)
+{
+    if (value.isNull() || value.typeId() == QMetaType::Bool) {
+        return false;
+    }
+    bool ok = false;
+    out = value.toDouble(&ok);
+    return ok && std::isfinite(out);
+}
+
+[[nodiscard]] std::optional<QRectF> extractFrameGeometry(const QVariantMap& window)
+{
+    static const QString kFrameGeometry = QStringLiteral("frameGeometry");
+    static const QString kFrameX = QStringLiteral("frameX");
+    static const QString kFrameY = QStringLiteral("frameY");
+    static const QString kFrameWidth = QStringLiteral("frameWidth");
+    static const QString kFrameHeight = QStringLiteral("frameHeight");
+    static const QString kX = QStringLiteral("x");
+    static const QString kY = QStringLiteral("y");
+    static const QString kWidth = QStringLiteral("width");
+    static const QString kHeight = QStringLiteral("height");
+
+    if (const QVariant value = window.value(kFrameGeometry); !value.isNull()) {
+        QRectF rect;
+        if (value.typeId() == QMetaType::QRectF) {
+            rect = value.toRectF();
+        } else if (value.typeId() == QMetaType::QRect) {
+            rect = QRectF(value.toRect());
+        } else if (value.typeId() == QMetaType::QVariantMap) {
+            const QVariantMap rectMap = value.toMap();
+            double x = 0.0;
+            double y = 0.0;
+            double w = 0.0;
+            double h = 0.0;
+            if (readFiniteDouble(rectMap.value(kX), x) && readFiniteDouble(rectMap.value(kY), y)
+                && readFiniteDouble(rectMap.value(kWidth), w) && readFiniteDouble(rectMap.value(kHeight), h)) {
+                rect = QRectF(x, y, w, h);
+            }
+        }
+        return PhosphorShell::PlacementMapParser::isValidFrameGeometry(rect) ? std::optional<QRectF>(rect)
+                                                                             : std::nullopt;
+    }
+
+    if (window.contains(kFrameX) && window.contains(kFrameY) && window.contains(kFrameWidth)
+        && window.contains(kFrameHeight)) {
+        double x = 0.0;
+        double y = 0.0;
+        double w = 0.0;
+        double h = 0.0;
+        if (readFiniteDouble(window.value(kFrameX), x) && readFiniteDouble(window.value(kFrameY), y)
+            && readFiniteDouble(window.value(kFrameWidth), w) && readFiniteDouble(window.value(kFrameHeight), h)) {
+            const QRectF rect(x, y, w, h);
+            if (PhosphorShell::PlacementMapParser::isValidFrameGeometry(rect)) {
+                return rect;
+            }
+        }
+    }
+    return std::nullopt;
+}
+
+[[nodiscard]] bool isMappedWindow(const QVariantMap& window)
+{
+    static const QString kMapped = QStringLiteral("mapped");
+    return !window.contains(kMapped) || window.value(kMapped).toBool();
+}
+
+[[nodiscard]] bool isFrameGeometryKey(const QString& key)
+{
+    return key == QLatin1String("frameGeometry") || key == QLatin1String("frameX") || key == QLatin1String("frameY")
+        || key == QLatin1String("frameWidth") || key == QLatin1String("frameHeight");
+}
+
+[[nodiscard]] bool isGeometryKey(const QString& key)
+{
+    return isFrameGeometryKey(key) || key == QLatin1String("x") || key == QLatin1String("y")
+        || key == QLatin1String("width") || key == QLatin1String("height");
+}
+
+[[nodiscard]] bool hasAnyFrameKey(const QVariantMap& map)
+{
+    return map.contains(QStringLiteral("frameGeometry")) || map.contains(QStringLiteral("frameX"))
+        || map.contains(QStringLiteral("frameY")) || map.contains(QStringLiteral("frameWidth"))
+        || map.contains(QStringLiteral("frameHeight"));
+}
+
+[[nodiscard]] bool isDescribeViewExtraKey(const QString& key)
+{
+    return key == QLatin1String("workspaceUuid") || key == QLatin1String("workspaces") || key == QLatin1String("mapped")
+        || key == QLatin1String("maximized") || key == QLatin1String("fullscreen") || key == QLatin1String("sticky")
+        || key == QLatin1String("dialog") || key == QLatin1String("modal") || key == QLatin1String("urgent")
+        || key == QLatin1String("blockedFromCapture");
+}
+
+void clearFrameKeys(QVariantMap& map)
+{
+    map.remove(QStringLiteral("frameGeometry"));
+    map.remove(QStringLiteral("frameX"));
+    map.remove(QStringLiteral("frameY"));
+    map.remove(QStringLiteral("frameWidth"));
+    map.remove(QStringLiteral("frameHeight"));
+}
+
+[[nodiscard]] QVariantMap mergeWindowMap(const QVariantMap& existing, const QVariantMap& incoming)
+{
+    QVariantMap merged = existing;
+    if (hasAnyFrameKey(incoming)) {
+        clearFrameKeys(merged);
+    }
+    for (auto it = incoming.cbegin(); it != incoming.cend(); ++it) {
+        merged.insert(it.key(), it.value());
+    }
+    return merged;
+}
+
+[[nodiscard]] QVariantMap mergeGeometryOnly(const QVariantMap& existing, const QVariantMap& incoming)
+{
+    QVariantMap updated = existing;
+    if (hasAnyFrameKey(incoming)) {
+        clearFrameKeys(updated);
+    }
+    for (auto it = incoming.cbegin(); it != incoming.cend(); ++it) {
+        if (isGeometryKey(it.key())) {
+            updated.insert(it.key(), it.value());
+        }
+    }
+    return updated;
+}
+
+[[nodiscard]] bool isPureGeometryChange(const QVariantMap& existing, const QVariantMap& merged)
+{
+    if (!isMappedWindow(existing) || !isMappedWindow(merged)) {
+        return false;
+    }
+    for (auto it = existing.cbegin(); it != existing.cend(); ++it) {
+        if (isGeometryKey(it.key())) {
+            continue;
+        }
+        if (merged.value(it.key()) != it.value()) {
+            return false;
+        }
+    }
+    for (auto it = merged.cbegin(); it != merged.cend(); ++it) {
+        if (isGeometryKey(it.key()) || existing.contains(it.key())) {
+            continue;
+        }
+        if (!isDescribeViewExtraKey(it.key())) {
+            return false;
+        }
+    }
+    return true;
+}
+
+[[nodiscard]] QVariantMap indexWindowMetadataSnapshot(const QVariantList& snapshot)
+{
+    static const QString kWindowId = QStringLiteral("windowId");
+    QVariantMap indexed;
+    for (const QVariant& item : snapshot) {
+        const QVariantMap entry = item.toMap();
+        const QString key = entry.value(kWindowId).toString();
+        if (!key.isEmpty()) {
+            indexed.insert(key, entry);
+        }
+    }
+    return indexed;
 }
 
 } // namespace
@@ -327,7 +497,16 @@ void PhosphorLiveController::attachPlacementMap(PhosphorShell::PlacementMap* map
         });
     }
     if (m_connected && !m_windows.isEmpty()) {
-        map->setWindowMetadataSnapshot(buildWindowMetadataSnapshot(m_windows));
+        if (!m_placementMetadataCacheValid) {
+            const QVariantList snapshot = buildWindowMetadataSnapshot(m_windows);
+            m_lastPlacementMetadata = indexWindowMetadataSnapshot(snapshot);
+            m_placementMetadataCacheValid = true;
+            if (!snapshot.isEmpty()) {
+                map->setWindowMetadataSnapshot(snapshot);
+            }
+        } else if (!m_lastPlacementMetadata.isEmpty()) {
+            map->setWindowMetadataSnapshot(m_lastPlacementMetadata.values());
+        }
     }
 }
 
@@ -398,6 +577,7 @@ void PhosphorLiveController::subscribeEvents()
     sub(QStringLiteral("windows"), QStringLiteral("windowOpened"));
     sub(QStringLiteral("windows"), QStringLiteral("windowClosed"));
     sub(QStringLiteral("windows"), QStringLiteral("windowFocused"));
+    sub(QStringLiteral("windows"), QStringLiteral("windowGeometryChanged"));
     sub(QStringLiteral("windows"), QStringLiteral("windowMetadataChanged"));
     sub(QStringLiteral("windows"), QStringLiteral("windowStateChanged"));
     sub(QStringLiteral("windows"), QStringLiteral("tabGroupsChanged"));
@@ -734,6 +914,7 @@ void PhosphorLiveController::handleEvent(qint64 /*subscriptionId*/, const QStrin
     bool grpChanged = false;
     bool prtChanged = false;
     bool padChanged = false;
+    bool pureGeometryUpdate = false;
 
     if (target == QLatin1String("workspaces") && signalName == QLatin1String("workspacesUpdated") && !args.isEmpty()
         && args.first().isArray()) {
@@ -745,9 +926,12 @@ void PhosphorLiveController::handleEvent(qint64 /*subscriptionId*/, const QStrin
             wsChanged = true;
         }
     } else if (target == QLatin1String("windows")
-               && (signalName == QLatin1String("windowOpened") || signalName == QLatin1String("windowMetadataChanged"))
+               && (signalName == QLatin1String("windowOpened") || signalName == QLatin1String("windowMetadataChanged")
+                   || signalName == QLatin1String("windowGeometryChanged")
+                   || signalName == QLatin1String("windowStateChanged"))
                && !args.isEmpty() && args.first().isObject()) {
-        winChanged = applyWindowUpsert(args.first().toObject().toVariantMap());
+        const bool isGeomSignal = signalName == QLatin1String("windowGeometryChanged");
+        winChanged = applyWindowUpsert(args.first().toObject().toVariantMap(), isGeomSignal, &pureGeometryUpdate);
     } else if (target == QLatin1String("windows") && signalName == QLatin1String("windowClosed") && !args.isEmpty()) {
         winChanged = applyWindowRemoved(args.first().toString());
     } else if (target == QLatin1String("windows") && signalName == QLatin1String("tabGroupsChanged") && !args.isEmpty()
@@ -771,6 +955,10 @@ void PhosphorLiveController::handleEvent(qint64 /*subscriptionId*/, const QStrin
             m_scratchpads = next;
             padChanged = true;
         }
+    }
+
+    if (pureGeometryUpdate) {
+        return;
     }
 
     // Schedule refresh before emitting signals so slots calling refreshNow() override the timer.
@@ -802,7 +990,7 @@ void PhosphorLiveController::resetSnapshotState()
         || !m_workspaces.isEmpty();
     const bool tgChanged = !m_activeTags.isEmpty() || !m_knownTags.isEmpty() || m_tagViewActive;
     const bool winChanged = !m_windows.isEmpty();
-    const bool hadMetadata = !m_windowMetadataKeys.isEmpty();
+    const bool hadMetadata = !m_windowMetadataKeys.isEmpty() || !m_lastPlacementMetadata.isEmpty();
     const bool hadSnapshot = m_hasSnapshot;
     const bool grpChanged = !m_tabGroups.isEmpty();
     const bool prtChanged = !m_portals.isEmpty();
@@ -824,6 +1012,8 @@ void PhosphorLiveController::resetSnapshotState()
     m_workspaces.clear();
     m_windows.clear();
     m_windowMetadataKeys.clear();
+    m_lastPlacementMetadata.clear();
+    m_placementMetadataCacheValid = false;
     m_hasSnapshot = false;
     m_tabGroups.clear();
     m_portals.clear();
@@ -839,6 +1029,8 @@ void PhosphorLiveController::resetSnapshotState()
     m_shellBindings.clear();
     if (winChanged || hadMetadata) {
         syncPlacementMapsFromWindows();
+        m_lastPlacementMetadata.clear();
+        m_placementMetadataCacheValid = false;
     }
     if (wsChanged) {
         Q_EMIT workspacesChanged();
@@ -1245,16 +1437,24 @@ QVariantList PhosphorLiveController::buildWindowMetadataSnapshot(const QVariantL
     static const QString kAppId = QStringLiteral("appId");
     static const QString kTitle = QStringLiteral("title");
     static const QString kIconName = QStringLiteral("iconName");
+    static const QString kFrameX = QStringLiteral("frameX");
+    static const QString kFrameY = QStringLiteral("frameY");
+    static const QString kFrameWidth = QStringLiteral("frameWidth");
+    static const QString kFrameHeight = QStringLiteral("frameHeight");
 
     QVariantList snapshot;
     QSet<QString> emittedKeys;
     snapshot.reserve(windows.size() * 2);
     for (const QVariant& item : windows) {
         const QVariantMap win = item.toMap();
+        if (!isMappedWindow(win)) {
+            continue;
+        }
         const QString appId = win.value(kAppId).toString();
         const QString title = win.value(kTitle).toString();
         const QString iconName = win.value(kIconName).toString();
-        if (appId.isEmpty() && title.isEmpty() && iconName.isEmpty()) {
+        const std::optional<QRectF> frameGeometry = extractFrameGeometry(win);
+        if (appId.isEmpty() && title.isEmpty() && iconName.isEmpty() && !frameGeometry.has_value()) {
             continue;
         }
         const QStringList keys = windowMetadataKeysFor(win);
@@ -1272,6 +1472,12 @@ QVariantList PhosphorLiveController::buildWindowMetadataSnapshot(const QVariantL
             }
             if (!iconName.isEmpty()) {
                 entry.insert(kIconName, iconName);
+            }
+            if (frameGeometry.has_value()) {
+                entry.insert(kFrameX, frameGeometry->x());
+                entry.insert(kFrameY, frameGeometry->y());
+                entry.insert(kFrameWidth, frameGeometry->width());
+                entry.insert(kFrameHeight, frameGeometry->height());
             }
             snapshot.append(std::move(entry));
         }
@@ -1306,8 +1512,12 @@ bool PhosphorLiveController::matchesWindowId(const QVariantMap& window, const QS
     return windowMetadataKeysFor(window).contains(trimmed);
 }
 
-bool PhosphorLiveController::applyWindowUpsert(const QVariantMap& window)
+bool PhosphorLiveController::applyWindowUpsert(const QVariantMap& window, bool allowPureGeometryFastPath,
+                                               bool* outPureGeometryUpdate)
 {
+    if (outPureGeometryUpdate) {
+        *outPureGeometryUpdate = false;
+    }
     QStringList incomingIds;
     const auto collectId = [&incomingIds](const QString& raw) {
         const QString trimmed = raw.trimmed();
@@ -1347,16 +1557,50 @@ bool PhosphorLiveController::applyWindowUpsert(const QVariantMap& window)
         }
     }
 
-    if (existingIdx >= 0 && m_windows[existingIdx].toMap() == window) {
-        if (!m_hasSnapshot) {
-            m_hasSnapshot = true;
-            return true;
-        }
-        return false;
-    }
-
     if (existingIdx >= 0) {
-        m_windows[existingIdx] = window;
+        const QVariantMap existing = m_windows[existingIdx].toMap();
+        const QVariantMap merged = mergeWindowMap(existing, window);
+        if (allowPureGeometryFastPath && m_hasSnapshot && isPureGeometryChange(existing, merged)) {
+            const QStringList existingKeys = windowMetadataKeysFor(existing);
+            const QStringList mergedKeys = windowMetadataKeysFor(merged);
+            bool keyOwnedByEarlierWindow = false;
+            if (existingKeys == mergedKeys) {
+                for (qsizetype i = 0; i < existingIdx && !keyOwnedByEarlierWindow; ++i) {
+                    const QVariantMap earlier = m_windows[i].toMap();
+                    if (!isMappedWindow(earlier)) {
+                        continue;
+                    }
+                    const QStringList earlierKeys = windowMetadataKeysFor(earlier);
+                    keyOwnedByEarlierWindow =
+                        std::any_of(existingKeys.cbegin(), existingKeys.cend(), [&earlierKeys](const QString& key) {
+                            return earlierKeys.contains(key);
+                        });
+                }
+            }
+            if (existingKeys == mergedKeys && !keyOwnedByEarlierWindow) {
+                const QVariantMap geomUpdated = mergeGeometryOnly(existing, window);
+                const std::optional<QRectF> oldFrame = extractFrameGeometry(existing);
+                const std::optional<QRectF> newFrame = extractFrameGeometry(geomUpdated);
+                if (geomUpdated != existing) {
+                    m_windows[existingIdx] = geomUpdated;
+                }
+                if (oldFrame != newFrame) {
+                    pushWindowFrameGeometry(existingKeys, newFrame);
+                }
+                if (outPureGeometryUpdate) {
+                    *outPureGeometryUpdate = true;
+                }
+                return false;
+            }
+        }
+        if (merged == existing) {
+            if (!m_hasSnapshot) {
+                m_hasSnapshot = true;
+                return true;
+            }
+            return false;
+        }
+        m_windows[existingIdx] = merged;
     } else {
         m_windows.append(window);
     }
@@ -1424,12 +1668,81 @@ void PhosphorLiveController::syncPlacementMapsFromWindows()
 {
     prunePlacementMaps();
     if (m_placementMaps.isEmpty()) {
+        m_lastPlacementMetadata.clear();
+        m_placementMetadataCacheValid = false;
         return;
     }
     const QVariantList snapshot = buildWindowMetadataSnapshot(m_windows);
-    for (const QPointer<PhosphorShell::PlacementMap>& map : std::as_const(m_placementMaps)) {
+    QVariantMap indexed = indexWindowMetadataSnapshot(snapshot);
+    if (m_placementMetadataCacheValid && indexed == m_lastPlacementMetadata) {
+        return;
+    }
+    m_lastPlacementMetadata = std::move(indexed);
+    m_placementMetadataCacheValid = true;
+    const QList<QPointer<PhosphorShell::PlacementMap>> maps = m_placementMaps;
+    for (const QPointer<PhosphorShell::PlacementMap>& map : maps) {
         if (map) {
             map->setWindowMetadataSnapshot(snapshot);
+        }
+    }
+}
+
+void PhosphorLiveController::pushWindowFrameGeometry(const QStringList& keys,
+                                                     const std::optional<QRectF>& frameGeometry)
+{
+    prunePlacementMaps();
+    if (m_placementMaps.isEmpty()) {
+        m_lastPlacementMetadata.clear();
+        m_placementMetadataCacheValid = false;
+        return;
+    }
+    static const QString kWindowId = QStringLiteral("windowId");
+    static const QString kFrameX = QStringLiteral("frameX");
+    static const QString kFrameY = QStringLiteral("frameY");
+    static const QString kFrameWidth = QStringLiteral("frameWidth");
+    static const QString kFrameHeight = QStringLiteral("frameHeight");
+
+    if (m_placementMetadataCacheValid) {
+        for (const QString& key : keys) {
+            if (key.isEmpty()) {
+                continue;
+            }
+            if (frameGeometry.has_value()) {
+                QVariantMap entry = m_lastPlacementMetadata.value(key).toMap();
+                entry.insert(kWindowId, key);
+                entry.insert(kFrameX, frameGeometry->x());
+                entry.insert(kFrameY, frameGeometry->y());
+                entry.insert(kFrameWidth, frameGeometry->width());
+                entry.insert(kFrameHeight, frameGeometry->height());
+                m_lastPlacementMetadata.insert(key, std::move(entry));
+            } else if (m_lastPlacementMetadata.contains(key)) {
+                QVariantMap entry = m_lastPlacementMetadata.value(key).toMap();
+                entry.remove(kFrameX);
+                entry.remove(kFrameY);
+                entry.remove(kFrameWidth);
+                entry.remove(kFrameHeight);
+                if (entry.size() <= 1) {
+                    m_lastPlacementMetadata.remove(key);
+                } else {
+                    m_lastPlacementMetadata.insert(key, std::move(entry));
+                }
+            }
+        }
+    }
+
+    const QRectF rect = frameGeometry.value_or(QRectF());
+    const QList<QPointer<PhosphorShell::PlacementMap>> maps = m_placementMaps;
+    for (const QPointer<PhosphorShell::PlacementMap>& map : maps) {
+        if (!map) {
+            continue;
+        }
+        for (const QString& key : keys) {
+            if (!map) {
+                break;
+            }
+            if (!key.isEmpty()) {
+                map->setWindowFrameGeometry(key, rect);
+            }
         }
     }
 }
