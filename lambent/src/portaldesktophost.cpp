@@ -101,6 +101,16 @@ void PortalDesktopHost::removeInterface(const QString& interfaceName)
     });
 }
 
+bool PortalDesktopHost::emitSignal(const QString& interfaceName, const QString& member, const QVariantList& arguments)
+{
+    if (!m_registered) {
+        return false;
+    }
+    QDBusMessage signal = QDBusMessage::createSignal(QString::fromLatin1(kDesktopObjectPath), interfaceName, member);
+    signal.setArguments(arguments);
+    return m_connection.send(signal);
+}
+
 bool PortalDesktopHost::registerPortal()
 {
     if (m_registered) {
@@ -110,20 +120,21 @@ bool PortalDesktopHost::registerPortal()
         qCWarning(lcPortalDesktopHost) << "D-Bus connection is not open. Desktop portal host stays inert.";
         return false;
     }
-    if (!m_serviceName.isEmpty() && !m_connection.registerService(m_serviceName)) {
-        qCWarning(lcPortalDesktopHost) << "Could not register D-Bus service" << m_serviceName
-                                       << m_connection.lastError().message();
-        return false;
-    }
+    // The object first: the frontend calls the backend as soon as the name
+    // appears.
     m_desktopObject = std::make_unique<DesktopVirtualObject>(this);
     if (!m_connection.registerVirtualObject(QString::fromLatin1(kDesktopObjectPath), m_desktopObject.get(),
                                             QDBusConnection::SingleNode)) {
         qCWarning(lcPortalDesktopHost) << "Could not register D-Bus object" << kDesktopObjectPath
                                        << m_connection.lastError().message();
         m_desktopObject.reset();
-        if (!m_serviceName.isEmpty()) {
-            m_connection.unregisterService(m_serviceName);
-        }
+        return false;
+    }
+    if (!m_serviceName.isEmpty() && !m_connection.registerService(m_serviceName)) {
+        qCWarning(lcPortalDesktopHost) << "Could not register D-Bus service" << m_serviceName
+                                       << m_connection.lastError().message();
+        m_connection.unregisterObject(QString::fromLatin1(kDesktopObjectPath));
+        m_desktopObject.reset();
         return false;
     }
     m_registered = true;

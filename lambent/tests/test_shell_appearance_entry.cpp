@@ -108,6 +108,28 @@ private Q_SLOTS:
         QVERIFY(controller.openScreen().isEmpty());
         QVERIFY(!AppearanceStore::create(nullptr, nullptr)->editing());
     }
+    // apply() saves a preview. With no preview it does nothing: the store
+    // would write its file again, and report a save that nobody made.
+    void applyOutsideAPreviewDoesNothing()
+    {
+        EntryScreens screens;
+        PickerController controller(&screens);
+        auto* store = AppearanceStore::create(nullptr, nullptr);
+        QVERIFY(!store->editing());
+        QFile::remove(AppearanceStore::singletonPath());
+        QSignalSpy changes(store, &AppearanceStore::changed);
+        QVERIFY(!controller.apply(true));
+        QVERIFY(!controller.apply(false));
+        QCOMPARE(changes.size(), 0);
+        QVERIFY(!QFile::exists(AppearanceStore::singletonPath()));
+
+        QVERIFY(controller.show(screens.primary()->name()));
+        QVERIFY(store->setValue(QStringLiteral("focusStop"), 2));
+        QVERIFY(controller.apply(true));
+        QVERIFY(!store->editing());
+        QVERIFY(QFile::exists(AppearanceStore::singletonPath()));
+        QCOMPARE(store->values().value(QStringLiteral("focusStop")).toInt(), 2);
+    }
     void lockedPreviewReportsFailureThenRecovers()
     {
         const auto path = AppearanceStore::singletonPath() + QStringLiteral(".preview.lock");

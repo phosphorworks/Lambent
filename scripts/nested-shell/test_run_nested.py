@@ -222,10 +222,13 @@ class NestedBusEnvironment(unittest.TestCase):
 
     def test_a_shell_that_sourced_env_sh_starts_the_session_again(self):
         self.run_session()
-        sourced = subprocess.run(["bash", "-c", '. "$1/env.sh" && env -0', "bash", str(self.nest)], env=self.env,
+        # A shell of the host with its appearance socket: the nested session follows its own shell.
+        host = dict(self.env, PHOSPHOR_APPEARANCE_SOCKET=str(self.runtime / "phosphor-appearance.sock"))
+        sourced = subprocess.run(["bash", "-c", '. "$1/env.sh" && env -0', "bash", str(self.nest)], env=host,
                                  capture_output=True, text=True, check=True, timeout=30).stdout
         env = dict(entry.split("=", 1) for entry in sourced.split("\0") if "=" in entry)
         self.assertEqual(env["XDG_RUNTIME_DIR"], f"{self.nest}/runtime")
+        self.assertNotIn("PHOSPHOR_APPEARANCE_SOCKET", env)
         stub, _ = self.run_session(env)
         self.assert_private(stub, "service")
         self.assertEqual(stub.get("WAYLAND_DISPLAY"), "wayland-test")
@@ -252,7 +255,7 @@ class PrivateEnvironmentHelper(unittest.TestCase):
                "DISPLAY": ":0", "DBUS_SESSION_BUS_ADDRESS": "unix:path=/run/user/1000/bus",
                "AFTERGLOW_SOCKET": "/run/user/1000/a.sock", "KITTY_PID": "1", "KONSOLE_DBUS_SESSION": "/S",
                "VSCODE_IPC_HOOK_CLI": "/run/v", "SSH_AUTH_SOCK": "/run/ssh", "LAMBENT_SOCKET": "/run/l.sock",
-               "LANG": "C.UTF-8"}
+               "PHOSPHOR_APPEARANCE_SOCKET": "/run/user/1000/phosphor-appearance.sock", "LANG": "C.UTF-8"}
         out = subprocess.run(["bash", "-c", '. "$1" && use_private_environment /nest/home && env -0', "bash",
                               str(HERE / "private-env.sh")], env=env, capture_output=True, text=True,
                              check=True, timeout=30).stdout
@@ -260,7 +263,8 @@ class PrivateEnvironmentHelper(unittest.TestCase):
         self.assertEqual(result["HOME"], "/nest/home")
         self.assertEqual((result["PATH"], result["LANG"]), (env["PATH"], "C.UTF-8"))
         for name in ("WAYLAND_DISPLAY", "DISPLAY", "DBUS_SESSION_BUS_ADDRESS", "AFTERGLOW_SOCKET", "KITTY_PID",
-                     "KONSOLE_DBUS_SESSION", "VSCODE_IPC_HOOK_CLI", "SSH_AUTH_SOCK", "LAMBENT_SOCKET"):
+                     "KONSOLE_DBUS_SESSION", "VSCODE_IPC_HOOK_CLI", "SSH_AUTH_SOCK", "LAMBENT_SOCKET",
+                     "PHOSPHOR_APPEARANCE_SOCKET"):
             self.assertNotIn(name, result)
 
     def test_search_paths_in_the_home_go(self):

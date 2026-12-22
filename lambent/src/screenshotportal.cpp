@@ -219,22 +219,6 @@ makeOutputListener(void (*onGeometry)(void*, struct wl_output*, int32_t, int32_t
 
 namespace PhosphorShellApp {
 
-QDBusArgument& operator<<(QDBusArgument& argument, const PortalColor& color)
-{
-    argument.beginStructure();
-    argument << color.red << color.green << color.blue;
-    argument.endStructure();
-    return argument;
-}
-
-const QDBusArgument& operator>>(const QDBusArgument& argument, PortalColor& color)
-{
-    argument.beginStructure();
-    argument >> color.red >> color.green >> color.blue;
-    argument.endStructure();
-    return argument;
-}
-
 class ScreenshotPortal::DesktopVirtualObject final : public QDBusVirtualObject
 {
 public:

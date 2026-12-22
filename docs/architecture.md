@@ -49,6 +49,10 @@ The libraries are LGPL and own no policy. The shell process and its composition 
 | `QuickSettingsController` | The night light (phosphor-service-nightlight) and the power profile (power-profiles-daemon) |
 | `AirplaneController` | Turns the Wi-Fi and WWAN radios (NetworkManager) and Bluetooth (BlueZ) off and on. It never turns off global networking, so wired connections stay available. |
 | `ColorModeController` | Dark mode: the color preference of the settings portal and the remembered dark material in `AppearanceStore` |
+| `AppearancePublisher`, `AppearanceFeed` | Own the appearance that other programs follow: one `AppearanceSnapshot` of what `AppearanceStore` has saved |
+| `AppearanceIpcTarget` | The IPC target `appearance` on the shell socket and on the appearance socket |
+| `PortalDesktopHost` | Owns the bus name and the object of the portal backend, and gives each call to the backend of its interface |
+| `FileChooserPortal`, `InhibitPortal`, `GlobalShortcutsPortal`, `ScreenshotPortal`, `SettingsPortal` | The portal backends: the file picker, idle inhibition, global shortcuts, screenshots and color picking, and `color-scheme` and `accent-color` |
 | `NotificationController` | The notification history: retained, bounded snapshots with read state, groups, replies, actions and Do not disturb |
 | `StatusIconsController` | The configurable status-icon group of the bar. It reads the services through a `StatusIconsSource`, which tests replace with a fake. |
 | `LauncherController` | Owns the provider registry and the result model |
@@ -186,6 +190,68 @@ with the scheme type of the setting, and the surface tint changes the chroma of 
 changes apply live. The source watcher ignores saves of other settings files.
 
 `PaletteStore`, `RetintController`, `MatugenRunner` and `TemplateEngine` stay as library services.
+
+## Published appearance
+
+Other programs follow the colors of the shell. `AppearanceFeed` turns `AppearanceStore` into one `AppearanceSnapshot`
+(plain data: the mode, the role map, the focus choice), and `AppearancePublisher` owns it. A snapshot is what is
+saved: a step of a preview in the picker is not published, and Apply is. A change outside the picker, such as a result
+of matugen or a wallpaper that `lambentctl` sets, is published at once. A result of matugen for the saved wallpaper
+that comes during a preview is saved when the preview ends, and is published then.
+
+**Apps of the suite** read the IPC target `appearance`. It is on the shell socket, and on a second socket that has
+only this target: `$PHOSPHOR_APPEARANCE_SOCKET`, else `$XDG_RUNTIME_DIR/phosphor-appearance.sock`
+(`IpcRouter::socketPathForApp("phosphor-appearance")`). `Theme` of Phosphor.Design reads that socket when
+`Theme.followDesktop` is true.
+
+| Member | What |
+| --- | --- |
+| `get()` | The appearance, as the object below. An empty object when the shell publishes nothing. |
+| event `changed` | The same object, when it changed. An empty object when the shell shuts down. |
+
+On the shell socket the target is the QML target `appearance` (`AppearanceIpc.qml`), which also has the commands
+that change the appearance. A subscription there ends when the shell reloads its scene. The appearance socket has a
+C++ target that lives as long as the process.
+
+```json
+{"version": 1, "mode": "dark", "roles": {"primary": "#ff8ab4f8", "background": "#ff101418"}, "focusStop": -1}
+```
+
+- `mode` is `dark` or `light`, the mode of the roles.
+- `roles` is the role map of `AppearanceStore.roles`, which the README of phosphor-theme lists. Each value is a color
+  as `#aarrggbb`: 9 characters, lower case, sRGB, alpha first.
+- `focusStop` is 0 to 3 for a spectrum stop, and -1 when the focus follows the theme.
+- A change that adds a field or a role keeps `version` 1, and a reader ignores what it does not know. A change of
+  what a field means is version 2. A reader that does not know the version uses its own colors.
+- After a crash the shell sends nothing. A reader keeps the last colors and connects again when the shell is back.
+
+**Other apps** read the settings portal. `SettingsPortal` implements `org.freedesktop.impl.portal.Settings`
+(version 1) with two keys of `org.freedesktop.appearance`: `color-scheme` (1 for dark, 2 for light) and `accent-color`
+(the `primary` role). The Phosphor session lists Lambent first for this interface in its `portals.conf`, and the other keys
+come from the next backend.
+
+- While the shell follows the system color scheme, it serves no `color-scheme`. `ColorModeController` reads that key
+  through the portal, so it must not get the value of the shell itself. This holds from the moment the user chooses
+  "follow system", also in a preview. The controller then reads the key again and gives the draft the mode of the
+  system. When no other backend has the key, it sets the mode back and reports that. There are two exceptions:
+  - A Discard or a Revert that brings back a saved "follow system" keeps it, also when no backend has the key.
+  - When the frontend does not answer, or its owner goes, the controller keeps the saved choice and writes nothing.
+    Its next read finishes the choice.
+- While the shell has a mode of its own, a value that the controller reads can be its own. It then knows no mode of
+  the system (`systemKnown` is false), and the panel claims none.
+- A preview that drafts the other choice serves no `color-scheme` and announces nothing until Apply. A client keeps
+  the value that it was told. A client that reads the key gets the value of the next backend. Another backend can
+  also announce its value. A Discard then announces the saved value again.
+- xdg-desktop-portal forwards the `SettingChanged` signal of every backend to its clients. When a key stops,
+  `SettingsPortal` reads the value that now applies and announces it. It does so on Apply, not for a step of a
+  preview, and also at a clean shutdown.
+  When no backend has the key, it announces the value of a key that is not set: `color-scheme` 0 and an
+  `accent-color` out of range.
+- When another backend announces a key that Lambent serves, `SettingsPortal` announces its own value again. It
+  answers 5 times a second at most, and once more after a burst, so that its value is the last one.
+- The portal bus name goes on the bus after the shell QML has loaded, when the event loop starts. Until then, the
+  frontend gets no answer from Lambent at once and asks the next backend. At a clean shutdown, only `Settings`
+  answers while `SettingsPortal` announces the values that now apply.
 
 ## Rules for the code
 
