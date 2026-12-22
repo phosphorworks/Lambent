@@ -101,6 +101,8 @@ private Q_SLOTS:
         // config home.
         PhosphorPaths::setAppDirectoryName(Lambent::APP_DIRECTORY_NAME);
         AppearanceStore::setSingletonPath(PhosphorPaths::appConfigDir() + QStringLiteral("/appearance.json"));
+        PhosphorShellPicker::AppearanceLibrary::setSingletonDirectory(PhosphorPaths::appDataDir()
+                                                                      + QStringLiteral("/appearance"));
         PhosphorShell::registerQmlTypes();
         QVERIFY(QGuiApplication::screens().size() >= 2);
         for (const auto* screen : QGuiApplication::screens())
@@ -292,6 +294,8 @@ private Q_SLOTS:
         QQmlEngine engine;
         engine.rootContext()->setContextProperty(QStringLiteral("PhosphorShell"), &shell);
         engine.rootContext()->setContextProperty(QStringLiteral("PickerRegistry"), &controller);
+        engine.rootContext()->setContextProperty(QStringLiteral("WindowGap"),
+                                                 QVariantMap{{QStringLiteral("available"), true}});
         engine.rootContext()->setContextProperty(QStringLiteral("ShellEffects"), &effects);
         engine.rootContext()->setContextProperty(QStringLiteral("BarRegistry"),
                                                  QVariantMap{{QStringLiteral("factoryIds"), QStringList{}}});
@@ -351,6 +355,57 @@ private Q_SLOTS:
         QCOMPARE(surface->keyboardFocus(), PhosphorShell::PanelWindow::None);
         QVERIFY(effects.regions.value(surface).isEmpty());
         surface->setParentItem(nullptr);
+    }
+    // To open Appearance and to close it changes nothing: the desktop keeps
+    // the wallpaper that the shell draws, and no file appears.
+    void openingAppearanceChangesNoSetting()
+    {
+        EntryScreens screens;
+        PickerController controller(&screens);
+        auto* store = AppearanceStore::create(nullptr, nullptr);
+        QVERIFY(store->setValue(QStringLiteral("wallpapers"), QVariantMap{}));
+        const auto before = store->values();
+        const QString file = AppearanceStore::singletonPath();
+        QFile::remove(file);
+        QVERIFY(controller.show());
+        auto* library = PhosphorShellPicker::AppearanceLibrary::create(nullptr, nullptr);
+        // The Wallpaper page scans the pictures when it opens.
+        library->rescan();
+        QTRY_VERIFY(!library->busy());
+        QVERIFY(!library->wallpapers().isEmpty());
+        QVERIFY(!store->dirty());
+        QCOMPARE(store->values(), before);
+        controller.hide();
+        QVERIFY(controller.openScreen().isEmpty());
+        QCOMPARE(store->values(), before);
+        QVERIFY(!QFile::exists(file));
+    }
+    // The default wallpaper is a picture with nothing on it, for each palette.
+    void theDefaultWallpaperIsAPictureForEachPalette()
+    {
+        auto* store = AppearanceStore::create(nullptr, nullptr);
+        const auto before = store->values();
+        const auto restore = qScopeGuard([store, before] {
+            store->setValues(before);
+        });
+        QQmlEngine engine;
+        QQmlComponent component(&engine, QUrl(QStringLiteral("qrc:/qt/qml/Lambent/Shell/DefaultWallpaper.qml")));
+        std::unique_ptr<QObject> object(component.create());
+        QVERIFY2(object, qPrintable(component.errorString()));
+        auto* image = qobject_cast<QQuickItem*>(object.get());
+        QVERIFY(image);
+        QVERIFY(image->childItems().isEmpty());
+        const auto ready = [&] {
+            return image->property("status").toInt() == 1; // Image.Ready
+        };
+        for (const auto& palette : {QStringLiteral("spectrum"), QStringLiteral("wallpaper"), QStringLiteral("ember")}) {
+            QVERIFY(store->setValue(QStringLiteral("palette"), palette));
+            QTRY_VERIFY2(ready(), qPrintable(palette));
+        }
+        QVERIFY(store->setLibraryPalette(QStringLiteral("Evening"),
+                                         {{QStringLiteral("surface"), QStringLiteral("#181b29")},
+                                          {QStringLiteral("primary"), QStringLiteral("#e6a361")}}));
+        QTRY_VERIFY(ready());
     }
     // The `appearance.wallpaper` command of the shell socket sets the
     // wallpaper as the picker does, with the colors of the image. The old
@@ -439,33 +494,6 @@ private Q_SLOTS:
                      .value(QStringLiteral("path"))
                      .toString(),
                  second);
-    }
-    // The default wallpaper is a picture with nothing on it, for each palette.
-    void theDefaultWallpaperIsAPictureForEachPalette()
-    {
-        auto* store = AppearanceStore::create(nullptr, nullptr);
-        const auto before = store->values();
-        const auto restore = qScopeGuard([store, before] {
-            store->setValues(before);
-        });
-        QQmlEngine engine;
-        QQmlComponent component(&engine, QUrl(QStringLiteral("qrc:/qt/qml/Lambent/Shell/DefaultWallpaper.qml")));
-        std::unique_ptr<QObject> object(component.create());
-        QVERIFY2(object, qPrintable(component.errorString()));
-        auto* image = qobject_cast<QQuickItem*>(object.get());
-        QVERIFY(image);
-        QVERIFY(image->childItems().isEmpty());
-        const auto ready = [&] {
-            return image->property("status").toInt() == 1; // Image.Ready
-        };
-        for (const auto& palette : {QStringLiteral("spectrum"), QStringLiteral("wallpaper"), QStringLiteral("ember")}) {
-            QVERIFY(store->setValue(QStringLiteral("palette"), palette));
-            QTRY_VERIFY2(ready(), qPrintable(palette));
-        }
-        QVERIFY(store->setLibraryPalette(QStringLiteral("Evening"),
-                                         {{QStringLiteral("surface"), QStringLiteral("#181b29")},
-                                          {QStringLiteral("primary"), QStringLiteral("#e6a361")}}));
-        QTRY_VERIFY(ready());
     }
 };
 

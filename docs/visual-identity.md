@@ -43,24 +43,26 @@ the full navigation model.
 
 ## Materials and customization
 
-| Preset | Palette | Material | Density | Bar edge | Corner radius | Gap | Glow |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| Phosphor | Spectrum | Glass (dark) | Comfortable | Top | 18 px | 16 px | On |
-| Paper | Wallpaper | Light | Comfortable | Top | 24 px | 22 px | Off |
-| Ember | Ember (warm) | Solid | Compact | Bottom | 8 px | 10 px | Off |
+| Preset | Palette | Material | Density | Bar edge | Corner radius | Glow |
+| --- | --- | --- | --- | --- | --- | --- |
+| Phosphor | Spectrum | Glass (dark) | Comfortable | Top | 18 px | On |
+| Paper | Wallpaper | Light | Comfortable | Top | 24 px | Off |
+| Ember | Ember (warm) | Solid | Compact | Bottom | 8 px | Off |
 
 The Ember preset also turns the media widget off.
 
 | Setting | Range |
 | --- | --- |
 | Corner radius | 4 px to 30 px |
-| Gap | 6 px to 30 px |
+| Gap between windows | 0 px to 200 px (8 px by default) |
 | Bar inset | 6 px to 30 px (16 px by default) |
 
-Each setting in the presets can change by itself, as can the bar inset, the animations and the custom surface
-packs. A preset keeps the presentation, the bar layout,
-the fonts, the motion, the visualizer, the wallpapers, and the tray and status-icon choices of the user. Surface packs
-are off until the user turns them on. The usual shared surfaces give the default look.
+Each setting in the presets can change by itself, as can the bar inset and the animations. A preset keeps the gap
+between windows, the presentation, the bar layout, the fonts, the motion, the visualizer, the wallpapers, and the tray
+and status-icon choices of the user.
+
+The compositor owns the gap between windows. The setting is a copy of its value, and Appearance shows it only while
+the compositor has that value.
 
 A user who chose no wallpaper sees the picture that `DefaultWallpaper.qml` draws. It has no text. A palette with no
 picture of its own has the Spectrum picture.

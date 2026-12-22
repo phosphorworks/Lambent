@@ -12,6 +12,11 @@ Item {
     id: root
     property bool locked: false
     property var surfaceEffects: ShellEffects
+    // The desktop of a user who chose no wallpaper.
+    Component {
+        id: defaultWallpaper
+        DefaultWallpaper {}
+    }
     PerScreenPanels {
         model: PhosphorShell.screens
         delegate: PanelWindow {
@@ -110,10 +115,19 @@ Item {
                 clip: true
                 // Preserve the desktop's full-output crop while leaving the
                 // real bar visible above this overlay.
-                LookImage {
+                Loader {
                     y: -parent.y
                     width: surface.width
                     height: surface.height
+                    active: surface.opened && PickerRegistry.desktopPreview && previewImage.path === ""
+                    sourceComponent: defaultWallpaper
+                }
+                LookImage {
+                    id: previewImage
+                    y: -parent.y
+                    width: surface.width
+                    height: surface.height
+                    visible: path !== ""
                     radius: 0
                     decodeWidth: surface.width * 2
                     path: {
@@ -139,6 +153,8 @@ Item {
                     controller: PickerRegistry
                     availableWidgets: BarRegistry.factoryIds
                     decoration: ShellChrome.decorationComponent
+                    fallbackWallpaper: defaultWallpaper
+                    windowGapAvailable: WindowGap.available
                 }
                 onLoaded: surface.focusAppearance()
             }

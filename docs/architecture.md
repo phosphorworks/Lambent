@@ -49,6 +49,7 @@ The libraries are LGPL and own no policy. The shell process and its composition 
 | `QuickSettingsController` | The night light (phosphor-service-nightlight) and the power profile (power-profiles-daemon) |
 | `AirplaneController` | Turns the Wi-Fi and WWAN radios (NetworkManager) and Bluetooth (BlueZ) off and on. It never turns off global networking, so wired connections stay available. |
 | `ColorModeController` | Dark mode: the color preference of the settings portal and the remembered dark material in `AppearanceStore` |
+| `WindowGapController` | Keeps the setting `gap` of `AppearanceStore` and the gap between windows of the compositor (`innerGap` of `org.phosphor_works.Placement.Settings`) the same |
 | `AppearancePublisher`, `AppearanceFeed` | Own the appearance that other programs follow: one `AppearanceSnapshot` of what `AppearanceStore` has saved |
 | `AppearanceIpcTarget` | The IPC target `appearance` on the shell socket and on the appearance socket |
 | `AppearanceTemplateFanout` | Renders external application templates from `~/.config/phosphor-works/templates.json` off the UI thread when the published appearance changes |
@@ -125,6 +126,13 @@ radios to their earlier state. Dark mode keeps the palette, the wallpaper and th
 the Wallpaper or Style page of Appearance. `StatusIconsController` uses the same service hosts as the detail panels,
 and the one PipeWire host of the process.
 
+The gap between windows belongs to the compositor. `WindowGapController` sends a change of the setting to
+`org.phosphor_works.Placement.Settings` on the session bus, also for each step of a preview. Revert and Discard send
+the applied value, and so does the normal end of the shell. After a crash during a preview, the compositor keeps the
+value of the preview, because it saves each value that it gets. A value that another program sets comes back to the
+setting. During a preview it waits for the end of the preview, and a change of the gap in that preview replaces it.
+Without that service, Appearance hides the control.
+
 ## Placement state
 
 Phosphor IPC (`PHOSPHOR_SOCKET`) and the `org.phosphor_works.Placement` D-Bus API supply the live placement state.
@@ -164,7 +172,7 @@ the focus, the host puts the band on the screen edge.
 
 ## Chrome packs
 
-When Appearance turns the surface packs on, `ShellChrome` gets the decoration tree from
+`ShellChrome` gets the decoration tree from
 `Settings.getSetting(decorationProfileTree)`, which starts with the defaults of the shell. It resolves a surface path
 against the pack registry and gives the stage list to the shared `SurfaceDecoration` host. The `DecorationSlot` of a
 surface makes that host. The composition root supplies the host component through
