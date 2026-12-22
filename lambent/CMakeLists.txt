@@ -116,7 +116,7 @@ add_executable(lambent
     src/polkitcontroller.cpp
     src/PickerController.h
     src/pickercontroller.cpp
-    # D-Bus org.freedesktop.impl.portal.FileChooser, Inhibit, and GlobalShortcuts backends and shared desktop host.
+    # D-Bus org.freedesktop.impl.portal.FileChooser, Inhibit, GlobalShortcuts, and Screenshot backends and shared desktop host.
     src/PortalDesktopHost.h
     src/portaldesktophost.cpp
     src/FileChooserPortal.h
@@ -125,6 +125,8 @@ add_executable(lambent
     src/inhibitportal.cpp
     src/GlobalShortcutsPortal.h
     src/globalshortcutsportal.cpp
+    src/ScreenshotPortal.h
+    src/screenshotportal.cpp
     # Optional live Phosphor compositor IPC bridge (inert when PHOSPHOR_SOCKET is unset).
     src/PhosphorLiveController.h
     src/phosphorlivecontroller.cpp
@@ -239,6 +241,7 @@ target_link_libraries(lambent
         # in its own target since phosphor-libs#3.
         PhosphorLayer::Wayland
         PhosphorWayland::PhosphorWayland
+        Wayland::Client
         # Linked from shell/ (the bundled shell QML module): bakes the default shell.qml
         # tree into the binary as a qt-qml-module resource. Two effects:
         # (1) qmlcachegen / qmlsc run at build time (faster cold start,

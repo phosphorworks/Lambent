@@ -24,6 +24,7 @@
 #include "PortalDesktopHost.h"
 #include "QuitSignals.h"
 #include "RoutingPopoutTransport.h"
+#include "ScreenshotPortal.h"
 #include "ShellChrome.h"
 #include "ShellDecorationSurfaces.h"
 #include "ShellEffects.h"
@@ -447,8 +448,9 @@ int main(int argc, char* argv[])
     // the controller down first.
     PhosphorShellApp::SocketPopoutTransport socketTransport(&controlCenterController);
     // Shared `/org/freedesktop/portal/desktop` D-Bus host for Lambent's
-    // portal backends (`FileChooser`, `Inhibit`, and `GlobalShortcuts`).
-    // Declared before the portals so reverse destruction tears down each portal first.
+    // portal backends (`FileChooser`, `Inhibit`, `GlobalShortcuts`, and
+    // `Screenshot`). Declared before the portals so reverse destruction
+    // tears down each portal first.
     PhosphorShellApp::PortalDesktopHost portalHost;
     // org.freedesktop.impl.portal.FileChooser backend and modal picker coordinator.
     // Declared before `popouts` so `&popouts` stays the shortest-lived capture in
@@ -485,7 +487,7 @@ int main(int argc, char* argv[])
 
     // org.freedesktop.impl.portal.Inhibit backend, wired to `idleController`
     // for refcounted idle inhibition and hosted on `portalHost` alongside
-    // `FileChooserPortal` and `GlobalShortcutsPortal`.
+    // `FileChooserPortal`, `GlobalShortcutsPortal`, and `ScreenshotPortal`.
     PhosphorShellApp::InhibitPortal inhibitPortal(&idleController);
     portalHost.addInterface(
         QString::fromLatin1(PhosphorShellApp::InhibitPortal::kInhibitInterface),
@@ -501,8 +503,7 @@ int main(int argc, char* argv[])
 
     // org.freedesktop.impl.portal.GlobalShortcuts backend, bridged to Phosphor's
     // `shortcuts` IPC target when PHOSPHOR_SOCKET is set (non-blocking and inert
-    // under other compositors). Register the shared portal bus name once every
-    // interface is attached so callers never observe a partial interface set.
+    // under other compositors).
     PhosphorShellApp::GlobalShortcutsPortal globalShortcutsPortal;
     portalHost.addInterface(
         QString::fromLatin1(PhosphorShellApp::GlobalShortcutsPortal::kGlobalShortcutsInterface),
@@ -514,6 +515,23 @@ int main(int argc, char* argv[])
     QObject::connect(&portalHost, &PhosphorShellApp::PortalDesktopHost::registeredChanged, &globalShortcutsPortal,
                      [&portalHost, &globalShortcutsPortal]() {
                          globalShortcutsPortal.setExternallyRegistered(portalHost.isRegistered());
+                     });
+
+    // org.freedesktop.impl.portal.Screenshot backend (`Screenshot` and
+    // `PickColor` over ext-image-copy-capture-v1), hosted on `portalHost`.
+    // Register the shared portal bus name once every interface is attached so
+    // callers never observe a partial interface set.
+    PhosphorShellApp::ScreenshotPortal screenshotPortal;
+    portalHost.addInterface(
+        QString::fromLatin1(PhosphorShellApp::ScreenshotPortal::kScreenshotInterface),
+        PhosphorShellApp::ScreenshotPortal::desktopIntrospectionXml(), &screenshotPortal,
+        [&screenshotPortal](const QDBusMessage& message) {
+            return screenshotPortal.handleDesktopMessage(message);
+        },
+        &PhosphorShellApp::ScreenshotPortal::desktopProperties);
+    QObject::connect(&portalHost, &PhosphorShellApp::PortalDesktopHost::registeredChanged, &screenshotPortal,
+                     [&portalHost, &screenshotPortal]() {
+                         screenshotPortal.setExternallyRegistered(portalHost.isRegistered());
                      });
     if (portalHost.registerPortal()) {
         globalShortcutsPortal.start();

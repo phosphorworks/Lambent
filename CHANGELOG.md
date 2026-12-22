@@ -44,6 +44,9 @@ All notable changes to Lambent are documented in this file. The format is based 
 - `GlobalShortcutsPortal` implements `org.freedesktop.impl.portal.GlobalShortcuts` v1 on `PortalDesktopHost`, and
   `lambent.portal` advertises it. It bridges `CreateSession`, `BindShortcuts`, `ListShortcuts`, and shortcut signals to
   Phosphor `shortcuts` IPC over `PHOSPHOR_SOCKET`. (phosphorworks/workspace#151)
+- `ScreenshotPortal` implements `org.freedesktop.impl.portal.Screenshot` (`Screenshot` and `PickColor`) on
+  `PortalDesktopHost` over `ext-image-copy-capture-v1`. `lambent.portal` advertises the interface.
+  (phosphorworks/workspace#151)
 
 ### Changed
 
