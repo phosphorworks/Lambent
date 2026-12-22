@@ -590,6 +590,7 @@ void PhosphorLiveController::subscribeEvents()
     sub(QStringLiteral("effects"), QStringLiteral("overviewChanged"));
     sub(QStringLiteral("binds"), QStringLiteral("reloaded"));
     sub(QStringLiteral("session"), QStringLiteral("lockedChanged"));
+    sub(QStringLiteral("session"), QStringLiteral("systemBell"));
 }
 
 void PhosphorLiveController::scheduleSnapshotRefresh()
@@ -920,6 +921,13 @@ void PhosphorLiveController::handleEvent(qint64 /*subscriptionId*/, const QStrin
 
     if (target == QLatin1String("session") && signalName == QLatin1String("lockedChanged")) {
         refreshSessionStatus();
+        return;
+    }
+
+    if (target == QLatin1String("session") && signalName == QLatin1String("systemBell")) {
+        const QVariantMap payload =
+            (!args.isEmpty() && args.first().isObject()) ? args.first().toObject().toVariantMap() : QVariantMap{};
+        Q_EMIT systemBellRequested(payload);
         return;
     }
 

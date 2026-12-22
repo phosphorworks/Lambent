@@ -11,6 +11,10 @@ All notable changes to Lambent are documented in this file. The format is based 
 
 ### Added
 
+- `SystemBellController` (`SystemBellRegistry`) and `SystemBellSurface` handle `xdg_system_bell_v1` bell events from
+  Phosphor (`session.systemBell`). The controller loads `~/.config/phosphor-works/lambent/bell.json` and enforces a
+  configurable minimum interval. It respects Do Not Disturb and reduced motion, plays non-blocking alerts, and shows a
+  subtle visual cue. (phosphorworks/workspace#188)
 - `PowerPolicyController` (`PowerPolicyRegistry`) and `IdleController` add daily-driver power management. `IdleController`
   adds screen dim and auto-suspend stages with separate AC and battery timeout profiles in
   `~/.config/phosphor-works/lambent/idle.json`. `PowerPolicyController` tracks UPower `OnBattery` state to switch active

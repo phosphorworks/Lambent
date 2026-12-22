@@ -1301,4 +1301,8 @@ Item {
     GlobalShortcutsSurface {
         locked: root.sessionLocked
     }
+
+    SystemBellSurface {
+        locked: root.sessionLocked
+    }
 }
