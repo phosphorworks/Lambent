@@ -29,7 +29,11 @@ public:
     bool invalid = false;
     // The answer comes this late, so that a test can act while a read waits.
     int delayMs = 0;
+    // Simulates a legacy v1 portal that rejects ReadOne with UnknownMethod.
+    bool rejectReadOne = false;
     int reads = 0;
+    int readOneCalls = 0;
+    int readCalls = 0;
     void change(uint value)
     {
         scheme = value;
@@ -37,31 +41,49 @@ public:
                               QDBusVariant(value));
     }
 public Q_SLOTS:
+    QDBusVariant ReadOne(const QString&, const QString&)
+    {
+        ++readOneCalls;
+        if (rejectReadOne) {
+            sendErrorReply(QDBusError::UnknownMethod, QStringLiteral("No such method ReadOne"));
+            return {};
+        }
+        ++reads;
+        answerRead(/*doubleWrap=*/false);
+        return {};
+    }
     QDBusVariant Read(const QString&, const QString&)
     {
+        ++readCalls;
         ++reads;
+        answerRead(/*doubleWrap=*/true);
+        return {};
+    }
+
+private:
+    void answerRead(bool doubleWrap)
+    {
         setDelayedReply(true);
         const QDBusMessage request = message();
         QDBusConnection bus = connection();
-        auto answer = [this, request, bus]() mutable {
+        auto answer = [this, request, bus, doubleWrap]() mutable {
             if (failRead) {
                 bus.send(request.createErrorReply(QDBusError::Failed, QStringLiteral("Unavailable")));
             } else if (notFound) {
                 bus.send(request.createErrorReply(QStringLiteral("org.freedesktop.portal.Error.NotFound"),
                                                   QStringLiteral("Requested setting not found")));
             } else if (invalid) {
-                bus.send(request.createReply(
-                    QVariant::fromValue(QDBusVariant(QVariant::fromValue(QDBusVariant(QStringLiteral("dark")))))));
+                const QVariant inner = QVariant::fromValue(QDBusVariant(QStringLiteral("dark")));
+                bus.send(request.createReply(doubleWrap ? QVariant::fromValue(QDBusVariant(inner)) : inner));
             } else {
-                bus.send(
-                    request.createReply(QVariant::fromValue(QDBusVariant(QVariant::fromValue(QDBusVariant(scheme))))));
+                const QVariant inner = QVariant::fromValue(QDBusVariant(scheme));
+                bus.send(request.createReply(doubleWrap ? QVariant::fromValue(QDBusVariant(inner)) : inner));
             }
         };
         if (delayMs > 0)
             QTimer::singleShot(delayMs, this, answer);
         else
             answer();
-        return {};
     }
 Q_SIGNALS:
     void SettingChanged(const QString& group, const QString& key, const QDBusVariant& value);
@@ -91,6 +113,10 @@ private Q_SLOTS:
         portal.notFound = false;
         portal.invalid = false;
         portal.delayMs = 0;
+        portal.rejectReadOne = false;
+        portal.reads = 0;
+        portal.readOneCalls = 0;
+        portal.readCalls = 0;
         QVERIFY(portalBus.registerService(Service));
         QVERIFY(portalBus.registerObject(Path, &portal,
                                          QDBusConnection::ExportAllSlots | QDBusConnection::ExportAllSignals));
@@ -544,6 +570,31 @@ private Q_SLOTS:
         QVERIFY(!controller.error().isEmpty());
         QVERIFY(controller.setMode(QStringLiteral("dark")));
         QVERIFY(controller.error().isEmpty());
+    }
+
+    void usesReadOneByDefaultAndFallsBackToReadOnV1Portal()
+    {
+        QTemporaryDir dir;
+        AppearanceStore store(dir.filePath(QStringLiteral("appearance.json")));
+        QVERIFY(store.setColorMode(QStringLiteral("system"), true));
+        portal.scheme = 2;
+
+        // v2 portal: calls ReadOne (single-wrapped) and never deprecated Read.
+        ColorModeController controller(&store, bus, Service);
+        QTRY_VERIFY(controller.systemKnown());
+        QVERIFY(!controller.effectiveDark());
+        QVERIFY(portal.readOneCalls >= 1);
+        QCOMPARE(portal.readCalls, 0);
+
+        // Legacy v1 portal (ReadOne -> UnknownMethod): falls back to Read (double-wrapped).
+        portal.rejectReadOne = true;
+        portal.scheme = 1;
+        portal.readOneCalls = 0;
+        portal.readCalls = 0;
+        controller.refresh();
+        QTRY_VERIFY(controller.effectiveDark());
+        QCOMPARE(portal.readOneCalls, 1);
+        QCOMPARE(portal.readCalls, 1);
     }
 };
 QTEST_GUILESS_MAIN(TestColorModeController)

@@ -134,6 +134,10 @@ public:
     ~ScreenCastStream() override = default;
 
     [[nodiscard]] virtual quint32 nodeId() const = 0;
+    [[nodiscard]] virtual quint64 pipewireSerial() const
+    {
+        return 0u;
+    }
     [[nodiscard]] virtual State state() const = 0;
     virtual void updateFormat(const ScreenCastVideoFormat& format) = 0;
     virtual bool pushFrame(const ScreenCastFrameData& frame) = 0;
@@ -155,7 +159,7 @@ public:
     createStream(const QString& name, const ScreenCastVideoFormat& initialFormat, QObject* parent = nullptr) = 0;
 };
 
-/// D-Bus `org.freedesktop.impl.portal.ScreenCast` backend (version 4).
+/// D-Bus `org.freedesktop.impl.portal.ScreenCast` backend (version 6).
 ///
 /// Implements `CreateSession`, `SelectSources`, and `Start` alongside per-call
 /// `org.freedesktop.impl.portal.Request` (`Close`) and per-session
@@ -177,7 +181,7 @@ public:
     static constexpr const char* kSessionInterface = "org.freedesktop.impl.portal.Session";
     static constexpr const char* kPropertiesInterface = "org.freedesktop.DBus.Properties";
 
-    static constexpr quint32 kScreenCastVersion = 4u;
+    static constexpr quint32 kScreenCastVersion = 6u;
     static constexpr quint32 kSessionVersion = 1u;
 
     static constexpr quint32 kSourceTypeMonitor = 1u;
@@ -241,6 +245,9 @@ public:
     ~ScreenCastPortal() override;
 
     static void registerDBusTypes();
+
+    /// Stable per-source `mapping_id` (`s`) published on ScreenCast v5+ streams.
+    [[nodiscard]] static QString mappingIdForSource(quint32 sourceType, const QString& sourceId);
 
     /// Create the default `libpipewire-0.3` stream backend.
     [[nodiscard]] static std::unique_ptr<ScreenCastStreamBackend> createPipeWireStreamBackend();
@@ -338,6 +345,7 @@ private:
     {
         quint32 sourceType = kSourceTypeMonitor;
         QString sourceId;
+        QString mappingId;
         QString streamName;
         QRect logicalRect;
         QSize reportedSize;
@@ -354,6 +362,7 @@ private:
         int constraintRetries = 0;
         bool waitingForConstraints = false;
         quint32 nodeId = 0u;
+        quint64 pipewireSerial = 0u;
     };
 
     struct StartSyncState

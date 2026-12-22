@@ -6,6 +6,7 @@
 #include <PhosphorAnimation/Profile.h>
 
 #include <QDBusConnection>
+#include <QDBusError>
 #include <QDBusMessage>
 #include <QDBusPendingCall>
 #include <QDBusPendingCallWatcher>
@@ -13,6 +14,8 @@
 #include <QDBusVariant>
 #include <QJsonObject>
 #include <QLoggingCategory>
+
+#include <utility>
 
 Q_LOGGING_CATEGORY(lcShellMotion, "phosphorshell.motion")
 
@@ -41,7 +44,14 @@ QVariant unwrap(QVariant value)
 } // namespace
 
 ShellMotion::ShellMotion(QObject* parent)
+    : ShellMotion(QDBusConnection::sessionBus(), QString(kPortalService), parent)
+{
+}
+
+ShellMotion::ShellMotion(const QDBusConnection& bus, QString portalService, QObject* parent)
     : QObject(parent)
+    , m_bus(bus)
+    , m_portalService(std::move(portalService))
 {
     registerProfiles();
 
@@ -51,9 +61,8 @@ ShellMotion::ShellMotion(QObject* parent)
         return;
     }
 
-    QDBusConnection::sessionBus().connect(kPortalService, kPortalPath, kPortalSettings,
-                                          QStringLiteral("SettingChanged"), this,
-                                          SLOT(onSettingChanged(QString, QString, QDBusVariant)));
+    m_bus.connect(m_portalService, kPortalPath, kPortalSettings, QStringLiteral("SettingChanged"), this,
+                  SLOT(onSettingChanged(QString, QString, QDBusVariant)));
     readPortal();
 }
 
@@ -131,14 +140,9 @@ std::optional<bool> ShellMotion::reducedMotionFor(const QString& ns, const QStri
         if (v.metaType().id() != QMetaType::UInt) {
             return std::nullopt;
         }
-        const uint preference = v.toUInt();
-        if (preference == 0u) {
-            return false;
-        }
-        if (preference == 1u) {
-            return true;
-        }
-        return std::nullopt;
+        // Per org.freedesktop.portal.Settings, unknown uint32 values are
+        // treated as 0 (no preference).
+        return v.toUInt() == 1u;
     }
     if (ns == kGnomeNamespace && key == kGnomeKey) {
         return v.metaType().id() == QMetaType::Bool ? std::optional<bool>(!v.toBool()) : std::nullopt;
@@ -160,30 +164,60 @@ void ShellMotion::applyPortalSetting(const QString& ns, const QString& key, cons
     setReducedMotion(m_appearanceReducedMotion.value_or(m_gnomeReducedMotion.value_or(false)));
 }
 
+quint64 ShellMotion::generationFor(const QString& ns, const QString& key) const
+{
+    if (ns == kAppearanceNamespace && key == kReducedMotionKey) {
+        return m_appearanceGeneration;
+    }
+    if (ns == kGnomeNamespace && key == kGnomeKey) {
+        return m_gnomeGeneration;
+    }
+    return 0;
+}
+
 void ShellMotion::readPortal()
 {
-    // One Read per key. When a backend answers both namespaces,
-    // org.freedesktop.appearance takes precedence regardless of reply order.
-    const auto ask = [this](const QString& ns, const QString& key) {
-        QDBusMessage call =
-            QDBusMessage::createMethodCall(kPortalService, kPortalPath, kPortalSettings, QStringLiteral("Read"));
-        call << ns << key;
-        auto* watcher = new QDBusPendingCallWatcher(QDBusConnection::sessionBus().asyncCall(call), this);
-        connect(watcher, &QDBusPendingCallWatcher::finished, this, [this, ns, key](QDBusPendingCallWatcher* w) {
-            w->deleteLater();
-            const QDBusPendingReply<QVariant> reply = *w;
-            if (!reply.isValid()) {
-                return;
-            }
-            applyPortalSetting(ns, key, reply.value());
-        });
-    };
-    ask(QString(kAppearanceNamespace), QString(kReducedMotionKey));
-    ask(QString(kGnomeNamespace), QString(kGnomeKey));
+    // Prefer Settings v2 ReadOne (single-wrapped variant), falling back to
+    // deprecated v1 Read only on UnknownMethod. When a backend answers both
+    // namespaces, org.freedesktop.appearance takes precedence regardless of
+    // reply order.
+    readPortalKey(QString(kAppearanceNamespace), QString(kReducedMotionKey), QStringLiteral("ReadOne"),
+                  ++m_appearanceGeneration);
+    readPortalKey(QString(kGnomeNamespace), QString(kGnomeKey), QStringLiteral("ReadOne"), ++m_gnomeGeneration);
+}
+
+void ShellMotion::readPortalKey(const QString& ns, const QString& key, const QString& method, quint64 generation)
+{
+    QDBusMessage call = QDBusMessage::createMethodCall(m_portalService, kPortalPath, kPortalSettings, method);
+    call << ns << key;
+    auto* watcher = new QDBusPendingCallWatcher(m_bus.asyncCall(call), this);
+    connect(watcher, &QDBusPendingCallWatcher::finished, this,
+            [this, ns, key, method, generation](QDBusPendingCallWatcher* w) {
+                w->deleteLater();
+                if (generation != generationFor(ns, key)) {
+                    return;
+                }
+                const QDBusPendingReply<QDBusVariant> reply = *w;
+                if (reply.isError()) {
+                    if (method == QLatin1String("ReadOne") && reply.error().type() == QDBusError::UnknownMethod) {
+                        readPortalKey(ns, key, QStringLiteral("Read"), generation);
+                    }
+                    return;
+                }
+                applyPortalSetting(ns, key, reply.value().variant());
+            });
 }
 
 void ShellMotion::onSettingChanged(const QString& ns, const QString& key, const QDBusVariant& value)
 {
+    if (!reducedMotionFor(ns, key, value.variant()).has_value()) {
+        return;
+    }
+    if (ns == kAppearanceNamespace && key == kReducedMotionKey) {
+        ++m_appearanceGeneration;
+    } else if (ns == kGnomeNamespace && key == kGnomeKey) {
+        ++m_gnomeGeneration;
+    }
     applyPortalSetting(ns, key, value.variant());
 }
 

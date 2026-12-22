@@ -56,6 +56,7 @@ private Q_SLOTS:
 private:
     void notifyChanged();
     bool followsSystem() const;
+    void sendReadCall(const QString& method, quint64 generation, bool choosing);
     void acceptScheme(const QVariant& value, bool fromRead);
     // What the read that a choice of "follow system" waits for found.
     enum class SystemMode {

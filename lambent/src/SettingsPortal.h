@@ -25,7 +25,7 @@ class PortalDesktopHost;
 
 /// D-Bus `org.freedesktop.impl.portal.Settings` backend, version 1.
 ///
-/// It serves two keys of the namespace `org.freedesktop.appearance`, from
+/// It serves four keys of the namespace `org.freedesktop.appearance`, from
 /// the published appearance:
 ///
 /// - `color-scheme` (`u`): 1 for dark, 2 for light. Not served while the
@@ -35,6 +35,8 @@ class PortalDesktopHost;
 ///   client keeps the value that it was told until Apply, unless it reads
 ///   the key or another backend announces it.
 /// - `accent-color` (`(ddd)`): the `primary` role, sRGB, each channel 0 to 1.
+/// - `contrast` (`u`): 0 for no preference, 1 for higher contrast.
+/// - `reduced-motion` (`u`): 0 for no preference, 1 for reduced motion.
 ///
 /// The frontend (xdg-desktop-portal) asks each Settings backend of the
 /// session in the order of `portals.conf`. `Read` takes the first backend
@@ -42,10 +44,11 @@ class PortalDesktopHost;
 /// backend. The frontend also sends on `SettingChanged` of every backend,
 /// with no check of that order. Thus:
 ///
-/// - When a key stops being served, the portal reads the value that now
-///   applies through the frontend, and announces it if it differs. When no
-///   backend has the key, that is the value of a key that is not set:
-///   `color-scheme` 0, and an `accent-color` out of range.
+/// - When a key stops being served, the portal reads the next value through
+///   the frontend (`ReadOne`, with `Read` fallback on v1). It announces that
+///   value if it differs. When no backend has the key, the portal announces
+///   the unset value. That value is `0` for `color-scheme`, `contrast`, and
+///   `reduced-motion`, and an out-of-range RGB tuple for `accent-color`.
 /// - When another backend announces a value for a key that is served here,
 ///   the portal announces its own value again.
 class SettingsPortal : public QObject
@@ -56,6 +59,8 @@ public:
     static constexpr const char* kAppearanceNamespace = "org.freedesktop.appearance";
     static constexpr const char* kColorSchemeKey = "color-scheme";
     static constexpr const char* kAccentColorKey = "accent-color";
+    static constexpr const char* kContrastKey = "contrast";
+    static constexpr const char* kReducedMotionKey = "reduced-motion";
     static constexpr const char* kNotFoundError = "org.freedesktop.portal.Error.NotFound";
     static constexpr quint32 kVersion = 1;
     /// The most announcements of one key in answer to other backends within
@@ -71,6 +76,8 @@ public:
     {
         std::optional<quint32> colorScheme;
         std::optional<std::array<double, 3>> accentColor;
+        std::optional<quint32> contrast;
+        std::optional<quint32> reducedMotion;
         bool operator==(const Values&) const = default;
     };
     [[nodiscard]] static Values valuesOf(const std::optional<AppearanceSnapshot>& snapshot);
@@ -111,6 +118,8 @@ private:
     enum Key {
         ColorScheme,
         AccentColor,
+        Contrast,
+        ReducedMotion,
         KeyCount,
     };
     [[nodiscard]] Values served() const;
@@ -123,6 +132,7 @@ private:
     void announce(Key key, const QVariant& value);
     void emitChanged(Key key, const QVariant& value);
     void announceInherited(Key key, const QVariant& last);
+    void readInherited(Key key, const QVariant& last, quint64 generation, const QString& method);
     void reassert(Key key);
 
     struct KeyState

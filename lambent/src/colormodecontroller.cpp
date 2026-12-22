@@ -3,6 +3,7 @@
 #include "ColorModeController.h"
 #include "PhosphorShellI18n.h"
 #include <PhosphorTheme/AppearanceStore.h>
+#include <QDBusError>
 #include <QDBusMessage>
 #include <QDBusPendingCallWatcher>
 #include <QDBusPendingReply>
@@ -251,18 +252,26 @@ void ColorModeController::refresh()
 {
     const auto generation = ++m_generation;
     const bool choosing = m_systemChoicePending || followsSystem();
-    // Read is supported by portal versions 1 and 2. Some backends return a
-    // second variant wrapper, as documented by the portal specification.
-    auto call = QDBusMessage::createMethodCall(m_service, PortalPath, SettingsInterface, QStringLiteral("Read"));
+    // Prefer Settings v2 ReadOne (single-wrapped variant), falling back to
+    // deprecated v1 Read only when the portal rejects ReadOne with UnknownMethod.
+    sendReadCall(QStringLiteral("ReadOne"), generation, choosing);
+}
+void ColorModeController::sendReadCall(const QString& method, quint64 generation, bool choosing)
+{
+    auto call = QDBusMessage::createMethodCall(m_service, PortalPath, SettingsInterface, method);
     call << AppearanceGroup << ColorSchemeKey;
     auto* watcher = new QDBusPendingCallWatcher(m_bus.asyncCall(call, 5000), this);
     connect(watcher, &QDBusPendingCallWatcher::finished, this,
-            [this, generation, choosing](QDBusPendingCallWatcher* call) {
+            [this, method, generation, choosing](QDBusPendingCallWatcher* call) {
                 call->deleteLater();
                 if (generation != m_generation)
                     return;
                 const QDBusPendingReply<QDBusVariant> reply = *call;
                 if (reply.isError()) {
+                    if (method == QLatin1String("ReadOne") && reply.error().type() == QDBusError::UnknownMethod) {
+                        sendReadCall(QStringLiteral("Read"), generation, choosing);
+                        return;
+                    }
                     readFailed(reply.error().name(), choosing);
                     return;
                 }

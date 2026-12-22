@@ -6,6 +6,7 @@
 #include <PhosphorAnimation/PhosphorProfileRegistry.h>
 #include <PhosphorAnimation/QtQuickClockManager.h>
 
+#include <QDBusConnection>
 #include <QObject>
 #include <QString>
 #include <QVariant>
@@ -46,6 +47,7 @@ class ShellMotion : public QObject
 
 public:
     explicit ShellMotion(QObject* parent = nullptr);
+    ShellMotion(const QDBusConnection& bus, QString portalService, QObject* parent = nullptr);
     ~ShellMotion() override;
 
     [[nodiscard]] bool reducedMotion() const;
@@ -79,13 +81,19 @@ private Q_SLOTS:
 private:
     void registerProfiles();
     void readPortal();
+    void readPortalKey(const QString& ns, const QString& key, const QString& method, quint64 generation);
+    [[nodiscard]] quint64 generationFor(const QString& ns, const QString& key) const;
     void setReducedMotion(bool reduced);
 
+    QDBusConnection m_bus;
+    QString m_portalService;
     PhosphorAnimation::CurveRegistry m_curves;
     PhosphorAnimation::PhosphorProfileRegistry m_profiles;
     PhosphorAnimation::QtQuickClockManager m_clocks;
     std::optional<bool> m_appearanceReducedMotion;
     std::optional<bool> m_gnomeReducedMotion;
+    quint64 m_appearanceGeneration = 0;
+    quint64 m_gnomeGeneration = 0;
     bool m_reducedMotion = false;
     bool m_published = false;
 };
