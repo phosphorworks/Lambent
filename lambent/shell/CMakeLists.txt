@@ -37,8 +37,7 @@ set(CMAKE_AUTOMOC ON)
 # example carries no Q_OBJECT declarations, so AUTOMOC produces nothing
 # and the include dir is either empty or — after `--clean-first` —
 # missing entirely. cc1plus then fires the warning before AUTOMOC has a
-# chance to recreate the path. PlasmaZones applies the same workaround
-# to its shared QML module.
+# chance to recreate the path.
 set_property(DIRECTORY APPEND PROPERTY COMPILE_OPTIONS "-Wno-missing-include-dirs")
 
 set(_lambent_shell_import_paths "${CMAKE_BINARY_DIR}/qml")

@@ -121,8 +121,8 @@ and the one PipeWire host of the process.
 
 ## Placement state
 
-The placement host is the process that provides the `org.phosphor_works.Placement` D-Bus API. The daemon of
-[PlasmaZones](https://github.com/phosphorworks/PlasmaZones) is one placement host. The shell reads these interfaces:
+Phosphor IPC (`PHOSPHOR_SOCKET`) and the `org.phosphor_works.Placement` D-Bus API supply the live placement state.
+When a placement host provides `org.phosphor_works.Placement`, the shell reads these interfaces:
 
 | Interface | What the shell uses it for |
 | --- | --- |

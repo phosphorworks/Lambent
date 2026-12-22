@@ -4,7 +4,7 @@
 {
   description = "Lambent, a desktop shell with a bar that shows the live window layout";
 
-  # The same nixpkgs as PlasmaZones' flake.lock, so both build against one Qt.
+  # Pinned nixpkgs for consistent Qt builds across the suite.
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
   };

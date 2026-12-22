@@ -24,15 +24,15 @@ constexpr QLatin1String kSeedOwner("lambent-seeds");
 constexpr QLatin1String kPortalService("org.freedesktop.portal.Desktop");
 constexpr QLatin1String kPortalPath("/org/freedesktop/portal/desktop");
 constexpr QLatin1String kPortalSettings("org.freedesktop.portal.Settings");
-constexpr QLatin1String kKdeNamespace("org.kde.kdeglobals.KDE");
-constexpr QLatin1String kKdeKey("AnimationDurationFactor");
+constexpr QLatin1String kAppearanceNamespace("org.freedesktop.appearance");
+constexpr QLatin1String kReducedMotionKey("reduced-motion");
 constexpr QLatin1String kGnomeNamespace("org.gnome.desktop.interface");
 constexpr QLatin1String kGnomeKey("enable-animations");
 
 // The portal wraps values in one or two layers of variant.
 QVariant unwrap(QVariant value)
 {
-    while (value.canConvert<QDBusVariant>()) {
+    for (int i = 0; i < 4 && value.canConvert<QDBusVariant>(); ++i) {
         value = value.value<QDBusVariant>().variant();
     }
     return value;
@@ -127,22 +127,43 @@ void ShellMotion::registerProfiles()
 std::optional<bool> ShellMotion::reducedMotionFor(const QString& ns, const QString& key, const QVariant& value)
 {
     const QVariant v = unwrap(value);
-    if (ns == kKdeNamespace && key == kKdeKey) {
-        bool ok = false;
-        const double factor = v.toDouble(&ok);
-        return ok ? std::optional<bool>(factor <= 0.0) : std::nullopt;
+    if (ns == kAppearanceNamespace && key == kReducedMotionKey) {
+        if (v.metaType().id() != QMetaType::UInt) {
+            return std::nullopt;
+        }
+        const uint preference = v.toUInt();
+        if (preference == 0u) {
+            return false;
+        }
+        if (preference == 1u) {
+            return true;
+        }
+        return std::nullopt;
     }
     if (ns == kGnomeNamespace && key == kGnomeKey) {
-        return v.canConvert<bool>() ? std::optional<bool>(!v.toBool()) : std::nullopt;
+        return v.metaType().id() == QMetaType::Bool ? std::optional<bool>(!v.toBool()) : std::nullopt;
     }
     return std::nullopt;
 }
 
+void ShellMotion::applyPortalSetting(const QString& ns, const QString& key, const QVariant& value)
+{
+    const auto reduced = reducedMotionFor(ns, key, value);
+    if (!reduced.has_value()) {
+        return;
+    }
+    if (ns == kAppearanceNamespace && key == kReducedMotionKey) {
+        m_appearanceReducedMotion = *reduced;
+    } else if (ns == kGnomeNamespace && key == kGnomeKey) {
+        m_gnomeReducedMotion = *reduced;
+    }
+    setReducedMotion(m_appearanceReducedMotion.value_or(m_gnomeReducedMotion.value_or(false)));
+}
+
 void ShellMotion::readPortal()
 {
-    // One Read per key. A desktop answers only its own namespace and
-    // returns an error for the other, which is silently the "no opinion"
-    // case here.
+    // One Read per key. When a backend answers both namespaces,
+    // org.freedesktop.appearance takes precedence regardless of reply order.
     const auto ask = [this](const QString& ns, const QString& key) {
         QDBusMessage call =
             QDBusMessage::createMethodCall(kPortalService, kPortalPath, kPortalSettings, QStringLiteral("Read"));
@@ -154,20 +175,16 @@ void ShellMotion::readPortal()
             if (!reply.isValid()) {
                 return;
             }
-            if (const auto reduced = reducedMotionFor(ns, key, reply.value())) {
-                setReducedMotion(*reduced);
-            }
+            applyPortalSetting(ns, key, reply.value());
         });
     };
-    ask(QString(kKdeNamespace), QString(kKdeKey));
+    ask(QString(kAppearanceNamespace), QString(kReducedMotionKey));
     ask(QString(kGnomeNamespace), QString(kGnomeKey));
 }
 
 void ShellMotion::onSettingChanged(const QString& ns, const QString& key, const QDBusVariant& value)
 {
-    if (const auto reduced = reducedMotionFor(ns, key, value.variant())) {
-        setReducedMotion(*reduced);
-    }
+    applyPortalSetting(ns, key, value.variant());
 }
 
 void ShellMotion::setReducedMotion(bool reduced)

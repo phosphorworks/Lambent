@@ -100,6 +100,10 @@ All notable changes to Lambent are documented in this file. The format is based 
   header folder, so it installs beside the other Phosphor apps, each with the library versions it was built with.
 
 - Lambent needs Qt 6.11 or later. Every distribution that it supports has Qt 6.11 or newer.
+- `ShellMotion` reads the standard freedesktop `org.freedesktop.appearance` `reduced-motion` portal key alongside
+  `org.gnome.desktop.interface` `enable-animations`, and no longer queries `org.kde.kdeglobals.KDE`.
+- The desktop entry uses the standard freedesktop `StartupNotify=false` key instead of `X-KDE-StartupNotify=false`.
+- The fallback icon theme uses standard freedesktop `hicolor` instead of `breeze`.
 
 ### Removed
 

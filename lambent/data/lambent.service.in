@@ -1,8 +1,8 @@
 # SPDX-FileCopyrightText: 2026 Phosphor Works Team
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
-# The shell runs as a user service bound to the graphical session, the way
-# PlasmaZones' daemon does. Enable it with
+# The shell runs as a user service bound to the graphical session. Enable it
+# with
 #   systemctl --user enable lambent.service
 # in a session whose compositor Lambent should draw the shell for.
 [Unit]
