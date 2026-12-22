@@ -173,9 +173,10 @@ All notable changes to Lambent are documented in this file. The format is based 
 
 ### Fixed
 
-- The OSD, the arrival toasts and the drawers of the bar show over a fullscreen window. The bar rises to the Overlay
-  layer while it shows one of them and keeps its exclusive zone, so no window moves. At rest it stays on the Top
-  layer, under fullscreen windows.
+- The OSD, the arrival toasts and the drawers of the bar show over a fullscreen window. There, the OSD and the toasts use
+  a surface of their own on the Overlay layer, so they show alone and the bar stays hidden. The bar rises to the
+  Overlay layer only while it shows a panel that the user opened, and it keeps its exclusive zone, so no window moves.
+  At rest it stays on the Top layer, under fullscreen windows.
 - An arrival toast that an OSD covers, such as the volume indicator, returns for the rest of its time after the OSD.
   An update of its notification waits for the end of the OSD. Before, the toast and its notification were lost.
 - `SessionLockCoordinator.qml` coordinates `PrepareForSleep` with Phosphor `SessionManager` to prevent duplicate

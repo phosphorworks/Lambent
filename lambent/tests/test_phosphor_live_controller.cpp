@@ -94,6 +94,19 @@ public:
     QStringList activatedWorkspaces;
 };
 
+class MockOutputsTarget final : public QObject
+{
+    Q_OBJECT
+
+public:
+    using QObject::QObject;
+
+Q_SIGNALS:
+    void outputAdded(const QVariantMap& output);
+    void outputChanged(const QVariantMap& output);
+    void outputRemoved(const QString& name);
+};
+
 class MockWindowsTarget final : public QObject
 {
     Q_OBJECT
@@ -1043,6 +1056,61 @@ private Q_SLOTS:
         QVERIFY(!map.windowMetadata().contains(QStringLiteral("org.example.editor|win-1")));
 
         ctrl.stop();
+    }
+
+    /// The outputs with a fullscreen window come from the snapshot. They are
+    /// unknown with a Phosphor that does not send them and with no connection.
+    void readsTheOutputsWithAFullscreenWindow()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString sockPath = dir.filePath(QStringLiteral("phosphor.sock"));
+        PhosphorIpc::IpcRouter router;
+        MockWorkspacesTarget wsTarget(&router);
+        wsTarget.snapshot = QVariantMap{{QStringLiteral("activeWorkspace"), 1}};
+        QVERIFY(router.registerTarget(QStringLiteral("workspaces"), &wsTarget));
+        MockWindowsTarget winTarget(&router);
+        MockOutputsTarget outputsTarget;
+        QVERIFY(router.registerTarget(QStringLiteral("windows"), &winTarget));
+        QVERIFY(router.registerTarget(QStringLiteral("outputs"), &outputsTarget));
+        QVERIFY(router.start(sockPath));
+
+        PhosphorShellApp::PhosphorLiveController ctrl;
+        ctrl.setSocketPathOverride(sockPath);
+        QSignalSpy changed(&ctrl, &PhosphorShellApp::PhosphorLiveController::fullscreenOutputsChanged);
+        ctrl.start();
+        QTRY_VERIFY_WITH_TIMEOUT(ctrl.connected(), 3000);
+        ctrl.refreshNow();
+        QTRY_COMPARE_WITH_TIMEOUT(ctrl.activeWorkspace(), 1, 2000);
+        QVERIFY(!ctrl.fullscreenOutputsKnown());
+        QCOMPARE(changed.count(), 0);
+
+        wsTarget.snapshot.insert(QStringLiteral("fullscreenOutputs"), QStringList{});
+        ctrl.refreshNow();
+        QTRY_VERIFY_WITH_TIMEOUT(ctrl.fullscreenOutputsKnown(), 2000);
+        QCOMPARE(ctrl.fullscreenOutputs(), QStringList{});
+
+        wsTarget.snapshot.insert(QStringLiteral("fullscreenOutputs"), QStringList{QStringLiteral("DP-1")});
+        ctrl.refreshNow();
+        QTRY_COMPARE_WITH_TIMEOUT(ctrl.fullscreenOutputs(), QStringList{QStringLiteral("DP-1")}, 2000);
+        QCOMPARE(changed.count(), 2);
+
+        // Each of these events can change the list, with no call from here.
+        QStringList next{QStringLiteral("DP-2")};
+        for (const auto& [target, event] : {std::pair{QStringLiteral("windows"), QStringLiteral("windowStateChanged")},
+                                            std::pair{QStringLiteral("workspaces"), QStringLiteral("workspaceChanged")},
+                                            std::pair{QStringLiteral("outputs"), QStringLiteral("outputChanged")}}) {
+            next.append(event);
+            wsTarget.snapshot.insert(QStringLiteral("fullscreenOutputs"), next);
+            router.broadcastEvent(target, event, QJsonArray{QJsonObject{}});
+            QTRY_COMPARE_WITH_TIMEOUT(ctrl.fullscreenOutputs(), next, 2000);
+        }
+        changed.clear();
+
+        router.stop();
+        QTRY_VERIFY_WITH_TIMEOUT(!ctrl.fullscreenOutputsKnown(), 3000);
+        QCOMPARE(ctrl.fullscreenOutputs(), QStringList{});
+        QCOMPARE(changed.count(), 1);
     }
 
     void buildsFrameGeometrySnapshotAndRejectsInvalidGeometry()

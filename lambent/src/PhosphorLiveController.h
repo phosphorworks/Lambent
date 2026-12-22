@@ -55,6 +55,11 @@ class PhosphorLiveController final : public QObject
     Q_PROPERTY(QVariantList tabGroups READ tabGroups NOTIFY tabGroupsChanged)
     Q_PROPERTY(QVariantList portals READ portals NOTIFY portalsChanged)
     Q_PROPERTY(QVariantList scratchpads READ scratchpads NOTIFY scratchpadsChanged)
+    /// The names of the outputs that show a fullscreen window now, from the
+    /// compositor. Read it only while fullscreenOutputsKnown is true: a
+    /// Phosphor that does not send the list leaves it unknown.
+    Q_PROPERTY(QStringList fullscreenOutputs READ fullscreenOutputs NOTIFY fullscreenOutputsChanged)
+    Q_PROPERTY(bool fullscreenOutputsKnown READ fullscreenOutputsKnown NOTIFY fullscreenOutputsChanged)
     Q_PROPERTY(int tabGroupCount READ tabGroupCount NOTIFY tabGroupsChanged)
     Q_PROPERTY(int portalCount READ portalCount NOTIFY portalsChanged)
     Q_PROPERTY(int scratchpadCount READ scratchpadCount NOTIFY scratchpadsChanged)
@@ -147,6 +152,14 @@ public:
     [[nodiscard]] QVariantList scratchpads() const
     {
         return m_scratchpads;
+    }
+    [[nodiscard]] QStringList fullscreenOutputs() const
+    {
+        return m_fullscreenOutputs.value_or(QStringList{});
+    }
+    [[nodiscard]] bool fullscreenOutputsKnown() const noexcept
+    {
+        return m_fullscreenOutputs.has_value();
     }
     [[nodiscard]] int tabGroupCount() const noexcept
     {
@@ -247,6 +260,7 @@ Q_SIGNALS:
     void tabGroupsChanged();
     void portalsChanged();
     void scratchpadsChanged();
+    void fullscreenOutputsChanged();
     void snapshotChanged();
     void overviewActiveChanged();
     void sessionStatusChanged();
@@ -306,6 +320,7 @@ private:
     QVariantList m_tabGroups;
     QVariantList m_portals;
     QVariantList m_scratchpads;
+    std::optional<QStringList> m_fullscreenOutputs;
     bool m_overviewActive = false;
     bool m_sessionStatusKnown = false;
     bool m_sessionLockBeforeSleep = false;

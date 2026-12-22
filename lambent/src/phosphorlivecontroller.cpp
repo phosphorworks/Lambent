@@ -583,6 +583,10 @@ void PhosphorLiveController::subscribeEvents()
     sub(QStringLiteral("windows"), QStringLiteral("tabGroupsChanged"));
     sub(QStringLiteral("windows"), QStringLiteral("portalsChanged"));
     sub(QStringLiteral("windows"), QStringLiteral("scratchpadsChanged"));
+    // The place of an output decides which fullscreen windows it shows.
+    sub(QStringLiteral("outputs"), QStringLiteral("outputAdded"));
+    sub(QStringLiteral("outputs"), QStringLiteral("outputChanged"));
+    sub(QStringLiteral("outputs"), QStringLiteral("outputRemoved"));
     sub(QStringLiteral("effects"), QStringLiteral("overviewChanged"));
     sub(QStringLiteral("binds"), QStringLiteral("reloaded"));
     sub(QStringLiteral("session"), QStringLiteral("lockedChanged"));
@@ -756,6 +760,10 @@ void PhosphorLiveController::applyLiveSnapshot(const QVariantMap& snapshot)
     const QVariantList nextTabGroups = snapshot.value(QStringLiteral("tabGroups")).toList();
     const QVariantList nextPortals = snapshot.value(QStringLiteral("portals")).toList();
     const QVariantList nextScratchpads = snapshot.value(QStringLiteral("scratchpads")).toList();
+    std::optional<QStringList> nextFullscreen;
+    if (const auto it = snapshot.constFind(QStringLiteral("fullscreenOutputs")); it != snapshot.cend()) {
+        nextFullscreen = jsonOrVariantToStringList(*it);
+    }
     const QString nextLayoutMode = resolveActiveLayoutMode(nextWorkspaces, nextActiveWs);
 
     const bool wsChanged = (m_activeWorkspace != nextActiveWs) || (m_activeProject != nextProject)
@@ -766,11 +774,13 @@ void PhosphorLiveController::applyLiveSnapshot(const QVariantMap& snapshot)
     const bool grpChanged = (m_tabGroups != nextTabGroups);
     const bool prtChanged = (m_portals != nextPortals);
     const bool padChanged = (m_scratchpads != nextScratchpads);
+    const bool fullscreenChanged = (m_fullscreenOutputs != nextFullscreen);
 
     const bool firstSnapshot = !m_hasSnapshot;
     m_hasSnapshot = true;
 
-    if (!firstSnapshot && !wsChanged && !tgChanged && !winChanged && !grpChanged && !prtChanged && !padChanged) {
+    if (!firstSnapshot && !wsChanged && !tgChanged && !winChanged && !grpChanged && !prtChanged && !padChanged
+        && !fullscreenChanged) {
         return;
     }
 
@@ -785,6 +795,7 @@ void PhosphorLiveController::applyLiveSnapshot(const QVariantMap& snapshot)
     m_tabGroups = nextTabGroups;
     m_portals = nextPortals;
     m_scratchpads = nextScratchpads;
+    m_fullscreenOutputs = nextFullscreen;
 
     if (winChanged) {
         rebuildWindowMetadataKeys();
@@ -808,6 +819,9 @@ void PhosphorLiveController::applyLiveSnapshot(const QVariantMap& snapshot)
     }
     if (padChanged) {
         Q_EMIT scratchpadsChanged();
+    }
+    if (fullscreenChanged) {
+        Q_EMIT fullscreenOutputsChanged();
     }
     Q_EMIT snapshotChanged();
 }
@@ -995,12 +1009,13 @@ void PhosphorLiveController::resetSnapshotState()
     const bool grpChanged = !m_tabGroups.isEmpty();
     const bool prtChanged = !m_portals.isEmpty();
     const bool padChanged = !m_scratchpads.isEmpty();
+    const bool fullscreenChanged = m_fullscreenOutputs.has_value();
     const bool overviewChanged = m_overviewActive;
     const bool sessionChanged = m_sessionStatusKnown || m_sessionLockBeforeSleep || m_sessionSleepInhibitorHeld
         || (m_compositorIdleLockTimeoutSec != 0) || (m_compositorIdleDpmsTimeoutSec != 0);
     const bool bindsListChanged = !m_binds.isEmpty() || !m_shortcutRows.isEmpty() || !m_shellBindings.isEmpty();
     if (!wsChanged && !tgChanged && !winChanged && !hadMetadata && !hadSnapshot && !grpChanged && !prtChanged
-        && !padChanged && !overviewChanged && !sessionChanged && !bindsListChanged) {
+        && !padChanged && !fullscreenChanged && !overviewChanged && !sessionChanged && !bindsListChanged) {
         return;
     }
     m_activeWorkspace = 0;
@@ -1018,6 +1033,7 @@ void PhosphorLiveController::resetSnapshotState()
     m_tabGroups.clear();
     m_portals.clear();
     m_scratchpads.clear();
+    m_fullscreenOutputs.reset();
     m_overviewActive = false;
     m_sessionStatusKnown = false;
     m_sessionLockBeforeSleep = false;
@@ -1049,6 +1065,9 @@ void PhosphorLiveController::resetSnapshotState()
     }
     if (padChanged) {
         Q_EMIT scratchpadsChanged();
+    }
+    if (fullscreenChanged) {
+        Q_EMIT fullscreenOutputsChanged();
     }
     if (overviewChanged) {
         Q_EMIT overviewActiveChanged();
