@@ -72,6 +72,7 @@ qt_add_qml_module(lambent_shell
         GlobalShortcutsDialog.qml
         GlobalShortcutsSurface.qml
         NotificationSurfaces.qml
+        OsdTriggers.qml
         DefaultWallpaper.qml
         SessionLockCoordinator.qml
         SessionLockScreens.qml

@@ -23,6 +23,7 @@
 #include <QJsonObject>
 #include <QObject>
 #include <QScopeGuard>
+#include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
 #include <QVariantList>
@@ -108,6 +109,7 @@ class LauncherControllerTest : public QObject
 private Q_SLOTS:
     void initTestCase();
     void registersEmojiProviderWithPersistenceAndClipboard();
+    void theActionsFilterListsTheShellActions();
     void forwardsCompositorWindowsAndIconsToWindowsProvider();
 };
 
@@ -153,6 +155,23 @@ void LauncherControllerTest::registersEmojiProviderWithPersistenceAndClipboard()
     QVERIFY(model->rowCount() > 0);
     QCOMPARE(model->data(model->index(0), LauncherModel::ProviderIdRole).toString(), QStringLiteral("emoji"));
     QCOMPARE(model->data(model->index(0), LauncherModel::TitleRole).toString(), QStringLiteral("Fire"));
+}
+
+void LauncherControllerTest::theActionsFilterListsTheShellActions()
+{
+    LauncherController controller;
+    LauncherModel* model = controller.model();
+    QSignalSpy triggered(&controller, &LauncherController::actionTriggered);
+    model->setProviderFilter(QStringLiteral("actions"));
+    QStringList titles;
+    for (int i = 0; i < model->rowCount(); ++i) {
+        titles.append(model->data(model->index(i), LauncherModel::TitleRole).toString());
+    }
+    const auto lock = titles.indexOf(QStringLiteral("Lock the screen"));
+    QVERIFY2(lock >= 0, qPrintable(titles.join(u", ")));
+    QVERIFY(model->activate(static_cast<int>(lock), false));
+    QCOMPARE(triggered.count(), 1);
+    QCOMPARE(triggered.first().first().toString(), QStringLiteral("lock"));
 }
 
 void LauncherControllerTest::forwardsCompositorWindowsAndIconsToWindowsProvider()

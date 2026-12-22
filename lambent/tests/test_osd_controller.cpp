@@ -81,10 +81,8 @@ void TestOsdController::registersEveryBuiltin()
     // Hand-written rather than derived from builtinOsds(), so adding or
     // dropping a kind has to be a deliberate edit in two places.
     const QStringList expected{
-        QStringLiteral("brightness"),
-        QStringLiteral("caps"),
-        QStringLiteral("mic"),
-        QStringLiteral("volume"),
+        QStringLiteral("brightness"), QStringLiteral("caps"),   QStringLiteral("keyboard"),
+        QStringLiteral("mic"),        QStringLiteral("volume"),
     };
     QCOMPARE(controller.factoryIds(), expected);
 }

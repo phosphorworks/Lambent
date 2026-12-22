@@ -25,6 +25,10 @@ All notable changes to Lambent are documented in this file. The format is based 
   takes it back. On a compositor without that service, the control does not show.
 - `CompositorLive.windowFramesSettled` comes once after a window of Phosphor was moved or resized. The window map of the
   bar draws the floating windows from it.
+- The notification popup shows the action buttons of a notification and runs the chosen action. Its time stops while
+  the pointer is on it, and the notification does not expire then.
+- Small displays for the keyboard light, a change of the power profile and the start of a track.
+- The launcher finds shell actions, such as "Lock the screen" and "Open quick settings". The actions filter lists them.
 - `SystemBellController` (`SystemBellRegistry`) and `SystemBellSurface` handle `xdg_system_bell_v1` bell events from
   Phosphor (`session.systemBell`). The controller loads `~/.config/phosphor-works/lambent/bell.json` and enforces a
   configurable minimum interval. It respects Do Not Disturb and reduced motion, plays non-blocking alerts, and shows a
