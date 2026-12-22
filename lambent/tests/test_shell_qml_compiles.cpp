@@ -531,6 +531,9 @@ void TestShellQmlCompiles::statsPagesHaveWorkingLiveBindings()
     QVERIFY(!service->paused());
     auto* store = PhosphorTheme::AppearanceStore::create(nullptr, nullptr);
     QVERIFY(store->beginPreview());
+    // Three metrics are the most, so the page takes no other one.
+    QVERIFY(store->setValue(QStringLiteral("statsMetrics"),
+                            QVariantList{QStringLiteral("cpu"), QStringLiteral("gpu"), QStringLiteral("memory")}));
     panel->setProperty("page", QStringLiteral("customize"));
     for (const auto& style : {QStringLiteral("meters"), QStringLiteral("numbers"), QStringLiteral("traces")}) {
         auto* button = namedItem(panel, QStringLiteral("statsStyle_") + style);
