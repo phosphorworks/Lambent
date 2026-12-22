@@ -177,6 +177,77 @@ if(TARGET PhosphorShellFilePicker::PhosphorShellFilePicker)
     add_test(NAME test_global_shortcuts_portal COMMAND test_global_shortcuts_portal)
 endif()
 
+# D-Bus org.freedesktop.impl.portal.Screenshot backend over a private dbus-daemon
+# and an in-process libwayland capture server over a socket pair.
+if(TARGET PhosphorShellFilePicker::PhosphorShellFilePicker)
+    find_package(Wayland REQUIRED COMPONENTS Client Server)
+    find_program(LAMBENT_WAYLAND_SCANNER wayland-scanner REQUIRED)
+    set(_lambent_capture_proto_dir "${phosphor-libs_SOURCE_DIR}/libs/phosphor-wayland/protocols")
+    set(_lambent_test_gen_dir "${CMAKE_CURRENT_BINARY_DIR}/generated-protocols")
+    file(MAKE_DIRECTORY "${_lambent_test_gen_dir}")
+    foreach(_proto ext-foreign-toplevel-list-v1 ext-image-capture-source-v1 ext-image-copy-capture-v1)
+        add_custom_command(
+            OUTPUT "${_lambent_test_gen_dir}/${_proto}-server-protocol.h"
+                   "${_lambent_test_gen_dir}/${_proto}-protocol.c"
+            COMMAND "${LAMBENT_WAYLAND_SCANNER}" server-header
+                    "${_lambent_capture_proto_dir}/${_proto}.xml"
+                    "${_lambent_test_gen_dir}/${_proto}-server-protocol.h"
+            COMMAND "${LAMBENT_WAYLAND_SCANNER}" private-code
+                    "${_lambent_capture_proto_dir}/${_proto}.xml"
+                    "${_lambent_test_gen_dir}/${_proto}-protocol.c"
+            DEPENDS "${_lambent_capture_proto_dir}/${_proto}.xml"
+            COMMENT "Lambent tests: generating ${_proto} server protocol code"
+        )
+        set_source_files_properties("${_lambent_test_gen_dir}/${_proto}-protocol.c" PROPERTIES
+            SKIP_PRECOMPILE_HEADERS ON
+            SKIP_UNITY_BUILD_INCLUSION ON
+        )
+    endforeach()
+
+    add_library(lambent_test_capture_server STATIC
+        "${_lambent_test_gen_dir}/ext-foreign-toplevel-list-v1-server-protocol.h"
+        "${_lambent_test_gen_dir}/ext-foreign-toplevel-list-v1-protocol.c"
+        "${_lambent_test_gen_dir}/ext-image-capture-source-v1-server-protocol.h"
+        "${_lambent_test_gen_dir}/ext-image-capture-source-v1-protocol.c"
+        "${_lambent_test_gen_dir}/ext-image-copy-capture-v1-server-protocol.h"
+        "${_lambent_test_gen_dir}/ext-image-copy-capture-v1-protocol.c"
+    )
+    set_target_properties(lambent_test_capture_server PROPERTIES UNITY_BUILD OFF AUTOMOC OFF)
+    target_include_directories(lambent_test_capture_server PUBLIC "${_lambent_test_gen_dir}")
+    target_link_libraries(lambent_test_capture_server PUBLIC Wayland::Server)
+
+    add_executable(test_screenshot_portal
+        test_screenshot_portal.cpp
+        ${LAMBENT_SOURCE_DIR}/src/FileChooserPortal.h
+        ${LAMBENT_SOURCE_DIR}/src/filechooserportal.cpp
+        ${LAMBENT_SOURCE_DIR}/src/IdleController.h
+        ${LAMBENT_SOURCE_DIR}/src/idlecontroller.cpp
+        ${LAMBENT_SOURCE_DIR}/src/InhibitPortal.h
+        ${LAMBENT_SOURCE_DIR}/src/inhibitportal.cpp
+        ${LAMBENT_SOURCE_DIR}/src/PortalDesktopHost.h
+        ${LAMBENT_SOURCE_DIR}/src/portaldesktophost.cpp
+        ${LAMBENT_SOURCE_DIR}/src/ScreenshotPortal.h
+        ${LAMBENT_SOURCE_DIR}/src/screenshotportal.cpp
+    )
+    target_include_directories(test_screenshot_portal PRIVATE ${LAMBENT_SOURCE_DIR}/src)
+    target_link_libraries(test_screenshot_portal
+        PRIVATE
+            Qt6::Test
+            Qt6::Core
+            Qt6::Gui
+            Qt6::DBus
+            PhosphorPaths::PhosphorPaths
+            PhosphorServiceIdle::PhosphorServiceIdle
+            PhosphorShellFilePicker::PhosphorShellFilePicker
+            PhosphorWayland::PhosphorWayland
+            Wayland::Client
+            lambent_test_capture_server
+    )
+    target_compile_definitions(test_screenshot_portal PRIVATE
+        LAMBENT_DBUS_DAEMON="${LAMBENT_DBUS_DAEMON}" LAMBENT_TEST_BUS_CONFIG="${LAMBENT_TEST_BUS_CONFIG}")
+    add_test(NAME test_screenshot_portal COMMAND test_screenshot_portal)
+endif()
+
 # The notification center. The server under it runs on a private
 # peer-to-peer bus, so this needs no session daemon.
 if(TARGET PhosphorServiceNotifications::PhosphorServiceNotifications)

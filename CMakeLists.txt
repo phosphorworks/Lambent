@@ -100,6 +100,7 @@ foreach(_lambent_private GuiPrivate ShaderToolsPrivate WaylandClientPrivate)
         find_package(Qt6${_lambent_private} CONFIG REQUIRED)
     endif()
 endforeach()
+find_package(Wayland REQUIRED COMPONENTS Client)
 
 # ═══════════════════════════════════════════════════════════════════════════════
 # The Phosphor libraries
