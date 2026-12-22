@@ -11,6 +11,13 @@ All notable changes to Lambent are documented in this file. The format is based 
 
 ### Added
 
+- `PowerPolicyController` (`PowerPolicyRegistry`) and `IdleController` add daily-driver power management. `IdleController`
+  adds screen dim and auto-suspend stages with separate AC and battery timeout profiles in
+  `~/.config/phosphor-works/lambent/idle.json`. `PowerPolicyController` tracks UPower `OnBattery` state to switch active
+  idle profiles live. Idle auto-suspend respects `InhibitPortal` suspend and idle inhibitors. On low or critical battery,
+  `PowerPolicyController` warns once per discharge cycle with hysteresis. After a cancelable grace countdown at critical
+  battery, it suspends or hibernates through `logind` while `SessionLockCoordinator` locks the session before sleep.
+  (phosphorworks/workspace#182)
 - `GlobalShortcutsPortal` upgrades `org.freedesktop.impl.portal.GlobalShortcuts` to version 2 with `ConfigureShortcuts`
   and `ShortcutsChanged`. The shell opens a modal `GlobalShortcutsDialog` in the Phosphor design language to record,
   clear, or reset session shortcuts with conflict detection. Saved changes update Phosphor shortcut sessions over IPC.

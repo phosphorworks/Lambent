@@ -153,15 +153,22 @@ QtObject {
         }
 
         // On resume from sleep, clear any stale sleep-lock flags, refresh
-        // compositor session status, and wake idle-blanked displays.
+        // compositor session status, wake idle-blanked displays, and re-arm
+        // idle stage tracking for the next inactivity cycle.
         function onPrepareForSleep(beforeSleep: bool): void {
             if (!beforeSleep) {
                 coordinator._awaitingSleepLock = false;
                 coordinator._relockOnUnlocked = false;
                 if (coordinator.compositorLive && coordinator.compositorLive.connected)
                     coordinator.compositorLive.refreshSessionStatus();
-                if (coordinator.idleController)
-                    coordinator.idleController.wakeOutputsFromIdle();
+                if (coordinator.idleController) {
+                    if (typeof coordinator.idleController.handleSystemResumed === "function")
+                        coordinator.idleController.handleSystemResumed();
+                    else if (typeof coordinator.idleController.handleResumed === "function")
+                        coordinator.idleController.handleResumed();
+                    else if (typeof coordinator.idleController.wakeOutputsFromIdle === "function")
+                        coordinator.idleController.wakeOutputsFromIdle();
+                }
             }
         }
 

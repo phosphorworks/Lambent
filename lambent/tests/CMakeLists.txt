@@ -923,6 +923,37 @@ target_link_libraries(test_idle_controller
 )
 add_test(NAME test_idle_controller COMMAND test_idle_controller)
 
+# AC/battery profile switching, idle auto-suspend, InhibitPortal suppression, and critical-battery policy.
+add_executable(test_power_policy
+    test_power_policy.cpp
+    ${LAMBENT_SOURCE_DIR}/src/IdleController.h
+    ${LAMBENT_SOURCE_DIR}/src/idlecontroller.cpp
+    ${LAMBENT_SOURCE_DIR}/src/InhibitPortal.h
+    ${LAMBENT_SOURCE_DIR}/src/inhibitportal.cpp
+    ${LAMBENT_SOURCE_DIR}/src/NotificationController.h
+    ${LAMBENT_SOURCE_DIR}/src/notificationcontroller.cpp
+    ${LAMBENT_SOURCE_DIR}/src/PowerPolicyController.h
+    ${LAMBENT_SOURCE_DIR}/src/powerpolicycontroller.cpp
+)
+target_include_directories(test_power_policy PRIVATE ${LAMBENT_SOURCE_DIR}/src)
+target_link_libraries(test_power_policy
+    PRIVATE
+        Qt6::Test
+        Qt6::Core
+        Qt6::DBus
+        Qt6::Gui
+        PhosphorPaths::PhosphorPaths
+        PhosphorServiceBrightness::PhosphorServiceBrightness
+        PhosphorServiceIconTheme::PhosphorServiceIconTheme
+        PhosphorServiceIdle::PhosphorServiceIdle
+        PhosphorServiceNotifications::PhosphorServiceNotifications
+        PhosphorServiceUPower::PhosphorServiceUPower
+        PhosphorWayland::PhosphorWayland
+)
+target_compile_definitions(test_power_policy PRIVATE
+    LAMBENT_DBUS_DAEMON="${LAMBENT_DBUS_DAEMON}" LAMBENT_TEST_BUS_CONFIG="${LAMBENT_TEST_BUS_CONFIG}")
+add_test(NAME test_power_policy COMMAND test_power_policy)
+
 # Polkit PID/ancestry window and output targeting.
 add_executable(test_polkit_output_targeting
     test_polkit_output_targeting.cpp
@@ -1070,5 +1101,11 @@ endif()
 if(TARGET test_session_lock_coordinator)
     phosphor_append_test_environment(test_session_lock_coordinator
         "PHOSPHOR_SOCKET="
+        "DBUS_SYSTEM_BUS_ADDRESS=unix:path=/nonexistent")
+endif()
+
+if(TARGET test_power_policy)
+    phosphor_append_test_environment(test_power_policy
+        "XDG_SESSION_ID="
         "DBUS_SYSTEM_BUS_ADDRESS=unix:path=/nonexistent")
 endif()

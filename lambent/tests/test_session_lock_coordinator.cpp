@@ -88,7 +88,19 @@ public:
         ++wakeCalls;
     }
 
+    Q_INVOKABLE void handleResumed()
+    {
+        ++resumedCalls;
+    }
+
+    Q_INVOKABLE void handleSystemResumed()
+    {
+        ++systemResumedCalls;
+    }
+
     int wakeCalls = 0;
+    int resumedCalls = 0;
+    int systemResumedCalls = 0;
 };
 
 class FakeInhibitPortal final : public QObject
@@ -425,10 +437,13 @@ private Q_SLOTS:
         QCOMPARE(fakeLock.lockCalls, 3);
         QCOMPARE(fakeSession.allowSleepCalls, 6);
 
-        // PrepareForSleep(false) on resume refreshes compositor session status and wakes idle-blanked outputs.
+        // PrepareForSleep(false) on resume refreshes compositor session status and dispatches once
+        // to handleSystemResumed() without redundantly calling wakeOutputsFromIdle() or handleResumed().
         const int prevStatusCalls = sessionIpc.statusCalls;
         fakeSession.triggerPrepareForSleep(false);
-        QCOMPARE(fakeIdle.wakeCalls, 1);
+        QCOMPARE(fakeIdle.systemResumedCalls, 1);
+        QCOMPARE(fakeIdle.wakeCalls, 0);
+        QCOMPARE(fakeIdle.resumedCalls, 0);
         QTRY_VERIFY_WITH_TIMEOUT(sessionIpc.statusCalls > prevStatusCalls, 2000);
 
         // When Phosphor has lockBeforeSleep=false, Lambent also releases sleep without locking.

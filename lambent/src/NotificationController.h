@@ -89,6 +89,8 @@ public:
     QHash<int, QByteArray> roleNames() const override;
     PhosphorServiceNotifications::NotificationModel* liveModel() const;
     Q_INVOKABLE uint send(const QString& summary, const QString& body);
+    uint sendWithOptions(const QString& summary, const QString& body, const QString& icon, int urgency = 1,
+                         uint replacesId = 0, int expireTimeoutMs = -1);
     Q_INVOKABLE void dismiss(uint id);
     Q_INVOKABLE void dismissPopup(uint id);
     Q_INVOKABLE void clear();
