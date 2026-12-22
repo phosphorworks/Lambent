@@ -15,12 +15,12 @@ Its panels open as layer surfaces and bar drawers anchored to the bar.
 - A shell tree in QML that you copy into `~/.config/phosphor-works/lambent/` and edit, with hot reload
 
 Lambent uses [phosphor-libs](https://github.com/phosphorworks/phosphor-libs) and
-[phosphor-shell-libs](https://github.com/phosphorworks/phosphor-shell-libs). It runs under each Wayland compositor
-that has wlr-layer-shell.
+[phosphor-shell-libs](https://github.com/phosphorworks/phosphor-shell-libs). It is built for the Phosphor compositor
+and also runs under other `wlr-layer-shell` compositors (such as `labwc` or `sway`) for standalone testing. It never
+runs on KWin.
 
-A placement host on the `org.phosphor_works.Placement` D-Bus API supplies the live window map. The daemon of
-[PlasmaZones](https://github.com/phosphorworks/PlasmaZones) is an example. If no placement host runs, the bar shows no
-window map and each popout opens at its anchor.
+Phosphor IPC (`PHOSPHOR_SOCKET`) and the `org.phosphor_works.Placement` D-Bus API supply the live window map. If no
+placement host runs, the bar shows no window map and each popout opens at its anchor.
 
 ## Install
 

@@ -8,6 +8,6 @@ Comment=A desktop shell with a bar that shows the live window layout
 Exec=@KDE_INSTALL_FULL_BINDIR@/lambent
 Icon=org.phosphor_works.Lambent
 NoDisplay=true
-X-KDE-StartupNotify=false
+StartupNotify=false
 Categories=Qt;System;
 Keywords=shell;bar;panel;launcher;notifications;wayland;

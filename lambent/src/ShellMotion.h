@@ -34,10 +34,11 @@ namespace PhosphorShellApp {
 //
 // Reduced motion: read from the settings portal (org.freedesktop.portal
 // .Settings) so it follows the session whatever desktop hosts it, with
-// `PHOSPHOR_REDUCED_MOTION=1` as the override for a harness. KDE exposes
-// the animation speed as `org.kde.kdeglobals.KDE / AnimationDurationFactor`
-// (0 means off); GNOME as `org.gnome.desktop.interface / enable-animations`.
-// Both keys are watched for live changes.
+// `PHOSPHOR_REDUCED_MOTION=1` as the override for a harness. The standard
+// freedesktop portal key is `org.freedesktop.appearance / reduced-motion`
+// (uint32: 0 = no preference, 1 = reduced motion). GNOME exposes
+// `org.gnome.desktop.interface / enable-animations`. Both keys are watched
+// for live changes.
 class ShellMotion : public QObject
 {
     Q_OBJECT
@@ -64,6 +65,11 @@ public:
     /// implies, or an empty optional when the key is not a motion key.
     static std::optional<bool> reducedMotionFor(const QString& ns, const QString& key, const QVariant& value);
 
+    /// Apply one portal setting reply or change event and recompute
+    /// `reducedMotion`. `org.freedesktop.appearance / reduced-motion` takes
+    /// precedence over `org.gnome.desktop.interface / enable-animations`.
+    void applyPortalSetting(const QString& ns, const QString& key, const QVariant& value);
+
 Q_SIGNALS:
     void reducedMotionChanged();
 
@@ -78,6 +84,8 @@ private:
     PhosphorAnimation::CurveRegistry m_curves;
     PhosphorAnimation::PhosphorProfileRegistry m_profiles;
     PhosphorAnimation::QtQuickClockManager m_clocks;
+    std::optional<bool> m_appearanceReducedMotion;
+    std::optional<bool> m_gnomeReducedMotion;
     bool m_reducedMotion = false;
     bool m_published = false;
 };

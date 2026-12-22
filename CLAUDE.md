@@ -57,12 +57,14 @@ ctest --test-dir build -R <name>         # one test
 
 ## Rules
 
-- Lambent assumes no particular compositor: wlr-layer-shell and standard Wayland protocols, and window placement
-  through the host-neutral `org.phosphor_works.Placement` D-Bus API (`PlacementMap`, `ShortcutCatalog`, the chrome's
-  decoration tree). Nothing new talks to `org.kde.KWin`, reads `kwinrc` or needs a KWin-only protocol.
-  Night light is phosphor-service-nightlight on wlr-gamma-control, with Lambent's settings in
-  `~/.config/phosphor-works/lambent/nightlight.json`. Blur behind a surface is ext-background-effect-v1, through
-  `ShellEffects` and phosphor-wayland's `BackgroundEffect`. Shortcuts and gestures are compositor binds that run `lambentctl`.
+- Lambent is built for the Phosphor compositor and never runs on KWin. It also runs under other `wlr-layer-shell`
+  compositors (such as `labwc` or `sway`) for standalone testing. It uses wlr-layer-shell, standard Wayland
+  protocols, Phosphor IPC over `PHOSPHOR_SOCKET`, and `org.phosphor_works.Placement` (`PlacementMap`,
+  `ShortcutCatalog`, the chrome's decoration tree). Nothing talks to `org.kde.KWin`, reads `kwinrc` or uses a
+  KWin-only protocol. Night light uses phosphor-service-nightlight on wlr-gamma-control, with Lambent's settings in
+  `~/.config/phosphor-works/lambent/nightlight.json`. Blur behind a surface uses ext-background-effect-v1 through
+  `ShellEffects` and phosphor-wayland's `BackgroundEffect`. Shortcuts and gestures are compositor binds that run
+  `lambentctl`.
 - A user-visible change gets a line under `## Unreleased` in `CHANGELOG.md`.
 - Unreleased: no migration code for renamed settings, paths or IPC names. Change them directly.
 - License: AppStream metadata is `CC0-1.0`.

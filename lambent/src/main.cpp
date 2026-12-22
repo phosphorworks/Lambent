@@ -99,9 +99,9 @@ int main(int argc, char* argv[])
     // Lambent's folder of the suite, before anything reads a path.
     PhosphorPaths::setAppDirectoryName(Lambent::APP_DIRECTORY_NAME);
     // Answer --help / --help-all / --version headlessly, before any
-    // Wayland-touching work, the same shape plasmazonesd uses: a scoped
-    // QCoreApplication that never opens a display, so a box without a
-    // compositor still gets an answer on stdout instead of a silent start.
+    // Wayland-touching work: a scoped QCoreApplication that never opens a
+    // display, so a box without a compositor still gets an answer on stdout
+    // instead of a silent start.
     // parse() rather than process(): an unknown flag is not fatal here, so
     // the shell keeps ignoring what it does not understand. --help-all gets
     // the ordinary help text, since the extended Qt-options form is
@@ -168,10 +168,10 @@ int main(int argc, char* argv[])
 
     // Ensure named freedesktop icons resolve (ThemeIcon and
     // QIcon::fromTheme read QIcon::fallbackThemeName()). On a desktop session,
-    // the platform theme usually sets an icon theme. Setting only the fallback
-    // keeps the user's choice and avoids blank icons when no theme is set.
+    // the platform theme usually sets an icon theme. Setting only the standard
+    // freedesktop hicolor fallback keeps the user's choice when set.
     if (QIcon::fallbackThemeName().isEmpty()) {
-        QIcon::setFallbackThemeName(QStringLiteral("breeze"));
+        QIcon::setFallbackThemeName(QStringLiteral("hicolor"));
     }
 
     // Register every Phosphor.Service.* QML type BEFORE the engine
@@ -382,9 +382,9 @@ int main(int argc, char* argv[])
     // provider, which is declared above them and so outlives them.
     //
     // Registering makes this process the session's authentication agent
-    // (polkit-kde-agent must not be running for that to succeed); a
-    // refusal is logged and the prompt stays inert rather than failing
-    // the shell.
+    // (another desktop authentication agent must not be running for that
+    // to succeed). A refusal logs a warning and leaves the prompt inert
+    // rather than failing the shell.
     PhosphorShellApp::PolkitController polkitController(screenProvider.get());
     polkitController.registerAgent();
     PhosphorShellApp::PickerController pickerController(screenProvider.get());
