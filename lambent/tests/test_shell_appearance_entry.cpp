@@ -8,12 +8,14 @@
 #include <PhosphorShell/PanelWindow.h>
 #include <PhosphorShell/QmlRegistration.h>
 #include <PhosphorShell/ScreenModel.h>
+#include <PhosphorShellPicker/AppearanceLibrary.h>
 #include <PhosphorTheme/AppearanceStore.h>
 
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
 #include <QGuiApplication>
+#include <QImage>
 #include <QLockFile>
 #include <QQmlComponent>
 #include <QQmlContext>
@@ -72,6 +74,19 @@ public:
         radii[item] = radius;
         return true;
     }
+};
+
+// What the IPC target reads of the appearance that the shell publishes.
+class PublishedStub : public QObject
+{
+    Q_OBJECT
+public:
+    Q_INVOKABLE QVariantMap get() const
+    {
+        return {};
+    }
+Q_SIGNALS:
+    void changed(const QVariantMap& appearance);
 };
 
 class TestShellAppearanceEntry : public QObject
@@ -334,6 +349,94 @@ private Q_SLOTS:
         QCOMPARE(surface->keyboardFocus(), PhosphorShell::PanelWindow::None);
         QVERIFY(effects.regions.value(surface).isEmpty());
         surface->setParentItem(nullptr);
+    }
+    // The `appearance.wallpaper` command of the shell socket sets the
+    // wallpaper as the picker does, with the colors of the image. The old
+    // command kept the colors of the previous wallpaper, so a shell that
+    // follows the wallpaper took the wrong hue.
+    void ipcWallpaperBringsTheColorsOfTheImage()
+    {
+        QTemporaryDir dir;
+        const QString path = dir.filePath(QStringLiteral("red.png"));
+        QImage red(64, 64, QImage::Format_RGB32);
+        red.fill(QColor(0xc0, 0x30, 0x30));
+        QVERIFY(red.save(path));
+        auto* store = AppearanceStore::create(nullptr, nullptr);
+        QVERIFY(store->setValue(QStringLiteral("wallpaperColors"),
+                                QVariantList{QStringLiteral("#41d4e8"), QStringLiteral("#6e9cfd"),
+                                             QStringLiteral("#b68aee"), QStringLiteral("#f390b3")}));
+        EntryScreens screens;
+        PickerController controller(&screens);
+        PublishedStub published;
+        QQmlEngine engine;
+        engine.rootContext()->setContextProperty(QStringLiteral("PickerRegistry"), &controller);
+        engine.rootContext()->setContextProperty(QStringLiteral("PublishedAppearance"), &published);
+        QQmlComponent component(&engine, QUrl(QStringLiteral("qrc:/qt/qml/Lambent/Shell/AppearanceIpc.qml")));
+        std::unique_ptr<QObject> target(component.create());
+        QVERIFY2(target, qPrintable(component.errorString()));
+
+        bool accepted = false;
+        QVERIFY(
+            QMetaObject::invokeMethod(target.get(), "wallpaper", Q_RETURN_ARG(bool, accepted), Q_ARG(QString, path)));
+        QVERIFY(accepted);
+        QTRY_COMPARE(store->values()
+                         .value(QStringLiteral("wallpapers"))
+                         .toMap()
+                         .value(QString())
+                         .toMap()
+                         .value(QStringLiteral("path"))
+                         .toString(),
+                     path);
+        const auto colors = store->values().value(QStringLiteral("wallpaperColors")).toList();
+        QVERIFY(!colors.isEmpty());
+        QCOMPARE(QColor(colors.first().toString()).hue(), QColor(0xc0, 0x30, 0x30).hue());
+
+        // A file that is no image fails at once, and the wallpaper stays.
+        QVERIFY(QMetaObject::invokeMethod(target.get(), "wallpaper", Q_RETURN_ARG(bool, accepted),
+                                          Q_ARG(QString, dir.filePath(QStringLiteral("missing.png")))));
+        QVERIFY(!accepted);
+        // The reply of the command carries this error.
+        QVERIFY(!PhosphorShellPicker::AppearanceLibrary::create(nullptr, nullptr)->error().isEmpty());
+        QTest::qWait(50);
+        QCOMPARE(store->values()
+                     .value(QStringLiteral("wallpapers"))
+                     .toMap()
+                     .value(QString())
+                     .toMap()
+                     .value(QStringLiteral("path"))
+                     .toString(),
+                 path);
+
+        // In a preview, an apply before the wallpaper lands is refused: the
+        // end of the preview would drop the wallpaper. After it lands, the
+        // apply saves it.
+        const QString second = dir.filePath(QStringLiteral("blue.png"));
+        QImage blue(64, 64, QImage::Format_RGB32);
+        blue.fill(QColor(0x30, 0x40, 0xc0));
+        QVERIFY(blue.save(second));
+        bool shown = false;
+        QVERIFY(QMetaObject::invokeMethod(target.get(), "show", Q_RETURN_ARG(bool, shown)));
+        QVERIFY(shown);
+        QVERIFY(store->editing());
+        QVERIFY(
+            QMetaObject::invokeMethod(target.get(), "wallpaper", Q_RETURN_ARG(bool, accepted), Q_ARG(QString, second)));
+        QVERIFY(accepted);
+        bool applied = true;
+        QVERIFY(QMetaObject::invokeMethod(target.get(), "apply", Q_RETURN_ARG(bool, applied)));
+        QVERIFY(!applied);
+        QVERIFY(store->editing());
+        QTRY_VERIFY(!PhosphorShellPicker::AppearanceLibrary::create(nullptr, nullptr)->busy());
+        QVERIFY(QMetaObject::invokeMethod(target.get(), "apply", Q_RETURN_ARG(bool, applied)));
+        QVERIFY(applied);
+        QVERIFY(!store->editing());
+        QCOMPARE(store->values()
+                     .value(QStringLiteral("wallpapers"))
+                     .toMap()
+                     .value(QString())
+                     .toMap()
+                     .value(QStringLiteral("path"))
+                     .toString(),
+                 second);
     }
 };
 
