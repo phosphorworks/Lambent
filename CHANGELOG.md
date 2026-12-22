@@ -39,11 +39,16 @@ All notable changes to Lambent are documented in this file. The format is based 
   `PortalDesktopHost`, and `lambent.portal` advertises the interface. Idle inhibitions acquire reference-counted
   cookies on `IdleController` and forward to `org.freedesktop.ScreenSaver`. `SessionLockCoordinator.qml` forwards lock
   and logout transitions to active monitors. (phosphorworks/workspace#149)
+- `PhosphorLiveController` forwards `iconName`, `appId`, and `title` from Phosphor IPC snapshots and window events into
+  active `PlacementMap` instances and `LauncherController`'s `WindowsProvider`. (phosphorworks/workspace#151)
 
 ### Changed
 
 - Shell surfaces render theme and app icons with native `ThemeIcon` through `Qt6::Svg` instead of `KF6::Kirigami`.
   (phosphorworks/workspace#152)
+- `StageOverview` receives `screenName` from `shell.qml` for live window and workspace thumbnails.
+  `ShellEffects::setOverviewRegions` drops dead window-aperture subtraction while keeping compatibility with existing
+  callers. (phosphorworks/workspace#151)
 - `CheatsheetSurface` passes live compositor `shellBindings` to `Cheatsheet`, so shell actions display their bound
   keycaps. The cheatsheet stays available when only compositor shell bindings exist. (phosphorworks/workspace#151)
 - Notification actions ask the compositor for an xdg-activation token through phosphor-wayland, so the app that an

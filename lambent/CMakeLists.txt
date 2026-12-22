@@ -244,6 +244,8 @@ target_link_libraries(lambent
         # under XDG paths, ShellLoader falls back to qrc:/qt/qml/Lambent/Shell
         # so the binary works without the optional DATADIR install.
         lambent_shellplugin
+        # PhosphorLiveController builds canonical composite window IDs.
+        PhosphorIdentity::PhosphorIdentity
         # ShellChrome reads decoration settings over org.phosphor_works.Placement.Settings.
         PhosphorProtocol::PhosphorProtocol
         Qt6::Core

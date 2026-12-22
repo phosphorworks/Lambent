@@ -45,8 +45,11 @@ public:
                                           qreal radius = 0, qreal secondaryRadius = -1);
 
     /// Leave a visible region, such as the bar, available to the surface below.
+    Q_INVOKABLE static bool setOverviewRegions(QQuickItem* item, const QRect& bar, qreal radius = 0);
+
+    /// Compatibility overload for callers that still pass unused preview/window aperture arguments.
     Q_INVOKABLE static bool setOverviewRegions(QQuickItem* item, const QRect& bar, const QRect& preview,
-                                               const QVariantList& windows = {}, qreal radius = 0);
+                                               const QVariantList& windows, qreal radius = 0);
 };
 
 } // namespace PhosphorShellApp

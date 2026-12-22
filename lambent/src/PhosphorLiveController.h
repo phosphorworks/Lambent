@@ -5,8 +5,11 @@
 
 #include <PhosphorIpc/IpcClient.h>
 
+#include <QHash>
 #include <QJsonArray>
+#include <QList>
 #include <QObject>
+#include <QPointer>
 #include <QString>
 #include <QStringList>
 #include <QTimer>
@@ -14,6 +17,10 @@
 #include <QVariantMap>
 
 #include <optional>
+
+namespace PhosphorShell {
+class PlacementMap;
+}
 
 namespace PhosphorShellApp {
 
@@ -35,6 +42,7 @@ class PhosphorLiveController final : public QObject
 
     Q_PROPERTY(bool available READ available NOTIFY availableChanged)
     Q_PROPERTY(bool connected READ connected NOTIFY connectedChanged)
+    Q_PROPERTY(bool hasSnapshot READ hasSnapshot NOTIFY snapshotChanged)
     Q_PROPERTY(int activeWorkspace READ activeWorkspace NOTIFY workspacesChanged)
     Q_PROPERTY(QString activeProject READ activeProject NOTIFY workspacesChanged)
     Q_PROPERTY(QString activeLayoutMode READ activeLayoutMode NOTIFY workspacesChanged)
@@ -77,6 +85,12 @@ public:
     void start();
     void stop();
 
+    /// Attach a PlacementMap instance to receive live window metadata (`appId`,
+    /// `title`, `iconName`) from Phosphor IPC snapshots and window events.
+    /// Destroyed maps detach automatically via QPointer.
+    void attachPlacementMap(PhosphorShell::PlacementMap* map);
+    void detachPlacementMap(PhosphorShell::PlacementMap* map);
+
     [[nodiscard]] bool available() const noexcept
     {
         return m_available;
@@ -84,6 +98,10 @@ public:
     [[nodiscard]] bool connected() const noexcept
     {
         return m_connected;
+    }
+    [[nodiscard]] bool hasSnapshot() const noexcept
+    {
+        return m_hasSnapshot;
     }
     [[nodiscard]] int activeWorkspace() const noexcept
     {
@@ -206,6 +224,17 @@ public:
     /// Converts Phosphor `binds.list` entries into cheatsheet catalog rows.
     [[nodiscard]] static QVariantList buildShortcutRowsFromBinds(const QVariantList& binds,
                                                                  QVariantMap* outShellBindings = nullptr);
+    /// Resolves a Phosphor IPC window entry to its canonical composite windowId
+    /// (`appId|foreignToplevelId` or `appId|stableId`, else bare identifier) so
+    /// WindowThumbnail matches the foreign-toplevel identifier via
+    /// `PhosphorIdentity::WindowId::extractInstanceId`.
+    [[nodiscard]] static QString resolveWindowId(const QVariantMap& window);
+    /// Collects deduplicated PlacementMap metadata keys (canonical composite
+    /// and bare forms of `stableId`, `foreignToplevelId`, `windowId`, or `id`).
+    [[nodiscard]] static QStringList windowMetadataKeysFor(const QVariantMap& window);
+    /// Builds a `PlacementMap::setWindowMetadataSnapshot` payload from Phosphor
+    /// IPC window entries.
+    [[nodiscard]] static QVariantList buildWindowMetadataSnapshot(const QVariantList& windows);
 
 Q_SIGNALS:
     void availableChanged();
@@ -236,9 +265,16 @@ private:
     void applyOverviewState(const QVariantMap& state);
     void applySessionStatus(const QVariantMap& status);
     void applyBinds(const QVariantList& binds);
+    bool applyWindowUpsert(const QVariantMap& window);
+    bool applyWindowRemoved(const QString& closedId);
+    void rebuildWindowMetadataKeys();
+    void syncPlacementMapsFromWindows();
+    void prunePlacementMaps();
     void handleEvent(qint64 subscriptionId, const QString& target, const QString& signalName, const QJsonArray& args);
     void resetSnapshotState();
     [[nodiscard]] static QString resolveActiveLayoutMode(const QVariantList& workspaces, int activeWorkspace);
+    [[nodiscard]] static QString logicalWindowKey(const QVariantMap& window);
+    [[nodiscard]] static bool matchesWindowId(const QVariantMap& window, const QString& windowId);
 
     PhosphorIpc::IpcClient m_client;
     QTimer m_reconnectTimer;
@@ -251,6 +287,7 @@ private:
     bool m_started = false;
     bool m_available = false;
     bool m_connected = false;
+    bool m_hasSnapshot = false;
     bool m_snapshotInFlight = false;
     bool m_snapshotPendingAfterFlight = false;
 
@@ -274,6 +311,8 @@ private:
     QVariantList m_binds;
     QVariantList m_shortcutRows;
     QVariantMap m_shellBindings;
+    QList<QPointer<PhosphorShell::PlacementMap>> m_placementMaps;
+    QHash<QString, QStringList> m_windowMetadataKeys;
 };
 
 } // namespace PhosphorShellApp

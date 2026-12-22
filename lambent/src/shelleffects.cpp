@@ -47,24 +47,26 @@ bool ShellEffects::setBlurBehind(QQuickItem* item, const QRect& region, const QR
     return true;
 }
 
-bool ShellEffects::setOverviewRegions(QQuickItem* item, const QRect& bar, const QRect& preview,
-                                      const QVariantList& windows, qreal radius)
+bool ShellEffects::setOverviewRegions(QQuickItem* item, const QRect& bar, qreal radius)
 {
     QQuickWindow* window = item ? item->window() : nullptr;
     if (!window || window->width() <= 0 || window->height() <= 0) {
         return false;
     }
     const QRegion bounds(QRect(0, 0, window->width(), window->height()));
-    const auto barRegion = roundedRegion(bar, radius);
-    window->setMask(bounds.subtracted(barRegion));
-    QRegion apertures;
-    for (const auto& rect : windows)
-        apertures += roundedRegion(rect.toRectF().toAlignedRect(), radius);
-    apertures &= QRegion(preview);
-    PhosphorWayland::BackgroundEffect::instance()->setBlurRegion(window,
-                                                                 bounds.subtracted(barRegion).subtracted(apertures));
+    const QRegion visibleRegion = bounds.subtracted(roundedRegion(bar, radius));
+    window->setMask(visibleRegion);
+    PhosphorWayland::BackgroundEffect::instance()->setBlurRegion(window, visibleRegion);
     window->update();
     return true;
+}
+
+bool ShellEffects::setOverviewRegions(QQuickItem* item, const QRect& bar, const QRect& preview,
+                                      const QVariantList& windows, qreal radius)
+{
+    Q_UNUSED(preview)
+    Q_UNUSED(windows)
+    return setOverviewRegions(item, bar, radius);
 }
 
 } // namespace PhosphorShellApp

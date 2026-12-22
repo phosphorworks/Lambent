@@ -3,6 +3,9 @@
 
 #include "PhosphorLiveController.h"
 
+#include <PhosphorIdentity/WindowId.h>
+#include <PhosphorShell/PlacementMap.h>
+
 #include <QDir>
 #include <QFileInfo>
 #include <QHash>
@@ -231,6 +234,7 @@ PhosphorLiveController::~PhosphorLiveController()
     // Tear down silently without emitting signals from inside the destructor.
     m_started = false;
     m_connected = false;
+    m_hasSnapshot = false;
     ++m_connectionGeneration;
     m_reconnectTimer.stop();
     m_refreshTimer.stop();
@@ -302,6 +306,56 @@ void PhosphorLiveController::stop()
         Q_EMIT connectedChanged();
     }
     resetSnapshotState();
+}
+
+void PhosphorLiveController::attachPlacementMap(PhosphorShell::PlacementMap* map)
+{
+    if (!map) {
+        return;
+    }
+    prunePlacementMaps();
+    const bool alreadyAttached = std::any_of(m_placementMaps.cbegin(), m_placementMaps.cend(),
+                                             [map](const QPointer<PhosphorShell::PlacementMap>& entry) {
+                                                 return entry.data() == map;
+                                             });
+    if (!alreadyAttached) {
+        m_placementMaps.append(map);
+        QObject::connect(map, &QObject::destroyed, this, [this, map](QObject*) {
+            m_placementMaps.removeIf([map](const QPointer<PhosphorShell::PlacementMap>& entry) {
+                return entry.isNull() || entry.data() == map;
+            });
+        });
+    }
+    if (m_connected && !m_windows.isEmpty()) {
+        map->setWindowMetadataSnapshot(buildWindowMetadataSnapshot(m_windows));
+    }
+}
+
+void PhosphorLiveController::detachPlacementMap(PhosphorShell::PlacementMap* map)
+{
+    if (!map) {
+        return;
+    }
+    bool removed = false;
+    for (qsizetype i = m_placementMaps.size() - 1; i >= 0; --i) {
+        if (!m_placementMaps[i] || m_placementMaps[i].data() == map) {
+            if (m_placementMaps[i].data() == map) {
+                removed = true;
+            }
+            m_placementMaps.removeAt(i);
+        }
+    }
+    if (removed) {
+        QObject::disconnect(map, &QObject::destroyed, this, nullptr);
+        map->setWindowMetadataSnapshot({});
+    }
+}
+
+void PhosphorLiveController::prunePlacementMaps()
+{
+    m_placementMaps.removeIf([](const QPointer<PhosphorShell::PlacementMap>& entry) {
+        return entry.isNull();
+    });
 }
 
 void PhosphorLiveController::attemptConnect()
@@ -533,7 +587,10 @@ void PhosphorLiveController::applyLiveSnapshot(const QVariantMap& snapshot)
     const bool prtChanged = (m_portals != nextPortals);
     const bool padChanged = (m_scratchpads != nextScratchpads);
 
-    if (!wsChanged && !tgChanged && !winChanged && !grpChanged && !prtChanged && !padChanged) {
+    const bool firstSnapshot = !m_hasSnapshot;
+    m_hasSnapshot = true;
+
+    if (!firstSnapshot && !wsChanged && !tgChanged && !winChanged && !grpChanged && !prtChanged && !padChanged) {
         return;
     }
 
@@ -548,6 +605,11 @@ void PhosphorLiveController::applyLiveSnapshot(const QVariantMap& snapshot)
     m_tabGroups = nextTabGroups;
     m_portals = nextPortals;
     m_scratchpads = nextScratchpads;
+
+    if (winChanged) {
+        rebuildWindowMetadataKeys();
+        syncPlacementMapsFromWindows();
+    }
 
     if (wsChanged) {
         Q_EMIT workspacesChanged();
@@ -668,6 +730,7 @@ void PhosphorLiveController::handleEvent(qint64 /*subscriptionId*/, const QStrin
     }
 
     bool wsChanged = false;
+    bool winChanged = false;
     bool grpChanged = false;
     bool prtChanged = false;
     bool padChanged = false;
@@ -681,6 +744,12 @@ void PhosphorLiveController::handleEvent(qint64 /*subscriptionId*/, const QStrin
             m_activeLayoutMode = nextMode;
             wsChanged = true;
         }
+    } else if (target == QLatin1String("windows")
+               && (signalName == QLatin1String("windowOpened") || signalName == QLatin1String("windowMetadataChanged"))
+               && !args.isEmpty() && args.first().isObject()) {
+        winChanged = applyWindowUpsert(args.first().toObject().toVariantMap());
+    } else if (target == QLatin1String("windows") && signalName == QLatin1String("windowClosed") && !args.isEmpty()) {
+        winChanged = applyWindowRemoved(args.first().toString());
     } else if (target == QLatin1String("windows") && signalName == QLatin1String("tabGroupsChanged") && !args.isEmpty()
                && args.first().isArray()) {
         const QVariantList next = args.first().toArray().toVariantList();
@@ -710,6 +779,9 @@ void PhosphorLiveController::handleEvent(qint64 /*subscriptionId*/, const QStrin
     if (wsChanged) {
         Q_EMIT workspacesChanged();
     }
+    if (winChanged) {
+        Q_EMIT windowsChanged();
+    }
     if (grpChanged) {
         Q_EMIT tabGroupsChanged();
     }
@@ -719,7 +791,7 @@ void PhosphorLiveController::handleEvent(qint64 /*subscriptionId*/, const QStrin
     if (padChanged) {
         Q_EMIT scratchpadsChanged();
     }
-    if (wsChanged || grpChanged || prtChanged || padChanged) {
+    if (wsChanged || winChanged || grpChanged || prtChanged || padChanged) {
         Q_EMIT snapshotChanged();
     }
 }
@@ -730,6 +802,8 @@ void PhosphorLiveController::resetSnapshotState()
         || !m_workspaces.isEmpty();
     const bool tgChanged = !m_activeTags.isEmpty() || !m_knownTags.isEmpty() || m_tagViewActive;
     const bool winChanged = !m_windows.isEmpty();
+    const bool hadMetadata = !m_windowMetadataKeys.isEmpty();
+    const bool hadSnapshot = m_hasSnapshot;
     const bool grpChanged = !m_tabGroups.isEmpty();
     const bool prtChanged = !m_portals.isEmpty();
     const bool padChanged = !m_scratchpads.isEmpty();
@@ -737,8 +811,8 @@ void PhosphorLiveController::resetSnapshotState()
     const bool sessionChanged = m_sessionStatusKnown || m_sessionLockBeforeSleep || m_sessionSleepInhibitorHeld
         || (m_compositorIdleLockTimeoutSec != 0) || (m_compositorIdleDpmsTimeoutSec != 0);
     const bool bindsListChanged = !m_binds.isEmpty() || !m_shortcutRows.isEmpty() || !m_shellBindings.isEmpty();
-    if (!wsChanged && !tgChanged && !winChanged && !grpChanged && !prtChanged && !padChanged && !overviewChanged
-        && !sessionChanged && !bindsListChanged) {
+    if (!wsChanged && !tgChanged && !winChanged && !hadMetadata && !hadSnapshot && !grpChanged && !prtChanged
+        && !padChanged && !overviewChanged && !sessionChanged && !bindsListChanged) {
         return;
     }
     m_activeWorkspace = 0;
@@ -749,6 +823,8 @@ void PhosphorLiveController::resetSnapshotState()
     m_tagViewActive = false;
     m_workspaces.clear();
     m_windows.clear();
+    m_windowMetadataKeys.clear();
+    m_hasSnapshot = false;
     m_tabGroups.clear();
     m_portals.clear();
     m_scratchpads.clear();
@@ -761,6 +837,9 @@ void PhosphorLiveController::resetSnapshotState()
     m_binds.clear();
     m_shortcutRows.clear();
     m_shellBindings.clear();
+    if (winChanged || hadMetadata) {
+        syncPlacementMapsFromWindows();
+    }
     if (wsChanged) {
         Q_EMIT workspacesChanged();
     }
@@ -788,7 +867,7 @@ void PhosphorLiveController::resetSnapshotState()
     if (bindsListChanged) {
         Q_EMIT bindsChanged();
     }
-    if (wsChanged || tgChanged || winChanged || grpChanged || prtChanged || padChanged) {
+    if (wsChanged || tgChanged || winChanged || hadSnapshot || grpChanged || prtChanged || padChanged) {
         Q_EMIT snapshotChanged();
     }
 }
@@ -1077,6 +1156,282 @@ QVariantList PhosphorLiveController::mergeShortcutCatalog(const QVariantList& da
         merged.append(row);
     }
     return merged;
+}
+
+QString PhosphorLiveController::logicalWindowKey(const QVariantMap& window)
+{
+    const QString stableId = window.value(QStringLiteral("stableId")).toString().trimmed();
+    if (!stableId.isEmpty()) {
+        return stableId;
+    }
+    const QString foreignId = window.value(QStringLiteral("foreignToplevelId")).toString().trimmed();
+    if (!foreignId.isEmpty()) {
+        return foreignId;
+    }
+    const QString windowId = window.value(QStringLiteral("windowId")).toString().trimmed();
+    if (!windowId.isEmpty()) {
+        return windowId;
+    }
+    return window.value(QStringLiteral("id")).toString().trimmed();
+}
+
+QString PhosphorLiveController::resolveWindowId(const QVariantMap& window)
+{
+    const QString foreignId = window.value(QStringLiteral("foreignToplevelId")).toString().trimmed();
+    const QString stableId = window.value(QStringLiteral("stableId")).toString().trimmed();
+    const QString explicitId = window.value(QStringLiteral("windowId")).toString().trimmed();
+    const QString rawId = window.value(QStringLiteral("id")).toString().trimmed();
+    const QString appId = window.value(QStringLiteral("appId")).toString().trimmed();
+
+    const QString base = !foreignId.isEmpty()
+        ? foreignId
+        : (!stableId.isEmpty() ? stableId : (!explicitId.isEmpty() ? explicitId : rawId));
+    if (base.isEmpty()) {
+        return {};
+    }
+    if (base.contains(QLatin1Char('|')) || appId.isEmpty()) {
+        return base;
+    }
+    return PhosphorIdentity::WindowId::buildCompositeId(appId, base);
+}
+
+QStringList PhosphorLiveController::windowMetadataKeysFor(const QVariantMap& window)
+{
+    QStringList keys;
+    const auto addKey = [&keys](const QString& key) {
+        if (!key.isEmpty() && !keys.contains(key)) {
+            keys.append(key);
+        }
+    };
+    const QString appId = window.value(QStringLiteral("appId")).toString().trimmed();
+    const auto addWithComposite = [&addKey, &appId](const QString& id) {
+        if (id.isEmpty()) {
+            return;
+        }
+        if (id.contains(QLatin1Char('|'))) {
+            addKey(id);
+            const QString instanceId = PhosphorIdentity::WindowId::extractInstanceId(id).trimmed();
+            if (!instanceId.isEmpty()) {
+                if (!appId.isEmpty()) {
+                    addKey(PhosphorIdentity::WindowId::buildCompositeId(appId, instanceId));
+                }
+                addKey(instanceId);
+            }
+            return;
+        }
+        if (!appId.isEmpty()) {
+            addKey(PhosphorIdentity::WindowId::buildCompositeId(appId, id));
+        }
+        addKey(id);
+    };
+
+    const QString stableId = window.value(QStringLiteral("stableId")).toString().trimmed();
+    const QString foreignId = window.value(QStringLiteral("foreignToplevelId")).toString().trimmed();
+    const QString explicitId = window.value(QStringLiteral("windowId")).toString().trimmed();
+    const QString rawId = window.value(QStringLiteral("id")).toString().trimmed();
+
+    addWithComposite(stableId);
+    addWithComposite(foreignId);
+    addWithComposite(explicitId);
+    if (keys.isEmpty()) {
+        addWithComposite(rawId);
+    }
+    return keys;
+}
+
+QVariantList PhosphorLiveController::buildWindowMetadataSnapshot(const QVariantList& windows)
+{
+    static const QString kWindowId = QStringLiteral("windowId");
+    static const QString kAppId = QStringLiteral("appId");
+    static const QString kTitle = QStringLiteral("title");
+    static const QString kIconName = QStringLiteral("iconName");
+
+    QVariantList snapshot;
+    QSet<QString> emittedKeys;
+    snapshot.reserve(windows.size() * 2);
+    for (const QVariant& item : windows) {
+        const QVariantMap win = item.toMap();
+        const QString appId = win.value(kAppId).toString();
+        const QString title = win.value(kTitle).toString();
+        const QString iconName = win.value(kIconName).toString();
+        if (appId.isEmpty() && title.isEmpty() && iconName.isEmpty()) {
+            continue;
+        }
+        const QStringList keys = windowMetadataKeysFor(win);
+        for (const QString& key : keys) {
+            if (emittedKeys.contains(key)) {
+                continue;
+            }
+            emittedKeys.insert(key);
+            QVariantMap entry{{kWindowId, key}};
+            if (!appId.isEmpty()) {
+                entry.insert(kAppId, appId);
+            }
+            if (!title.isEmpty()) {
+                entry.insert(kTitle, title);
+            }
+            if (!iconName.isEmpty()) {
+                entry.insert(kIconName, iconName);
+            }
+            snapshot.append(std::move(entry));
+        }
+    }
+    return snapshot;
+}
+
+bool PhosphorLiveController::matchesWindowId(const QVariantMap& window, const QString& windowId)
+{
+    const QString trimmed = windowId.trimmed();
+    if (trimmed.isEmpty()) {
+        return false;
+    }
+    const QString instanceId = PhosphorIdentity::WindowId::extractInstanceId(trimmed).trimmed();
+    const auto matchesPart = [&trimmed, &instanceId](const QString& candidate) {
+        if (candidate.isEmpty()) {
+            return false;
+        }
+        if (candidate == trimmed || (!instanceId.isEmpty() && candidate == instanceId)) {
+            return true;
+        }
+        const QString candidateInstance = PhosphorIdentity::WindowId::extractInstanceId(candidate).trimmed();
+        return !candidateInstance.isEmpty()
+            && (candidateInstance == trimmed || (!instanceId.isEmpty() && candidateInstance == instanceId));
+    };
+    if (matchesPart(window.value(QStringLiteral("stableId")).toString().trimmed())
+        || matchesPart(window.value(QStringLiteral("foreignToplevelId")).toString().trimmed())
+        || matchesPart(window.value(QStringLiteral("windowId")).toString().trimmed())
+        || matchesPart(window.value(QStringLiteral("id")).toString().trimmed())) {
+        return true;
+    }
+    return windowMetadataKeysFor(window).contains(trimmed);
+}
+
+bool PhosphorLiveController::applyWindowUpsert(const QVariantMap& window)
+{
+    QStringList incomingIds;
+    const auto collectId = [&incomingIds](const QString& raw) {
+        const QString trimmed = raw.trimmed();
+        if (trimmed.isEmpty()) {
+            return;
+        }
+        if (!incomingIds.contains(trimmed)) {
+            incomingIds.append(trimmed);
+        }
+        const QString instanceId = PhosphorIdentity::WindowId::extractInstanceId(trimmed).trimmed();
+        if (!instanceId.isEmpty() && !incomingIds.contains(instanceId)) {
+            incomingIds.append(instanceId);
+        }
+    };
+    collectId(window.value(QStringLiteral("stableId")).toString());
+    collectId(window.value(QStringLiteral("foreignToplevelId")).toString());
+    collectId(window.value(QStringLiteral("windowId")).toString());
+    collectId(window.value(QStringLiteral("id")).toString());
+    if (incomingIds.isEmpty()) {
+        return false;
+    }
+
+    const QString logicalKey = logicalWindowKey(window);
+    qsizetype existingIdx = -1;
+    for (qsizetype i = 0; i < m_windows.size(); ++i) {
+        const QVariantMap existing = m_windows[i].toMap();
+        if (!logicalKey.isEmpty() && logicalWindowKey(existing) == logicalKey) {
+            existingIdx = i;
+            break;
+        }
+        const bool matched = std::any_of(incomingIds.cbegin(), incomingIds.cend(), [&existing](const QString& id) {
+            return matchesWindowId(existing, id);
+        });
+        if (matched) {
+            existingIdx = i;
+            break;
+        }
+    }
+
+    if (existingIdx >= 0 && m_windows[existingIdx].toMap() == window) {
+        if (!m_hasSnapshot) {
+            m_hasSnapshot = true;
+            return true;
+        }
+        return false;
+    }
+
+    if (existingIdx >= 0) {
+        m_windows[existingIdx] = window;
+    } else {
+        m_windows.append(window);
+    }
+    m_hasSnapshot = true;
+    rebuildWindowMetadataKeys();
+    syncPlacementMapsFromWindows();
+    return true;
+}
+
+bool PhosphorLiveController::applyWindowRemoved(const QString& closedId)
+{
+    const QString trimmed = closedId.trimmed();
+    if (trimmed.isEmpty()) {
+        return false;
+    }
+    const QString instanceId = PhosphorIdentity::WindowId::extractInstanceId(trimmed).trimmed();
+
+    bool removed = false;
+    for (qsizetype i = m_windows.size() - 1; i >= 0; --i) {
+        const QVariantMap entry = m_windows[i].toMap();
+        if (!matchesWindowId(entry, trimmed)) {
+            continue;
+        }
+        m_windows.removeAt(i);
+        removed = true;
+    }
+
+    bool removedMetadataKey = false;
+    for (auto it = m_windowMetadataKeys.begin(); it != m_windowMetadataKeys.end();) {
+        const bool matchKey = it.key() == trimmed || (!instanceId.isEmpty() && it.key() == instanceId)
+            || it.value().contains(trimmed) || (!instanceId.isEmpty() && it.value().contains(instanceId));
+        if (matchKey) {
+            it = m_windowMetadataKeys.erase(it);
+            removedMetadataKey = true;
+        } else {
+            ++it;
+        }
+    }
+
+    if (removed || removedMetadataKey) {
+        m_hasSnapshot = true;
+        rebuildWindowMetadataKeys();
+        syncPlacementMapsFromWindows();
+    }
+    return removed;
+}
+
+void PhosphorLiveController::rebuildWindowMetadataKeys()
+{
+    m_windowMetadataKeys.clear();
+    m_windowMetadataKeys.reserve(m_windows.size());
+    for (const QVariant& item : std::as_const(m_windows)) {
+        const QVariantMap win = item.toMap();
+        const QString lk = logicalWindowKey(win);
+        if (!lk.isEmpty()) {
+            const QStringList keys = windowMetadataKeysFor(win);
+            if (!keys.isEmpty()) {
+                m_windowMetadataKeys.insert(lk, keys);
+            }
+        }
+    }
+}
+
+void PhosphorLiveController::syncPlacementMapsFromWindows()
+{
+    prunePlacementMaps();
+    if (m_placementMaps.isEmpty()) {
+        return;
+    }
+    const QVariantList snapshot = buildWindowMetadataSnapshot(m_windows);
+    for (const QPointer<PhosphorShell::PlacementMap>& map : std::as_const(m_placementMaps)) {
+        if (map) {
+            map->setWindowMetadataSnapshot(snapshot);
+        }
+    }
 }
 
 } // namespace PhosphorShellApp
