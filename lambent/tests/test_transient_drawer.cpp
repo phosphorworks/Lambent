@@ -30,6 +30,9 @@ private Q_SLOTS:
     void aDrawerThatTheUserOpensDropsTheHeldToast();
     void anOsdAloneEnds();
     void anUpdateOfTheHeldToastWaitsForTheOsd();
+    void thePointerStopsTheTimeOfAToast();
+    void aCloseUnderThePointerStaysClosed();
+    void theProgressFollowsTheTime();
 
 public Q_SLOTS:
     // What shell.qml does with a toast that returns: it shows it again.
@@ -38,6 +41,7 @@ public Q_SLOTS:
 private:
     [[nodiscard]] bool flash(const QString& id, int durationMs);
     [[nodiscard]] bool call(const char* function);
+    [[nodiscard]] bool point(bool over);
     bool flag(const char* name) const
     {
         return m_drawer->property(name).toBool();
@@ -77,6 +81,12 @@ bool TestTransientDrawer::flash(const QString& id, int durationMs)
 bool TestTransientDrawer::call(const char* function)
 {
     return QMetaObject::invokeMethod(m_drawer.get(), function);
+}
+
+bool TestTransientDrawer::point(bool over)
+{
+    // The drawer only compares the card with the last one.
+    return QMetaObject::invokeMethod(m_drawer.get(), "setPointer", Q_ARG(QObject*, this), Q_ARG(bool, over));
 }
 
 void TestTransientDrawer::reshow(const QVariant& spec, int durationMs)
@@ -221,6 +231,60 @@ void TestTransientDrawer::anUpdateOfTheHeldToastWaitsForTheOsd()
     QTRY_COMPARE_WITH_TIMEOUT(returned.count(), 1, 3000);
     QCOMPARE(returned.first().at(0).toMap().value(QStringLiteral("summary")).toString(), QStringLiteral("updated"));
     QCOMPARE(returned.first().at(1).toInt(), 3000);
+}
+
+void TestTransientDrawer::thePointerStopsTheTimeOfAToast()
+{
+    QSignalSpy ended(m_drawer.get(), SIGNAL(ended()));
+    QVERIFY(flash(QStringLiteral("toast"), 600));
+    QTest::qWait(100);
+    QVERIFY(point(true));
+    QVERIFY(flag("paused"));
+    const double left = m_drawer->property("progress").toDouble();
+    QTest::qWait(900);
+    QCOMPARE(ended.count(), 0);
+    QCOMPARE(m_drawer->property("progress").toDouble(), left);
+    // An OSD holds the toast for the time that was left.
+    QSignalSpy returned(m_drawer.get(), SIGNAL(toastReturned(QVariant, int)));
+    QVERIFY(flash(QStringLiteral("osd"), 400));
+    QVERIFY(!flag("paused"));
+    QTRY_COMPARE_WITH_TIMEOUT(returned.count(), 1, 3000);
+    const int rest = returned.first().at(1).toInt();
+    QVERIFY2(rest > 300 && rest <= 501, qPrintable(QString::number(rest)));
+    // The pointer is still there, so the toast waits again.
+    QVERIFY(flag("paused"));
+    QTest::qWait(700);
+    QCOMPARE(ended.count(), 0);
+    QVERIFY(point(false));
+    QVERIFY(!flag("paused"));
+    QTRY_COMPARE_WITH_TIMEOUT(ended.count(), 1, 3000);
+}
+
+void TestTransientDrawer::aCloseUnderThePointerStaysClosed()
+{
+    QSignalSpy ended(m_drawer.get(), SIGNAL(ended()));
+    QVERIFY(flash(QStringLiteral("toast"), 400));
+    QVERIFY(point(true));
+    QVERIFY(call("stop"));
+    QVERIFY(!flag("paused"));
+    QTest::qWait(700);
+    QCOMPARE(ended.count(), 0);
+}
+
+void TestTransientDrawer::theProgressFollowsTheTime()
+{
+    QCOMPARE(m_drawer->property("progress").toDouble(), -1.0);
+    QVERIFY(flash(QStringLiteral("toast"), 1000));
+    QCOMPARE(m_drawer->property("progress").toDouble(), 1.0);
+    QTRY_VERIFY_WITH_TIMEOUT(m_drawer->property("progress").toDouble() < 0.7, 900);
+    // A toast that returns after an OSD keeps the scale of its whole time.
+    QVERIFY(flash(QStringLiteral("osd"), 400));
+    QCOMPARE(m_drawer->property("progress").toDouble(), -1.0);
+    QTRY_VERIFY_WITH_TIMEOUT(m_drawer->property("progress").toDouble() >= 0, 1000);
+    QVERIFY(m_drawer->property("progress").toDouble() < 0.75);
+    // A toast with no limit has no line.
+    QVERIFY(flash(QStringLiteral("toast"), 0));
+    QCOMPARE(m_drawer->property("progress").toDouble(), -1.0);
 }
 
 QTEST_GUILESS_MAIN(TestTransientDrawer)

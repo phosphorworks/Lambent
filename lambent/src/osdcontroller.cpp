@@ -43,6 +43,7 @@ const QList<OsdController::BuiltinOsd>& OsdController::builtinOsds()
     static const QList<BuiltinOsd> osds{
         {QStringLiteral("volume"), QStringLiteral("Volume"), QStringLiteral("VolumeOSD")},
         {QStringLiteral("brightness"), QStringLiteral("Brightness"), QStringLiteral("BrightnessOSD")},
+        {QStringLiteral("keyboard"), QStringLiteral("Keyboard light"), QStringLiteral("KeyboardOSD")},
         {QStringLiteral("mic"), QStringLiteral("Microphone"), QStringLiteral("MicOSD")},
         {QStringLiteral("caps"), QStringLiteral("Caps Lock"), QStringLiteral("CapsLockOSD")},
     };

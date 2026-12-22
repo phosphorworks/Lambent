@@ -13,11 +13,25 @@ Item {
     property bool centerOpen: false
     property bool toastOpen: false
     property bool popupBlocked: false
+    // True while the pointer is on the toast. Its notification does not
+    // expire then.
+    property bool toastPaused: false
     property int activeToastId: 0
     property var rules: null
 
     property int _pausedToastId: 0
     property int _activeTimeoutMs: -1
+
+    readonly property int _pointedId: root.toastPaused ? root.activeToastId : 0
+    property int _heldId: 0
+    on_PointedIdChanged: {
+        const previous = root._heldId;
+        root._heldId = root._pointedId;
+        if (previous > 0)
+            NotificationRegistry.setExpiryPaused(previous, false, "toast-pointer");
+        if (root._heldId > 0)
+            NotificationRegistry.setExpiryPaused(root._heldId, true, "toast-pointer");
+    }
 
     function _releasePausedToast(): void {
         if (root._pausedToastId > 0) {
@@ -137,6 +151,8 @@ Item {
     Component.onCompleted: ToastRegistry.attachHost(drawerToastBridge, "", true)
     Component.onDestruction: {
         root._releasePausedToast();
+        if (root._heldId > 0)
+            NotificationRegistry.setExpiryPaused(root._heldId, false, "toast-pointer");
         ToastRegistry.detachHost(drawerToastBridge);
     }
 }

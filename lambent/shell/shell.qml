@@ -355,23 +355,54 @@ Item {
             const k = String(kind || "");
             if (!k || OsdRegistry.factoryIds.indexOf(k) < 0)
                 return false;
-            root.flashDrawer("osd", "controlcenter", osdDrawerComponent, {
-                "kind": k,
+            osdDrawerBridge.showPanel(k, {
                 "value": Number(value ?? 0),
                 "active": active === true
-            }, String(targetScreen || ""), 1500, {
+            }, String(targetScreen || ""));
+            return true;
+        }
+
+        // The drawer uses one panel again for the next display, so each display
+        // sets every property.
+        function showPanel(kind: string, props: var, targetScreen: string): void {
+            root.flashDrawer("osd", "controlcenter", osdDrawerComponent, Object.assign({
+                "kind": kind,
+                "value": 0,
+                "active": false,
+                "text": "",
+                "subtext": "",
+                "profile": ""
+            }, props), targetScreen, 1500, {
                 "interactive": false,
                 "keyboard": false,
                 "dismissOnOutsideClick": false
             });
-            return true;
         }
+    }
+
+    OsdTriggers {
+        profile: QuickSettings.powerProfile
+        profileName: profile === "balanced" ? i18n("Balanced") : profile === "power-saver" ? i18n("Power saver") : profile === "performance" ? i18n("Performance") : profile
+        powerSource: !PowerPolicyRegistry.hasBattery ? "" : PowerPolicyRegistry.onBattery ? i18n("On battery") : i18n("Plugged in")
+        onRequested: (kind, props) => osdDrawerBridge.showPanel(kind, props, "")
     }
 
     Component {
         id: toastDrawerComponent
 
         ToastDrawerCard {
+            id: toastCard
+
+            timeoutProgress: transientDrawer.progress
+            paused: transientDrawer.paused
+            onHoveredChanged: transientDrawer.setPointer(toastCard, hovered)
+            Component.onDestruction: transientDrawer.setPointer(toastCard, false)
+            // The window goes with the action, because the app that the action
+            // opens takes the focus with a token of this window.
+            onActionRequested: (id, key) => {
+                NotificationRegistry.activate(id, key, toastCard.Window.window);
+                toastCard.dismissRequested(id);
+            }
             onOpenInboxRequested: root.toggleWidgetPanel("notification", null)
             onDismissRequested: id => {
                 if (id > 0)
@@ -395,6 +426,7 @@ Item {
         locked: root.sessionLocked
         centerOpen: root.drawerId === "notification"
         toastOpen: transientDrawer.toastShown
+        toastPaused: transientDrawer.paused
         popupBlocked: Popouts.modalActive || (root.drawerId !== "" && root.drawerId !== "osd" && root.drawerId !== "toast")
         rules: NotificationRulesRegistry
         onOpenCenterRequested: root.toggleWidgetPanel("notification", null)
@@ -983,6 +1015,39 @@ Item {
         }
     }
 
+    // An action of the launcher. The launcher closes its drawer after it, so an
+    // action that opens a drawer runs after that.
+    function runLauncherAction(id: string): void {
+        switch (id) {
+        case "lock":
+            if (sessionCoordinator.lock)
+                sessionCoordinator.lock.lock();
+            break;
+        case "quick-settings":
+            root.toggleControlCenter(null);
+            break;
+        case "notifications":
+            root.toggleWidgetPanel("notification", null);
+            break;
+        case "appearance":
+            PickerRegistry.show("");
+            break;
+        case "shortcuts":
+            cheatsheet.show();
+            break;
+        case "power":
+            root.togglePowerMenu(null);
+            break;
+        }
+    }
+
+    Connections {
+        target: LauncherCatalog
+        function onActionTriggered(id: string): void {
+            Qt.callLater(root.runLauncherAction, id);
+        }
+    }
+
     function openLauncherWith(props: var, source = null): void {
         const merged = {
             "initialQuery": props && props.initialQuery !== undefined ? props.initialQuery : "",
@@ -1290,6 +1355,8 @@ Item {
     }
 
     CheatsheetSurface {
+        id: cheatsheet
+
         locked: root.sessionLocked
     }
 

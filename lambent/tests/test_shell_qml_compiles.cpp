@@ -319,6 +319,8 @@ private Q_SLOTS:
     void globalShortcutsSurfaceCompiles();
     void notificationRulesSurfaceAndPanel();
     void aToastUnderAnOsdKeepsItsNotification();
+    void aToastUnderThePointerDoesNotExpire();
+    void theServicesShowTheirDisplays();
     void cheatsheetSurfaceWiresShellBindings();
     void theThemeAndTheShellDrawTheSameGlass();
     void theThemeAndTheShellOpenTheSameGlass();
@@ -1623,6 +1625,113 @@ void TestShellQmlCompiles::aToastUnderAnOsdKeepsItsNotification()
             messages.append(error.toString());
     }
     QVERIFY2(messages.isEmpty(), qPrintable(messages.join(QLatin1Char('\n'))));
+}
+
+void TestShellQmlCompiles::aToastUnderThePointerDoesNotExpire()
+{
+    PhosphorShellApp::ToastController toastController;
+    QQmlEngine engine;
+    engine.addImportPath(QStringLiteral("qrc:/qt/qml"));
+    QQmlComponent registryComp(&engine);
+    registryComp.setData(kNotificationRegistryStub, QUrl());
+    std::unique_ptr<QObject> registry(registryComp.create());
+    QVERIFY2(registry, qPrintable(registryComp.errorString()));
+    engine.rootContext()->setContextProperty(QStringLiteral("NotificationRegistry"), registry.get());
+    engine.rootContext()->setContextProperty(QStringLiteral("ToastRegistry"), &toastController);
+    QQmlComponent surfaceComp(&engine, QUrl::fromLocalFile(QFINDTESTDATA("../shell/NotificationSurfaces.qml")));
+    std::unique_ptr<QObject> surface(surfaceComp.create());
+    QVERIFY2(surface, qPrintable(surfaceComp.errorString()));
+
+    const auto calls = [&registry] {
+        QStringList out;
+        for (const QVariant& call : registry->property("pausedCalls").toList()) {
+            const QVariantMap map = call.toMap();
+            out.append(QStringLiteral("%1 %2 %3")
+                           .arg(map.value(QStringLiteral("holder")).toString(),
+                                map.value(QStringLiteral("id")).toString(),
+                                map.value(QStringLiteral("paused")).toString()));
+        }
+        return out;
+    };
+    QCOMPARE(toastController.show({{QStringLiteral("id"), 31}, {QStringLiteral("summary"), QStringLiteral("One")}}),
+             31);
+    QVERIFY(surface->setProperty("toastOpen", true));
+    QVERIFY(surface->setProperty("toastPaused", true));
+    QCOMPARE(calls(), QStringList{QStringLiteral("toast-pointer 31 true")});
+    // A newer toast under the pointer takes the pause over.
+    QCOMPARE(toastController.show({{QStringLiteral("id"), 32}, {QStringLiteral("summary"), QStringLiteral("Two")}}),
+             32);
+    QCOMPARE(calls().mid(1),
+             (QStringList{QStringLiteral("toast-pointer 31 false"), QStringLiteral("toast-pointer 32 true")}));
+    QVERIFY(surface->setProperty("toastPaused", false));
+    QCOMPARE(calls().last(), QStringLiteral("toast-pointer 32 false"));
+}
+
+void TestShellQmlCompiles::theServicesShowTheirDisplays()
+{
+    const QString source = QFINDTESTDATA("../shell/OsdTriggers.qml");
+    QVERIFY(!source.isEmpty());
+    QQmlComponent component(m_engine.get());
+    component.setData(R"(
+        import QtQml
+        QtObject {
+            id: test
+            property var shown: []
+            property QtObject keyboard: QtObject {
+                property int brightness: 1
+                property int maxBrightness: 4
+            }
+            property QtObject player: QtObject {
+                property string trackTitle: "First"
+                property string trackArtist: "Artist"
+                property bool isPlaying: true
+            }
+            property OsdTriggers triggers: OsdTriggers {
+                keyboards: [test.keyboard]
+                players: [test.player]
+                profile: "balanced"
+                profileName: profile === "performance" ? "Performance" : "Balanced"
+                onRequested: (kind, props) => test.shown = test.shown.concat([kind + " " + (props.text ?? props.value)])
+            }
+        }
+    )",
+                      QUrl::fromLocalFile(QFileInfo(source).absolutePath() + QStringLiteral("/osd-triggers-test.qml")));
+    std::unique_ptr<QObject> test(component.create());
+    QVERIFY2(test, qPrintable(component.errorString()));
+    const auto shown = [&test] {
+        return test->property("shown").toStringList();
+    };
+    auto* player = test->property("player").value<QObject*>();
+    auto* keyboard = test->property("keyboard").value<QObject*>();
+    auto* triggers = test->property("triggers").value<QObject*>();
+
+    // The state at the start is no change.
+    QTest::qWait(400);
+    QCOMPARE(shown(), QStringList());
+
+    QVERIFY(keyboard->setProperty("brightness", 2));
+    QCOMPARE(shown(), QStringList{QStringLiteral("keyboard 50")});
+
+    QVERIFY(triggers->setProperty("profile", QStringLiteral("performance")));
+    QTRY_COMPARE(shown().size(), 2);
+    QCOMPARE(shown().last(), QStringLiteral("profile Performance"));
+    // The service restarts with the same profile.
+    QVERIFY(triggers->setProperty("profile", QString()));
+    QVERIFY(triggers->setProperty("profile", QStringLiteral("performance")));
+
+    // A pause and a resume of one track show nothing.
+    QVERIFY(player->setProperty("isPlaying", false));
+    QTest::qWait(400);
+    QVERIFY(player->setProperty("isPlaying", true));
+    QTest::qWait(400);
+    QCOMPARE(shown().size(), 2);
+    // The title and the artist come one after the other: one display.
+    QVERIFY(player->setProperty("trackTitle", QStringLiteral("Second")));
+    QVERIFY(player->setProperty("trackArtist", QStringLiteral("Other")));
+    QTRY_COMPARE(shown().size(), 3);
+    QCOMPARE(shown().last(), QStringLiteral("track Second"));
+    QTest::qWait(400);
+    QCOMPARE(shown().size(), 3);
 }
 
 void TestShellQmlCompiles::cheatsheetSurfaceWiresShellBindings()

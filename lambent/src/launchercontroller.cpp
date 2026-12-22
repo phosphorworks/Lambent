@@ -4,6 +4,7 @@
 #include "LauncherController.h"
 
 #include "PhosphorLiveController.h"
+#include "PhosphorShellI18n.h"
 
 #include <PhosphorIdentity/WindowId.h>
 #include <PhosphorPaths/SuiteDirectories.h>
@@ -12,6 +13,7 @@
 #include <PhosphorShell/PlacementMap.h>
 #include <PhosphorShell/Workspaces.h>
 #include <PhosphorShellLauncher/AppStripModel.h>
+#include <PhosphorShellLauncher/ActionsProvider.h>
 #include <PhosphorShellLauncher/AppsProvider.h>
 #include <PhosphorShellLauncher/CalculatorProvider.h>
 #include <PhosphorShellLauncher/ClipboardProvider.h>
@@ -151,6 +153,31 @@ LauncherController::LauncherController(QObject* parent)
                 return false;
             });
             return m_emoji.data();
+        });
+    reg(QStringLiteral("shell-actions"), QCoreApplication::translate("PhosphorShellLauncher", "Actions"),
+        QStringLiteral("shell.actions"), [this](QObject* p) {
+            using Action = PhosphorShellLauncher::ActionsProvider::Action;
+            // No action here stops work: Restart and Shut down stay in the
+            // power menu, which asks for a second press.
+            auto* actions = new PhosphorShellLauncher::ActionsProvider(
+                {
+                    Action{QStringLiteral("lock"), PhosphorI18n::tr("Lock the screen"),
+                           QStringLiteral("object-locked")},
+                    Action{QStringLiteral("quick-settings"), PhosphorI18n::tr("Open quick settings"),
+                           QStringLiteral("configure")},
+                    Action{QStringLiteral("notifications"), PhosphorI18n::tr("Open notifications"),
+                           QStringLiteral("notifications")},
+                    Action{QStringLiteral("appearance"), PhosphorI18n::tr("Change the appearance"),
+                           QStringLiteral("color-palette")},
+                    Action{QStringLiteral("shortcuts"), PhosphorI18n::tr("Show the shortcuts"),
+                           QStringLiteral("input-keyboard")},
+                    Action{QStringLiteral("power"), PhosphorI18n::tr("Open the power menu"),
+                           QStringLiteral("system-shutdown")},
+                },
+                p);
+            connect(actions, &PhosphorShellLauncher::ActionsProvider::triggered, this,
+                    &LauncherController::actionTriggered);
+            return actions;
         });
     reg(QStringLiteral("command"), QCoreApplication::translate("PhosphorShellLauncher", "Run Command"),
         QStringLiteral("process.spawn"), [](QObject* p) {

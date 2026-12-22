@@ -101,6 +101,9 @@ public:
 
 Q_SIGNALS:
     void pinnedApplicationsChanged();
+    // The user ran a shell action from the launcher ("lock", for example).
+    // shell.qml owns the surfaces that the actions open.
+    void actionTriggered(const QString& id);
 
 private:
     PhosphorRegistry::Registry<PhosphorRegistry::ILauncherProviderFactory> m_registry;
