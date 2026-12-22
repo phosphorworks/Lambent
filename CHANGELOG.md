@@ -78,6 +78,10 @@ All notable changes to Lambent are documented in this file. The format is based 
 
 ### Changed
 
+- The light mode reads each ground one role higher, as the dark mode does (phosphor-components#87,
+  phosphor-shell-libs#83). The light grounds of the built-in palettes keep their colors. A saved light library palette,
+  look or palette file of the first format moves to the new roles once, with the same colors. The light danger, success
+  and warning have 4.5:1 on the window and the card, and so do the status colors of the picker preset "Light".
 - The shell follows the wallpaper more closely. The wallpaper palette tints its grounds toward the key color of the
   picture, the dark grounds are one step lighter so that the hue shows, and the glass lets the wallpaper show through
   as far as the text stays readable over its lightest part. A dark picture with a little color gets a colored scheme,
