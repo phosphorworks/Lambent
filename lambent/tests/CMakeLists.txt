@@ -145,6 +145,38 @@ if(TARGET PhosphorShellFilePicker::PhosphorShellFilePicker)
     add_test(NAME test_inhibit_portal COMMAND test_inhibit_portal)
 endif()
 
+# D-Bus org.freedesktop.impl.portal.GlobalShortcuts backend and shared PortalDesktopHost over a private dbus-daemon.
+if(TARGET PhosphorShellFilePicker::PhosphorShellFilePicker)
+    add_executable(test_global_shortcuts_portal
+        test_global_shortcuts_portal.cpp
+        ${LAMBENT_SOURCE_DIR}/src/FileChooserPortal.h
+        ${LAMBENT_SOURCE_DIR}/src/filechooserportal.cpp
+        ${LAMBENT_SOURCE_DIR}/src/GlobalShortcutsPortal.h
+        ${LAMBENT_SOURCE_DIR}/src/globalshortcutsportal.cpp
+        ${LAMBENT_SOURCE_DIR}/src/IdleController.h
+        ${LAMBENT_SOURCE_DIR}/src/idlecontroller.cpp
+        ${LAMBENT_SOURCE_DIR}/src/InhibitPortal.h
+        ${LAMBENT_SOURCE_DIR}/src/inhibitportal.cpp
+        ${LAMBENT_SOURCE_DIR}/src/PortalDesktopHost.h
+        ${LAMBENT_SOURCE_DIR}/src/portaldesktophost.cpp
+    )
+    target_include_directories(test_global_shortcuts_portal PRIVATE ${LAMBENT_SOURCE_DIR}/src)
+    target_link_libraries(test_global_shortcuts_portal
+        PRIVATE
+            Qt6::Test
+            Qt6::Core
+            Qt6::DBus
+            PhosphorIpc::PhosphorIpc
+            PhosphorPaths::PhosphorPaths
+            PhosphorServiceIdle::PhosphorServiceIdle
+            PhosphorShellFilePicker::PhosphorShellFilePicker
+            PhosphorWayland::PhosphorWayland
+    )
+    target_compile_definitions(test_global_shortcuts_portal PRIVATE
+        LAMBENT_DBUS_DAEMON="${LAMBENT_DBUS_DAEMON}" LAMBENT_TEST_BUS_CONFIG="${LAMBENT_TEST_BUS_CONFIG}")
+    add_test(NAME test_global_shortcuts_portal COMMAND test_global_shortcuts_portal)
+endif()
+
 # The notification center. The server under it runs on a private
 # peer-to-peer bus, so this needs no session daemon.
 if(TARGET PhosphorServiceNotifications::PhosphorServiceNotifications)
@@ -851,6 +883,10 @@ endif()
 
 if(TARGET test_launcher_controller)
     phosphor_append_test_environment(test_launcher_controller "PHOSPHOR_SOCKET=")
+endif()
+
+if(TARGET test_global_shortcuts_portal)
+    phosphor_append_test_environment(test_global_shortcuts_portal "PHOSPHOR_SOCKET=")
 endif()
 
 if(TARGET test_polkit_output_targeting)
