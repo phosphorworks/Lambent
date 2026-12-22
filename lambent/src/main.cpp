@@ -16,6 +16,7 @@
 #include "OsdController.h"
 #include "PickerController.h"
 #include "FileChooserPortal.h"
+#include "GlobalShortcutsPortal.h"
 #include "IdleController.h"
 #include "InhibitPortal.h"
 #include "PhosphorLiveController.h"
@@ -442,8 +443,8 @@ int main(int argc, char* argv[])
     // the controller down first.
     PhosphorShellApp::SocketPopoutTransport socketTransport(&controlCenterController);
     // Shared `/org/freedesktop/portal/desktop` D-Bus host for Lambent's
-    // portal backends (`FileChooser` and `Inhibit`). Declared before the
-    // portals so reverse destruction tears down each portal first.
+    // portal backends (`FileChooser`, `Inhibit`, and `GlobalShortcuts`).
+    // Declared before the portals so reverse destruction tears down each portal first.
     PhosphorShellApp::PortalDesktopHost portalHost;
     // org.freedesktop.impl.portal.FileChooser backend and modal picker coordinator.
     // Declared before `popouts` so `&popouts` stays the shortest-lived capture in
@@ -480,8 +481,7 @@ int main(int argc, char* argv[])
 
     // org.freedesktop.impl.portal.Inhibit backend, wired to `idleController`
     // for refcounted idle inhibition and hosted on `portalHost` alongside
-    // `FileChooserPortal`. Register the shared portal bus name once both
-    // interfaces are attached so callers never observe a partial interface set.
+    // `FileChooserPortal` and `GlobalShortcutsPortal`.
     PhosphorShellApp::InhibitPortal inhibitPortal(&idleController);
     portalHost.addInterface(
         QString::fromLatin1(PhosphorShellApp::InhibitPortal::kInhibitInterface),
@@ -494,7 +494,26 @@ int main(int argc, char* argv[])
                      [&portalHost, &inhibitPortal]() {
                          inhibitPortal.setExternallyRegistered(portalHost.isRegistered());
                      });
-    portalHost.registerPortal();
+
+    // org.freedesktop.impl.portal.GlobalShortcuts backend, bridged to Phosphor's
+    // `shortcuts` IPC target when PHOSPHOR_SOCKET is set (non-blocking and inert
+    // under other compositors). Register the shared portal bus name once every
+    // interface is attached so callers never observe a partial interface set.
+    PhosphorShellApp::GlobalShortcutsPortal globalShortcutsPortal;
+    portalHost.addInterface(
+        QString::fromLatin1(PhosphorShellApp::GlobalShortcutsPortal::kGlobalShortcutsInterface),
+        PhosphorShellApp::GlobalShortcutsPortal::desktopIntrospectionXml(), &globalShortcutsPortal,
+        [&globalShortcutsPortal](const QDBusMessage& message) {
+            return globalShortcutsPortal.handleDesktopMessage(message);
+        },
+        &PhosphorShellApp::GlobalShortcutsPortal::desktopProperties);
+    QObject::connect(&portalHost, &PhosphorShellApp::PortalDesktopHost::registeredChanged, &globalShortcutsPortal,
+                     [&portalHost, &globalShortcutsPortal]() {
+                         globalShortcutsPortal.setExternallyRegistered(portalHost.isRegistered());
+                     });
+    if (portalHost.registerPortal()) {
+        globalShortcutsPortal.start();
+    }
 
     // The motion root: the profile registry every `shell.*` profile
     // binding resolves against, and the session's reduced-motion
