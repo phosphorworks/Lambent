@@ -64,7 +64,7 @@ const QList<BarController::BuiltinWidget>& BarController::builtinWidgets()
         {QStringLiteral("compositor"), QStringLiteral("Compositor"), QStringLiteral("CompositorStatus")},
         {QStringLiteral("focusedapp"), QStringLiteral("Focused App"), QStringLiteral("FocusedApp")},
         {QStringLiteral("placementmap"), QStringLiteral("Placement Map"), QStringLiteral("PlacementMap")},
-        {QStringLiteral("systemmetrics"), QStringLiteral("System stats"), QStringLiteral("SystemMetrics")},
+        {QStringLiteral("systemmetrics"), QStringLiteral("System numbers"), QStringLiteral("SystemMetrics")},
         {QStringLiteral("tray"), QStringLiteral("System Tray"), QStringLiteral("Tray")},
         {QStringLiteral("media"), QStringLiteral("Media"), QStringLiteral("Media")},
         {QStringLiteral("controlcenter"), QStringLiteral("Control Center"), QStringLiteral("ControlCenterButton")},
