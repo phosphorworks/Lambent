@@ -20,6 +20,7 @@
 #include "mocks/mockscreenprovider.h"
 #include "mocks/mocktransport.h"
 
+#include <QColor>
 #include <QMargins>
 #include <QPointF>
 #include <QQmlComponent>
@@ -31,7 +32,9 @@
 #include <QStringList>
 #include <QTest>
 
+#include <array>
 #include <memory>
+#include <utility>
 
 using PhosphorLayer::SurfaceFactory;
 using PhosphorLayer::Testing::MockScreenProvider;
@@ -73,6 +76,7 @@ private Q_SLOTS:
     void bottomBarReservationReachesTheHost();
     void fullScreenContentFillsTheOutput();
     void shelfRespectsTheBottomBar();
+    void onlyAModalPopoutHasTheShadeOfTheDesign();
     void screenCenterAndCustomAnchorsMapToTheirPlacements();
     void reopeningWhileClosingRetiresTheDrainingSurface();
     void liveSurfaceCountCoversTheCloseAnimation();
@@ -252,6 +256,36 @@ void TestLayerPopoutTransport::shelfRespectsTheBottomBar()
     QVERIFY(content);
     QTRY_VERIFY(content->parentItem()->y() > 400);
     QVERIFY(content->parentItem()->y() + content->height() <= 600 - 66);
+    transport.drain();
+}
+
+void TestLayerPopoutTransport::onlyAModalPopoutHasTheShadeOfTheDesign()
+{
+    LayerPopoutTransport transport(m_factory.get(), m_screens.get());
+    transport.setEngine(m_engine.get());
+    auto* theme = m_engine->singletonInstance<QObject*>("Phosphor.Design", "Theme");
+    QVERIFY(theme);
+
+    QVERIFY(!transport.openSurface(makeRequest()).isEmpty());
+    QTRY_COMPARE(m_wire->m_attachCount, 1);
+    QQuickItem* host = lastHost();
+    QVERIFY(host);
+    // The shade also follows a change of the color mode while the popout is open.
+    const std::array shades = {std::pair{QStringLiteral("dark"), QColor(QStringLiteral("#80000000"))},
+                               std::pair{QStringLiteral("light"), QColor(QStringLiteral("#330b1730"))}};
+    for (const auto& [scheme, shade] : shades) {
+        QVERIFY(theme->setProperty("scheme", scheme));
+        QCOMPARE(host->property("backdropColor").value<QColor>(), shade);
+    }
+    transport.drain();
+
+    PopoutRequest panel = makeRequest();
+    panel.exclusive = PhosphorPopout::ExclusiveMode::Cooperative;
+    QVERIFY(!transport.openSurface(panel).isEmpty());
+    QTRY_COMPARE(m_wire->m_attachCount, 2);
+    host = lastHost();
+    QVERIFY(host);
+    QCOMPARE(host->property("backdropColor").value<QColor>().alpha(), 0);
     transport.drain();
 }
 

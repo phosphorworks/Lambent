@@ -220,6 +220,9 @@ All notable changes to Lambent are documented in this file. The format is based 
 
 ### Fixed
 
+- The desktop behind the file picker, the dialog for global shortcuts, the shortcut list and the password dialog has the
+  shade of the design in both color modes. Before, the file picker had a darker one, and the shortcut list made the desktop
+  lighter in the light mode.
 - An icon that leaves its color to the desktop has the text color of the shell in the launcher, the window map and the
   tray. Before, a small folder icon could be white on a white surface.
 - A panel shows its scroll bar only when its content is taller than the panel.
