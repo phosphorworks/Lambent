@@ -84,12 +84,6 @@ Item {
             isPlaying = !isPlaying;
         }
     }
-    QtObject {
-        id: fixtureSpectrum
-        property var samples: [.1, .2, .4, .3, .55, .8, .7, .35, .65, .95, .6, .2, .4, .25, .12, .08]
-        function setActive(owner, active) {
-        }
-    }
     PerScreenPanels {
         model: PhosphorShell.screens
         delegate: PanelWindow {
@@ -117,7 +111,6 @@ Item {
                 keyboard: keyboardState
                 session: fixtureSession
                 player: root.mediaAvailable ? fixturePlayer : null
-                spectrum: fixtureSpectrum
                 userName: realService.userName
                 notificationCount: root.notices
             }
