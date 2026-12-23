@@ -14,13 +14,13 @@ QtObject {
     readonly property bool holdingToast: root._held !== null
     // True while the drawer shows a toast or holds one. It stays true when
     // an OSD covers the toast and when the toast returns.
-    readonly property bool toastShown: root._shownId === "toast" || root._held !== null
+    readonly property bool toastShown: root._shownId === "toast" || (root._held !== null && String(root._held.spec?.id || "") === "toast")
 
     // The part of the shown toast's time that is left, from 1 to 0, and -1
     // for a toast with no limit.
     readonly property real progress: root._shownId === "toast" && root._duration > 0 ? root._progress : -1
     // True while the pointer stops the time of the shown toast.
-    readonly property bool paused: root._pointerItem !== null && root._shownId === "toast" && root._duration > 0
+    readonly property bool paused: root._pointerItem !== null && (root._shownId === "toast" || root._shownId === "whats-new-toast") && root._duration > 0
 
     // The shown panel's time is over, and no toast comes back: close it.
     signal ended
@@ -97,7 +97,7 @@ QtObject {
         // The hold changes before the shown panel when an OSD covers a
         // toast, and after it otherwise, so that toastShown stays true
         // through the switch.
-        if (id === "osd" && shownId === "toast") {
+        if (id === "osd" && (shownId === "toast" || shownId === "whats-new-toast")) {
             root._held = {
                 "spec": shown,
                 "durationMs": root._duration > 0 ? root._remaining() : 0,

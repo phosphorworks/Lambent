@@ -42,6 +42,7 @@
 #include "SystemBellController.h"
 #include "NotificationController.h"
 #include "ToastController.h"
+#include "WhatsNewController.h"
 #include "WindowGapController.h"
 
 #include <PhosphorShellLauncher/AppStripModel.h>
@@ -682,6 +683,10 @@ int main(int argc, char* argv[])
     // this binary, the same host the daemon and the settings app run.
     PhosphorShellApp::ShellChrome shellChrome;
 
+    // Release notes and unseen-update state, declared before the engine so
+    // reverse destruction tears down QML bindings first.
+    PhosphorShellApp::WhatsNewController whatsNew;
+
     PhosphorShell::ShellEngine engine(
         PhosphorShell::ShellEngine::Deps{
             .surfaceFactory = &factory,
@@ -929,6 +934,9 @@ int main(int argc, char* argv[])
     });
     engine.addEngineHook([&globalShortcutsPortal](QQmlEngine* qmlEngine) {
         qmlEngine->rootContext()->setContextProperty(QStringLiteral("GlobalShortcutsRegistry"), &globalShortcutsPortal);
+    });
+    engine.addEngineHook([&whatsNew](QQmlEngine* qmlEngine) {
+        qmlEngine->rootContext()->setContextProperty(QStringLiteral("WhatsNew"), &whatsNew);
     });
 
     // The palette the picker committed last time. PaletteStore is a
