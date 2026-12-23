@@ -42,11 +42,14 @@ class NotificationController;
  *   `InhibitPortal::isIdleInhibited()` (as well as `IdleService::isInhibited()`).
  * - Low battery (`<= lowBatteryThresholdPct` or `WarningLevel::Low`) sends one
  *   notification per discharge cycle and resets on AC plug-in or recharge above
- *   `lowBatteryThresholdPct + HysteresisPct`.
+ *   `lowBatteryThresholdPct + HysteresisPct`. It also comes after a critical
+ *   countdown that stopped because the charge rose.
  * - Critical battery (`<= criticalBatteryThresholdPct` or
  *   `WarningLevel::Critical` / `Action`) sends one critical notification and
  *   starts a bounded grace countdown (`criticalGraceSec`). Plugging into AC
- *   cancels the countdown immediately.
+ *   cancels the countdown immediately. The notification names a countdown only
+ *   while one runs. It goes with the countdown, and each new countdown sends a
+ *   new one. When no sleep follows, one without a countdown takes its place.
  * - When the grace countdown expires while still discharging at critical level,
  *   the controller triggers `criticalAction` (`Suspend`, or `Hibernate` with
  *   automatic fallback to `Suspend` when hibernate is unavailable). By default
@@ -317,6 +320,7 @@ private:
     bool m_lowWarningSent = false;
     bool m_criticalWarningSent = false;
     bool m_criticalWarningCountsDown = false;
+    bool m_criticalWarningHibernates = false;
     bool m_criticalActionTaken = false;
     uint m_activeNotificationId = 0;
 };

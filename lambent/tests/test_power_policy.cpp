@@ -347,6 +347,10 @@ public:
             return true;
         }
         if (member == QLatin1String("CanHibernate")) {
+            if (holdCanHibernate) {
+                m_heldCanHibernate = msg;
+                return true;
+            }
             QDBusMessage reply = msg.createReply();
             reply << canHibernateReply;
             conn.send(reply);
@@ -379,11 +383,23 @@ public:
     QString canHibernateReply = QStringLiteral("yes");
     bool failNextHibernate = false;
     bool failNextSuspend = false;
+    bool holdCanHibernate = false;
+    [[nodiscard]] bool holdsCanHibernate() const
+    {
+        return m_heldCanHibernate.type() == QDBusMessage::MethodCallMessage;
+    }
+    void answerCanHibernate()
+    {
+        QDBusMessage reply = m_heldCanHibernate.createReply();
+        reply << canHibernateReply;
+        m_bus.send(reply);
+    }
     QList<bool> suspendInteractiveArgs;
     QList<bool> hibernateInteractiveArgs;
 
 private:
     QDBusConnection m_bus;
+    QDBusMessage m_heldCanHibernate;
 };
 
 QDBusMessage callAsync(QDBusConnection& bus, const QDBusMessage& msg, int timeoutMs = 5000)
@@ -702,15 +718,43 @@ private Q_SLOTS:
         policy.applyBatterySnapshot(
             {.hasBattery = true, .onBattery = true, .discharging = discharging, .percentage = percentage});
         QVERIFY(!policy.isCriticalGraceActive());
-        QCOMPARE(sys.dismissedNotifications.size(), 1);
         QCOMPARE(sys.notifications.size(), 1 + lowWarnings);
         QCOMPARE(sys.notifications.last().urgency, lowWarnings > 0 ? 1 : 2);
+        // The low warning takes the place of the critical one.
+        QCOMPARE(sys.dismissedNotifications.size(), 1 - lowWarnings);
+        QCOMPARE(sys.notifications.last().replacesId, lowWarnings > 0 ? sys.notifications.first().id : 0u);
 
         // The next countdown has a warning of its own.
         policy.applyBatterySnapshot({.hasBattery = true, .onBattery = true, .discharging = true, .percentage = 4.0});
         QVERIFY(policy.isCriticalGraceActive());
         QCOMPARE(sys.notifications.size(), 2 + lowWarnings);
         QCOMPARE(sys.notifications.last().urgency, 2);
+        // It is a new notification, because an update can come with no popup.
+        QCOMPARE(sys.notifications.last().replacesId, 0u);
+        QCOMPARE(sys.dismissedNotifications.size(), 1);
+    }
+    void theWarningNamesTheActionThatComes()
+    {
+        using Policy = PhosphorShellApp::PowerPolicyController;
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        RecordedSystemBackend sys;
+        sys.hibernateSupported = true;
+        Policy policy(dir.filePath(QStringLiteral("power-policy.json")), sys.make());
+        policy.setCriticalAction(Policy::CriticalAction::Hibernate);
+        policy.setCriticalGraceDelayMsForTesting(400);
+        QSignalSpy cancelSpy(&policy, &Policy::criticalCountdownCancelled);
+        policy.applyBatterySnapshot({.hasBattery = true, .onBattery = true, .discharging = true, .percentage = 4.0});
+        QVERIFY(sys.notifications.last().body.contains(QStringLiteral("hibernates in")));
+        // The countdown goes on, and the new warning names the time that is left.
+        policy.setCriticalAction(Policy::CriticalAction::Suspend);
+        QCOMPARE(sys.notifications.size(), 2);
+        QVERIFY(sys.notifications.last().body.contains(QStringLiteral("suspends in 1 second.")));
+        QCOMPARE(cancelSpy.count(), 0);
+        QVERIFY(policy.isCriticalGraceActive());
+        QTRY_COMPARE_WITH_TIMEOUT(sys.suspendCalls, 1, 2000);
+        QCOMPARE(sys.hibernateCalls, 0);
+        QCOMPARE(sys.notifications.size(), 2);
     }
     void theWarningFollowsTheCriticalAction()
     {
@@ -1168,6 +1212,19 @@ private Q_SLOTS:
         QTRY_COMPARE_WITH_TIMEOUT(fakeLogind.suspendInteractiveArgs.size(), 5, 2000);
         QTest::qWait(100);
         QCOMPARE(notifications.rowCount(), warnings);
+        QVERIFY(policy.isCriticalGraceActive());
+
+        // logind says after the start of the countdown that the computer cannot hibernate.
+        policy.setCriticalAction(PhosphorShellApp::PowerPolicyController::CriticalAction::Hibernate);
+        fakeLogind.canHibernateReply = QStringLiteral("no");
+        fakeLogind.holdCanHibernate = true;
+        fakeLogind.emitPrepareForSleep(true);
+        QTRY_VERIFY_WITH_TIMEOUT(!policy.isCriticalGraceActive(), 2000);
+        fakeLogind.emitPrepareForSleep(false);
+        QTRY_VERIFY_WITH_TIMEOUT(policy.isCriticalGraceActive() && fakeLogind.holdsCanHibernate(), 2000);
+        QVERIFY(newestBody().contains(QStringLiteral("hibernates")));
+        fakeLogind.answerCanHibernate();
+        QTRY_VERIFY_WITH_TIMEOUT(newestBody().contains(QStringLiteral("suspends")), 2000);
         QVERIFY(policy.isCriticalGraceActive());
     }
 };
