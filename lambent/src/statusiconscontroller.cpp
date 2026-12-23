@@ -7,11 +7,6 @@
 #include <PhosphorTheme/AppearanceStore.h>
 
 namespace PhosphorShellApp {
-QString statusPercentText(int percent)
-{
-    return PhosphorI18n::tr("%1 %").arg(percent);
-}
-
 namespace {
 const QStringList ids{QStringLiteral("wifi"),    QStringLiteral("audio"),      QStringLiteral("bluetooth"),
                       QStringLiteral("battery"), QStringLiteral("microphone"), QStringLiteral("nightlight"),
