@@ -320,6 +320,8 @@ private Q_SLOTS:
     void notificationRulesSurfaceAndPanel();
     void aToastUnderAnOsdKeepsItsNotification();
     void aToastUnderThePointerDoesNotExpire();
+    void aCriticalToastStaysUntilTheUserActs();
+    void aRuleTimesACriticalToast();
     void theServicesShowTheirDisplays();
     void cheatsheetSurfaceWiresShellBindings();
     void theThemeAndTheShellDrawTheSameGlass();
@@ -1537,6 +1539,9 @@ void TestShellQmlCompiles::aToastUnderAnOsdKeepsItsNotification()
             function osd() {
                 shell.show({ "id": "osd" }, 400);
             }
+            function hide() {
+                surfaces.closeCenterRequested();
+            }
             function duration(timeoutMs) {
                 return timeoutMs === 0 ? 0 : (timeoutMs > 0 ? timeoutMs : 4000);
             }
@@ -1551,6 +1556,15 @@ void TestShellQmlCompiles::aToastUnderAnOsdKeepsItsNotification()
             NotificationSurfaces {
                 id: surfaces
                 toastOpen: drawer.toastShown
+                osdOpen: shell.shown?.id === "osd"
+                onCloseCenterRequested: {
+                    surfaces.handleAllCritical();
+                    drawer.dropToast();
+                    if (shell.shown?.id === "toast") {
+                        shell.shown = null;
+                        drawer.stop();
+                    }
+                }
                 onToastFlashRequested: (notification, timeoutMs) => shell.show({ "id": "toast", "notification": notification }, shell.duration(timeoutMs))
                 onToastUpdateRequested: (notification, timeoutMs) => {
                     const spec = { "id": "toast", "notification": notification };
@@ -1603,6 +1617,27 @@ void TestShellQmlCompiles::aToastUnderAnOsdKeepsItsNotification()
     QTest::qWait(100);
     QVERIFY(!shell->property("shown").isValid() || shell->property("shown").isNull());
 
+    // The user hides two critical toasts, and an OSD covers the shown one.
+    // None comes back, also not the older one.
+    const auto critical = [](int id) {
+        return QVariantMap{{QStringLiteral("id"), id}, {QStringLiteral("urgency"), 2}};
+    };
+    const auto nothingShows = [&shell] {
+        return !shell->property("shown").isValid() || shell->property("shown").isNull();
+    };
+    for (const bool underOsd : {false, true}) {
+        const int first = underOsd ? 40 : 30;
+        QCOMPARE(toastController.show(critical(first)), first);
+        QCOMPARE(toastController.show(critical(first + 1)), first + 1);
+        QCOMPARE(shownId(), QStringLiteral("toast"));
+        if (underOsd)
+            QVERIFY(QMetaObject::invokeMethod(shell.get(), "osd"));
+        QVERIFY(QMetaObject::invokeMethod(shell.get(), "hide"));
+        QTRY_VERIFY_WITH_TIMEOUT(nothingShows(), 3000);
+        QTest::qWait(100);
+        QVERIFY(nothingShows());
+    }
+
     shell.reset();
 
     // shell.qml wires the same calls as the copy above. The drawer closes
@@ -1610,13 +1645,17 @@ void TestShellQmlCompiles::aToastUnderAnOsdKeepsItsNotification()
     QFile shellFile(QFileInfo(surfaceSource).absolutePath() + QStringLiteral("/shell.qml"));
     QVERIFY(shellFile.open(QIODevice::ReadOnly | QIODevice::Text));
     const QByteArray shellSource = shellFile.readAll();
-    for (const QByteArray& needle : {QByteArray("toastOpen: transientDrawer.toastShown"),
-                                     QByteArray("if (!transientDrawer.replaceHeld(spec, duration))"),
-                                     QByteArray("root._showTransient(spec, durationMs);\n            if (root.drawerId "
-                                                "=== \"osd\")\n                root.closeDrawer();"),
-                                     QByteArray("onToastDismissRequested: {\n            transientDrawer.dropToast();"),
-                                     QByteArray("onCloseCenterRequested: {\n            // A hide also takes the toast "
-                                                "that an OSD covers.\n            transientDrawer.dropToast();")})
+    for (const QByteArray& needle :
+         {QByteArray("toastOpen: transientDrawer.toastShown"), QByteArray("notificationSurfaces.handleCritical(id);"),
+          QByteArray("root._barHosts.some(host => host.ownBodyOpen)"), QByteArray("osdOpen: root.drawerId === \"osd\""),
+          QByteArray("if (!transientDrawer.replaceHeld(spec, duration))"),
+          QByteArray("root._showTransient(spec, durationMs);\n            if (root.drawerId "
+                     "=== \"osd\")\n                root.closeDrawer();"),
+          QByteArray("onToastDismissRequested: {\n            transientDrawer.dropToast();"),
+          QByteArray("onCloseCenterRequested: {\n            // Before the end of the toast, or the next critical one "
+                     "shows.\n            notificationSurfaces.handleAllCritical();\n            // A hide also takes "
+                     "the toast "
+                     "that an OSD covers.\n            transientDrawer.dropToast();")})
         QVERIFY2(shellSource.count(needle) == 1, needle.constData());
 
     QStringList messages;
@@ -1665,6 +1704,221 @@ void TestShellQmlCompiles::aToastUnderThePointerDoesNotExpire()
              (QStringList{QStringLiteral("toast-pointer 31 false"), QStringLiteral("toast-pointer 32 true")}));
     QVERIFY(surface->setProperty("toastPaused", false));
     QCOMPARE(calls().last(), QStringLiteral("toast-pointer 32 false"));
+}
+
+// A critical toast has no time and does not expire. A newer toast, a drawer or
+// the lock screen covers it, and it comes back until the user acts on it.
+void TestShellQmlCompiles::aCriticalToastStaysUntilTheUserActs()
+{
+    PhosphorShellApp::ToastController toastController;
+    QQmlEngine engine;
+    engine.addImportPath(QStringLiteral("qrc:/qt/qml"));
+    QQmlComponent registryComp(&engine);
+    registryComp.setData(kNotificationRegistryStub, QUrl());
+    std::unique_ptr<QObject> registry(registryComp.create());
+    QVERIFY2(registry, qPrintable(registryComp.errorString()));
+    engine.rootContext()->setContextProperty(QStringLiteral("NotificationRegistry"), registry.get());
+    engine.rootContext()->setContextProperty(QStringLiteral("ToastRegistry"), &toastController);
+    QQmlComponent surfaceComp(&engine, QUrl::fromLocalFile(QFINDTESTDATA("../shell/NotificationSurfaces.qml")));
+    std::unique_ptr<QObject> surface(surfaceComp.create());
+    QVERIFY2(surface, qPrintable(surfaceComp.errorString()));
+    // As the shell does it: a request shows the drawer.
+    QSignalSpy flashed(surface.get(), SIGNAL(toastFlashRequested(QVariant, int)));
+    QSignalSpy updated(surface.get(), SIGNAL(toastUpdateRequested(QVariant, int)));
+    const auto notification = [](int id, int urgency, const QString& summary = QStringLiteral("Text")) {
+        return QVariantMap{{QStringLiteral("id"), id},
+                           {QStringLiteral("urgency"), urgency},
+                           {QStringLiteral("summary"), summary}};
+    };
+    const auto last = [&flashed] {
+        const auto map = flashed.last().at(0).toMap();
+        return QStringLiteral("%1 %2").arg(map.value(QStringLiteral("id")).toInt()).arg(flashed.last().at(1).toInt());
+    };
+    const auto open = [&surface](bool shown) {
+        QVERIFY(surface->setProperty("toastOpen", shown));
+        QCoreApplication::processEvents();
+    };
+    const auto act = [&surface, &open](int id) {
+        QVERIFY(QMetaObject::invokeMethod(surface.get(), "handleCritical", Q_ARG(int, id)));
+        open(false);
+    };
+    // The notifications that do not expire now.
+    const auto held = [&registry] {
+        QSet<int> ids;
+        for (const QVariant& call : registry->property("pausedCalls").toList()) {
+            const QVariantMap map = call.toMap();
+            if (map.value(QStringLiteral("holder")) != QStringLiteral("toast-critical"))
+                continue;
+            const int id = map.value(QStringLiteral("id")).toInt();
+            if (map.value(QStringLiteral("paused")).toBool())
+                ids.insert(id);
+            else
+                ids.remove(id);
+        }
+        return ids;
+    };
+
+    // A normal toast has the default time, and it does not come back.
+    QCOMPARE(toastController.show(notification(1, 1)), 1);
+    QCOMPARE(last(), QStringLiteral("1 -1"));
+    open(true);
+    open(false);
+    QCOMPARE(flashed.count(), 1);
+
+    // Two critical ones: each has no time. The older one returns after the newer one.
+    QCOMPARE(toastController.show(notification(2, 2)), 2);
+    QCOMPARE(last(), QStringLiteral("2 0"));
+    open(true);
+    QCOMPARE(toastController.show(notification(3, 2)), 3);
+    QCOMPARE(last(), QStringLiteral("3 0"));
+    QCOMPARE(held(), (QSet<int>{2, 3}));
+    // A normal one covers them for its time.
+    QCOMPARE(toastController.show(notification(4, 1)), 4);
+    QCOMPARE(last(), QStringLiteral("4 -1"));
+    open(false);
+    QCOMPARE(last(), QStringLiteral("3 0"));
+    QCOMPARE(surface->property("activeToastId").toInt(), 3);
+    open(true);
+    // The covered one changes, and it comes back with the change.
+    toastController.update(notification(2, 2, QStringLiteral("New text")));
+    QCOMPARE(updated.count(), 0);
+    act(3);
+    QCOMPARE(last(), QStringLiteral("2 0"));
+    QCOMPARE(flashed.last().at(0).toMap().value(QStringLiteral("summary")).toString(), QStringLiteral("New text"));
+    QCOMPARE(held(), QSet<int>{2});
+    open(true);
+
+    // A drawer covers it. One that arrives behind the drawer waits too.
+    QVERIFY(surface->setProperty("popupBlocked", true));
+    open(false);
+    QCOMPARE(toastController.show(notification(5, 2)), -1);
+    QCOMPARE(last(), QStringLiteral("2 0"));
+    QVERIFY(surface->setProperty("popupBlocked", false));
+    QCoreApplication::processEvents();
+    QCOMPARE(last(), QStringLiteral("5 0"));
+    open(true);
+
+    // An OSD shows when the app takes the shown one back. The next waits for it.
+    QVERIFY(surface->setProperty("osdOpen", true));
+    const auto shownBeforeOsd = flashed.count();
+    open(false);
+    QCOMPARE(flashed.count(), shownBeforeOsd);
+    QVERIFY(surface->setProperty("osdOpen", false));
+    QCoreApplication::processEvents();
+    QCOMPARE(flashed.count(), shownBeforeOsd + 1);
+    open(true);
+
+    // The lock screen covers them. The app takes one back.
+    QVERIFY(surface->setProperty("locked", true));
+    toastController.clear();
+    open(false);
+    toastController.remove(5);
+    QCOMPARE(held(), QSet<int>{2});
+    const auto shownBeforeUnlock = flashed.count();
+    QVERIFY(surface->setProperty("locked", false));
+    QCoreApplication::processEvents();
+    QCOMPARE(flashed.count(), shownBeforeUnlock + 1);
+    QCOMPARE(last(), QStringLiteral("2 0"));
+    open(true);
+
+    // After the user acted, an update of it brings no toast.
+    act(2);
+    QCOMPARE(held(), QSet<int>());
+    const auto shownBeforeUpdate = flashed.count();
+    toastController.update(notification(2, 2));
+    QCoreApplication::processEvents();
+    QCOMPARE(flashed.count(), shownBeforeUpdate);
+
+    // One that arrives on the lock screen shows after it.
+    QVERIFY(surface->setProperty("locked", true));
+    QCOMPARE(toastController.show(notification(6, 2)), -1);
+    QCOMPARE(flashed.count(), shownBeforeUpdate);
+    QVERIFY(surface->setProperty("locked", false));
+    QCoreApplication::processEvents();
+    QCOMPARE(last(), QStringLiteral("6 0"));
+    open(true);
+
+    // One that becomes critical later shows at once, over an older critical one.
+    toastController.update(notification(1, 2));
+    QCOMPARE(last(), QStringLiteral("1 0"));
+    QCOMPARE(held(), (QSet<int>{1, 6}));
+    // The notification center shows them all, so nothing comes back.
+    QVERIFY(surface->setProperty("centerOpen", true));
+    toastController.clear();
+    open(false);
+    QCOMPARE(held(), QSet<int>());
+    const auto shownBeforeCenter = flashed.count();
+    // One that arrives or becomes critical there is seen too.
+    QCOMPARE(toastController.show(notification(7, 2)), -1);
+    toastController.update(notification(4, 2));
+    QVERIFY(surface->setProperty("centerOpen", false));
+    toastController.update(notification(7, 2));
+    toastController.update(notification(4, 2));
+    QCoreApplication::processEvents();
+    QCOMPARE(flashed.count(), shownBeforeCenter);
+    QCOMPARE(held(), QSet<int>());
+}
+
+// A time of a rule applies to a critical toast. A time of 0 is no limit.
+void TestShellQmlCompiles::aRuleTimesACriticalToast()
+{
+    PhosphorShellApp::ToastController toastController;
+    QQmlEngine engine;
+    engine.addImportPath(QStringLiteral("qrc:/qt/qml"));
+    QQmlComponent registryComp(&engine);
+    registryComp.setData(kNotificationRegistryStub, QUrl());
+    std::unique_ptr<QObject> registry(registryComp.create());
+    QVERIFY2(registry, qPrintable(registryComp.errorString()));
+    engine.rootContext()->setContextProperty(QStringLiteral("NotificationRegistry"), registry.get());
+    engine.rootContext()->setContextProperty(QStringLiteral("ToastRegistry"), &toastController);
+    QQmlComponent rulesComp(&engine);
+    rulesComp.setData(R"(
+        import QtQuick
+        QtObject {
+            property int timeout: 0
+            property bool suppress: false
+            function evaluate(notification) { return { "timeout": timeout, "suppress": suppress }; }
+        }
+    )",
+                      QUrl());
+    std::unique_ptr<QObject> rules(rulesComp.create());
+    QVERIFY2(rules, qPrintable(rulesComp.errorString()));
+    QQmlComponent surfaceComp(&engine, QUrl::fromLocalFile(QFINDTESTDATA("../shell/NotificationSurfaces.qml")));
+    std::unique_ptr<QObject> surface(
+        surfaceComp.createWithInitialProperties({{QStringLiteral("rules"), QVariant::fromValue(rules.get())}}));
+    QVERIFY2(surface, qPrintable(surfaceComp.errorString()));
+    QSignalSpy flashed(surface.get(), SIGNAL(toastFlashRequested(QVariant, int)));
+    const QVariantMap critical{{QStringLiteral("id"), 1}, {QStringLiteral("urgency"), 2}};
+    const auto open = [&surface](bool shown) {
+        QVERIFY(surface->setProperty("toastOpen", shown));
+        QCoreApplication::processEvents();
+    };
+
+    QVERIFY(rules->setProperty("timeout", 900));
+    QCOMPARE(toastController.show(critical), 1);
+    QCOMPARE(flashed.last().at(1).toInt(), 900);
+    open(true);
+    open(false);
+    QCOMPARE(flashed.count(), 1);
+
+    QVERIFY(rules->setProperty("timeout", 0));
+    QCOMPARE(toastController.show(critical), 1);
+    QCOMPARE(flashed.last().at(1).toInt(), 0);
+    open(true);
+    open(false);
+    QCOMPARE(flashed.count(), 3);
+
+    // The user changes the rule while a drawer covers the toast.
+    open(true);
+    QVERIFY(surface->setProperty("popupBlocked", true));
+    open(false);
+    QVERIFY(rules->setProperty("suppress", true));
+    toastController.show(QVariantMap{{QStringLiteral("id"), 2}});
+    QVERIFY(surface->setProperty("activeToastId", 0));
+    toastController.update(critical);
+    QVERIFY(surface->setProperty("popupBlocked", false));
+    QCoreApplication::processEvents();
+    QCOMPARE(flashed.count(), 3);
 }
 
 void TestShellQmlCompiles::theServicesShowTheirDisplays()

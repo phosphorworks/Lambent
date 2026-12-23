@@ -169,8 +169,13 @@ void PowerPolicyController::initCommon()
 
     if (m_inhibitPortal) {
         QObject::connect(m_inhibitPortal, &InhibitPortal::inhibitorsChanged, this, [this]() {
+            const QPointer<PowerPolicyController> self(this);
             if (m_idleController) {
                 m_idleController->notifySuspendInhibitedChanged();
+            }
+            // The countdown of a critical battery starts when the last app lets the computer sleep.
+            if (self) {
+                updateBatteryPolicy();
             }
         });
     }
@@ -302,8 +307,8 @@ void PowerPolicyController::setCriticalAction(CriticalAction action)
     saveConfig();
     const QPointer<PowerPolicyController> self(this);
     Q_EMIT policyChanged();
-    if (self && evaluateBatteryPolicy() && self) {
-        Q_EMIT batteryStateChanged();
+    if (self) {
+        updateBatteryPolicy();
     }
 }
 
@@ -314,7 +319,19 @@ void PowerPolicyController::setOverrideSuspendInhibitOnCritical(bool overrideInh
     }
     m_overrideSuspendInhibitOnCritical = overrideInhibit;
     saveConfig();
+    const QPointer<PowerPolicyController> self(this);
     Q_EMIT policyChanged();
+    if (self) {
+        updateBatteryPolicy();
+    }
+}
+
+void PowerPolicyController::updateBatteryPolicy()
+{
+    const QPointer<PowerPolicyController> self(this);
+    if (evaluateBatteryPolicy() && self) {
+        Q_EMIT batteryStateChanged();
+    }
 }
 
 void PowerPolicyController::setCriticalGraceDelayMsForTesting(int delayMs)
@@ -526,6 +543,7 @@ void PowerPolicyController::handlePrepareForSleep(bool beforeSleep)
     m_criticalActionTaken = false;
     m_criticalWarningSent = false;
     if (warningCleared) {
+        dismissActiveBatteryNotification();
         Q_EMIT batteryStateChanged();
         if (!self) {
             return;
@@ -621,7 +639,7 @@ bool PowerPolicyController::evaluateBatteryPolicy()
         if (!self) {
             return false;
         }
-        dismissActiveBatteryNotification();
+        withdrawCriticalWarning();
     }
 
     // On battery, but not actively discharging (e.g. charging / fully charged):
@@ -632,6 +650,7 @@ bool PowerPolicyController::evaluateBatteryPolicy()
             if (!self) {
                 return false;
             }
+            withdrawCriticalWarning();
         }
         return warningsChanged();
     }
@@ -642,15 +661,18 @@ bool PowerPolicyController::evaluateBatteryPolicy()
     // Hysteresis reset if charge rises back above threshold + hysteresis (for example,
     // after a load spike ends or a hot-swappable battery is attached).
     if (validPct) {
-        if (m_criticalWarningSent && pct >= static_cast<double>(m_criticalBatteryThresholdPct + HysteresisPct)
+        if (pct >= static_cast<double>(m_criticalBatteryThresholdPct + HysteresisPct)
             && m_batteryState.warningLevel < BatteryWarningLevel::Critical) {
-            m_criticalWarningSent = false;
+            // Also with no warning out: an action that failed late has none.
             m_criticalActionTaken = false;
             if (m_criticalGraceActive) {
                 cancelCriticalGrace(/*emitCancelledSignal=*/true);
                 if (!self) {
                     return false;
                 }
+            }
+            if (m_criticalWarningSent) {
+                withdrawCriticalWarning();
             }
         }
         if (m_lowWarningSent && pct >= static_cast<double>(m_lowBatteryThresholdPct + HysteresisPct)
@@ -668,10 +690,21 @@ bool PowerPolicyController::evaluateBatteryPolicy()
         // Suppress a separate low-battery notification once critical level is reached.
         m_lowWarningSent = true;
 
+        // No countdown runs while an app holds off the sleep.
+        const bool countsDown = !m_criticalActionTaken && m_criticalAction != CriticalAction::Ignore
+            && (m_overrideSuspendInhibitOnCritical || !isSuspendInhibited());
+        // The warning that is out names a countdown that does not come, or does not name the one that starts now.
+        if (m_criticalWarningSent && !m_criticalGraceActive && !m_criticalActionTaken
+            && m_criticalWarningCountsDown != countsDown) {
+            withdrawCriticalWarning();
+            m_lowWarningSent = true;
+        }
+
         if (!m_criticalWarningSent) {
             m_criticalWarningSent = true;
+            m_criticalWarningCountsDown = countsDown;
             QString body;
-            if (m_criticalAction == CriticalAction::Ignore) {
+            if (!countsDown) {
                 body = QStringLiteral("Battery is at %1%. Connect power now.").arg(roundedPct);
             } else {
                 const bool willHibernate = (m_criticalAction == CriticalAction::Hibernate) && canHibernateResolved();
@@ -703,11 +736,13 @@ bool PowerPolicyController::evaluateBatteryPolicy()
             }
         }
 
-        if (!m_criticalActionTaken && m_criticalAction != CriticalAction::Ignore && !m_criticalGraceActive) {
+        if (countsDown && !m_criticalGraceActive) {
             const int delayMs =
                 m_criticalGraceDelayOverrideMs >= 0 ? m_criticalGraceDelayOverrideMs : (m_criticalGraceSec * 1000);
             if (delayMs <= 0) {
-                (void)executeCriticalAction();
+                if (!executeCriticalAction() && self) {
+                    replaceCriticalWarning();
+                }
             } else {
                 startCriticalGrace();
             }
@@ -726,6 +761,7 @@ bool PowerPolicyController::evaluateBatteryPolicy()
         if (!self) {
             return false;
         }
+        withdrawCriticalWarning();
     }
 
     const bool isLow = (m_batteryState.warningLevel == BatteryWarningLevel::Low)
@@ -796,7 +832,9 @@ void PowerPolicyController::handleCriticalGraceTimeout()
         return;
     }
 
-    (void)executeCriticalAction();
+    if (!executeCriticalAction() && self) {
+        replaceCriticalWarning();
+    }
 }
 
 bool PowerPolicyController::triggerCriticalPowerActionNow()
@@ -806,7 +844,13 @@ bool PowerPolicyController::triggerCriticalPowerActionNow()
     if (!self) {
         return false;
     }
-    return executeCriticalAction();
+    if (executeCriticalAction()) {
+        return true;
+    }
+    if (self) {
+        replaceCriticalWarning();
+    }
+    return false;
 }
 
 bool PowerPolicyController::executeCriticalAction()
@@ -949,6 +993,8 @@ bool PowerPolicyController::callLogindPowerAction(const QString& method, bool fa
                                  qCInfo(lcPowerPolicy) << "Falling back to logind Suspend";
                                  (void)self->callLogindPowerAction(QStringLiteral("Suspend"),
                                                                    /*fallbackToSuspend=*/false);
+                             } else {
+                                 self->replaceCriticalWarning();
                              }
                          }
                      });
@@ -1036,6 +1082,32 @@ void PowerPolicyController::sendBatteryNotification(const QString& summary, cons
     if (m_notificationController) {
         m_activeNotificationId =
             m_notificationController->sendWithOptions(summary, body, icon, urgency, m_activeNotificationId);
+    }
+}
+
+// The critical popup stays until the user acts, and its text names a countdown
+// that does not run any more. The next countdown sends a new warning.
+void PowerPolicyController::withdrawCriticalWarning()
+{
+    m_criticalWarningSent = false;
+    // A battery that is still low gets the low warning again.
+    m_lowWarningSent = false;
+    dismissActiveBatteryNotification();
+}
+
+// The computer does not sleep after the countdown, so the warning without a
+// countdown takes the place of the shown one.
+void PowerPolicyController::replaceCriticalWarning()
+{
+    // A failed idle suspend does not stop the countdown that runs.
+    if (m_criticalGraceActive || !m_criticalWarningSent || !m_criticalWarningCountsDown) {
+        return;
+    }
+    withdrawCriticalWarning();
+    const QPointer<PowerPolicyController> self(this);
+    (void)evaluateBatteryPolicy();
+    if (self) {
+        Q_EMIT batteryStateChanged();
     }
 }
 

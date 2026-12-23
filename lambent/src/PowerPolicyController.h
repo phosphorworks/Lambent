@@ -273,6 +273,9 @@ private:
     void startCriticalGrace();
     void cancelCriticalGrace(bool emitCancelledSignal);
     void handleCriticalGraceTimeout();
+    void updateBatteryPolicy();
+    void withdrawCriticalWarning();
+    void replaceCriticalWarning();
     void dismissActiveBatteryNotification();
     void sendBatteryNotification(const QString& summary, const QString& body, const QString& icon, int urgency);
     [[nodiscard]] bool executeCriticalAction();
@@ -313,6 +316,7 @@ private:
     bool m_criticalGraceActive = false;
     bool m_lowWarningSent = false;
     bool m_criticalWarningSent = false;
+    bool m_criticalWarningCountsDown = false;
     bool m_criticalActionTaken = false;
     uint m_activeNotificationId = 0;
 };

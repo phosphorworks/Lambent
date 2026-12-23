@@ -27,6 +27,10 @@ All notable changes to Lambent are documented in this file. The format is based 
   bar draws the floating windows from it.
 - The notification popup shows the action buttons of a notification and runs the chosen action. Its time stops while
   the pointer is on it, and the notification does not expire then.
+- The popup of a critical notification stays until the user acts on it, also when the app sets a time. A newer popup, a
+  panel or the lock screen can cover it, and then it comes back. A time in a notification rule still applies.
+- The warning for a critical battery goes when its countdown stops. The next countdown sends a new warning. When
+  an app holds off the sleep or the sleep fails, the warning names no countdown. The countdown starts when the app ends.
 - Small displays for the keyboard light, a change of the power profile and the start of a track.
 - The launcher finds shell actions, such as "Lock the screen" and "Open quick settings". The actions filter lists them.
 - `SystemBellController` (`SystemBellRegistry`) and `SystemBellSurface` handle `xdg_system_bell_v1` bell events from

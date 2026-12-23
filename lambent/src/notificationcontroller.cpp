@@ -250,7 +250,9 @@ void NotificationController::onNotificationAdded(Notification* notification)
     endInsertRows();
     trim();
     changed();
-    if (!m_doNotDisturb && !m_popupsSuppressed)
+    // The host shows no popup while they are suppressed. It keeps a critical
+    // one, so that its popup shows after the lock screen.
+    if (!m_doNotDisturb && (!m_popupsSuppressed || entry.urgency == 2))
         Q_EMIT notificationArrived(payload(entry));
 }
 void NotificationController::refreshEntry(Notification* notification)
