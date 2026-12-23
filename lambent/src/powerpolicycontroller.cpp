@@ -658,6 +658,10 @@ bool PowerPolicyController::evaluateBatteryPolicy()
     const bool validPct = std::isfinite(m_batteryState.percentage) && m_batteryState.percentage >= 0.0;
     const double pct = validPct ? std::clamp(m_batteryState.percentage, 0.0, 100.0) : -1.0;
 
+    // The critical warning that is out names a countdown that stopped. The low
+    // warning takes its place, or it goes.
+    bool staleCriticalWarning = false;
+
     // Hysteresis reset if charge rises back above threshold + hysteresis (for example,
     // after a load spike ends or a hot-swappable battery is attached).
     if (validPct) {
@@ -672,7 +676,9 @@ bool PowerPolicyController::evaluateBatteryPolicy()
                 }
             }
             if (m_criticalWarningSent) {
-                withdrawCriticalWarning();
+                m_criticalWarningSent = false;
+                m_lowWarningSent = false;
+                staleCriticalWarning = true;
             }
         }
         if (m_lowWarningSent && pct >= static_cast<double>(m_lowBatteryThresholdPct + HysteresisPct)
@@ -693,9 +699,12 @@ bool PowerPolicyController::evaluateBatteryPolicy()
         // No countdown runs while an app holds off the sleep.
         const bool countsDown = !m_criticalActionTaken && m_criticalAction != CriticalAction::Ignore
             && (m_overrideSuspendInhibitOnCritical || !isSuspendInhibited());
-        // The warning that is out names a countdown that does not come, or does not name the one that starts now.
-        if (m_criticalWarningSent && !m_criticalGraceActive && !m_criticalActionTaken
-            && m_criticalWarningCountsDown != countsDown) {
+        const bool willHibernate = (m_criticalAction == CriticalAction::Hibernate) && canHibernateResolved();
+        // The warning that is out names a countdown that does not come, does not name the one that starts now, or
+        // names a different action.
+        if (m_criticalWarningSent && !m_criticalActionTaken
+            && ((!m_criticalGraceActive && m_criticalWarningCountsDown != countsDown)
+                || (m_criticalWarningCountsDown && countsDown && m_criticalWarningHibernates != willHibernate))) {
             withdrawCriticalWarning();
             m_lowWarningSent = true;
         }
@@ -703,22 +712,27 @@ bool PowerPolicyController::evaluateBatteryPolicy()
         if (!m_criticalWarningSent) {
             m_criticalWarningSent = true;
             m_criticalWarningCountsDown = countsDown;
+            m_criticalWarningHibernates = willHibernate;
+            // An update of a warning that the user has read shows no popup, so this one is new.
+            dismissActiveBatteryNotification();
+            const int seconds = m_criticalGraceActive
+                ? static_cast<int>(std::ceil(m_criticalGraceTimer.remainingTime() / 1000.0))
+                : m_criticalGraceSec;
             QString body;
             if (!countsDown) {
                 body = QStringLiteral("Battery is at %1%. Connect power now.").arg(roundedPct);
             } else {
-                const bool willHibernate = (m_criticalAction == CriticalAction::Hibernate) && canHibernateResolved();
-                if (m_criticalGraceSec == 1) {
+                if (seconds == 1) {
                     body = willHibernate
                         ? QStringLiteral("Battery is at %1%. The system hibernates in 1 second.").arg(roundedPct)
                         : QStringLiteral("Battery is at %1%. The system suspends in 1 second.").arg(roundedPct);
-                } else if (m_criticalGraceSec > 1) {
+                } else if (seconds > 1) {
                     body = willHibernate ? QStringLiteral("Battery is at %1%. The system hibernates in %2 seconds.")
                                                .arg(roundedPct)
-                                               .arg(m_criticalGraceSec)
+                                               .arg(seconds)
                                          : QStringLiteral("Battery is at %1%. The system suspends in %2 seconds.")
                                                .arg(roundedPct)
-                                               .arg(m_criticalGraceSec);
+                                               .arg(seconds);
                 } else {
                     body = willHibernate
                         ? QStringLiteral("Battery is at %1%. The system hibernates now.").arg(roundedPct)
@@ -730,7 +744,7 @@ bool PowerPolicyController::evaluateBatteryPolicy()
             if (!self) {
                 return false;
             }
-            Q_EMIT criticalBatteryWarned(roundedPct, m_criticalGraceSec);
+            Q_EMIT criticalBatteryWarned(roundedPct, seconds);
             if (!self) {
                 return false;
             }
@@ -761,7 +775,9 @@ bool PowerPolicyController::evaluateBatteryPolicy()
         if (!self) {
             return false;
         }
-        withdrawCriticalWarning();
+        m_criticalWarningSent = false;
+        m_lowWarningSent = false;
+        staleCriticalWarning = true;
     }
 
     const bool isLow = (m_batteryState.warningLevel == BatteryWarningLevel::Low)
@@ -780,6 +796,8 @@ bool PowerPolicyController::evaluateBatteryPolicy()
         if (!self) {
             return false;
         }
+    } else if (staleCriticalWarning) {
+        dismissActiveBatteryNotification();
     }
     return warningsChanged();
 }
@@ -917,11 +935,7 @@ void PowerPolicyController::queryLogindCapability(const QString& method, LogindA
             return;
         }
         const QDBusPendingReply<QString> reply = *call;
-        if (reply.isError()) {
-            *target = LogindAvailability::Unknown;
-            return;
-        }
-        const QString value = reply.value().trimmed().toLower();
+        const QString value = reply.isError() ? QString() : reply.value().trimmed().toLower();
         if (value == QLatin1String("yes")) {
             *target = LogindAvailability::Yes;
         } else if (value == QLatin1String("no")) {
@@ -932,6 +946,11 @@ void PowerPolicyController::queryLogindCapability(const QString& method, LogindA
             *target = LogindAvailability::Challenge;
         } else {
             *target = LogindAvailability::Unknown;
+        }
+        // The warning of the countdown that runs can name a different action now. With no countdown, the battery
+        // state can be from before a sleep, and it must not start one.
+        if (self->m_criticalGraceActive) {
+            self->updateBatteryPolicy();
         }
     });
 }
