@@ -86,7 +86,7 @@ QtObject {
             row.off = muted;
             row.active = row.available && muted;
             row.iconName = muted ? "audio-volume-muted" : "audio-volume-high";
-            row.summary = muted ? i18n("Muted") : i18n("%1%, %2").arg(volume).arg(selectedOutput === "speakers" ? i18n("Built-in speakers") : i18n("Headphones"));
+            row.summary = muted ? i18n("Muted") : i18n("%1 %, %2").arg(volume).arg(selectedOutput === "speakers" ? i18n("Built-in speakers") : i18n("Headphones"));
         } else if (id === "bluetooth") {
             row.available = bluetoothHost.adapterCount > 0;
             row.off = !bluetoothRadio.powered;
@@ -100,7 +100,7 @@ QtObject {
             row.attention = row.percent >= 0 && row.percent <= 15 && batteryDevice.state === 2;
             row.iconName = batteryDevice.iconName;
             row.pending = row.pending || battery.pending;
-            row.summary = !row.active ? i18n("No system battery") : row.percent < 0 ? i18n("Charge unavailable") : batteryDevice.state === 1 ? i18n("%1%, charging").arg(row.percent) : i18n("%1%, on battery").arg(row.percent);
+            row.summary = !row.active ? i18n("No system battery") : row.percent < 0 ? i18n("Charge unavailable") : batteryDevice.state === 1 ? i18n("%1 %, charging").arg(row.percent) : i18n("%1%, on battery").arg(row.percent);
         } else if (id === "microphone") {
             row.available = audioAvailable;
             row.active = microphoneInUse;

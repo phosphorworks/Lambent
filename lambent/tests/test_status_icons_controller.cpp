@@ -103,6 +103,11 @@ class TestStatusIconsController : public QObject
 {
     Q_OBJECT
 private Q_SLOTS:
+    // The panels write a space before the sign, and the summary is above them.
+    void theLevelHasASpaceBeforeTheSign()
+    {
+        QCOMPARE(statusPercentText(52), QStringLiteral("52 %"));
+    }
     void defaultsAndCatalogRemainComplete()
     {
         QTemporaryDir dir;

@@ -60,6 +60,9 @@ Q_SIGNALS:
     void changed();
 };
 
+// A level in the summaries, for example "52 %", as the panels write it.
+QString statusPercentText(int percent);
+
 StatusIconsSource* createStatusIconsSource(QuickSettingsController* quickSettings, AirplaneController* airplane,
                                            NotificationController* notifications, QObject* parent);
 }
