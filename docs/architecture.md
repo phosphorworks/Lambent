@@ -48,7 +48,7 @@ The libraries are LGPL and own no policy. The shell process and its composition 
 | `ControlCenterController` | Owns the tile registry and the open state of the control center for each screen |
 | `QuickSettingsController` | The night light (phosphor-service-nightlight) and the power profile (power-profiles-daemon) |
 | `AirplaneController` | Turns the Wi-Fi and WWAN radios (NetworkManager) and Bluetooth (BlueZ) off and on. It never turns off global networking, so wired connections stay available. |
-| `ColorModeController` | Dark mode: the color preference of the settings portal and the remembered dark material in `AppearanceStore` |
+| `ColorModeController` | Dark mode: the color preference of the settings portal and the setting `colorMode` of `AppearanceStore` |
 | `WindowGapController` | Keeps the setting `gap` of `AppearanceStore` and the gap between windows of the compositor (`innerGap` of `org.phosphor_works.Placement.Settings`) the same |
 | `AppearancePublisher`, `AppearanceFeed` | Own the appearance that other programs follow: one `AppearanceSnapshot` of what `AppearanceStore` has saved |
 | `AppearanceIpcTarget` | The IPC target `appearance` on the shell socket and on the appearance socket |
@@ -76,10 +76,10 @@ The libraries are LGPL and own no policy. The shell process and its composition 
 | Floating bar and placement miniature | `Phosphor.Bar` | The placement map of each output, a workspace caption, saved widget groups and bounded overflow |
 | Navigator | `Phosphor.Bar.MapPane`, `Phosphor.Widgets.WorkspaceNavigator` | An anchored preview and the full window list, with keyboard activation |
 | Stage | `Phosphor.Dashboard.StageOverview` | Workspace maps, a desktop preview from the placement map, a window inspector and a bounded filmstrip |
-| Quick settings | `Phosphor.ControlCenter`, the detail panels of `Phosphor.Bar` | A compact panel anchored to the status area in both presentations. It has pages for Wi-Fi, Bluetooth, Output, Input, Apps, Night light, Dark mode, Airplane mode, Power profiles, Wallpaper and Battery. |
+| Quick settings | `Phosphor.ControlCenter`, the detail panels of `Phosphor.Bar` | A compact panel anchored to the status area. It has pages for Wi-Fi, Bluetooth, Output, Input, Apps, Night light, Dark mode, Airplane mode, Power profiles, Wallpaper and Battery. |
 | Status icons | `Phosphor.Bar.Status`, `StatusIconsController` | A group of nine icons. Each icon has an order, a policy (Always, When active or Hidden) and its own context menu. The group has a visible limit, overflow and a battery percentage. |
 | Calendar | `Phosphor.Bar.CalendarPanel` | Local time and date, month navigation, Today, and day selection with the keyboard |
-| Appearance | `Phosphor.Picker.AppearanceWorkspace` | Wallpaper, Style, Bar and Presets pages, a preview for each display, atomic Apply, Revert, import and export |
+| Appearance | `Phosphor.Picker.AppearanceWorkspace` | Wallpaper, Style, Palettes, Bar, Dock and apps, and Presets pages, a preview for each display, atomic Apply, Revert, import and export |
 | Media card | `Phosphor.Widgets.MediaCard` | The MPRIS state and artwork, and a PipeWire audio visualization (Ribbon, Bars or Halo) |
 | Launcher | `Phosphor.Launcher` | Search, provider filters, readable results and keyboard actions |
 | OSD edge bands and readouts | `Phosphor.OSD` | Value feedback, placed from the placement map of the focused window |
@@ -121,7 +121,7 @@ that has that protocol. `QuickSettingsController` keeps its settings in
 power profiles come from power-profiles-daemon.
 
 Airplane mode turns off Wi-Fi and WWAN through NetworkManager and Bluetooth through BlueZ, and it can restore the
-radios to their earlier state. Dark mode keeps the palette, the wallpaper and the remembered dark material in
+radios to their earlier state. Dark mode keeps the palette, the wallpaper and the material in
 `AppearanceStore`. A change of dark mode joins an open Appearance preview. The Wallpaper page of quick settings opens
 the Wallpaper or Style page of Appearance. `StatusIconsController` uses the same service hosts as the detail panels,
 and the one PipeWire host of the process.

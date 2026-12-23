@@ -256,7 +256,7 @@ private Q_SLOTS:
         // In the picker: a step is not published, Apply is, in one change.
         QVERIFY(store.beginPreview());
         QCOMPARE(changes.size(), 1);
-        QVERIFY(store.setValue(QStringLiteral("material"), QStringLiteral("light")));
+        QVERIFY(store.setValue(QStringLiteral("colorMode"), QStringLiteral("light")));
         QVERIFY(store.setValue(QStringLiteral("focusStop"), 3));
         QVERIFY(store.dirty());
         QCOMPARE(changes.size(), 1);

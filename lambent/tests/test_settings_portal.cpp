@@ -1078,7 +1078,7 @@ private Q_SLOTS:
         QVERIFY(store.editing());
         QVERIFY(store.dirty());
         QCOMPARE(controller.mode(), QStringLiteral("system"));
-        QCOMPARE(store.values().value(QStringLiteral("material")).toString(), QStringLiteral("light"));
+        QCOMPARE(store.values().value(QStringLiteral("colorMode")).toString(), QStringLiteral("light"));
         // The clients of the portal still have the saved dark.
         settle();
         QCOMPARE(m_appLog->count(ColorScheme), 0);

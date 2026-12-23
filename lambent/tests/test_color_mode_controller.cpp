@@ -126,7 +126,7 @@ private Q_SLOTS:
         portalBus.unregisterObject(Path);
         portalBus.unregisterService(Service);
     }
-    void manualModePreservesStyleAndDarkMaterial()
+    void manualModePreservesStyleAndMaterial()
     {
         QTemporaryDir dir;
         AppearanceStore store(dir.filePath(QStringLiteral("appearance.json")));
@@ -143,7 +143,7 @@ private Q_SLOTS:
         portal.change(2);
         QTRY_VERIFY(!controller.effectiveDark());
         QVERIFY(controller.systemKnown());
-        QVERIFY(store.setValue(QStringLiteral("material"), QStringLiteral("glass")));
+        QVERIFY(store.setValue(QStringLiteral("colorMode"), QStringLiteral("dark")));
         QCOMPARE(controller.mode(), QStringLiteral("dark"));
         // A mode of its own: a value that comes now can be the shell's own,
         // so the mode of the system is not known.
@@ -153,13 +153,13 @@ private Q_SLOTS:
         QTRY_VERIFY(controller.systemKnown());
         QVERIFY(controller.systemDark());
         QVERIFY(controller.effectiveDark());
-        QCOMPARE(store.values().value(QStringLiteral("material")).toString(), QStringLiteral("glass"));
+        QCOMPARE(store.values().value(QStringLiteral("material")).toString(), QStringLiteral("solid"));
         portal.change(2);
         QTRY_VERIFY(!controller.systemDark());
         QVERIFY(!controller.effectiveDark());
         QVERIFY(controller.setMode(QStringLiteral("dark")));
         QCOMPARE(controller.mode(), QStringLiteral("dark"));
-        QCOMPARE(store.values().value(QStringLiteral("material")).toString(), QStringLiteral("glass"));
+        QCOMPARE(store.values().value(QStringLiteral("material")).toString(), QStringLiteral("solid"));
         QVERIFY(!controller.setMode(QStringLiteral("invalid")));
     }
     void followSystemPersistsAndRecoversAfterPortalRestart()
@@ -256,7 +256,7 @@ private Q_SLOTS:
         QVERIFY(!controller.effectiveDark()); // the look is kept while it waits
         // A second "system" while the choice waits writes nothing.
         QVERIFY(controller.setMode(QStringLiteral("system")));
-        QCOMPARE(store.values().value(QStringLiteral("material")).toString(), QStringLiteral("light"));
+        QCOMPARE(store.values().value(QStringLiteral("colorMode")).toString(), QStringLiteral("light"));
         QTRY_COMPARE(controller.mode(), QStringLiteral("light"));
         QVERIFY(!store.values().value(QStringLiteral("followSystemColorScheme")).toBool());
         const QString reason = controller.error();

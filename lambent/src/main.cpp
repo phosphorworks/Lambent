@@ -983,14 +983,21 @@ int main(int argc, char* argv[])
                 qmlEngine->rootContext()->contextProperty(QStringLiteral("PhosphorShell")));
             if (global) {
                 auto* wallpaper = global->wallpaper();
-                if (appearance->values().value(QStringLiteral("wallpapers")).toMap().isEmpty()
-                    && !wallpaper->appearanceSeed().isEmpty())
-                    appearance->setValue(QStringLiteral("wallpapers"), wallpaper->appearanceSeed());
-                wallpaper->setAppearance(appearance->values().value(QStringLiteral("wallpapers")).toMap());
-                QObject::connect(
-                    appearance, &PhosphorTheme::AppearanceStore::changed, qmlEngine, [appearance, wallpaper] {
-                        wallpaper->setAppearance(appearance->values().value(QStringLiteral("wallpapers")).toMap());
-                    });
+                // The old wallpaper file moves to the appearance one time, so
+                // that a user can go back to the default wallpaper. A preview
+                // is not saved, so the file stays until a later start.
+                const auto seed = wallpaper->appearanceSeed();
+                if (!seed.isEmpty() && !appearance->editing()
+                    && (!appearance->values().value(QStringLiteral("wallpapers")).toMap().isEmpty()
+                        || appearance->setValue(QStringLiteral("wallpapers"), seed)))
+                    wallpaper->dropAppearanceSeed();
+                const auto syncWallpaper = [appearance, wallpaper] {
+                    const auto values = appearance->values();
+                    wallpaper->setAppearance(values.value(QStringLiteral("wallpapers")).toMap(),
+                                             values.value(QStringLiteral("paletteScreen")).toString());
+                };
+                syncWallpaper();
+                QObject::connect(appearance, &PhosphorTheme::AppearanceStore::changed, qmlEngine, syncWallpaper);
             }
             shellChrome.setAppearance(appearance->values());
             QObject::connect(appearance, &PhosphorTheme::AppearanceStore::changed, qmlEngine,

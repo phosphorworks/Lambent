@@ -120,7 +120,7 @@ QString ColorModeController::mode() const
 }
 bool ColorModeController::effectiveDark() const
 {
-    return !m_store || m_store->values().value(QStringLiteral("material")).toString() != QLatin1String("light");
+    return !m_store || m_store->values().value(QStringLiteral("colorMode")).toString() != QLatin1String("light");
 }
 bool ColorModeController::previewActive() const
 {

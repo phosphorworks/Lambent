@@ -100,6 +100,11 @@ public:
     // is not heard; triggers must emit in response to input, not at birth.
     [[nodiscard]] Q_INVOKABLE QQuickItem* createWidgetFor(const QString& id, QQuickItem* parent);
 
+    /// The same widget for a picture of the bar. It is no trigger, so
+    /// activateWidget() never presses it, and a widget that has the property
+    /// `preview` gets it as true.
+    [[nodiscard]] Q_INVOKABLE QQuickItem* createPreviewWidget(const QString& id, QQuickItem* parent);
+
     /// Press the widget `id` as a pointer would: emits widgetActivated with
     /// the first live widget built for that id (the primary bar's, in the
     /// shell's mount order). For a keybind or `lambentctl call
@@ -182,6 +187,7 @@ private Q_SLOTS:
 
 private:
     void registerBuiltins();
+    QQuickItem* buildWidget(const QString& id, QQuickItem* parent);
     // Every trigger widget built through createWidgetFor, by id, so
     // activateWidget can press one. QPointer: the bars own the items.
     QMultiHash<QString, QPointer<QQuickItem>> m_triggers;

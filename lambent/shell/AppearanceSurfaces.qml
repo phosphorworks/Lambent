@@ -17,6 +17,12 @@ Item {
         id: defaultWallpaper
         DefaultWallpaper {}
     }
+    Component {
+        id: realBar
+        AppearanceBarPreview {
+            screenName: PickerRegistry.selectedScreen
+        }
+    }
     PerScreenPanels {
         model: PhosphorShell.screens
         delegate: PanelWindow {
@@ -155,6 +161,8 @@ Item {
                     decoration: ShellChrome.decorationComponent
                     fallbackWallpaper: defaultWallpaper
                     windowGapAvailable: WindowGap.available
+                    colorMode: ColorMode
+                    barPreview: realBar
                 }
                 onLoaded: surface.focusAppearance()
             }
@@ -173,7 +181,6 @@ Item {
                     spacing: 16
                     LookText {
                         text: qsTr("Previewing your desktop")
-                        size: 11
                     }
                     ShellButton {
                         id: backToAppearance

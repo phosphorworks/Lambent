@@ -37,9 +37,6 @@ IpcTarget {
     function show(): bool {
         return PickerRegistry.show();
     }
-    function presentation(name: string): bool {
-        return AppearanceStore.setValue("presentation", name);
-    }
     function edge(name: string): bool {
         return AppearanceStore.setValue("edge", name);
     }
