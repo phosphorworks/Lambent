@@ -34,8 +34,8 @@ using PhosphorTheme::AppearanceStore;
 
 namespace {
 
-// The roles that matugen gives for the wallpaper `path`, in the form of the
-// store's `wallpaperPalette`.
+// The roles that PaletteGenerator gives for the wallpaper `path`, in the form
+// of the store's `wallpaperPalette`.
 QVariantMap wallpaperPalette(const QString& path)
 {
     const QVariantMap dark{{QStringLiteral("background"), QStringLiteral("#0f1416")},
@@ -275,8 +275,8 @@ private Q_SLOTS:
         QCOMPARE(publisher.snapshot()->focusStop, 3);
 
         // A value that the app derives in the background (here a wallpaper
-        // palette from matugen) in an open preview with no change of the
-        // user: it is in the draft only, so it is not published. It is for
+        // palette from PaletteGenerator) in an open preview with no change of
+        // the user: it is in the draft only, so it is not published. It is for
         // the saved wallpaper, so the end of the preview keeps it as saved
         // (AppearanceStore keeps the derived values of the saved wallpaper),
         // and the feed publishes it once, with the saved roles.

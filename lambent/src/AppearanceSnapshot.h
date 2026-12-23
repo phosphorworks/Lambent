@@ -90,7 +90,8 @@ inline constexpr int WireVersion = 1;
 /// Other programs see what is saved: a step of a preview is not published.
 /// While a transaction holds an unsaved change, the published colors stay.
 /// Apply and Revert end that state, and a change outside a transaction (a
-/// result of matugen, a wallpaper that a command sets) is published at once.
+/// result of PaletteGenerator, a wallpaper that a command sets) is published at
+/// once.
 /// `followsSystem` is always the live value: the settings portal must stop
 /// serving `color-scheme` the moment the shell starts to read it. While that
 /// value is a step of the preview, `followIsDraft` says so.

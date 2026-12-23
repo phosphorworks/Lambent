@@ -11,6 +11,12 @@ All notable changes to Lambent are documented in this file. The format is based 
 
 ### Added
 
+- `AppearanceTemplateFanout` and `AppearanceDBusService` publish committed appearance palettes to third-party apps and
+  scripts without blocking the shell UI thread. `AppearanceTemplateFanout` renders templates from
+  `~/.config/phosphor-works/templates.json` atomically through `PhosphorTheme::TemplateFanout`. `AppearanceDBusService`
+  exposes `org.phosphor_works.Appearance` at `/org/phosphor_works/Appearance` with `Mode()`, `FocusStop()`, `Colors()`,
+  `PaletteJson()`, and `PaletteChanged(mode, colors)`. Uncommitted picker previews do not trigger template writes or
+  D-Bus signals. (phosphorworks/workspace#190)
 - `SystemBellController` (`SystemBellRegistry`) and `SystemBellSurface` handle `xdg_system_bell_v1` bell events from
   Phosphor (`session.systemBell`). The controller loads `~/.config/phosphor-works/lambent/bell.json` and enforces a
   configurable minimum interval. It respects Do Not Disturb and reduced motion, plays non-blocking alerts, and shows a
@@ -111,9 +117,10 @@ All notable changes to Lambent are documented in this file. The format is based 
 - `CheatsheetSurface` passes live compositor `shellBindings` to `Cheatsheet`, so shell actions display their bound
   keycaps. The cheatsheet stays available when only compositor shell bindings exist. (phosphorworks/workspace#151)
 - The brand is a part of the theme. The shell gives the roles of its appearance to Phosphor.Design, so every surface,
-  the focus ring and the spectrum follow the palette. With a wallpaper palette, matugen makes the roles in the scheme
-  type of the new Scheme setting (auto by default), and the Surface tint setting tints the grounds. The focus choice
-  follows the theme by default, and glass keeps the contrast of its text over a light or a dark wallpaper.
+  the focus ring and the spectrum follow the palette. With a wallpaper palette, `PaletteGenerator` builds the roles
+  in-process in the scheme type of the Scheme setting (auto by default). It does not require an external `matugen`
+  binary. The Surface tint setting tints the grounds. The focus choice follows the theme by default, and glass keeps
+  text contrast over a light or a dark wallpaper. (phosphorworks/workspace#190)
 - Notification actions ask the compositor for an xdg-activation token through phosphor-wayland, so the app that an
   action opens can take focus. When no token comes within 1.5 seconds, the action runs without one. A second click
   while the token is pending does nothing. The request names the app by the `desktop-entry` hint only when the hint

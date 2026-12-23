@@ -21,7 +21,7 @@ The libraries are LGPL and own no policy. The shell process and its composition 
 
 | Library | Module or contents |
 | --- | --- |
-| `phosphor-theme` | `Phosphor.Theme`: `Theme`, `Tokens`, `Motion`, `StateLayer`, `Spectrum`, `Appearance`, and the C++ `PaletteStore`, `AppearanceStore`, `FontFaces`, `MatugenRunner`, `TemplateEngine` |
+| `phosphor-theme` | `Phosphor.Theme`: `Theme`, `Tokens`, `Motion`, `StateLayer`, `Spectrum`, `Appearance`, and the C++ `PaletteStore`, `AppearanceStore`, `FontFaces`, `PaletteGenerator`, `TemplateEngine`, `TemplateFanout` |
 | `phosphor-shell-widgets` | `Phosphor.Widgets`: `SpectrumRail`, `SpectrumStroke`, `SpectrumUnderline`, `TabularText`, `PlacementMiniature` (with `MiniatureEdges.js`), `SettleAnimation`, `DecorationSlot`, `ShellSurface`, `ShellButton`, `WorkspaceNavigator`, `MediaCard`, `SpectrumVisualizer` |
 | `phosphor-shell` | `Phosphor.Shell`: `ShellEngine`, `PanelWindow`, `FloatingWindow`, `PerScreenPanels`, `PlacementMap` (the D-Bus model of the placement engines), `Toplevels`, `Workspaces`, `WallpaperService`, `SystemStats` |
 | `phosphor-shell-bar` | `Phosphor.Bar`: `BarHost`, `BarRegion`, `Slot`, `MapPane`, `CalendarPanel`, the connection and audio panels, `BatteryPanel`, `Stats/*`, `Status/*`, `Tray/*`, `Widgets/*` |
@@ -51,6 +51,8 @@ The libraries are LGPL and own no policy. The shell process and its composition 
 | `ColorModeController` | Dark mode: the color preference of the settings portal and the remembered dark material in `AppearanceStore` |
 | `AppearancePublisher`, `AppearanceFeed` | Own the appearance that other programs follow: one `AppearanceSnapshot` of what `AppearanceStore` has saved |
 | `AppearanceIpcTarget` | The IPC target `appearance` on the shell socket and on the appearance socket |
+| `AppearanceTemplateFanout` | Renders external application templates from `~/.config/phosphor-works/templates.json` off the UI thread when the published appearance changes |
+| `AppearanceDBusService` | Publishes the committed appearance on session D-Bus (`org.phosphor_works.Appearance` at `/org/phosphor_works/Appearance`) |
 | `PortalDesktopHost` | Owns the bus name and the object of the portal backend, and gives each call to the backend of its interface |
 | `FileChooserPortal`, `InhibitPortal`, `GlobalShortcutsPortal`, `ScreenshotPortal`, `SettingsPortal` | The portal backends: the file picker, idle inhibition, global shortcuts, screenshots and color picking, and `color-scheme` and `accent-color` |
 | `NotificationController` | The notification history: retained, bounded snapshots with read state, groups, replies, actions and Do not disturb |
@@ -185,19 +187,20 @@ settings portal and binds it to `Motion.reducedMotion`.
 wallpaper, the palette, the fonts, the materials and the bar layout. The transaction stays through a QML reload. Apply
 saves the full look. Revert and Discard restore the applied state. `AppearanceStore.roles` is the one source of the
 colors. The shell gives the roles to `Theme.palette` of Phosphor.Design, and `Appearance` resolves the other choices
-against them. `Spectrum` gives the stops as a coordinate. For a wallpaper palette, `AppearanceLibrary` runs matugen
-with the scheme type of the setting, and the surface tint changes the chroma of the grounds. A change of geometry rebuilds the surfaces. Other appearance
-changes apply live. The source watcher ignores saves of other settings files.
+against them. `Spectrum` gives the stops as a coordinate. For a wallpaper palette, `AppearanceLibrary` runs
+`PaletteGenerator` in-process with the scheme type of the setting, and the surface tint changes the chroma of the
+grounds. A change of geometry rebuilds the surfaces. Other appearance changes apply live. The source watcher ignores
+saves of other settings files.
 
-`PaletteStore`, `RetintController`, `MatugenRunner` and `TemplateEngine` stay as library services.
+`PaletteStore`, `RetintController`, `PaletteGenerator`, `TemplateEngine` and `TemplateFanout` stay as library services.
 
 ## Published appearance
 
 Other programs follow the colors of the shell. `AppearanceFeed` turns `AppearanceStore` into one `AppearanceSnapshot`
 (plain data: the mode, the role map, the focus choice), and `AppearancePublisher` owns it. A snapshot is what is
-saved: a step of a preview in the picker is not published, and Apply is. A change outside the picker, such as a result
-of matugen or a wallpaper that `lambentctl` sets, is published at once. A result of matugen for the saved wallpaper
-that comes during a preview is saved when the preview ends, and is published then.
+saved: a step of a preview in the picker is not published, and Apply is. A change outside the picker, such as a
+wallpaper palette from `PaletteGenerator` or a wallpaper that `lambentctl` sets, is published at once. A wallpaper
+palette for the saved wallpaper that arrives during a preview is saved when the preview ends, and is published then.
 
 **Apps of the suite** read the IPC target `appearance`. It is on the shell socket, and on a second socket that has
 only this target: `$PHOSPHOR_APPEARANCE_SOCKET`, else `$XDG_RUNTIME_DIR/phosphor-appearance.sock`
@@ -252,6 +255,13 @@ come from the next backend.
 - The portal bus name goes on the bus after the shell QML has loaded, when the event loop starts. Until then, the
   frontend gets no answer from Lambent at once and asks the next backend. At a clean shutdown, only `Settings`
   answers while `SettingsPortal` announces the values that now apply.
+
+**External apps and scripts** can read templates or session D-Bus. `AppearanceTemplateFanout` follows
+`AppearancePublisher` and runs `TemplateFanout` off the UI thread when `~/.config/phosphor-works/templates.json`
+exists. Worker runs serialize per instance and skip superseded commits. If the manifest file is absent, fan-out does
+nothing. `AppearanceDBusService` exposes `org.phosphor_works.Appearance` at `/org/phosphor_works/Appearance` with
+`Mode()`, `FocusStop()`, `Colors()`, `PaletteJson()`, and the `PaletteChanged(mode, colors)` signal. Preview edits stay
+unpublished until Apply.
 
 ## Rules for the code
 
