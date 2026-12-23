@@ -74,9 +74,10 @@ and show it again. Each of the three bar regions has a maximum width and overflo
 than 1100 px, the bar hides the focused-app and media labels. Their panel functions stay available through commands.
 Preset JSON keeps the groups and the IDs of extension widgets. Validation refuses duplicates and malformed values.
 
-The user can set the interface font family and the number font family separately. An empty value uses `FontFaces`:
-Manrope and JetBrains Mono when they are installed, and named fallbacks when they are not. Lambent does not bundle
-font files.
+The user can set the interface font family and the number font family separately. Each text of
+the shell follows a change at once. An empty value, or a family that is not installed, shows Manrope or JetBrains
+Mono, which are in the resources of `Phosphor.Design`. Strong text has the weight 600, or the next heavier weight of
+a font that has no 600.
 
 The settings are in `~/.config/phosphor-works/lambent/appearance.json`, as a versioned JSON object that contains
 `settings`. Apply, import and export validate the full document before they replace the current appearance. Apply

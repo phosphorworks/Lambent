@@ -104,6 +104,9 @@ All notable changes to Lambent are documented in this file. The format is based 
 
 ### Changed
 
+- The shell shows Manrope and JetBrains Mono by default, from its own resources, so they need no installation. Before,
+  it used the first installed font of a list. A font that the user selects in Appearance still wins, and each text
+  follows a change at once.
 - A percentage has no space before the sign, as in "58%". The pictures of the media card, the notifications, the window
   map and the Appearance window have smooth corners. The popup of a notification shows its picture.
 - The MediaCard audio spectrum captures desktop audio over PipeWire through `PhosphorAudio::PipeWireSpectrumProvider`.
