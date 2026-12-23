@@ -115,8 +115,7 @@ Item {
     // The drawer's toast of a notification.
     function _toastSpec(notification: var): var {
         return root._transientSpec("toast", "notification", toastDrawerComponent, {
-            "notification": notification,
-            "hidePreview": !Appearance.notificationPreviews
+            "notification": notification
         }, "", {
             "interactive": true
         });
@@ -393,6 +392,9 @@ Item {
         ToastDrawerCard {
             id: toastCard
 
+            // A binding and not a value in the props, because the setting can
+            // change while the toast is open.
+            hidePreview: !Appearance.notificationPreviews
             timeoutProgress: transientDrawer.progress
             paused: transientDrawer.paused
             onHoveredChanged: transientDrawer.setPointer(toastCard, hovered)

@@ -233,6 +233,8 @@ All notable changes to Lambent are documented in this file. The format is based 
   At rest it stays on the Top layer, under fullscreen windows.
 - An arrival toast that an OSD covers, such as the volume indicator, returns for the rest of its time after the OSD.
   An update of its notification waits for the end of the OSD. Before, the toast and its notification were lost.
+- An open notification popup follows "Notification previews" at once. A critical popup has no time limit, and it kept
+  its text and its buttons on the screen after the user turned the previews off.
 - `SessionLockCoordinator.qml` coordinates `PrepareForSleep` with Phosphor `SessionManager` to prevent duplicate
   sleep lock attempts and falls back to logind `terminateSession()` outside Phosphor or when `session.quit` fails.
 - Polkit output targeting replaces the missing `WindowTracking.findWindowByPid` lookup with
