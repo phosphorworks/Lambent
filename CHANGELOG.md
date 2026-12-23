@@ -88,6 +88,8 @@ All notable changes to Lambent are documented in this file. The format is based 
 
 ### Changed
 
+- The MediaCard audio spectrum captures desktop audio over PipeWire through `PhosphorAudio::PipeWireSpectrumProvider`.
+  It no longer requires an external `cava` binary. (phosphorworks/workspace#191)
 - The light mode reads each ground one role higher, as the dark mode does (phosphor-components#87,
   phosphor-shell-libs#83). The light grounds of the built-in palettes keep their colors. A saved light library palette,
   look or palette file of the first format moves to the new roles once, with the same colors. The light danger, success

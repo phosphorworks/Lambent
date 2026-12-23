@@ -23,6 +23,7 @@
   qt6,
   wayland,
   vulkan-headers,
+  pipewire,
   src,
   version,
   archives,
@@ -50,6 +51,8 @@ stdenv.mkDerivation {
     wayland
     # Qt declares QVulkanInstance only with the Vulkan headers present.
     vulkan-headers
+    # phosphor-audio captures desktop audio through PipeWire.
+    pipewire
   ];
 
   # Libraries, and one program in bin/, phosphor-mcp-ipc, which needs no Qt
