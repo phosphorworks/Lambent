@@ -235,7 +235,7 @@ Item {
             batteryAvailable: batteryHost.available && laptopBattery.isPresent
             airplaneAvailable: airplane.available
             powerAvailable: quickSettings.powerAvailable
-            batterySummary: i18n("%1 %").arg(laptopBattery.percentage)
+            batterySummary: i18n("%1%").arg(laptopBattery.percentage)
             nightLightSummary: statusFixture.icons.find(item => item.id === "nightlight").summary
             batteryCharging: laptopBattery.state === 1
             batteryTime: laptopBattery.state === 1 ? i18n("1 h 30 min") : i18n("3 h 20 min")
