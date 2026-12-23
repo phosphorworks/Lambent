@@ -22,7 +22,7 @@ The libraries are LGPL and own no policy. The shell process and its composition 
 | Library | Module or contents |
 | --- | --- |
 | `phosphor-theme` | `Phosphor.Theme`: `Theme`, `Tokens`, `Motion`, `StateLayer`, `Spectrum`, `Appearance`, and the C++ `PaletteStore`, `AppearanceStore`, `PaletteGenerator`, `TemplateEngine`, `TemplateFanout` |
-| `phosphor-shell-widgets` | `Phosphor.Widgets`: `SpectrumRail`, `SpectrumStroke`, `SpectrumUnderline`, `TabularText`, `PlacementMiniature` (with `MiniatureEdges.js`), `SettleAnimation`, `DecorationSlot`, `ShellSurface`, `ShellButton`, `WorkspaceNavigator`, `MediaCard`, `SpectrumVisualizer` |
+| `phosphor-shell-widgets` | `Phosphor.Widgets`: `SpectrumRail`, `SpectrumStroke`, `SpectrumUnderline`, `TabularText`, `PlacementMiniature` (with `MiniatureEdges.js`), `SettleAnimation`, `DecorationSlot`, `ShellSurface`, `WorkspaceNavigator`, `SpectrumVisualizer` |
 | `phosphor-shell` | `Phosphor.Shell`: `ShellEngine`, `PanelWindow`, `FloatingWindow`, `PerScreenPanels`, `PlacementMap` (the D-Bus model of the placement engines), `Toplevels`, `Workspaces`, `WallpaperService`, `SystemStats` |
 | `phosphor-shell-bar` | `Phosphor.Bar`: `BarHost`, `BarRegion`, `Slot`, `MapPane`, `OsdDrawerPanel`, `ToastDrawerCard`, `CalendarPanel`, the connection and audio panels, `BatteryPanel`, `Stats/*`, `Status/*`, `Tray/*`, `Widgets/*` |
 | `phosphor-shell-control-center` | `Phosphor.ControlCenter`: `ControlCenter`, `Tile`, `SliderTile` and the tiles |
@@ -79,7 +79,7 @@ The libraries are LGPL and own no policy. The shell process and its composition 
 | Status icons | `Phosphor.Bar.Status`, `StatusIconsController` | A group of nine icons. Each icon has an order, a policy (Always, When active or Hidden) and its own context menu. The group has a visible limit, overflow and a battery percentage. |
 | Calendar | `Phosphor.Bar.CalendarPanel` | Local time and date, month navigation, Today, and day selection with the keyboard |
 | Appearance | `Phosphor.Picker.AppearanceWorkspace` | Wallpaper, Style, Palettes, Bar, Dock and apps, and Presets pages, a preview for each display, atomic Apply, Revert, import and export |
-| Media card | `Phosphor.Widgets.MediaCard` | The MPRIS state and artwork, and a PipeWire audio visualization (Ribbon, Bars or Halo) |
+| Media panel | `Phosphor.Bar.MediaPanel` | The MPRIS state and artwork, and a PipeWire audio visualization (Ribbon, Bars or Halo) |
 | Launcher | `Phosphor.Launcher` | Search, provider filters, readable results and keyboard actions |
 | OSD | `Phosphor.Bar.OsdDrawerPanel` | Value, state, power profile and track feedback in the drawer of the bar |
 | Toasts and notification history | `Phosphor.Bar.ToastDrawerCard`, `Phosphor.Bar.NotificationPanel`, `Phosphor.Notifications` | Rich arrivals, a history with one stack for each app, rules for each app, replies, actions, and clear with undo. Quick settings has Do not disturb, which stops every popup but a critical one. A rule that mutes an app also stops its critical popups. |

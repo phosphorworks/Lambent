@@ -110,7 +110,7 @@ class LauncherControllerTest : public QObject
 private Q_SLOTS:
     void initTestCase();
     void registersEmojiProviderWithPersistenceAndClipboard();
-    void theActionsFilterListsTheShellActions();
+    void aQueryFindsAShellAction();
     void theStartPageHasNoAppThatIsNotPinned();
     void forwardsCompositorWindowsAndIconsToWindowsProvider();
 };
@@ -192,12 +192,12 @@ void LauncherControllerTest::theStartPageHasNoAppThatIsNotPinned()
     QCOMPARE(model->data(model->index(0), LauncherModel::TitleRole).toString(), QStringLiteral("Example"));
 }
 
-void LauncherControllerTest::theActionsFilterListsTheShellActions()
+void LauncherControllerTest::aQueryFindsAShellAction()
 {
     LauncherController controller;
     LauncherModel* model = controller.model();
     QSignalSpy triggered(&controller, &LauncherController::actionTriggered);
-    model->setProviderFilter(QStringLiteral("actions"));
+    model->setQuery(QStringLiteral("lock the"));
     QStringList titles;
     for (int i = 0; i < model->rowCount(); ++i) {
         titles.append(model->data(model->index(i), LauncherModel::TitleRole).toString());

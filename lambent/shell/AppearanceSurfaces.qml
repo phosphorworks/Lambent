@@ -4,6 +4,7 @@ import QtQuick
 import QtQuick.Window
 import QtQuick.Layouts
 import Phosphor.Bar
+import Phosphor.Design as Design
 import Phosphor.Shell
 import Phosphor.Picker
 import Phosphor.Theme
@@ -191,17 +192,19 @@ Item {
                     LookText {
                         text: qsTr("Previewing your desktop")
                     }
-                    ShellButton {
+                    Design.PushButton {
                         id: backToAppearance
                         text: qsTr("Back to Appearance")
+                        font.pixelSize: Math.round(Design.Metrics.textBody * Appearance.textScale)
                         onClicked: {
                             PickerRegistry.desktopPreview = false;
                             surface.focusAppearance();
                         }
                     }
-                    ShellButton {
+                    Design.PushButton {
                         objectName: "applyInPreview"
                         text: qsTr("Apply changes")
+                        font.pixelSize: Math.round(Design.Metrics.textBody * Appearance.textScale)
                         highlighted: true
                         enabled: AppearanceStore.dirty && !AppearanceLibrary.busy
                         onClicked: {
