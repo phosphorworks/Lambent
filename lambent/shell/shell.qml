@@ -565,10 +565,15 @@ Item {
             });
     }
 
+    // True while the command bar.activate runs.
+    property bool commandActivates: false
+
     // Power menu opens in the unified bar drawer anchored to the power chip.
     function togglePowerMenu(source: Item): void {
         root.toggleDrawer("power", "power", powerMenuComponent, {
-            "session": sessionCoordinator.session
+            "session": sessionCoordinator.session,
+            // A pointer opens the menu from its chip. A command is a shortcut, also when it names the chip.
+            "keyboard": source === null || root.commandActivates
         }, source, "", {
             "interactive": true,
             "keyboard": true,
@@ -917,7 +922,10 @@ Item {
         target: "bar"
 
         function activate(id: string): bool {
-            return BarRegistry.activateWidget(id);
+            root.commandActivates = true;
+            const found = BarRegistry.activateWidget(id);
+            root.commandActivates = false;
+            return found;
         }
     }
 
