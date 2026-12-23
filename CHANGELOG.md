@@ -113,6 +113,7 @@ All notable changes to Lambent are documented in this file. The format is based 
 - The system numbers panel has one row for each resource, and its details open in the row. The tray panel has only the
   grid, and the menu of an app is a page of the panel. The settings of the readings, the tray and the status icons have
   short names and no slogans.
+- The power menu lights a row only for the keyboard. A click on its chip opens it with no row lit.
 - The launcher starts with the pinned apps and then the open windows.
 - The notifications of one app are a stack that a press opens. The center has a title only for the days
   before today.
