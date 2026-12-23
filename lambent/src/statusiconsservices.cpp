@@ -46,9 +46,7 @@ QString nodeName(const PwNode* node)
 }
 int volumeOf(const PwNode* node)
 {
-    if (!node || node->volumes().isEmpty() || !std::isfinite(node->volumes().constFirst()))
-        return 0;
-    return qRound(qBound(0.0, node->volumes().constFirst(), 1.0) * 100);
+    return node ? qRound(qBound(0.0, node->volumeLevel(), 1.0) * 100) : 0;
 }
 QString duration(qreal seconds)
 {
@@ -350,7 +348,7 @@ public:
             return false;
         m_writeSink = sink;
         m_requestedVolume = percent;
-        sink->setVolume(percent / 100.0);
+        sink->setVolumeLevel(percent / 100.0);
         startAudioRequest();
         return true;
     }
