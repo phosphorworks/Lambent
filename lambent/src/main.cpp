@@ -376,10 +376,10 @@ int main(int argc, char* argv[])
     // (and every QML binding to LauncherResults) down first.
     PhosphorShellApp::LauncherController launcherController;
 
-    // The OSD registry owner and the toast broker, process-global like the
+    // The OSD broker and the toast broker, process-global like the
     // controllers above and declared before the engine for the same
-    // reverse-destruction reason. Each per-screen host built by shell.qml
-    // attaches itself to these, and the `osd` / `notify` IpcTargets fan
+    // reverse-destruction reason. The shell QML attaches its drawer
+    // bridges to these, and the `osd` / `notify` IpcTargets fan
     // out through them; the hosts are held by QPointer so a reload that
     // destroys them leaves nothing dangling.
     PhosphorShellApp::OsdController osdController;
@@ -860,10 +860,7 @@ int main(int argc, char* argv[])
         qmlEngine->rootContext()->setContextProperty(QStringLiteral("AppRegistry"), launcherController.appStrip());
     });
 
-    // The OSD provider and the toast broker, bound the same way. Context
-    // properties rather than ids because the per-screen hosts that read
-    // them are PerScreenPanels delegates, built in a context where
-    // shell.qml's ids do not resolve.
+    // The OSD broker and the toast broker, bound the same way.
     engine.addEngineHook([&osdController](QQmlEngine* qmlEngine) {
         qmlEngine->rootContext()->setContextProperty(QStringLiteral("OsdRegistry"), &osdController);
     });

@@ -10,12 +10,11 @@
 
 namespace PhosphorShellApp {
 
-// The toast hosts' broker, installed as the `ToastRegistry` context
-// property by src/main.cpp. There is one ToastHost per output, each
-// built by PerScreenPanels in a context that cannot see shell.qml's ids,
-// so the root's `notify` IpcTarget has no direct path to them: every host
-// attaches itself here with its screen name and primary flag, and send()
-// picks the primary output's host. Hosts are held through QPointer so a
+// The broker for the arrival toasts, installed as the `ToastRegistry`
+// context property by src/main.cpp. The host draws: NotificationSurfaces.qml
+// attaches a bridge that opens ToastDrawerCard in the drawer of the bar.
+// A host attaches with its screen name and primary flag, and send() picks
+// the primary host. Hosts are held through QPointer so a
 // hot reload that destroys them leaves no dangling entry.
 class ToastController : public QObject
 {
@@ -25,13 +24,13 @@ public:
     explicit ToastController(QObject* parent = nullptr);
     ~ToastController() override;
 
-    // A host is any object with ToastHost's show(object) -> int. Attaching
+    // A host is any object with show(object) -> int. Attaching
     // an already-attached host updates its screen name and primary flag.
     Q_INVOKABLE void attachHost(QObject* host, const QString& screenName, bool primary);
     Q_INVOKABLE void detachHost(QObject* host);
     [[nodiscard]] int hostCount() const;
 
-    // Show a toast on the primary output's host, or on the first attached
+    // Show a toast on the primary host, or on the first attached
     // host when none is marked primary. Returns the toast id the host
     // assigned, or -1 when no host is attached or a rule suppressed it.
     Q_INVOKABLE int send(const QString& summary, const QString& body);

@@ -22,16 +22,15 @@ class PaletteStore;
 
 namespace PhosphorShellApp {
 
-// Every shell surface is a decoration host: the bar, popouts, OSD bands,
-// toasts, picker and lock screen resolve their own path in the same tree
-// used for window decorations.
+// The shell surfaces are decoration hosts: the bar, popouts, picker, lock
+// screen and cheatsheet resolve their own path in the same tree used for
+// window decorations. The OSD and the toasts are content of the bar drawer.
 //
 // A layer-shell client cannot be decorated by the compositor around a
-// sub-rect of its surface (the bar's band is a strip of a taller surface,
-// an OSD band a sliver of a screen-sized one), so the shell hosts the
-// chain itself, the daemon's overlay pattern: the same SurfaceDecoration
-// QML host, one SurfaceShaderItem per stage, driven by the same
-// DecorationProfileTree the Decoration pages edit and the same pack files
+// sub-rect of its surface (the bar's band is a strip of a taller surface),
+// so the shell hosts the chain itself, the daemon's overlay pattern: the
+// same SurfaceDecoration QML host, one SurfaceShaderItem per stage, driven
+// by the same DecorationProfileTree the Decoration pages edit and the same pack files
 // the compositor compiles for windows. What differs from the compositor
 // path is only who draws.
 //

@@ -15,7 +15,6 @@ import Phosphor.Ipc
 import Phosphor.Launcher
 import Phosphor.Lock
 import Phosphor.Notifications
-import Phosphor.OSD
 import Phosphor.Picker
 import Phosphor.Polkit
 import Phosphor.Popout
@@ -351,10 +350,7 @@ Item {
 
         // Untyped parameters so C++ QMetaObject::invokeMethod(..., Q_ARG(QVariant, ...)) matches.
         function show(kind, value, active, targetScreen) {
-            const k = String(kind || "");
-            if (!k || OsdRegistry.factoryIds.indexOf(k) < 0)
-                return false;
-            osdDrawerBridge.showPanel(k, {
+            osdDrawerBridge.showPanel(String(kind), {
                 "value": Number(value ?? 0),
                 "active": active === true
             }, String(targetScreen || ""));

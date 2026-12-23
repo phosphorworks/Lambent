@@ -1,20 +1,13 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// Unit tests for the shell's OSD registry owner and its QML-component
-// factory, in the phosphor-shell test tree because the classes ship in the
-// GPL shell binary (lambent/src), not in the LGPL OSD module. The QML bands
-// themselves are covered by phosphor-shell-libs/libs/phosphor-shell-osd/tests; what matters
-// here is the C++ contract: which kinds register, every guard on the
-// createOSD path, and the host fan-out an IPC trigger rides.
+// Unit tests for the OSD broker of the shell: which kinds it accepts, and the
+// host fan-out that an IPC trigger rides. The panel that draws an OSD has its
+// tests in the library that ships it.
 
 #include "OsdController.h"
-#include "QmlComponentOSDFactory.h"
 
-#include <QQmlEngine>
-#include <QQuickItem>
 #include <QRegularExpression>
-#include <QSignalSpy>
 #include <QStringList>
 #include <QTest>
 #include <QVariant>
@@ -28,14 +21,8 @@ class TestOsdController : public QObject
     Q_OBJECT
 
 private Q_SLOTS:
-    void registersEveryBuiltin();
-    void factoryIdsAreSorted();
-    void unknownKindYieldsNull();
-    void nullParentYieldsNull();
-    void factoryRejectsNullEngine();
-    void factoryRejectsNullParent();
-    void noResolvableEngineYieldsNull();
-    void registryChangesRefreshTheIdSet();
+    void acceptsEveryKind();
+    void refusesAnUnknownKind();
     void showFansOutToEveryHost();
     void showWithNoHostFails();
     void deadHostsAreDropped();
@@ -43,10 +30,11 @@ private Q_SLOTS:
 
 namespace {
 
-// Stand-in for OSDHost: the same show(kind, value, active, targetScreen)
-// surface, recording what arrived. QVariant parameters because that is
-// how a QML-declared function is exposed to invokeMethod, which is the
-// path the controller takes.
+// Stand-in for the drawer bridge of shell.qml: the same
+// show(kind, value, active, targetScreen), recording what arrived. It draws
+// on one screen only, so a target can refuse it. QVariant parameters
+// because that is how a QML-declared function is exposed to invokeMethod,
+// which is the path the controller takes.
 class FakeHost : public QObject
 {
     Q_OBJECT
@@ -69,101 +57,43 @@ public:
         lastKind = kind.toString();
         lastValue = value;
         lastActive = active;
-        return kind.toString() != QLatin1String("nope");
+        return true;
     }
 };
 
 } // namespace
 
-void TestOsdController::registersEveryBuiltin()
+void TestOsdController::acceptsEveryKind()
 {
-    OsdController controller;
-    // Hand-written rather than derived from builtinOsds(), so adding or
+    // Hand-written rather than read from kinds() alone, so adding or
     // dropping a kind has to be a deliberate edit in two places.
     const QStringList expected{
-        QStringLiteral("brightness"), QStringLiteral("caps"),   QStringLiteral("keyboard"),
-        QStringLiteral("mic"),        QStringLiteral("volume"),
+        QStringLiteral("volume"), QStringLiteral("brightness"), QStringLiteral("keyboard"),
+        QStringLiteral("mic"),    QStringLiteral("caps"),
     };
-    QCOMPARE(controller.factoryIds(), expected);
-}
+    QCOMPARE(OsdController::kinds(), expected);
 
-void TestOsdController::factoryIdsAreSorted()
-{
     OsdController controller;
-    QStringList ids = controller.factoryIds();
-    QStringList sorted = ids;
-    sorted.sort();
-    QCOMPARE(ids, sorted);
+    FakeHost host;
+    controller.attachHost(&host);
+    for (const QString& kind : expected) {
+        QVERIFY(controller.show(kind, 1, QString()));
+        QCOMPARE(host.lastKind, kind);
+    }
 }
 
-void TestOsdController::unknownKindYieldsNull()
+void TestOsdController::refusesAnUnknownKind()
 {
-    QTest::ignoreMessage(QtWarningMsg, QRegularExpression(QStringLiteral("no OSD registered")));
+    // The host accepts anything, so the controller itself must refuse. A
+    // power profile is a kind of the panel and not of the broker.
     OsdController controller;
-    QQmlEngine engine;
-    QQuickItem parent;
-    QQmlEngine::setContextForObject(&parent, engine.rootContext());
-    QCOMPARE(controller.createOSD(QStringLiteral("nope"), &parent), nullptr);
-}
-
-void TestOsdController::nullParentYieldsNull()
-{
-    QTest::ignoreMessage(QtWarningMsg, QRegularExpression(QStringLiteral("null parent")));
-    OsdController controller;
-    QCOMPARE(controller.createOSD(QStringLiteral("volume"), nullptr), nullptr);
-}
-
-void TestOsdController::factoryRejectsNullEngine()
-{
-    QTest::ignoreMessage(QtWarningMsg, QRegularExpression(QStringLiteral("null engine")));
-    QmlComponentOSDFactory factory(QStringLiteral("volume"), QStringLiteral("Volume"), OsdController::moduleUri(),
-                                   QStringLiteral("VolumeOSD"));
-    QQuickItem parent;
-    QCOMPARE(factory.createOSD(nullptr, &parent), nullptr);
-}
-
-void TestOsdController::factoryRejectsNullParent()
-{
-    // Pin the null-parent branch by its message: this binary does not
-    // register Phosphor.OSD, so a missing guard would still yield null via
-    // a component error and the leak it prevents would go unnoticed.
-    QTest::ignoreMessage(QtWarningMsg, QRegularExpression(QStringLiteral("null parent for")));
-    QmlComponentOSDFactory factory(QStringLiteral("volume"), QStringLiteral("Volume"), OsdController::moduleUri(),
-                                   QStringLiteral("VolumeOSD"));
-    QQmlEngine engine;
-    QCOMPARE(factory.createOSD(&engine, nullptr), nullptr);
-}
-
-void TestOsdController::noResolvableEngineYieldsNull()
-{
-    QTest::ignoreMessage(QtWarningMsg, QRegularExpression(QStringLiteral("no QML engine resolvable")));
-    OsdController controller;
-    QQuickItem parent;
-    QCOMPARE(controller.createOSD(QStringLiteral("volume"), &parent), nullptr);
-}
-
-void TestOsdController::registryChangesRefreshTheIdSet()
-{
-    OsdController controller;
-    QSignalSpy idsSpy(&controller, &OsdController::factoryIdsChanged);
-
-    const bool registered = controller.registry().registerFactory(
-        std::make_shared<QmlComponentOSDFactory>(QStringLiteral("zzz-dynamic"), QStringLiteral("Dynamic"),
-                                                 OsdController::moduleUri(), QStringLiteral("NoSuchDelegate")));
-    QVERIFY(registered);
-    QCOMPARE(idsSpy.count(), 1);
-    QVERIFY(controller.factoryIds().contains(QStringLiteral("zzz-dynamic")));
-
-    QTest::ignoreMessage(QtWarningMsg, QRegularExpression(QStringLiteral("duplicate id")));
-    const bool duplicate = controller.registry().registerFactory(
-        std::make_shared<QmlComponentOSDFactory>(QStringLiteral("zzz-dynamic"), QStringLiteral("Dynamic"),
-                                                 OsdController::moduleUri(), QStringLiteral("NoSuchDelegate")));
-    QVERIFY(!duplicate);
-    QCOMPARE(idsSpy.count(), 1);
-
-    QVERIFY(controller.registry().unregisterFactory(QStringLiteral("zzz-dynamic")));
-    QCOMPARE(idsSpy.count(), 2);
-    QVERIFY(!controller.factoryIds().contains(QStringLiteral("zzz-dynamic")));
+    FakeHost host;
+    controller.attachHost(&host);
+    for (const QString& kind : {QStringLiteral("nope"), QStringLiteral("profile"), QString()}) {
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression(QStringLiteral("unknown OSD kind")));
+        QVERIFY(!controller.show(kind, 1, QString()));
+    }
+    QCOMPARE(host.calls, 0);
 }
 
 void TestOsdController::showFansOutToEveryHost()
@@ -200,7 +130,7 @@ void TestOsdController::showFansOutToEveryHost()
     QCOMPARE(right.lastKind, QStringLiteral("brightness"));
 
     // Refused by every host reports failure over the wire.
-    QVERIFY(!controller.show(QStringLiteral("nope"), 1, QString()));
+    QVERIFY(!controller.show(QStringLiteral("volume"), 1, QStringLiteral("DP-9")));
 
     controller.detachHost(&left);
     QCOMPARE(controller.hostCount(), 1);
@@ -230,6 +160,6 @@ void TestOsdController::deadHostsAreDropped()
     QVERIFY(!controller.show(QStringLiteral("volume"), 50, QString()));
 }
 
-QTEST_MAIN(TestOsdController)
+QTEST_GUILESS_MAIN(TestOsdController)
 
 #include "test_osd_controller.moc"

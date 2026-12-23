@@ -36,7 +36,7 @@ namespace PhosphorShellApp {
 // created item under `parent`, so the bar host's destruction cascade
 // (the Slot Repeater destroys the slot, the QObject parent-chain takes
 // the widget with it) reclaims it. The IBarWidgetFactory contract
-// forbids the JavaScriptOwnership the OSD factory uses, because the bar
+// forbids the JavaScriptOwnership the tile factory uses, because the bar
 // host never calls destroy() on a widget itself; mixing the two would
 // create dual-ownership UB.
 class QmlComponentBarWidgetFactory : public PhosphorRegistry::IBarWidgetFactory

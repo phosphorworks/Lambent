@@ -215,6 +215,8 @@ All notable changes to Lambent are documented in this file. The format is based 
 - Eleven unused shell QML files (`TopPanel`, `Taskbar`, `PanelPopupHost`, `PanelPopup`, `MenuContent`,
   `CalendarContent`, `MprisContent`, `MprisWidget`, `MprisPlayerState`, `TrayMenuPopup`, and `SettingsWindow`).
   (phosphorworks/workspace#62)
+- The registration of the old volume, brightness, keyboard light, microphone and Caps Lock displays, which the shell did
+  not draw. The binary no longer contains the `Phosphor.OSD` module, so a `shell.qml` of your own cannot import it.
 - The unused `IdleTile` registration from `ControlCenterController`. (phosphorworks/workspace#62)
 - The "Match desktop windows" style, which wrote KWin's window decoration and PlasmaZones' gaps.
 - Stage's native desktop preview through the KWin effect. Stage shows the placement-map preview.

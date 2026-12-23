@@ -306,7 +306,7 @@ set(LAMBENT_SHELL_LIBS_PACKAGES
     PhosphorServiceNotifications PhosphorServicePipeWire PhosphorServicePolkit PhosphorServiceSession
     PhosphorServiceSni PhosphorServiceUPower PhosphorShell PhosphorShellBar PhosphorShellControlCenter
     PhosphorShellDashboard PhosphorShellFilePicker PhosphorShellLauncher PhosphorShellLock PhosphorShellNotifications
-    PhosphorShellOsd PhosphorShellPicker PhosphorShellPolkit PhosphorShellPower PhosphorShellWidgets PhosphorTheme)
+    PhosphorShellPicker PhosphorShellPolkit PhosphorShellPower PhosphorShellWidgets PhosphorTheme)
 
 # lambent_add_phosphor_libraries()
 #

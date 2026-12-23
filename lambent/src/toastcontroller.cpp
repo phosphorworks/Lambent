@@ -76,7 +76,7 @@ int ToastController::show(const QVariantMap& toast)
         qWarning() << "ToastController: no toast host attached";
         return -1;
     }
-    // ToastHost.show is a QML function, so it is invoked by name with a
+    // The show() of a host is a QML function, so it is invoked by name with a
     // QVariant parameter, which is how the engine exposes it.
     QVariant result;
     const bool invoked = QMetaObject::invokeMethod(host, "show", Qt::DirectConnection, Q_RETURN_ARG(QVariant, result),
