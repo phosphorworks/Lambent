@@ -1199,3 +1199,13 @@ if(TARGET test_system_bell)
         "QT_QPA_PLATFORM=offscreen:configfile=${CMAKE_CURRENT_SOURCE_DIR}/two-screens.json"
         "PHOSPHOR_SOCKET=")
 endif()
+
+# Each text of the shell sets a weight of the type scale. The check belongs to
+# the source tree of phosphor-components, beside the scale. An installed
+# phosphor-components (PHOSPHOR_COMPONENTS_INSTALLED) has no source tree. The
+# check reads only source, so the CI build is enough.
+if(TARGET PhosphorDesignQml)
+    get_target_property(_lambent_design_dir PhosphorDesignQml SOURCE_DIR)
+    include("${_lambent_design_dir}/tests/TextWeightTest.cmake")
+    phosphor_add_text_weight_test(test_text_weight ${LAMBENT_SOURCE_DIR})
+endif()
