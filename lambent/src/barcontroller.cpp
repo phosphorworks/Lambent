@@ -137,7 +137,15 @@ void BarController::registerBuiltins()
     }
 }
 
-QQuickItem* BarController::createWidgetFor(const QString& id, QQuickItem* parent)
+QQuickItem* BarController::createPreviewWidget(const QString& id, QQuickItem* parent)
+{
+    QQuickItem* widget = buildWidget(id, parent);
+    if (widget && widget->metaObject()->indexOfProperty("preview") >= 0)
+        widget->setProperty("preview", true);
+    return widget;
+}
+
+QQuickItem* BarController::buildWidget(const QString& id, QQuickItem* parent)
 {
     const auto factory = m_registry.factory(id);
     if (!factory) {
@@ -156,7 +164,12 @@ QQuickItem* BarController::createWidgetFor(const QString& id, QQuickItem* parent
         qCWarning(lcBar) << "BarController: no QML engine resolvable from parent for id" << id;
         return nullptr;
     }
-    QQuickItem* widget = factory->createWidget(engine, parent);
+    return factory->createWidget(engine, parent);
+}
+
+QQuickItem* BarController::createWidgetFor(const QString& id, QQuickItem* parent)
+{
+    QQuickItem* widget = buildWidget(id, parent);
     if (!widget) {
         return nullptr;
     }

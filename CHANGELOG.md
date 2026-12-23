@@ -17,6 +17,8 @@ All notable changes to Lambent are documented in this file. The format is based 
   exposes `org.phosphor_works.Appearance` at `/org/phosphor_works/Appearance` with `Mode()`, `FocusStop()`, `Colors()`,
   `PaletteJson()`, and `PaletteChanged(mode, colors)`. Uncommitted picker previews do not trigger template writes or
   D-Bus signals. (phosphorworks/workspace#190)
+- Appearance has a Color mode control (Dark, Light, Follow system), a page for the dock and the apps, and a control for
+  each stored option of the bar. The Bar page shows the real bar.
 - "Gap between windows" in Appearance sets the gap of the compositor. `WindowGapController` keeps the setting and
   `innerGap` of `org.phosphor_works.Placement.Settings` the same. A preview shows on the desktop at once, and Revert
   takes it back. On a compositor without that service, the control does not show.
@@ -93,6 +95,8 @@ All notable changes to Lambent are documented in this file. The format is based 
 
 - The MediaCard audio spectrum captures desktop audio over PipeWire through `PhosphorAudio::PipeWireSpectrumProvider`.
   It no longer requires an external `cava` binary. (phosphorworks/workspace#191)
+- The pages of Appearance follow the design language: settings rows, smaller cards, no slogans, and the Apply and Revert
+  buttons only during a preview. Paper is a preset and no longer a material.
 - The light mode reads each ground one role higher, as the dark mode does (phosphor-components#87,
   phosphor-shell-libs#83). The light grounds of the built-in palettes keep their colors. A saved light library palette,
   look or palette file of the first format moves to the new roles once, with the same colors. The light danger, success
@@ -175,6 +179,7 @@ All notable changes to Lambent are documented in this file. The format is based 
 
 ### Removed
 
+- The IPC function `appearance.presentation` and its setting. The design has one overview.
 - The text "PHOSPHOR" and "your windows, in place" on the default wallpaper.
 - "Surface effects" and "Match desktop windows" in Appearance, which had no effect.
 - The `KF6::Kirigami` dependency from Lambent and its CI and Nix packages. (phosphorworks/workspace#152)

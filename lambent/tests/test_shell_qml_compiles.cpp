@@ -1994,7 +1994,7 @@ QtObject {
     qInfo("setValue of a setting that is not a color: %.3f ms per change", elapsed / 1e6 / kChanges);
     QCOMPARE(object->property("paletteChanges").toInt(), 0);
     QCOMPARE(object->property("shellPaletteChanges").toInt(), 0);
-    QVERIFY(store->setValue(QStringLiteral("material"), QStringLiteral("light")));
+    QVERIFY(store->setValue(QStringLiteral("colorMode"), QStringLiteral("light")));
     QVERIFY(object->property("paletteChanges").toInt() > 0);
     QVERIFY(object->property("shellPaletteChanges").toInt() > 0);
 }

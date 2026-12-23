@@ -353,7 +353,7 @@ private Q_SLOTS:
 
         // Start a preview and mutate mode, focus stop, and followSystemColorScheme.
         QVERIFY(store.beginPreview());
-        QVERIFY(store.setValue(QStringLiteral("material"), QStringLiteral("light")));
+        QVERIFY(store.setValue(QStringLiteral("colorMode"), QStringLiteral("light")));
         QVERIFY(store.setValue(QStringLiteral("focusStop"), 2));
         QVERIFY(store.setValue(QStringLiteral("followSystemColorScheme"), true));
 
@@ -377,7 +377,7 @@ private Q_SLOTS:
         QCOMPARE(listener.events.size(), 0);
 
         // Make a preview edit and commit with applyPreview().
-        QVERIFY(store.setValue(QStringLiteral("material"), QStringLiteral("light")));
+        QVERIFY(store.setValue(QStringLiteral("colorMode"), QStringLiteral("light")));
         QVERIFY(store.setValue(QStringLiteral("focusStop"), 2));
         QVERIFY(store.applyPreview());
 

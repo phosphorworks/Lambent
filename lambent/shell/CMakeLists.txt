@@ -63,6 +63,7 @@ qt_add_qml_module(lambent_shell
     QML_FILES
         shell.qml
         AppearanceIpc.qml
+        AppearanceBarPreview.qml
         QuickSettingsSurface.qml
         StatusIconSurfaces.qml
         AppearanceSurfaces.qml

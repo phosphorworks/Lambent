@@ -21,33 +21,33 @@ typography and quiet color washes give that field depth.
 `success`. These colors keep their meaning. They turn toward the hue of the palette when they stay apart from the
 accent and the focus. Do not copy a private dark palette into a popup. Paper must stay readable in all of the shell.
 
-## Presentations
+## The navigator and the overview
 
-| Presentation | Overview | Quick settings |
-| --- | --- | --- |
-| Navigator | A bounded popup anchored to the workspace map. A preview and a readable window list let the user activate a window directly. | A compact vertical panel with connection rows, levels and media |
-| Stage | Workspace maps on the left and a live desktop preview in the center. An inspector for the selected window is on the right, and a bounded window strip is below. | The same compact panel, anchored to the status area |
+| Surface | What it shows |
+| --- | --- |
+| Navigator | A bounded popup anchored to the workspace map. A preview and a readable window list let the user activate a window directly. |
+| Overview | Workspace maps on the left and a live desktop preview in the center. An inspector for the selected window is on the right, and a bounded window strip is below. |
 
-The workspace overview does not set the popup geometry. In both presentations, quick settings opens next to the
+The workspace overview does not set the popup geometry. Quick settings is a compact vertical panel that opens next to the
 status area of the bar, and the launcher opens near the top center. Custom composers can still use wide content
 layouts.
 
-Stage shows a preview of the desktop from the placement map. The QML surface stays full-screen, so its hit areas
+The overview shows a preview of the desktop from the placement map. The QML surface stays full-screen, so its hit areas
 match its preview. Selection and activation are different actions. The arrow keys select a window, and Enter opens
 it.
 
 The bar stays compact with four, ten or twenty scrolling windows. Its miniature shows a viewport and capped markers
-with counts for the windows off the screen. Navigator and Stage use cards of a fixed width and scroll the list. They
+with counts for the windows off the screen. The navigator and the overview use cards of a fixed width and scroll the list. They
 do not make the cards smaller or the bar wider. Minimized windows, inactive tabs and columns off the screen stay in
 the full navigation model.
 
 ## Materials and customization
 
-| Preset | Palette | Material | Density | Bar edge | Corner radius | Glow |
-| --- | --- | --- | --- | --- | --- | --- |
-| Phosphor | Spectrum | Glass (dark) | Comfortable | Top | 18 px | On |
-| Paper | Wallpaper | Light | Comfortable | Top | 24 px | Off |
-| Ember | Ember (warm) | Solid | Compact | Bottom | 8 px | Off |
+| Preset | Palette | Mode | Material | Density | Bar edge | Corner radius | Glow |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Phosphor | Spectrum | Dark | Glass | Comfortable | Top | 18 px | On |
+| Paper | Wallpaper | Light | Solid | Comfortable | Top | 24 px | Off |
+| Ember | Ember (warm) | Dark | Solid | Compact | Bottom | 8 px | Off |
 
 The Ember preset also turns the media widget off.
 
@@ -58,7 +58,7 @@ The Ember preset also turns the media widget off.
 | Bar inset | 6 px to 30 px (16 px by default) |
 
 Each setting in the presets can change by itself, as can the bar inset and the animations. A preset keeps the gap
-between windows, the presentation, the bar layout, the fonts, the motion, the visualizer, the wallpapers, and the tray
+between windows, the bar layout, the fonts, the motion, the visualizer, the wallpapers, and the tray
 and status-icon choices of the user.
 
 The compositor owns the gap between windows. The setting is a copy of its value, and Appearance shows it only while
@@ -67,7 +67,7 @@ the compositor has that value.
 A user who chose no wallpaper sees the picture that `DefaultWallpaper.qml` draws. It has no text. A palette with no
 picture of its own has the Spectrum picture.
 
-The Appearance workspace has the Wallpaper, Style, Bar and Presets pages. The user chooses a wallpaper for each
+The Appearance workspace has the Wallpaper, Style, Palettes, Bar, Dock and apps, and Presets pages. The user chooses a wallpaper for each
 display. The previews, the colors and the bar layout share one transaction, with Apply, Revert and a prompt for
 unsaved changes on close. The user can move a widget between the left, center and right regions, reorder it, hide it
 and show it again. Each of the three bar regions has a maximum width and overflow controls. If the bar is narrower

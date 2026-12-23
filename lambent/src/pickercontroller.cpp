@@ -44,6 +44,8 @@ QVariantList PickerController::screens() const
     for (const auto* screen : m_screens->screens()) {
         result.append(QVariantMap{{QStringLiteral("value"), screen->name()},
                                   {QStringLiteral("label"), QStringLiteral("%1 · %2").arg(++index).arg(screen->name())},
+                                  {QStringLiteral("x"), screen->geometry().x()},
+                                  {QStringLiteral("y"), screen->geometry().y()},
                                   {QStringLiteral("width"), screen->size().width()},
                                   {QStringLiteral("height"), screen->size().height()}});
     }

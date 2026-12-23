@@ -448,7 +448,7 @@ Item {
             if (["light", "dark", "system"].indexOf(value) < 0 || value === "system" && !systemAvailable)
                 return;
             mode = value;
-            AppearanceStore.setValue("material", effectiveDark ? "glass" : "light");
+            AppearanceStore.setValue("colorMode", effectiveDark ? "dark" : "light");
         }
         function refresh(): void {
             systemAvailable = true;

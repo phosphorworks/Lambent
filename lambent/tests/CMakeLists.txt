@@ -497,6 +497,8 @@ if(TARGET PhosphorShellPicker::PhosphorShellPickerQml)
         PhosphorTheme::PhosphorThemeQml PhosphorThemeQmlplugin
         PhosphorShell::PhosphorShellQml PhosphorShellQmlplugin
         PhosphorIpc::PhosphorIpcQml PhosphorIpcQmlplugin
+        PhosphorShellBar::PhosphorShellBarQml PhosphorShellBarQmlplugin
+        PhosphorServiceSni::PhosphorServiceSni
         lambent_shell lambent_shellplugin
     )
     add_test(NAME test_shell_appearance_entry COMMAND test_shell_appearance_entry)

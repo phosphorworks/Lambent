@@ -5,6 +5,7 @@
 
 #include <PhosphorLayer/IScreenProvider.h>
 #include <PhosphorPaths/SuiteDirectories.h>
+#include <PhosphorServiceSni/QmlRegistration.h>
 #include <PhosphorShell/PanelWindow.h>
 #include <PhosphorShell/QmlRegistration.h>
 #include <PhosphorShell/ScreenModel.h>
@@ -32,6 +33,19 @@
 
 using PhosphorShellApp::PickerController;
 using PhosphorTheme::AppearanceStore;
+
+namespace {
+QQuickItem* itemNamed(QQuickItem* root, const QString& name)
+{
+    if (root->objectName() == name)
+        return root;
+    for (QQuickItem* child : root->childItems()) {
+        if (QQuickItem* found = itemNamed(child, name))
+            return found;
+    }
+    return nullptr;
+}
+} // namespace
 
 class EntryScreens : public PhosphorLayer::IScreenProvider
 {
@@ -104,6 +118,8 @@ private Q_SLOTS:
         PhosphorShellPicker::AppearanceLibrary::setSingletonDirectory(PhosphorPaths::appDataDir()
                                                                       + QStringLiteral("/appearance"));
         PhosphorShell::registerQmlTypes();
+        // The preview of the bar shows the tray.
+        PhosphorServiceSni::registerQmlTypes();
         QVERIFY(QGuiApplication::screens().size() >= 2);
         for (const auto* screen : QGuiApplication::screens())
             QVERIFY(!screen->name().isEmpty());
@@ -296,6 +312,10 @@ private Q_SLOTS:
         engine.rootContext()->setContextProperty(QStringLiteral("PickerRegistry"), &controller);
         engine.rootContext()->setContextProperty(QStringLiteral("WindowGap"),
                                                  QVariantMap{{QStringLiteral("available"), true}});
+        engine.rootContext()->setContextProperty(QStringLiteral("ColorMode"),
+                                                 QVariantMap{{QStringLiteral("mode"), QStringLiteral("dark")},
+                                                             {QStringLiteral("systemAvailable"), false},
+                                                             {QStringLiteral("error"), QString()}});
         engine.rootContext()->setContextProperty(QStringLiteral("ShellEffects"), &effects);
         engine.rootContext()->setContextProperty(QStringLiteral("BarRegistry"),
                                                  QVariantMap{{QStringLiteral("factoryIds"), QStringList{}}});
@@ -330,6 +350,10 @@ private Q_SLOTS:
         auto* store = AppearanceStore::create(nullptr, nullptr);
         QVERIFY(store->setValue(QStringLiteral("radius"), 27));
         QTRY_COMPARE(effects.radii.value(surface), 27.0);
+        // The Bar page shows the bar of the shell.
+        controller.setProperty("page", QStringLiteral("bar"));
+        QTRY_VERIFY(itemNamed(workspace, QStringLiteral("previewLeft")));
+        controller.setProperty("page", QStringLiteral("wallpaper"));
         controller.setProperty("desktopPreview", true);
         QTRY_COMPARE(effects.regions.value(surface), materialRect(actions));
         QVERIFY(effects.regions.value(surface).height() < 100);
@@ -379,6 +403,20 @@ private Q_SLOTS:
         QVERIFY(controller.openScreen().isEmpty());
         QCOMPARE(store->values(), before);
         QVERIFY(!QFile::exists(file));
+    }
+    // The map of the screens needs the place of each screen.
+    void eachScreenHasItsPlace()
+    {
+        EntryScreens screens;
+        PickerController controller(&screens);
+        const auto entries = controller.screens();
+        QCOMPARE(entries.size(), 2);
+        for (qsizetype i = 0; i < entries.size(); ++i) {
+            const auto entry = entries.at(i).toMap();
+            QCOMPARE(QRect(entry.value(QStringLiteral("x")).toInt(), entry.value(QStringLiteral("y")).toInt(),
+                           entry.value(QStringLiteral("width")).toInt(), entry.value(QStringLiteral("height")).toInt()),
+                     screens.outputs.at(i)->geometry());
+        }
     }
     // The default wallpaper is a picture with nothing on it, for each palette.
     void theDefaultWallpaperIsAPictureForEachPalette()
