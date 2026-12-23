@@ -52,9 +52,13 @@ IpcTarget {
     function colorMode(mode: string): bool {
         return ColorMode.setMode(mode);
     }
-    // The palette: "spectrum", "wallpaper", "ember" or "library".
+    // The palette: "spectrum", "midnight", "ember-bright", "paper", "fjord", "ember" (the
+    // Ember preset), "wallpaper" or "library".
     function palette(name: string): bool {
-        return AppearanceStore.setValue("palette", name);
+        // An included palette also sets its color mode, as in the Appearance window.
+        if (name === "wallpaper" || name === "library")
+            return AppearanceStore.setValue("palette", name);
+        return AppearanceStore.choosePalette(name);
     }
     // The wallpaper of every screen, from an image file. The path must be
     // absolute: the shell does not know the working directory of the caller.

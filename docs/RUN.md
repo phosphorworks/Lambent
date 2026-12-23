@@ -36,7 +36,7 @@ open, each command is a step of its preview.
 | --- | --- |
 | `lambentctl call appearance.show` | Opens Appearance |
 | `lambentctl call appearance.colorMode --arg mode=dark` | Sets the color mode: `dark`, `light` or `system` to follow the system. It returns `false` for `system` when the settings portal does not answer. When no backend has a color scheme, the shell keeps the mode that it had |
-| `lambentctl call appearance.palette --arg name=wallpaper` | Sets the palette: `spectrum`, `wallpaper`, `ember` or `library` |
+| `lambentctl call appearance.palette --arg name=wallpaper` | Sets the palette: `spectrum`, `midnight`, `ember-bright`, `paper`, `fjord`, `ember`, `wallpaper` or `library`. `midnight`, `ember-bright`, `paper` and `fjord` also set the color mode that they are made for |
 | `lambentctl call appearance.wallpaper --arg path=/path/to/image.png` | Sets the wallpaper of every screen. The path must be absolute |
 | `lambentctl call appearance.apply` | Saves the preview and closes Appearance. It fails when Appearance is not open |
 | `lambentctl call appearance.discard` | Closes Appearance with what was saved |
