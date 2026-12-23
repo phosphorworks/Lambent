@@ -116,7 +116,7 @@ All notable changes to Lambent are documented in this file. The format is based 
 - The power menu lights a row only for the keyboard. A click on its chip opens it with no row lit.
 - The launcher starts with the pinned apps and then the open windows.
 - The notifications of one app are a stack that a press opens. The center has a title only for the days
-  before today.
+  before today. A critical notification has its place in the order of time, and no stack hides it.
 - The list of shortcuts has no workspace card.
 - The display of a power profile shows its name only, and not the power source.
 - The light mode reads each ground one role higher, as the dark mode does (phosphor-components#87,

@@ -126,6 +126,8 @@ private Q_SLOTS:
     void unreadCountFollowsRetentionAndUndo();
     void richContentSurvivesExpiry();
     void groupedPresentationAndSuppression();
+    void aCriticalNotificationKeepsItsPlaceInTime();
+    void aStackLeavesOutTheCriticalNotificationsOfItsApp();
     void unreadCountsByAppUsesAppKeyAndAppName();
     void payloadIncludesDesktopEntry();
 
@@ -676,6 +678,50 @@ void TestNotificationController::groupedPresentationAndSuppression()
     m_controller->undoClear();
     QCOMPARE(m_controller->rowCount(), 3);
     QCOMPARE(m_controller->unreadCount(), 2);
+}
+// The list is in the order of time. A critical notification has its place there, and no stack hides it.
+void TestNotificationController::aCriticalNotificationKeepsItsPlaceInTime()
+{
+    const uint first = notify(QStringLiteral("First"));
+    const uint critical = m_server->Notify(QStringLiteral("Backup"), 0, QString(), QStringLiteral("Drive"), QString(),
+                                           {}, {{QStringLiteral("urgency"), QVariant::fromValue(uchar(2))}}, 0);
+    const uint again = m_server->Notify(QStringLiteral("Backup"), 0, QString(), QStringLiteral("Drive again"),
+                                        QString(), {}, {{QStringLiteral("urgency"), QVariant::fromValue(uchar(2))}}, 0);
+    const uint last =
+        m_server->Notify(QStringLiteral("Notes"), 0, QString(), QStringLiteral("Saved"), QString(), {}, {}, 0);
+    for (const bool byApp : {true, false}) {
+        QList<uint> ids;
+        const QVariantList rows = m_controller->presentation(false, byApp, {});
+        for (const QVariant& row : rows) {
+            const QVariantMap payload = row.toMap().value(QStringLiteral("payload")).toMap();
+            QVERIFY(!payload.contains(QStringLiteral("groupIds")));
+            ids.append(payload.value(QStringLiteral("id")).toUInt());
+        }
+        QCOMPARE(ids, (QList<uint>{last, again, critical, first}));
+    }
+}
+void TestNotificationController::aStackLeavesOutTheCriticalNotificationsOfItsApp()
+{
+    const auto send = [this](const QString& summary, uchar urgency) {
+        return m_server->Notify(QStringLiteral("Backup"), 0, QString(), summary, QString(), {},
+                                {{QStringLiteral("urgency"), QVariant::fromValue(urgency)}}, 0);
+    };
+    const uint oldest = send(QStringLiteral("Started"), 1);
+    const uint critical = send(QStringLiteral("Drive"), 2);
+    const uint newest = send(QStringLiteral("Finished"), 1);
+    const auto ids = [](const QVariantList& rows) {
+        QList<uint> result;
+        for (const QVariant& row : rows)
+            result.append(row.toMap().value(QStringLiteral("payload")).toMap().value(QStringLiteral("id")).toUInt());
+        return result;
+    };
+    const QVariantList rows = m_controller->presentation(false, true, {});
+    QCOMPARE(ids(rows), (QList<uint>{newest, critical}));
+    const QVariantMap top = rows.first().toMap().value(QStringLiteral("payload")).toMap();
+    QCOMPARE(top.value(QStringLiteral("groupIds")).toList(), (QVariantList{newest, oldest}));
+    // The cards of an open stack stay together.
+    QCOMPARE(ids(m_controller->presentation(false, true, {top.value(QStringLiteral("groupKey")).toString()})),
+             (QList<uint>{newest, oldest, critical}));
 }
 void TestNotificationController::unreadCountsByAppUsesAppKeyAndAppName()
 {
