@@ -42,7 +42,7 @@ All notable changes to Lambent are documented in this file. The format is based 
   do not disturb comes on, and it shows after the lock screen. A notification rule that mutes the app also stops its
   critical popups. (phosphorworks/workspace#211)
 - Small displays for the keyboard light, a change of the power profile and the start of a track.
-- The launcher finds shell actions, such as "Lock the screen" and "Open quick settings". The actions filter lists them.
+- The launcher finds shell actions, such as "Lock the screen" and "Open quick settings".
 - `SystemBellController` (`SystemBellRegistry`) and `SystemBellSurface` handle `xdg_system_bell_v1` bell events from
   Phosphor (`session.systemBell`). The controller loads `~/.config/phosphor-works/lambent/bell.json` and enforces a
   configurable minimum interval. It respects Do Not Disturb and reduced motion, plays non-blocking alerts, and shows a
@@ -119,10 +119,11 @@ All notable changes to Lambent are documented in this file. The format is based 
 - The shell shows Manrope and JetBrains Mono by default, from its own resources, so they need no installation. Before,
   it used the first installed font of a list. A font that the user selects in Appearance still wins, and each text
   follows a change at once.
-- A percentage has no space before the sign, as in "58%". The pictures of the media card, the notifications, the window
+- A percentage has no space before the sign, as in "58%". The pictures of the media panel, the notifications, the window
   map and the Appearance window have smooth corners. The popup of a notification shows its picture.
-- The MediaCard audio spectrum captures desktop audio over PipeWire through `PhosphorAudio::PipeWireSpectrumProvider`.
-  It no longer requires an external `cava` binary. (phosphorworks/workspace#191)
+- The audio spectrum of the media panel captures desktop audio over PipeWire through
+  `PhosphorAudio::PipeWireSpectrumProvider`. It no longer requires an external `cava` binary.
+  (phosphorworks/workspace#191)
 - The pages of Appearance follow the design language: settings rows, smaller cards, no slogans, and the Apply and Revert
   buttons only during a preview. Paper is a preset and no longer a material.
 - Quick settings has eight tiles, two sliders and one battery row, and its pages are plain rows in the same panel. The
