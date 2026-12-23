@@ -210,7 +210,7 @@ PolkitController::PolkitController(PhosphorLayer::IScreenProvider* screens, QObj
     connect(&m_agent, &PolkitAgent::authenticationError, this, [this](const QString& text) {
         setLastError(!text.isEmpty() ? text
                          : m_agent.phase() == PolkitAgent::Phase::Unavailable
-                         ? PhosphorI18n::tr("Authentication is unavailable. Try again or cancel this request.")
+                         ? PhosphorI18n::tr("The authentication service does not answer")
                          : PhosphorI18n::tr("Authentication failed."));
     });
     connect(&m_agent, &PolkitAgent::authenticationCompleted, this, [](bool gained) {
