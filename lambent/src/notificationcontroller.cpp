@@ -181,9 +181,6 @@ QVariantMap NotificationController::payload(const Entry& e) const
     const QString image = e.image.isNull()
         ? QString()
         : QStringLiteral("image://phosphor-service-icontheme/%1?v=%2").arg(imageKey(e.id)).arg(e.image.cacheKey());
-    uint hue = 0;
-    for (QChar c : e.appKey)
-        hue = hue * 31 + c.unicode();
     return {{QStringLiteral("id"), e.id},
             {QStringLiteral("appName"), e.appName},
             {QStringLiteral("appIcon"), e.appIcon},
@@ -202,7 +199,6 @@ QVariantMap NotificationController::payload(const Entry& e) const
             {QStringLiteral("actions"), e.live ? e.actions : QVariantList{}},
             {QStringLiteral("replyPlaceholder"), e.replyPlaceholder},
             {QStringLiteral("replyLabel"), e.replyLabel},
-            {QStringLiteral("colorIndex"), e.urgency == 2 ? 3 : int(hue % 3)},
             {QStringLiteral("managed"), true},
             {QStringLiteral("timeout"), 0}};
 }
@@ -486,19 +482,21 @@ QVariantList NotificationController::presentation(bool unreadOnly, bool byApp, c
                                 {QStringLiteral("key"), key},
                                 {QStringLiteral("payload"), value}});
     };
-    QList<const Entry*> normal, urgent;
+    // The newest entry is the first one.
+    QList<const Entry*> entries;
     for (const auto& e : m_entries) {
-        if (unreadOnly && !e.unread)
-            continue;
-        (e.urgency == 2 ? urgent : normal).append(&e);
+        if (!unreadOnly || e.unread)
+            entries.append(&e);
     }
+    // A stack never hides a critical notification.
+    auto alone = [byApp](const Entry* e) {
+        return !byApp || e->skipGrouping || e->urgency == 2;
+    };
     auto card = [&](const Entry* e) {
         append(QStringLiteral("notification"), QStringLiteral("n%1").arg(e->id), payload(*e));
     };
-    for (auto* e : urgent)
-        card(e);
     QSet<QString> visited;
-    for (const auto* entry : normal) {
+    for (const auto* entry : entries) {
         const auto date = entry->timestamp.date();
         const QString dateKey = date.toString(Qt::ISODate);
         if (!visited.contains(dateKey)) {
@@ -509,7 +507,7 @@ QVariantList NotificationController::presentation(bool unreadOnly, bool byApp, c
                        {{QStringLiteral("label"), QLocale().toString(date, QLocale::ShortFormat)}});
             }
         }
-        if (!byApp || entry->skipGrouping) {
+        if (alone(entry)) {
             card(entry);
             continue;
         }
@@ -518,8 +516,8 @@ QVariantList NotificationController::presentation(bool unreadOnly, bool byApp, c
             continue;
         visited.insert(groupKey);
         QList<const Entry*> group;
-        for (const auto* other : normal)
-            if (!other->skipGrouping && other->appKey == entry->appKey && other->timestamp.date() == date)
+        for (const auto* other : entries)
+            if (!alone(other) && other->appKey == entry->appKey && other->timestamp.date() == date)
                 group.append(other);
         // The newest card is the top of the stack and knows the others.
         auto top = payload(*entry);
