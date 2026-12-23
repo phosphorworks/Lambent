@@ -572,8 +572,8 @@ Item {
     function togglePowerMenu(source: Item): void {
         root.toggleDrawer("power", "power", powerMenuComponent, {
             "session": sessionCoordinator.session,
-            // A pointer opens the menu from its chip. A command is a shortcut, also when it names the chip.
-            "keyboard": source === null || root.commandActivates
+            // A pointer opens the menu from its chip. A key on the chip and a command that names it do not count as one.
+            "keyboard": source === null || root.commandActivates || source["keyboardFocus"] === true
         }, source, "", {
             "interactive": true,
             "keyboard": true,
