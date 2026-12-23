@@ -360,6 +360,7 @@ Item {
         id: powerComponent
         PowerProfilesPanel {
             controller: quickSettings
+            serviceHost: batteryHost
             onPanelRequested: panelId => root.view = panelId
             onBackRequested: root.view = "back"
             onCloseRequested: root.view = "closed"
