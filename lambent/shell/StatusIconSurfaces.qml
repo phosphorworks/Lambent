@@ -54,7 +54,9 @@ Item {
         root.drawerRequested(panelComponent, {
             "routing": root,
             "page": page,
-            "railT": railT
+            "railT": railT,
+            // The first control shows its ring only after a key.
+            "focusReason": source?.openReason ?? Qt.OtherFocusReason
         }, source, targetName);
         return true;
     }
