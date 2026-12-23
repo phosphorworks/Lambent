@@ -100,6 +100,11 @@ All notable changes to Lambent are documented in this file. The format is based 
   It no longer requires an external `cava` binary. (phosphorworks/workspace#191)
 - The pages of Appearance follow the design language: settings rows, smaller cards, no slogans, and the Apply and Revert
   buttons only during a preview. Paper is a preset and no longer a material.
+- Quick settings has eight tiles, two sliders and one battery row, and its pages are plain rows in the same panel. The
+  dark mode and the airplane mode change with one press on their tile.
+- The system numbers panel has one row for each resource, and its details open in the row. The tray panel has only the
+  grid, and the menu of an app is a page of the panel. The settings of the readings, the tray and the status icons have
+  short names and no slogans.
 - The light mode reads each ground one role higher, as the dark mode does (phosphor-components#87,
   phosphor-shell-libs#83). The light grounds of the built-in palettes keep their colors. A saved light library palette,
   look or palette file of the first format moves to the new roles once, with the same colors. The light danger, success

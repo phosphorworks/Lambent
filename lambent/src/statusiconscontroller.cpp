@@ -29,7 +29,7 @@ QVariantMap catalog(const QString& id)
     QString title, description, condition, icon, detail;
     if (id == QLatin1String("wifi")) {
         title = PhosphorI18n::tr("Wi-Fi");
-        description = PhosphorI18n::tr("Your wireless connection");
+        description = PhosphorI18n::tr("Wireless connection");
         condition = PhosphorI18n::tr("When connected");
         icon = QStringLiteral("network-wireless");
         detail = QStringLiteral("network");
@@ -41,7 +41,7 @@ QVariantMap catalog(const QString& id)
         detail = id;
     } else if (id == QLatin1String("bluetooth")) {
         title = PhosphorI18n::tr("Bluetooth");
-        description = PhosphorI18n::tr("Your connected devices");
+        description = PhosphorI18n::tr("Connected devices");
         condition = PhosphorI18n::tr("When connected");
         icon = QStringLiteral("network-bluetooth-symbolic");
         detail = id;
@@ -59,13 +59,13 @@ QVariantMap catalog(const QString& id)
         detail = id;
     } else if (id == QLatin1String("nightlight")) {
         title = PhosphorI18n::tr("Night light");
-        description = PhosphorI18n::tr("Warmer display colors");
+        description = PhosphorI18n::tr("Warmer colors on the screen");
         condition = PhosphorI18n::tr("When on");
         icon = QStringLiteral("weather-clear-night-symbolic");
         detail = id;
     } else if (id == QLatin1String("focus")) {
         title = PhosphorI18n::tr("Do not disturb");
-        description = PhosphorI18n::tr("Keep notifications quiet");
+        description = PhosphorI18n::tr("Stops notification toasts");
         condition = PhosphorI18n::tr("When on");
         icon = QStringLiteral("notifications-disabled");
         detail = QStringLiteral("notification");

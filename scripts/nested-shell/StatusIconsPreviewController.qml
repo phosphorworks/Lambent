@@ -41,13 +41,13 @@ QtObject {
         }
     ] : []
     readonly property var catalog: ({
-            wifi: [i18n("Wi-Fi"), i18n("Your wireless connection"), i18n("When connected"), "network-wireless", "network"],
+            wifi: [i18n("Wi-Fi"), i18n("Wireless connection"), i18n("When connected"), "network-wireless", "network"],
             audio: [i18n("Sound"), i18n("Volume and output device"), i18n("When muted"), "audio-volume-high", "audio"],
-            bluetooth: [i18n("Bluetooth"), i18n("Your connected devices"), i18n("When connected"), "network-bluetooth-symbolic", "bluetooth"],
+            bluetooth: [i18n("Bluetooth"), i18n("Connected devices"), i18n("When connected"), "network-bluetooth-symbolic", "bluetooth"],
             battery: [i18n("Battery"), i18n("Charge and time remaining"), i18n("When present"), "battery-good-symbolic", "battery"],
             microphone: [i18n("Microphone"), i18n("Input activity and mute"), i18n("When in use"), "audio-input-microphone", "microphone"],
-            nightlight: [i18n("Night light"), i18n("Warmer display colors"), i18n("When on"), "weather-clear-night-symbolic", "nightlight"],
-            focus: [i18n("Do not disturb"), i18n("Keep notifications quiet"), i18n("When on"), "notifications-disabled", "notification"],
+            nightlight: [i18n("Night light"), i18n("Warmer colors on the screen"), i18n("When on"), "weather-clear-night-symbolic", "nightlight"],
+            focus: [i18n("Do not disturb"), i18n("Stops notification toasts"), i18n("When on"), "notifications-disabled", "notification"],
             airplane: [i18n("Airplane mode"), i18n("Wireless radio state"), i18n("When on"), "flightmode-on", "airplane"],
             power: [i18n("Power profile"), i18n("Performance and energy use"), i18n("When not balanced"), "speedometer", "power"]
         })
@@ -91,7 +91,7 @@ QtObject {
             row.available = bluetoothHost.adapterCount > 0;
             row.off = !bluetoothRadio.powered;
             row.active = row.available && !row.off;
-            row.summary = row.off ? i18n("Bluetooth off") : i18n("Headphones, MX Master");
+            row.summary = row.off ? i18n("Bluetooth off") : i18n("Buds, Keyboard");
         } else if (id === "battery") {
             row.available = battery.available;
             row.active = row.available && batteryDevice.isPresent;

@@ -141,7 +141,7 @@ void TestPanelOpenCost::opensWithinBudget()
     // Twice, and both are reported, because they answer different
     // questions. The FIRST creation of any panel also compiles the
     // Phosphor.Bar types it is the first to touch (PanelFrame, QuickDetailFrame,
-    // DetailCard), so a single measurement of whichever panel runs first
+    // PanelRow), so a single measurement of whichever panel runs first
     // blames that one-time cost on it. The SECOND is the per-open cost,
     // paid on every click for the rest of the session, and it is the one
     // the budget is applied to.
