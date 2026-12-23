@@ -513,7 +513,6 @@ Item {
         const railT = anchored && target && target.geometry.width > 0 ? Math.max(0, Math.min(1, centre / target.geometry.width)) : 0.5;
         const props = {
             "railT": railT,
-            "panelWidth": Appearance.panelWidth,
             "initialPanel": initialPanel
         };
         if (initialPanel !== "")

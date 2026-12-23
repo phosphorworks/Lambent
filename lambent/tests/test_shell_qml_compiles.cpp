@@ -495,14 +495,14 @@ void TestShellQmlCompiles::statsPagesHaveWorkingLiveBindings()
     // scopes, adaptive layouts and keyboard navigation in the real panel.
     QSignalSpy warnings(m_engine.get(), &QQmlEngine::warnings);
     QQmlComponent component(m_engine.get());
-    component.setData("import Phosphor.Bar\nStatsPanel { width: 452; height: 560 }\n",
+    component.setData("import Phosphor.Bar\nStatsPanel { width: 320; height: 420 }\n",
                       QUrl(QStringLiteral("qrc:/stats-runtime.qml")));
     std::unique_ptr<QObject> object(component.create());
     QVERIFY2(object, qPrintable(component.errorString()));
     auto* panel = qobject_cast<QQuickItem*>(object.get());
     QVERIFY(panel);
     QQuickWindow window;
-    window.resize(452, 560);
+    window.resize(320, 420);
     panel->setParentItem(window.contentItem());
     window.show();
     auto* service = m_engine->singletonInstance<PhosphorShell::SystemStats*>(QStringLiteral("Phosphor.Shell"),
@@ -511,19 +511,20 @@ void TestShellQmlCompiles::statsPagesHaveWorkingLiveBindings()
     QTRY_VERIFY(service->revision() > 1);
     auto* scroller = panel->findChild<QQuickItem*>(QStringLiteral("statsScroll"));
     QVERIFY(scroller);
-    for (const auto& page : {QStringLiteral("cpu"), QStringLiteral("gpu"), QStringLiteral("memory"),
-                             QStringLiteral("network"), QStringLiteral("storage"), QStringLiteral("customize")}) {
+    // Each row opens in the same scroll area. A computer in CI can have no
+    // graphics card and no drive, so those two have no row there.
+    QVERIFY(panel->setProperty("page", QStringLiteral("overview")));
+    const auto contentHeight = [scroller] {
+        return scroller->property("contentHeight").toReal();
+    };
+    QTest::qWait(25);
+    const qreal closedHeight = contentHeight();
+    for (const auto& page : {QStringLiteral("cpu"), QStringLiteral("memory"), QStringLiteral("network")}) {
         QVERIFY(panel->setProperty("page", page));
-        QTest::qWait(25);
-        QVERIFY(scroller->height() > 100);
-        QVERIFY(scroller->property("contentHeight").toReal() > 100);
-        const auto bottom = scroller->mapToItem(panel, QPointF(0, scroller->height())).y();
-        QVERIFY(bottom < panel->height()); // the footer remains reachable on short screens
-        panel->forceActiveFocus();
-        QTest::keyClick(&window, Qt::Key_Escape);
-        QCOMPARE(panel->property("page").toString(), QStringLiteral("overview"));
+        QTRY_VERIFY2(contentHeight() > closedHeight + 20, qPrintable(page));
     }
-    auto* pause = panel->findChild<QObject*>(QStringLiteral("statsPause"));
+    QVERIFY(panel->setProperty("page", QStringLiteral("cpu")));
+    auto* pause = namedItem(panel, QStringLiteral("statsPause"));
     QVERIFY(pause);
     QVERIFY(QMetaObject::invokeMethod(pause, "clicked"));
     QVERIFY(service->paused());
@@ -535,12 +536,14 @@ void TestShellQmlCompiles::statsPagesHaveWorkingLiveBindings()
     QVERIFY(store->setValue(QStringLiteral("statsMetrics"),
                             QVariantList{QStringLiteral("cpu"), QStringLiteral("gpu"), QStringLiteral("memory")}));
     panel->setProperty("page", QStringLiteral("customize"));
-    for (const auto& style : {QStringLiteral("meters"), QStringLiteral("numbers"), QStringLiteral("traces")}) {
-        auto* button = namedItem(panel, QStringLiteral("statsStyle_") + style);
-        QVERIFY(button);
-        QVERIFY(QMetaObject::invokeMethod(button, "clicked"));
-        QCOMPARE(store->values().value(QStringLiteral("statsStyle")).toString(), style);
-        QTest::qWait(25);
+    QTest::qWait(25);
+    QVERIFY(!scroller->isVisible());
+    auto* style = namedItem(panel, QStringLiteral("statsStyle"));
+    QVERIFY(style);
+    for (const auto& value : {QStringLiteral("meters"), QStringLiteral("numbers"), QStringLiteral("traces")}) {
+        QVERIFY(QMetaObject::invokeMethod(style, "picked", Q_ARG(QVariant, value)));
+        QCOMPARE(store->values().value(QStringLiteral("statsStyle")).toString(), value);
+        QCOMPARE(style->property("value").toString(), value);
     }
     auto* memory = namedItem(panel, QStringLiteral("statsMetric_memory"));
     auto* network = namedItem(panel, QStringLiteral("statsMetric_network"));
@@ -554,6 +557,11 @@ void TestShellQmlCompiles::statsPagesHaveWorkingLiveBindings()
     QVERIFY(store->values().value(QStringLiteral("statsMetrics")).toList().contains(QStringLiteral("network")));
     QCOMPARE(store->values().value(QStringLiteral("statsMetrics")).toList().size(), 3);
     store->endPreview();
+    QVERIFY(panel->setProperty("page", QStringLiteral("overview")));
+    QSignalSpy closed(panel, SIGNAL(closeRequested()));
+    panel->forceActiveFocus();
+    QTest::keyClick(&window, Qt::Key_Escape);
+    QCOMPARE(closed.size(), 1);
     panel->setParentItem(nullptr);
     QStringList messages;
     for (const auto& warning : warnings) {
@@ -669,8 +677,8 @@ void TestShellQmlCompiles::quickSettingsForwardsAppearanceFromForeignContext()
                            QStringLiteral("airplane"), QStringLiteral("darkmode"), QStringLiteral("wallpaper"),
                            QStringLiteral("battery")}) {
         QVariant opened;
-        QVERIFY(QMetaObject::invokeMethod(content.get(), "openPanel", Q_RETURN_ARG(QVariant, opened),
-                                          Q_ARG(QVariant, id), Q_ARG(QVariant, QVariant())));
+        QVERIFY(
+            QMetaObject::invokeMethod(content.get(), "openPanel", Q_RETURN_ARG(QVariant, opened), Q_ARG(QVariant, id)));
         QVERIFY(opened.toBool());
         QCOMPARE(content->property("detailPanelId").toString(), id);
         auto* loader = namedItem(item, QStringLiteral("quickDetailLoader"));

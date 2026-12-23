@@ -128,9 +128,16 @@ ControlCenter {
     airplaneAvailable: Airplane.available
     batteryAvailable: power.available && power.displayDevice !== null && power.displayDevice.isPresent
     powerAvailable: QuickSettings.powerAvailable
-    batterySummary: batteryAvailable && Number.isFinite(power.displayDevice.percentage) ? Math.round(Math.max(0, Math.min(100, power.displayDevice.percentage))) + "%" : i18n("Battery")
-    powerSummary: QuickSettings.powerProfile === "balanced" ? i18n("Balanced") : QuickSettings.powerProfile === "power-saver" ? i18n("Power saver") : QuickSettings.powerProfile === "performance" ? i18n("Performance") : i18n("Unavailable")
-    notificationSummary: NotificationRegistry.unreadCount ? i18n("%1 unread notifications").arg(NotificationRegistry.unreadCount) : i18n("No pending notifications")
+    readonly property int batteryMinutes: !batteryAvailable ? 0 : Math.round((batteryCharging ? power.displayDevice.timeToFull : power.displayDevice.timeToEmpty) / 60)
+    batteryCharging: batteryAvailable && power.displayDevice.state === UPowerDevice.Charging
+    batterySummary: batteryAvailable && Number.isFinite(power.displayDevice.percentage) ? i18n("%1 %").arg(Math.round(Math.max(0, Math.min(100, power.displayDevice.percentage)))) : i18n("Battery")
+    batteryTime: batteryMinutes <= 0 ? "" : batteryMinutes < 60 ? i18n("%1 min").arg(batteryMinutes) : i18n("%1 h %2 min").arg(Math.floor(batteryMinutes / 60)).arg(batteryMinutes % 60)
+    powerProfile: QuickSettings.powerProfile
     onFocusToggled: NotificationRegistry.doNotDisturb = !NotificationRegistry.doNotDisturb
     onNightLightToggled: QuickSettings.toggleNightLight()
+    onDarkModeToggled: ColorMode.setMode(ColorMode.effectiveDark ? "light" : "dark")
+    onAirplaneToggled: {
+        if (!Airplane.pending)
+            Airplane.setEnabled(!Airplane.enabled);
+    }
 }

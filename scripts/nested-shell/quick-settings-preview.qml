@@ -31,7 +31,7 @@ Item {
     property bool statusVisible: false
     property string statusPage: "settings"
     property string statusDetailRequest: ""
-    readonly property var views: ["wifi", "bluetooth", "audio", "nightlight", "power", "airplane", "darkmode", "wallpaper", "battery", "status-icons", "controlcenter"]
+    readonly property var views: ["wifi", "bluetooth", "audio", "nightlight", "power", "airplane", "darkmode", "wallpaper", "battery", "status-icons", "controlcenter", "stats", "tray"]
     function showStatusPage(page: string): bool {
         if (!["settings", "overflow"].concat(statusFixture.ids).includes(page))
             return false;
@@ -109,7 +109,7 @@ Item {
     QtObject {
         id: studio
         property string dbusPath: "/fixture/studio"
-        property string ssid: "Studio guest"
+        property string ssid: "Studio"
         property int strength: 78
         property int frequency: 2437
         property bool secured: true
@@ -118,17 +118,26 @@ Item {
     QtObject {
         id: cafe
         property string dbusPath: "/fixture/cafe"
-        property string ssid: "Corner café"
-        property int strength: 51
+        property string ssid: "Cafe guest"
+        property int strength: 66
         property int frequency: 2437
         property bool secured: false
         property string security: ""
     }
     QtObject {
+        id: printer
+        property string dbusPath: "/fixture/printer"
+        property string ssid: "Printer 4F"
+        property int strength: 28
+        property int frequency: 2462
+        property bool secured: true
+        property string security: "WPA2"
+    }
+    QtObject {
         id: points
-        property int count: 3
+        property int count: 4
         function accessPointAt(i) {
-            return [home, studio, cafe][i];
+            return [home, studio, cafe, printer][i];
         }
     }
     QtObject {
@@ -188,11 +197,11 @@ Item {
                 anchors.right: parent.right
                 anchors.rightMargin: 24
                 y: root.statusVisible ? statusPreviewCard.y + statusPreviewCard.height + Tokens.spacing_m : 96
-                width: root.view === "status-icons" && status === Loader.Ready ? item.implicitWidth : root.previewWidth
+                width: ["status-icons", "stats", "tray"].includes(root.view) && status === Loader.Ready ? item.implicitWidth : root.previewWidth
                 height: Math.min(item ? item.implicitHeight : 0, root.previewHeight > 0 ? root.previewHeight : parent.height - y - Tokens.spacing_l)
                 onItemChanged: root.activePanel = item
                 active: root.views.indexOf(root.view) >= 0
-                sourceComponent: root.view === "status-icons" ? statusComponent : root.view === "controlcenter" ? controlCenterComponent : root.view === "audio" ? audioComponent : root.view === "bluetooth" ? bluetoothComponent : root.view === "nightlight" ? nightLightComponent : root.view === "power" ? powerComponent : root.view === "airplane" ? airplaneComponent : root.view === "darkmode" ? darkModeComponent : root.view === "wallpaper" ? wallpaperComponent : root.view === "battery" ? batteryComponent : networkComponent
+                sourceComponent: root.view === "stats" ? statsComponent : root.view === "tray" ? trayComponent : root.view === "status-icons" ? statusComponent : root.view === "controlcenter" ? controlCenterComponent : root.view === "audio" ? audioComponent : root.view === "bluetooth" ? bluetoothComponent : root.view === "nightlight" ? nightLightComponent : root.view === "power" ? powerComponent : root.view === "airplane" ? airplaneComponent : root.view === "darkmode" ? darkModeComponent : root.view === "wallpaper" ? wallpaperComponent : root.view === "battery" ? batteryComponent : networkComponent
             }
         }
     }
@@ -220,16 +229,17 @@ Item {
     Component {
         id: controlCenterComponent
         ControlCenter {
-            spectrum: null
             focusEnabled: statusFixture.focusEnabled
             nightLightEnabled: quickSettings.nightLightRunning
             nightLightAvailable: quickSettings.nightLightAvailable
             batteryAvailable: batteryHost.available && laptopBattery.isPresent
             airplaneAvailable: airplane.available
             powerAvailable: quickSettings.powerAvailable
-            batterySummary: statusFixture.icons.find(item => item.id === "battery").summary
-            powerSummary: statusFixture.icons.find(item => item.id === "power").summary
+            batterySummary: i18n("%1 %").arg(laptopBattery.percentage)
             nightLightSummary: statusFixture.icons.find(item => item.id === "nightlight").summary
+            batteryCharging: laptopBattery.state === 1
+            batteryTime: laptopBattery.state === 1 ? i18n("1 h 30 min") : i18n("3 h 20 min")
+            powerProfile: quickSettings.powerProfile
             airplaneSummary: statusFixture.icons.find(item => item.id === "airplane").summary
             darkModeSummary: colorMode.effectiveDark ? i18n("Dark") : i18n("Light")
             darkModeEnabled: colorMode.effectiveDark
@@ -237,7 +247,104 @@ Item {
             wallpaperSummary: i18n("Spectrum")
             onFocusToggled: statusFixture.toggle("focus")
             onNightLightToggled: statusFixture.toggle("nightlight")
+            onDarkModeToggled: colorMode.setMode(colorMode.effectiveDark ? "light" : "dark")
+            onAirplaneToggled: airplane.setEnabled(!airplane.enabled)
             onPanelRequested: panelId => root.openStatusDetail(panelId)
+            onCloseRequested: root.view = "closed"
+        }
+    }
+    // The readings of a computer that does not exist. The real ones have the
+    // address and the drives of the user.
+    property var statsReadings: root.readings("ready")
+    Binding {
+        target: StatsModel
+        property: "snapshot"
+        value: root.statsReadings
+    }
+    function readings(name: string): var {
+        const gib = 1073741824;
+        const alone = name === "no-devices";
+        return {
+            uptime: 93780,
+            cpu: {
+                usage: name === "high" ? 97 : 28,
+                temperature: name === "high" ? 91 : 54,
+                clock: 4200,
+                power: 62,
+                threads: [42, 18, 31, 12, 55, 22, 9, 36].map((usage, id) => ({
+                            id: id,
+                            usage: usage
+                        }))
+            },
+            gpus: alone ? [] : [
+                {
+                    // The card of this computer has a history, so the row has its line.
+                    id: SystemStats.snapshot.gpus?.[0]?.id ?? "fixture",
+                    name: "Fixture card",
+                    usage: 16,
+                    memoryUsed: 3.1 * gib,
+                    memoryTotal: 16 * gib,
+                    temperature: 41,
+                    clock: 850,
+                    power: 24,
+                    encode: 0,
+                    decode: 4
+                }
+            ],
+            memory: {
+                usage: 29,
+                used: 18.4 * gib,
+                cached: 5 * gib,
+                free: 40.6 * gib,
+                available: 45.6 * gib,
+                total: 64 * gib,
+                swapUsed: 0.4 * gib,
+                swapTotal: 8 * gib
+            },
+            network: {
+                connected: !alone,
+                wireless: true,
+                interface: "wlan0",
+                address: "192.0.2.24",
+                speed: 866,
+                down: 12400000,
+                up: 800000,
+                received: 2.1 * gib,
+                sent: 0.3 * gib
+            },
+            storage: {
+                read: 1200000,
+                write: 340000,
+                drives: alone ? [] : [
+                    {
+                        mount: "/",
+                        usage: 62,
+                        used: 358 * gib,
+                        free: 220 * gib,
+                        total: 578 * gib
+                    },
+                    {
+                        mount: "/home",
+                        usage: name === "high" ? 95 : 55,
+                        used: 482 * gib,
+                        free: 394 * gib,
+                        total: 876 * gib
+                    }
+                ]
+            }
+        };
+    }
+    Component {
+        id: statsComponent
+        StatsPanel {
+            onNetworkSettingsRequested: root.view = "wifi"
+            onCloseRequested: root.view = "closed"
+        }
+    }
+    // The apps come from the D-Bus of the nested session.
+    Component {
+        id: trayComponent
+        TrayPanel {
             onCloseRequested: root.view = "closed"
         }
     }
@@ -465,7 +572,7 @@ Item {
         readonly property bool isLaptopBattery: type === 2
         property real percentage: 82
         property int state: 2
-        property real timeToEmpty: 21600
+        property real timeToEmpty: 12000
         property real timeToFull: 0
         property real healthPercentage: 92
         property real energyRate: 8.2
@@ -556,13 +663,13 @@ Item {
     QtObject {
         id: bluetooth
         property int adapterCount: 1
-        property int deviceCount: 3
+        property int deviceCount: 4
         property var agent: pairingAgent
         function adapterAt(i) {
             return i === 0 ? bluetoothAdapter : null;
         }
         function deviceAt(i) {
-            return [headphones, mouse, keyboard][i];
+            return [headphones, keyboard, mouse, phone][i];
         }
         function refresh() {
             adapterCount = 1;
@@ -605,7 +712,7 @@ Item {
         property bool trusted: false
         signal operationFinished(string operation, string errorName)
         function pair() {
-            pairingAgent.confirmationRequested(dbusPath, 428163, 1);
+            pairingAgent.confirmationRequested(dbusPath, 482913, 1);
         }
         function cancelPairing() {
             operationFinished("Pair", "org.bluez.Error.AuthenticationCanceled");
@@ -622,29 +729,37 @@ Item {
             operationFinished("Disconnect", "");
         }
     }
+    // The devices of the storybook. The phone is the one that pairs.
     FixtureBluetoothDevice {
         id: headphones
         dbusPath: "/fixture/headphones"
-        name: "Headphones"
+        name: "Buds"
         icon: "audio-headphones"
         paired: true
         connected: true
-        batteryPercentage: 78
-    }
-    FixtureBluetoothDevice {
-        id: mouse
-        dbusPath: "/fixture/mouse"
-        name: "MX Master"
-        icon: "input-mouse"
-        paired: true
-        connected: true
-        batteryPercentage: 62
+        batteryPercentage: 80
     }
     FixtureBluetoothDevice {
         id: keyboard
         dbusPath: "/fixture/keyboard"
-        name: "Orbit Keyboard"
+        name: "Keyboard"
         icon: "input-keyboard"
+        paired: true
+        connected: true
+        batteryPercentage: 55
+    }
+    FixtureBluetoothDevice {
+        id: mouse
+        dbusPath: "/fixture/mouse"
+        name: "Mouse"
+        icon: "input-mouse"
+        paired: true
+    }
+    FixtureBluetoothDevice {
+        id: phone
+        dbusPath: "/fixture/phone"
+        name: "Phone"
+        icon: "phone"
     }
     QtObject {
         id: pairingAgent
@@ -661,8 +776,8 @@ Item {
         signal released
         function respondConfirmation(id, accepted) {
             response = accepted ? "accepted" : "rejected";
-            keyboard.paired = accepted;
-            keyboard.operationFinished("Pair", accepted ? "" : "org.bluez.Error.Rejected");
+            phone.paired = accepted;
+            phone.operationFinished("Pair", accepted ? "" : "org.bluez.Error.Rejected");
         }
         function respondPinCode(id, pin) {
             respondConfirmation(id, true);
@@ -686,7 +801,7 @@ Item {
                 connected: root.networkPanel?.connected ?? false,
                 bluetoothFlow: root.bluetoothPanel?.flow ?? "",
                 pairingResponse: pairingAgent.response,
-                keyboardConnected: keyboard.connected,
+                keyboardConnected: phone.connected,
                 audioTab: root.audioPanel?.tab ?? "",
                 audioError: root.audioPanel?.errorText ?? "",
                 inputTesting: root.audioPanel?.audioProbe.listening ?? false,
@@ -806,17 +921,17 @@ Item {
             root.bluetoothPanel.cancel();
             bluetooth.adapterCount = 1;
             bluetoothAdapter.powered = true;
-            keyboard.paired = false;
-            keyboard.connected = false;
+            phone.paired = false;
+            phone.connected = false;
             pairingAgent.response = "";
             if (name === "pair" || name === "pin" || name === "passkey" || name === "error")
-                root.bluetoothPanel.choose(keyboard);
+                root.bluetoothPanel.choose(phone);
             if (name === "pin")
-                pairingAgent.pinCodeRequested(keyboard.dbusPath, 2);
+                pairingAgent.pinCodeRequested(phone.dbusPath, 2);
             if (name === "passkey")
-                pairingAgent.passkeyRequested(keyboard.dbusPath, 2);
+                pairingAgent.passkeyRequested(phone.dbusPath, 2);
             if (name === "error")
-                keyboard.operationFinished("Pair", "org.bluez.Error.AuthenticationFailed");
+                phone.operationFinished("Pair", "org.bluez.Error.AuthenticationFailed");
             if (name === "off")
                 bluetoothAdapter.powered = false;
             if (name === "unavailable")
@@ -965,7 +1080,7 @@ Item {
             laptopBattery.isPresent = name !== "no-battery" && name !== "empty";
             laptopBattery.percentage = name === "low" ? 8 : name === "full" ? 100 : name === "unknown-charge" ? NaN : 82;
             laptopBattery.state = name === "charging" ? 1 : name === "full" ? 4 : 2;
-            laptopBattery.timeToEmpty = name === "estimating" ? 0 : name === "low" ? 1200 : 21600;
+            laptopBattery.timeToEmpty = name === "estimating" ? 0 : name === "low" ? 1200 : 12000;
             laptopBattery.timeToFull = name === "charging" ? 5400 : 0;
             laptopBattery.energyRate = name === "charging" ? 22.4 : name === "full" ? 0 : 8.2;
             laptopBattery.energy = name === "low" ? 4.8 : name === "full" ? 60 : 49.2;
@@ -990,6 +1105,22 @@ Item {
             quickSettings.powerPending = false;
             quickSettings.powerError = "";
             root.view = "battery";
+            return true;
+        }
+        function statsState(name: string, page: string): bool {
+            if (["ready", "high", "no-devices"].indexOf(name) < 0)
+                return false;
+            root.statsReadings = root.readings(name);
+            root.view = "stats";
+            root.activePanel.page = page || "overview";
+            return true;
+        }
+        function trayState(page: string): bool {
+            root.view = "tray";
+            root.activePanel.showSettings(page === "settings");
+            const entry = TrayModel.items.find(item => item.itemId === page);
+            if (entry)
+                root.activePanel.selectedKey = entry.instanceKey;
             return true;
         }
         function viewport(width: int, height: int): bool {
