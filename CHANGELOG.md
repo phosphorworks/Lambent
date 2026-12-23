@@ -225,6 +225,8 @@ All notable changes to Lambent are documented in this file. The format is based 
 
 ### Fixed
 
+- The bar "Previewing your desktop" has no line of four colors at the top. The design shows that line only on the edge
+  of the shell body.
 - The desktop behind the file picker, the dialog for global shortcuts, the shortcut list and the password dialog has the
   shade of the design in both color modes. Before, the file picker had a darker one, and the shortcut list made the desktop
   lighter in the light mode.

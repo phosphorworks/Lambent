@@ -184,7 +184,6 @@ Item {
                 y: Appearance.bottom ? parent.height - Tokens.bar_thickness - 84 : parent.height - 84
                 width: previewActions.implicitWidth + 32
                 height: 52
-                accented: true
                 RowLayout {
                     id: previewActions
                     anchors.centerIn: parent
