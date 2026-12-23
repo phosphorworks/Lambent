@@ -254,6 +254,8 @@ stdenv.mkDerivation {
       hpndSellVariant
       # The generated Unicode CLDR emoji data in phosphor-shell-launcher's emojidata_p.cpp.
       unicode-30
+      # The fonts in the resources of Phosphor.Design.
+      ofl
     ];
     platforms = [
       "x86_64-linux"
