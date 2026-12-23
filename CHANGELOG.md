@@ -233,6 +233,10 @@ All notable changes to Lambent are documented in this file. The format is based 
   At rest it stays on the Top layer, under fullscreen windows.
 - An arrival toast that an OSD covers, such as the volume indicator, returns for the rest of its time after the OSD.
   An update of its notification waits for the end of the OSD. Before, the toast and its notification were lost.
+- Small texts of the shell, such as those of the workspace map, the shortcut list and the lock screen, have weight 500
+  and no longer 400.
+- The tooltips of the calendar and the notifications look like the other tooltips. They were white boxes with a black
+  border.
 - An open notification popup follows "Notification previews" at once. A critical popup has no time limit, and it kept
   its text and its buttons on the screen after the user turned the previews off.
 - `SessionLockCoordinator.qml` coordinates `PrepareForSleep` with Phosphor `SessionManager` to prevent duplicate
