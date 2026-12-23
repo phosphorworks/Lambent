@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
 // Unit tests for the shell's toast broker: which host a wire call lands
-// on, the shape it hands ToastHost.show, and the guards around a missing
+// on, the shape it hands show() of the host, and the guards around a missing
 // or dead host.
 
 #include "ToastController.h"
@@ -31,7 +31,7 @@ private Q_SLOTS:
 
 namespace {
 
-// Stand-in for ToastHost: show(toast) -> id, the QML function's shape.
+// Stand-in for the toast bridge of the shell: show(toast) -> id, the QML function's shape.
 class FakeHost : public QObject
 {
     Q_OBJECT

@@ -14,8 +14,10 @@ namespace PhosphorShellApp {
 // The decoration surfaces that the shell draws: a family under the `shell`
 // root of phosphor-surface, which isolates it from the baseline, so a global
 // window chain never reaches the shell's chrome. ShellChrome resolves these
-// paths, and the QML of each surface (in phosphor-shell-libs) binds the same
-// spelling as its `surfacePath`. The daemon that stores the tree keeps them
+// paths, and the QML of a surface (in phosphor-shell-libs) binds the same
+// spelling as its `surfacePath`. No surface of the shell binds the `osd` and
+// `notification` paths, because the drawer of the bar draws both. They stay so
+// that the parse keeps the overrides that a user stored there. The daemon that stores the tree keeps them
 // through its open `shell` family, so only this process names them.
 
 inline QString decorationShellPhosphorRootPath()
@@ -51,7 +53,7 @@ inline QString decorationShellPhosphorCheatsheetPath()
     return QStringLiteral("shell.phosphor.cheatsheet");
 }
 
-/// The leaves above, one for each surface that the shell decorates.
+/// The leaves above.
 inline QStringList shellDecorationLeafPaths()
 {
     return {decorationShellPhosphorBarPath(),       decorationShellPhosphorPopoutPath(),

@@ -24,17 +24,16 @@ The libraries are LGPL and own no policy. The shell process and its composition 
 | `phosphor-theme` | `Phosphor.Theme`: `Theme`, `Tokens`, `Motion`, `StateLayer`, `Spectrum`, `Appearance`, and the C++ `PaletteStore`, `AppearanceStore`, `PaletteGenerator`, `TemplateEngine`, `TemplateFanout` |
 | `phosphor-shell-widgets` | `Phosphor.Widgets`: `SpectrumRail`, `SpectrumStroke`, `SpectrumUnderline`, `TabularText`, `PlacementMiniature` (with `MiniatureEdges.js`), `SettleAnimation`, `DecorationSlot`, `ShellSurface`, `ShellButton`, `WorkspaceNavigator`, `MediaCard`, `SpectrumVisualizer` |
 | `phosphor-shell` | `Phosphor.Shell`: `ShellEngine`, `PanelWindow`, `FloatingWindow`, `PerScreenPanels`, `PlacementMap` (the D-Bus model of the placement engines), `Toplevels`, `Workspaces`, `WallpaperService`, `SystemStats` |
-| `phosphor-shell-bar` | `Phosphor.Bar`: `BarHost`, `BarRegion`, `Slot`, `MapPane`, `CalendarPanel`, the connection and audio panels, `BatteryPanel`, `Stats/*`, `Status/*`, `Tray/*`, `Widgets/*` |
+| `phosphor-shell-bar` | `Phosphor.Bar`: `BarHost`, `BarRegion`, `Slot`, `MapPane`, `OsdDrawerPanel`, `ToastDrawerCard`, `CalendarPanel`, the connection and audio panels, `BatteryPanel`, `Stats/*`, `Status/*`, `Tray/*`, `Widgets/*` |
 | `phosphor-shell-control-center` | `Phosphor.ControlCenter`: `ControlCenter`, `Tile`, `SliderTile` and the tiles |
 | `phosphor-shell-launcher` | `Phosphor.Launcher` and `PhosphorShellLauncher` (the providers and `FuzzyMatcher`, a port of the fzf matcher) |
-| `phosphor-shell-osd` | `Phosphor.OSD`: `OSDHost`, `OSDCard`, `VolumeOSD`, `BrightnessOSD`, `KeyboardOSD`, `MicOSD`, `CapsLockOSD` |
-| `phosphor-shell-notifications` | `Phosphor.Notifications`: `ToastHost`, `Toast`, `NotificationCenter` |
+| `phosphor-shell-notifications` | `Phosphor.Notifications`: `NotificationCenter`, `NotificationCard`, `NotificationRulesPanel` |
 | `phosphor-shell-power` | `Phosphor.Power`: `PowerMenu`, the word column |
 | `phosphor-shell-lock` | `Phosphor.Lock`: `LockScreen`, `LockController`, `LockCard`, `LockBackdrop`, `LockClock`, `LockAuthField`, `LockMedia`, `LockPowerMenu` |
 | `phosphor-shell-dashboard` | `Phosphor.Dashboard`: `StageOverview`, `Cheatsheet` |
 | `phosphor-shell-picker` | `Phosphor.Picker`: `AppearanceWorkspace`, `AppearanceLibrary`, `WallpaperSurface`, `WallpaperCandidates`, `RetintController`, `ThemePresets` |
 | `phosphor-shell-polkit` | `Phosphor.Polkit`: `PolkitSurface`, `PolkitPrompt`, `PolkitPasswordField`, `PolkitDim` |
-| `phosphor-popout` | `PopoutController` and the `IPopoutTransport` interface, and `Phosphor.Popout`: `PopoutHost`, `PaneHost` |
+| `phosphor-popout` | `PopoutController` and the `IPopoutTransport` interface, and `Phosphor.Popout`: `PopoutHost` |
 | `phosphor-shell-patterns` | The layer roles: `Wallpaper`, `Hud`, `Modal`, `Floating`, `Panel(edge)` and `Toast(corner)` |
 | `phosphor-layer`, `phosphor-surfaces`, `phosphor-wayland` | The layer-shell and session-lock surfaces, and the QPA plugin |
 | `phosphor-ipc`, `phosphor-registry` | `IpcTarget` and `lambentctl`, and the typed factory registries |
@@ -59,7 +58,7 @@ The libraries are LGPL and own no policy. The shell process and its composition 
 | `NotificationController` | The notification history: retained, bounded snapshots with read state, groups, replies, actions and Do not disturb |
 | `StatusIconsController` | The configurable status-icon group of the bar. It reads the services through a `StatusIconsSource`, which tests replace with a fake. |
 | `LauncherController` | Owns the provider registry and the result model |
-| `OsdController`, `ToastController` | Send a show request to the OSD host or the toast host on the correct screen |
+| `OsdController`, `ToastController` | Send the show request of an IPC call or a notification to the drawer of the bar. `OsdController` refuses an unknown kind of OSD. |
 | `PolkitController`, `PickerController` | The authentication prompt, and the Appearance workspace with its navigation state |
 | `LayerPopoutTransport` | Gives each popout a layer-shell surface of its own |
 | `SocketPopoutTransport` | Paints the control center into the bar, with no surface of its own |
@@ -82,8 +81,8 @@ The libraries are LGPL and own no policy. The shell process and its composition 
 | Appearance | `Phosphor.Picker.AppearanceWorkspace` | Wallpaper, Style, Palettes, Bar, Dock and apps, and Presets pages, a preview for each display, atomic Apply, Revert, import and export |
 | Media card | `Phosphor.Widgets.MediaCard` | The MPRIS state and artwork, and a PipeWire audio visualization (Ribbon, Bars or Halo) |
 | Launcher | `Phosphor.Launcher` | Search, provider filters, readable results and keyboard actions |
-| OSD edge bands and readouts | `Phosphor.OSD` | Value feedback, placed from the placement map of the focused window |
-| Toasts and notification history | `Phosphor.Notifications`, `Phosphor.Bar.NotificationPanel` | Rich arrivals, a grouped history, an unread filter, replies, actions, Do not disturb, and clear with undo |
+| OSD | `Phosphor.Bar.OsdDrawerPanel` | Value, state, power profile and track feedback in the drawer of the bar |
+| Toasts and notification history | `Phosphor.Bar.ToastDrawerCard`, `Phosphor.Bar.NotificationPanel`, `Phosphor.Notifications` | Rich arrivals, a grouped history, an unread filter, replies, actions, Do not disturb, and clear with undo |
 | System stats | The `Stats` components of `Phosphor.Bar`, `Phosphor.Shell.SystemStats` | Live system metrics, history charts and configurable bar readouts |
 | System tray | The `Tray` components of `Phosphor.Bar`, `Phosphor.Service.Sni` | Configurable SNI application icons, an overflow drawer and the native application menus. It is not the status-icon group. |
 | Battery | `Phosphor.Bar.BatteryPanel`, `Phosphor.Service.UPower` | Charge, the charging, full and low states, time estimates, health, energy, draw and device readouts. It tells a service failure from a system with no battery, links to the power profiles and offers Power saver where the system has it. |
@@ -149,9 +148,9 @@ When a placement host provides `org.phosphor_works.Placement`, the shell reads t
 | `WindowDrag` | The drop proxies |
 
 `PlacementMap` in `phosphor-shell` puts these into one model for each screen (`PlacementMap.forScreen(name)`). The
-bar miniature, Navigator, Stage, the shortcut reference, the OSD host and the toast host read it. Actions go back
-through the same API (`activateWindow`, `moveColumnTo`, `switchDesktop`, the drop proxies). If no placement host
-runs, the bar shows no window map and each popout opens at its anchor.
+bar miniature, Navigator, Stage and the shortcut reference read it. Actions go back through the same API
+(`activateWindow`, `moveColumnTo`, `switchDesktop`, the drop proxies). If no placement host runs, the bar shows no
+window map and each popout opens at its anchor.
 
 ## Popouts
 
@@ -166,9 +165,14 @@ Stage draws its desktop preview from the placement map. The compositor does not 
 
 ## Feedback
 
-`OsdController` (`OsdRegistry`) and `ToastController` (`ToastRegistry`) send a show request to the host on the
-correct screen. The host puts the band on the edge of the focused window from the placement map. If no window has
-the focus, the host puts the band on the screen edge.
+`OsdController` (`OsdRegistry`) and `ToastController` (`ToastRegistry`) send a show request to the bridges in
+`shell.qml` and `NotificationSurfaces.qml`. The bridges open `OsdDrawerPanel` or `ToastDrawerCard` in the drawer of the
+bar. A key binding calls the IPC target `osd`. `OsdTriggers.qml` opens the OSD for the keyboard light, the power profile
+and a new track, which follow a service. `TransientDrawer.qml` keeps the time. An OSD that covers a toast holds the
+toast, and the toast returns after it.
+
+The kinds of OSD that the IPC target `osd` accepts are a fixed list (`OsdController::kinds()`). A package or a
+configuration file cannot add a kind.
 
 ## Chrome packs
 

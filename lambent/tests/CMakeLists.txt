@@ -441,22 +441,16 @@ target_link_libraries(test_idle_heap_trim
 target_include_directories(test_idle_heap_trim PRIVATE ${LAMBENT_SOURCE_DIR}/src)
 add_test(NAME test_idle_heap_trim COMMAND test_idle_heap_trim)
 
-# The OSD registry owner, same shape and same reasoning as test_bar_controller.
+# The OSD broker: the kinds that it accepts and the fan-out to its hosts.
 add_executable(test_osd_controller
     test_osd_controller.cpp
     ${LAMBENT_SOURCE_DIR}/src/OsdController.h
     ${LAMBENT_SOURCE_DIR}/src/osdcontroller.cpp
-    ${LAMBENT_SOURCE_DIR}/src/QmlComponentOSDFactory.h
-    ${LAMBENT_SOURCE_DIR}/src/qmlcomponentosdfactory.cpp
 )
 target_link_libraries(test_osd_controller
     PRIVATE
         Qt6::Test
         Qt6::Core
-        Qt6::Gui
-        Qt6::Qml
-        Qt6::Quick
-        PhosphorRegistry::PhosphorRegistry
 )
 target_include_directories(test_osd_controller PRIVATE ${LAMBENT_SOURCE_DIR}/src)
 add_test(NAME test_osd_controller COMMAND test_osd_controller)
@@ -663,8 +657,6 @@ if(TARGET PhosphorShellBar::PhosphorShellBarQml AND TARGET PhosphorServiceNetwor
             PhosphorShellBarQmlplugin
             PhosphorShellControlCenter::PhosphorShellControlCenterQml
             PhosphorShellControlCenterQmlplugin
-            PhosphorShellOsd::PhosphorShellOsdQml
-            PhosphorShellOsdQmlplugin
             PhosphorShellNotifications::PhosphorShellNotificationsQml
             PhosphorShellNotificationsQmlplugin
             PhosphorShellDashboard::PhosphorShellDashboardQml

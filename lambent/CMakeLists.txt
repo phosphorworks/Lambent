@@ -92,15 +92,12 @@ add_executable(lambent
     # providers read that nothing else in the shell owns yet.
     src/LauncherController.h
     src/launchercontroller.cpp
-    # The OSD registry owner + its generic QML-component factory, and
-    # the toast broker: the per-screen OSDHost / ToastHost surfaces in
-    # shell.qml read them as the OsdRegistry / ToastRegistry context
+    # The OSD broker and the toast broker: the shell QML attaches its drawer
+    # bridges to them as the OsdRegistry / ToastRegistry context
     # properties, and the `osd` / `notify` IpcTargets fan out through
     # them.
     src/OsdController.h
     src/osdcontroller.cpp
-    src/QmlComponentOSDFactory.h
-    src/qmlcomponentosdfactory.cpp
     src/ToastController.h
     src/toastcontroller.cpp
     # The notification center: the org.freedesktop.Notifications server
@@ -201,10 +198,8 @@ target_link_libraries(lambent
         PhosphorShellLauncher::PhosphorShellLauncher
         PhosphorShellLauncher::PhosphorShellLauncherQml
         PhosphorShellLauncherQmlplugin
-        # Phosphor.OSD and Phosphor.Notifications + their registrars,
-        # for the per-screen OSD and toast overlays shell.qml mounts.
-        PhosphorShellOsd::PhosphorShellOsdQml
-        PhosphorShellOsdQmlplugin
+        # Phosphor.Notifications + its registrar, for the notification
+        # panel of the bar.
         PhosphorShellNotifications::PhosphorShellNotificationsQml
         PhosphorShellNotificationsQmlplugin
         # Phosphor.Dashboard + its registrar: the dashboard and the

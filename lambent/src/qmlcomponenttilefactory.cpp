@@ -124,7 +124,7 @@ QQuickItem* QmlComponentTileFactory::createTile(QQmlEngine* engine, QObject* par
     // built. A QObject-parented item defaults to CppOwnership, which makes
     // the host's QML destroy() throw "indestructible object" and then leak
     // the old tile behind the new one. Hand ownership to the JS engine so
-    // the host's destroy() is valid. Same contract the OSD demo documents.
+    // the host's destroy() is valid.
     QQmlEngine::setObjectOwnership(item, QQmlEngine::JavaScriptOwnership);
     return item;
 }
