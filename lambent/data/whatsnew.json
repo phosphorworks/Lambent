@@ -1,0 +1,18 @@
+{
+    "releases": [
+        {
+            "version": "0.1.0",
+            "date": "2026-12-23",
+            "highlights": [
+                "New: Floating Wayland bar with a live window map, workspace strip, clock, media controls and system tray",
+                "New: Unified one-drawer host for quick settings, notifications, launcher, power menu and calendar panels",
+                "New: Appearance window with color mode, in-process wallpaper palette generation, surface tint and bar layout controls",
+                "New: Application launcher with pinned apps, open windows, shell actions, emoji picker, calculator and clipboard history",
+                "New: Power management with AC and battery idle profiles, display dimming and critical-battery warnings",
+                "New: XDG desktop portals for file chooser, global shortcuts, screenshots, screen cast, idle inhibition and settings",
+                "New: Lock screen, PolicyKit authentication prompt, system bell cues and lambentctl control over IPC",
+                "New: What is new panel and startup update toast show release highlights after an upgrade"
+            ]
+        }
+    ]
+}

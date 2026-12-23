@@ -165,12 +165,22 @@ add_executable(lambent
     # System bell controller (xdg_system_bell_v1 forwarded over Phosphor IPC).
     src/SystemBellController.h
     src/systembellcontroller.cpp
+    # Release notes and unseen-update state for WhatsNewPanel and startup toast.
+    src/WhatsNewController.h
+    src/whatsnewcontroller.cpp
+)
+
+qt_add_resources(lambent "lambent_whatsnew"
+    PREFIX "/"
+    BASE "${CMAKE_CURRENT_SOURCE_DIR}/data"
+    FILES "${CMAKE_CURRENT_SOURCE_DIR}/data/whatsnew.json"
 )
 
 target_link_libraries(lambent
     PRIVATE
         # Lambent's folder of the suite: every config and data path.
         PhosphorPaths::PhosphorPaths
+        PhosphorFsLoader::PhosphorFsLoader
         Qt6::QuickControls2
         PhosphorControl::PhosphorControl
         PhosphorShell::PhosphorShell
@@ -316,6 +326,8 @@ configure_file(data/org.freedesktop.impl.portal.desktop.lambent.service.in
 install(FILES "${PROJECT_BINARY_DIR}/org.freedesktop.impl.portal.desktop.lambent.service"
         DESTINATION ${KDE_INSTALL_DBUSSERVICEDIR})
 install(FILES data/lambent.portal DESTINATION ${KDE_INSTALL_DATADIR}/xdg-desktop-portal/portals)
+install(FILES data/whatsnew.json
+        DESTINATION ${KDE_INSTALL_DATADIR}/${PHOSPHOR_SUITE_DIRECTORY_NAME}/${LAMBENT_APP_DIRECTORY_NAME})
 
 # The icon, from the pinned branding release (cmake/LambentDependencies.cmake),
 # installed under the application ID.

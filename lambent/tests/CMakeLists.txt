@@ -1071,6 +1071,63 @@ target_link_libraries(test_system_bell
 )
 add_test(NAME test_system_bell COMMAND test_system_bell)
 
+# Release notes data validation and WhatsNewController state lifecycle.
+add_executable(test_whatsnew_controller
+    test_whatsnew_controller.cpp
+    ${LAMBENT_SOURCE_DIR}/src/WhatsNewController.h
+    ${LAMBENT_SOURCE_DIR}/src/whatsnewcontroller.cpp
+)
+qt_add_resources(test_whatsnew_controller "lambent_whatsnew_test"
+    PREFIX "/"
+    BASE "${LAMBENT_SOURCE_DIR}/data"
+    FILES "${LAMBENT_SOURCE_DIR}/data/whatsnew.json"
+)
+target_include_directories(test_whatsnew_controller PRIVATE ${LAMBENT_SOURCE_DIR}/src)
+target_compile_definitions(test_whatsnew_controller PRIVATE
+    LAMBENT_WHATSNEW_FILE="${LAMBENT_SOURCE_DIR}/data/whatsnew.json"
+)
+target_link_libraries(test_whatsnew_controller
+    PRIVATE
+        Qt6::Test
+        Qt6::Core
+        Qt6::Gui
+        PhosphorFsLoader::PhosphorFsLoader
+        PhosphorPaths::PhosphorPaths
+)
+add_test(NAME test_whatsnew_controller COMMAND test_whatsnew_controller)
+
+# Offscreen QML tests for WhatsNewPanel (340x420, filterVisible: false, failed state,
+# Escape dismiss, issue links, and shell.qml IPC/startup-toast wiring).
+add_executable(test_whatsnew_panel
+    test_whatsnew_panel.cpp
+    ${LAMBENT_SOURCE_DIR}/src/WhatsNewController.h
+    ${LAMBENT_SOURCE_DIR}/src/whatsnewcontroller.cpp
+)
+target_include_directories(test_whatsnew_panel PRIVATE ${LAMBENT_SOURCE_DIR}/src)
+target_link_libraries(test_whatsnew_panel
+    PRIVATE
+        Qt6::Test
+        Qt6::Core
+        Qt6::Gui
+        Qt6::Qml
+        Qt6::Quick
+        PhosphorDesign::PhosphorDesignQml
+        PhosphorDesignQmlplugin
+        PhosphorFsLoader::PhosphorFsLoader
+        PhosphorIpc::PhosphorIpc
+        PhosphorIpc::PhosphorIpcQml
+        PhosphorIpcQmlplugin
+        PhosphorPaths::PhosphorPaths
+        PhosphorShellWidgets::PhosphorShellWidgetsQml
+        PhosphorShellWidgetsQmlplugin
+        PhosphorTheme::PhosphorTheme
+        PhosphorTheme::PhosphorThemeQml
+        PhosphorThemeQmlplugin
+        lambent_shell
+        lambent_shellplugin
+)
+add_test(NAME test_whatsnew_panel COMMAND test_whatsnew_panel)
+
 # ═══════════════════════════════════════════════════════════════════════════════
 # Headless environment + config isolation
 # Apply a shared environment to every test in this directory so new tests added

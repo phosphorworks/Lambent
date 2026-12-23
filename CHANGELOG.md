@@ -11,6 +11,9 @@ All notable changes to Lambent are documented in this file. The format is based 
 
 ### Added
 
+- `WhatsNewController`, `WhatsNewPanel`, and `lambent/data/whatsnew.json` add release notes to the shell. After an
+  upgrade, the shell shows a non-modal update toast with a "What is new" action. The narrow panel opens from the
+  toast, the launcher actions list, or the `whats-new` IPC target. (phosphorworks/workspace#60)
 - `AppearanceTemplateFanout` and `AppearanceDBusService` publish committed appearance palettes to third-party apps and
   scripts without blocking the shell UI thread. `AppearanceTemplateFanout` renders templates from
   `~/.config/phosphor-works/templates.json` atomically through `PhosphorTheme::TemplateFanout`. `AppearanceDBusService`

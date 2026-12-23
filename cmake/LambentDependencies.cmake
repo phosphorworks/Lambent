@@ -280,8 +280,9 @@ option(PHOSPHOR_LIBS_INSTALLED
 # finds the packages that it needs itself, and each library of
 # phosphor-shell-libs finds those that it links.
 set(LAMBENT_PHOSPHOR_PACKAGES
-    PhosphorAnimation PhosphorControl PhosphorIdentity PhosphorIpc PhosphorLayer PhosphorPaths PhosphorProtocol
-    PhosphorRegistry PhosphorServiceIdle PhosphorShaders PhosphorSurface PhosphorSurfaceQuick PhosphorWayland)
+    PhosphorAnimation PhosphorControl PhosphorFsLoader PhosphorIdentity PhosphorIpc PhosphorLayer PhosphorPaths
+    PhosphorProtocol PhosphorRegistry PhosphorServiceIdle PhosphorShaders PhosphorSurface PhosphorSurfaceQuick
+    PhosphorWayland)
 
 # The same for phosphor-components, built on its own from the commit pinned
 # above against the same installed phosphor-libs. The Nix package does this

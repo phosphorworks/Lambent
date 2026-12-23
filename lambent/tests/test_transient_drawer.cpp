@@ -33,6 +33,8 @@ private Q_SLOTS:
     void thePointerStopsTheTimeOfAToast();
     void aCloseUnderThePointerStaysClosed();
     void theProgressFollowsTheTime();
+    void whatsNewToastPausesUnderPointer();
+    void whatsNewToastReturnsAfterOsdWithoutMarkingNotificationToastShown();
 
 public Q_SLOTS:
     // What shell.qml does with a toast that returns: it shows it again.
@@ -285,6 +287,38 @@ void TestTransientDrawer::theProgressFollowsTheTime()
     // A toast with no limit has no line.
     QVERIFY(flash(QStringLiteral("toast"), 0));
     QCOMPARE(m_drawer->property("progress").toDouble(), -1.0);
+}
+
+void TestTransientDrawer::whatsNewToastPausesUnderPointer()
+{
+    QSignalSpy ended(m_drawer.get(), SIGNAL(ended()));
+    QVERIFY(flash(QStringLiteral("whats-new-toast"), 600));
+    QVERIFY(!flag("toastShown"));
+    QTest::qWait(100);
+    QVERIFY(point(true));
+    QVERIFY(flag("paused"));
+    QTest::qWait(800);
+    QCOMPARE(ended.count(), 0);
+    QVERIFY(point(false));
+    QVERIFY(!flag("paused"));
+    QTRY_COMPARE_WITH_TIMEOUT(ended.count(), 1, 3000);
+}
+
+void TestTransientDrawer::whatsNewToastReturnsAfterOsdWithoutMarkingNotificationToastShown()
+{
+    QSignalSpy returned(m_drawer.get(), SIGNAL(toastReturned(QVariant, int)));
+    QSignalSpy ended(m_drawer.get(), SIGNAL(ended()));
+    QVERIFY(flash(QStringLiteral("whats-new-toast"), 1500));
+    QVERIFY(!flag("toastShown"));
+    QTest::qWait(200);
+    QVERIFY(flash(QStringLiteral("osd"), 400));
+    QVERIFY(flag("holdingToast"));
+    QVERIFY(!flag("toastShown"));
+    QTRY_COMPARE_WITH_TIMEOUT(returned.count(), 1, 3000);
+    QCOMPARE(returned.first().at(0).toMap().value(QStringLiteral("id")).toString(), QStringLiteral("whats-new-toast"));
+    QVERIFY(!flag("holdingToast"));
+    QVERIFY(!flag("toastShown"));
+    QTRY_COMPARE_WITH_TIMEOUT(ended.count(), 1, 3000);
 }
 
 QTEST_GUILESS_MAIN(TestTransientDrawer)

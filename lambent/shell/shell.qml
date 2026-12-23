@@ -46,8 +46,22 @@ Item {
     onDrawerSpecChanged: HeapTrim.postpone()
     readonly property string drawerId: root.drawerSpec ? String(root.drawerSpec.id || "") : ""
     readonly property string drawerScreen: root.drawerSpec ? String(root.drawerSpec.screen || "") : ""
+    readonly property bool _transientDrawerOpen: root.drawerId === "osd" || root.drawerId === "toast" || root.drawerId === "whats-new-toast"
+    readonly property var _whatsNew: typeof WhatsNew !== "undefined" ? WhatsNew : null
+    property string _previousDrawerId: ""
+    property bool _whatsNewToastChecked: false
+    property bool _openingWhatsNew: false
     property int _drawerRevision: 0
     property Item _lastPanelSource: null
+
+    onDrawerIdChanged: {
+        const previous = root._previousDrawerId;
+        root._previousDrawerId = root.drawerId;
+        if (previous === "whats-new" && root.drawerId !== "whats-new" && root._whatsNew)
+            root._whatsNew.reloadState();
+        if (root.drawerId === "" && !root._whatsNewToastChecked)
+            Qt.callLater(root._checkStartupWhatsNewToast);
+    }
 
     function closeDrawer(): void {
         transientDrawer.stop();
@@ -129,7 +143,7 @@ Item {
     function _showTransient(spec: var, durationMs: int): void {
         if (Popouts.modalActive || root.sessionLocked)
             return;
-        if (root.drawerId !== "" && root.drawerId !== "osd" && root.drawerId !== "toast")
+        if (root.drawerId !== "" && !root._transientDrawerOpen)
             return;
         root._drawerRevision += 1;
         const next = Object.assign({}, spec, {
@@ -145,12 +159,16 @@ Item {
         id: transientDrawer
 
         onEnded: {
-            if (root.drawerId === "osd" || root.drawerId === "toast")
+            if (root._transientDrawerOpen)
                 root.closeDrawer();
         }
         onToastReturned: (spec, durationMs) => {
             if (root.drawerId !== "osd")
                 return;
+            if (spec && String(spec.id || "") === "whats-new-toast" && root._whatsNew && !root._whatsNew.hasUnseen) {
+                root.closeDrawer();
+                return;
+            }
             root._showTransient(spec, durationMs);
             if (root.drawerId === "osd")
                 root.closeDrawer();
@@ -162,6 +180,8 @@ Item {
         function onModalActiveChanged(): void {
             if (Popouts.modalActive)
                 root.closeDrawer();
+            else if (!root._whatsNewToastChecked)
+                Qt.callLater(root._checkStartupWhatsNewToast);
         }
     }
 
@@ -173,6 +193,8 @@ Item {
             if (CompositorLive && CompositorLive.overviewActive) {
                 root.closeDrawer();
                 Popouts.close(Popouts.handleFor("dashboard"));
+            } else if (!root._whatsNewToastChecked) {
+                Qt.callLater(root._checkStartupWhatsNewToast);
             }
         }
     }
@@ -202,7 +224,10 @@ Item {
             layeredStages: true
         }
     }
-    Component.onCompleted: ShellChrome.decorationComponent = chromeDecoration
+    Component.onCompleted: {
+        ShellChrome.decorationComponent = chromeDecoration;
+        Qt.callLater(root._checkStartupWhatsNewToast);
+    }
 
     PerScreenPanels {
         id: wallpapers
@@ -254,6 +279,10 @@ Item {
             drawerSpec: bar._drawerHere ? root.drawerSpec : null
             covered: root._fullscreenOn(bar.screen) || root._appearanceOn(bar.screen)
             onDrawerCloseRequested: root.closeDrawer()
+            onOwnBodyOpenChanged: {
+                if (!bar.ownBodyOpen && !root._whatsNewToastChecked)
+                    Qt.callLater(root._checkStartupWhatsNewToast);
+            }
 
             paneAnchor: "controlcenter"
             paneWidth: Tokens.pane_width
@@ -426,7 +455,7 @@ Item {
         centerOpen: root.drawerId === "notification"
         toastOpen: transientDrawer.toastShown
         toastPaused: transientDrawer.paused
-        popupBlocked: Popouts.modalActive || (root.drawerId !== "" && root.drawerId !== "osd" && root.drawerId !== "toast") || root._barHosts.some(host => host.ownBodyOpen)
+        popupBlocked: Popouts.modalActive || (root.drawerId !== "" && !root._transientDrawerOpen) || root._barHosts.some(host => host.ownBodyOpen)
         osdOpen: root.drawerId === "osd"
         rules: NotificationRulesRegistry
         onOpenCenterRequested: root.toggleWidgetPanel("notification", null)
@@ -1039,6 +1068,9 @@ Item {
         case "shortcuts":
             cheatsheet.show();
             break;
+        case "whats-new":
+            root.openWhatsNew(null);
+            break;
         case "power":
             root.togglePowerMenu(null);
             break;
@@ -1156,6 +1188,172 @@ Item {
         }
     }
 
+    // ─── Release Notes (What is new) ────────────────────────────────────
+    Component {
+        id: whatsNewPanelComponent
+
+        WhatsNewPanel {
+            id: whatsNewPanel
+
+            failed: root._whatsNew ? root._whatsNew.failed : false
+            onIssueActivated: number => {
+                if (root._whatsNew)
+                    root._whatsNew.openIssue(number);
+            }
+            onCloseRequested: root.closeDrawer()
+
+            Component.onCompleted: {
+                if (root._whatsNew)
+                    whatsNewPanel.releases = root._whatsNew.releases;
+            }
+
+            Connections {
+                target: root._whatsNew
+
+                function onReleasesChanged(): void {
+                    if (root.drawerId === "whats-new" && root._whatsNew)
+                        whatsNewPanel.releases = root._whatsNew.releases;
+                }
+            }
+        }
+    }
+
+    Component {
+        id: whatsNewToastComponent
+
+        Item {
+            id: toastRoot
+
+            property string version: ""
+
+            implicitWidth: toastRow.implicitWidth + Design.Metrics.space8 * 2
+            implicitHeight: toastRow.implicitHeight + Design.Metrics.space4 * 2
+
+            HoverHandler {
+                onHoveredChanged: transientDrawer.setPointer(toastRoot, hovered)
+            }
+            Component.onDestruction: transientDrawer.setPointer(toastRoot, false)
+
+            Row {
+                id: toastRow
+
+                anchors.centerIn: parent
+                spacing: Design.Metrics.space4
+
+                Design.Toast {
+                    objectName: "whatsNewStartupToast"
+                    anchors.verticalCenter: parent.verticalCenter
+                    shown: true
+                    duration: 0
+                    color: "transparent"
+                    border.width: 0
+                    text: toastRoot.version !== "" ? "Updated to " + toastRoot.version : "Updated"
+                    actionText: "What is new"
+                    onAction: root.openWhatsNew(null)
+                }
+
+                Design.IconButton {
+                    objectName: "whatsNewToastDismiss"
+                    anchors.verticalCenter: parent.verticalCenter
+                    iconName: "close"
+                    text: "Close"
+                    onClicked: {
+                        if (root.drawerId === "whats-new-toast")
+                            root.closeDrawer();
+                    }
+                }
+            }
+        }
+    }
+
+    function _anyBarBodyOpen(): bool {
+        return root._barHosts.some(barHost => barHost.ownBodyOpen);
+    }
+
+    function _checkStartupWhatsNewToast(): void {
+        if (root._whatsNewToastChecked || !root._whatsNew)
+            return;
+        if (Popouts.modalActive || root.sessionLocked)
+            return;
+        if (root.drawerId !== "" || (root.nativeOverviewAvailable && CompositorLive.overviewActive) || root._anyBarBodyOpen())
+            return;
+        root._whatsNewToastChecked = true;
+        const version = root._whatsNew.takeStartupToast();
+        if (version === "")
+            return;
+        root.flashDrawer("whats-new-toast", "notification", whatsNewToastComponent, {
+            "version": version
+        }, "", 8000, {
+            "interactive": true
+        });
+    }
+
+    function openWhatsNew(source = null, screenName = ""): void {
+        if (Popouts.modalActive || root.sessionLocked)
+            return;
+        if (root._whatsNew && root.drawerId !== "whats-new") {
+            root._openingWhatsNew = true;
+            try {
+                root._whatsNew.prepareForOpen();
+            } finally {
+                root._openingWhatsNew = false;
+            }
+        }
+        root.openDrawer("whats-new", "notification", whatsNewPanelComponent, {}, source, screenName, {
+            "interactive": true,
+            "keyboard": true,
+            "dismissOnOutsideClick": true
+        });
+    }
+
+    function toggleWhatsNew(source = null, screenName = ""): void {
+        const target = screenName ? BarRegistry.screenNamed(screenName) : BarRegistry.screenOf(source);
+        const resolvedScreen = target ? target.name : (screenName || "");
+        if (root.drawerId === "whats-new" && (resolvedScreen === "" || root.drawerScreen === resolvedScreen)) {
+            root.closeDrawer();
+            return;
+        }
+        root.openWhatsNew(source, resolvedScreen);
+    }
+
+    function closeWhatsNew(): void {
+        if (root.drawerId === "whats-new")
+            root.closeDrawer();
+    }
+
+    Connections {
+        target: root._whatsNew
+
+        function onHasUnseenChanged(): void {
+            if (!root._openingWhatsNew && root._whatsNew && !root._whatsNew.hasUnseen && root.drawerId === "whats-new-toast")
+                root.closeDrawer();
+        }
+    }
+
+    IpcTarget {
+        target: "whats-new"
+
+        function show(): void {
+            root.openWhatsNew(null);
+        }
+
+        function open(): void {
+            root.openWhatsNew(null);
+        }
+
+        function toggle(): void {
+            root.toggleWhatsNew(null);
+        }
+
+        function hide(): void {
+            root.closeWhatsNew();
+        }
+
+        function close(): void {
+            root.closeWhatsNew();
+        }
+    }
+
     // ─── Modal Surfaces (Do Not Open From the Bar) ──────────────────────
     property string polkitHandle: ""
     property var polkitRequest: null
@@ -1254,6 +1452,8 @@ Item {
                 PolkitRegistry.cancel();
                 if (root.nativeOverviewAvailable && CompositorLive.overviewActive)
                     CompositorLive.setOverview(false);
+            } else if (!root._whatsNewToastChecked) {
+                Qt.callLater(root._checkStartupWhatsNewToast);
             }
         }
     }

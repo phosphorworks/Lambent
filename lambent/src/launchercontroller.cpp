@@ -171,6 +171,8 @@ LauncherController::LauncherController(QObject* parent)
                            QStringLiteral("color-palette")},
                     Action{QStringLiteral("shortcuts"), PhosphorI18n::tr("Show the shortcuts"),
                            QStringLiteral("input-keyboard")},
+                    Action{QStringLiteral("whats-new"), PhosphorI18n::tr("What is new"),
+                           QStringLiteral("dialog-information")},
                     Action{QStringLiteral("power"), PhosphorI18n::tr("Open the power menu"),
                            QStringLiteral("system-shutdown")},
                 },
