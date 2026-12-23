@@ -60,7 +60,7 @@ private:
     PhosphorLayer::IScreenProvider* m_screens;
     QString m_openScreen;
     QString m_requestedPanel;
-    QString m_page = QStringLiteral("wallpaper");
+    QString m_page = QStringLiteral("style");
     QString m_chosenWidget = QStringLiteral("workspaces");
     QString m_selectedScreen;
     bool m_linked = false;

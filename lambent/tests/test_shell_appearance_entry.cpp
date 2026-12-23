@@ -357,7 +357,16 @@ private Q_SLOTS:
         controller.setProperty("desktopPreview", true);
         QTRY_COMPARE(effects.regions.value(surface), materialRect(actions));
         QVERIFY(effects.regions.value(surface).height() < 100);
+        // The keyboard goes to the buttons of the preview, and back to the window.
+        QTRY_VERIFY(window.activeFocusItem() && actions->isAncestorOf(window.activeFocusItem()));
+        // Also after the lock screen, which takes the surface away.
+        object->setProperty("locked", true);
+        object->setProperty("locked", false);
+        QTRY_VERIFY(itemNamed(workspace, QStringLiteral("appearanceNav")));
+        QTest::qWait(50);
+        QVERIFY(window.activeFocusItem() && actions->isAncestorOf(window.activeFocusItem()));
         controller.setProperty("desktopPreview", false);
+        QTRY_VERIFY(window.activeFocusItem() && workspace->isAncestorOf(window.activeFocusItem()));
         surface->setWidth(900);
         QTRY_COMPARE(effects.regions.value(surface), materialRect(workspace));
         QVERIFY(store->setValue(QStringLiteral("material"), QStringLiteral("solid")));

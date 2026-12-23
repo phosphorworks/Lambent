@@ -18,7 +18,8 @@ All notable changes to Lambent are documented in this file. The format is based 
   `PaletteJson()`, and `PaletteChanged(mode, colors)`. Uncommitted picker previews do not trigger template writes or
   D-Bus signals. (phosphorworks/workspace#190)
 - Appearance has a Color mode control (Dark, Light, Follow system), a page for the dock and the apps, and a control for
-  each stored option of the bar. The Bar page shows the real bar.
+  each stored option of the bar. The Bar page shows the real bar and has a switch for each app in the tray. The window
+  has the size of the design and opens on the Style page.
 - "Gap between windows" in Appearance sets the gap of the compositor. `WindowGapController` keeps the setting and
   `innerGap` of `org.phosphor_works.Placement.Settings` the same. A preview shows on the desktop at once, and Revert
   takes it back. On a compositor without that service, the control does not show.

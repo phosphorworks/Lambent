@@ -3,6 +3,7 @@
 import QtQuick
 import QtQuick.Window
 import QtQuick.Layouts
+import Phosphor.Bar
 import Phosphor.Shell
 import Phosphor.Picker
 import Phosphor.Theme
@@ -82,10 +83,7 @@ Item {
                 function onDesktopPreviewChanged() {
                     if (!surface.opened)
                         return;
-                    if (PickerRegistry.desktopPreview)
-                        backToAppearance.forceActiveFocus();
-                    else
-                        surface.focusAppearance();
+                    surface.focusAppearance();
                 }
             }
             onOpenedChanged: if (opened)
@@ -94,7 +92,10 @@ Item {
                 Qt.callLater(() => {
                     if (!surface.opened)
                         return;
-                    if (workspace.item)
+                    // The window is hidden during the desktop preview, so its buttons get the keyboard.
+                    if (PickerRegistry.desktopPreview)
+                        backToAppearance.forceActiveFocus(Qt.TabFocusReason);
+                    else if (workspace.item)
                         workspace.item.forceActiveFocus();
                     if (surface.Window.window)
                         surface.Window.window.requestActivate();
@@ -152,12 +153,21 @@ Item {
                 active: surface.opened
                 visible: surface.opened && !PickerRegistry.desktopPreview
                 x: (parent.width - width) / 2
-                y: Appearance.bottom ? 38 : 98
-                width: Math.min(1224, parent.width - 48)
-                height: Math.max(280, parent.height - y - (Appearance.bottom ? 96 : 42))
+                // The place between the bar and the opposite edge of the screen.
+                readonly property real barRoom: Appearance.barInset + Appearance.barHeight + 10
+                readonly property real edgeRoom: 24
+                y: Appearance.bottom ? edgeRoom : barRoom
+                // The window has the size of its page. A page with no room scrolls.
+                width: Math.min(item ? item.implicitWidth : 0, parent.width - 48)
+                height: Math.min(item ? item.implicitHeight : 0, Math.max(280, parent.height - barRoom - edgeRoom))
                 sourceComponent: AppearanceWorkspace {
                     controller: PickerRegistry
                     availableWidgets: BarRegistry.factoryIds
+                    // Two items of one app have one setting.
+                    trayApps: TrayModel.items.filter((entry, index, items) => items.findIndex(other => other.preferenceKey === entry.preferenceKey) === index).map(entry => ({
+                                key: entry.preferenceKey,
+                                text: TrayModel.title(entry)
+                            }))
                     decoration: ShellChrome.decorationComponent
                     fallbackWallpaper: defaultWallpaper
                     windowGapAvailable: WindowGap.available
