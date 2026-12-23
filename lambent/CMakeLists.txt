@@ -139,7 +139,8 @@ add_executable(lambent
     src/SettingsPortal.h
     src/settingsportal.cpp
     # The appearance that other programs follow: the snapshot (plain data),
-    # its owner, the feed from the appearance store and the IPC target.
+    # its owner, the feed from the appearance store, the IPC target, the
+    # template fan-out runner, and the session D-Bus service.
     src/DesktopFollow.h
     src/AppearanceSnapshot.h
     src/appearancesnapshot.cpp
@@ -149,6 +150,10 @@ add_executable(lambent
     src/appearancefeed.cpp
     src/AppearanceIpcTarget.h
     src/appearanceipctarget.cpp
+    src/AppearanceTemplateFanout.h
+    src/appearancetemplatefanout.cpp
+    src/AppearanceDBusService.h
+    src/appearancedbusservice.cpp
     # Optional live Phosphor compositor IPC bridge (inert when PHOSPHOR_SOCKET is unset).
     src/PhosphorLiveController.h
     src/phosphorlivecontroller.cpp

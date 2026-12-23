@@ -5,9 +5,11 @@
 #include "ControlCenterController.h"
 #include "QuickSettingsController.h"
 #include "AirplaneController.h"
+#include "AppearanceDBusService.h"
 #include "AppearanceFeed.h"
 #include "AppearanceIpcTarget.h"
 #include "AppearancePublisher.h"
+#include "AppearanceTemplateFanout.h"
 #include "ColorModeController.h"
 #include "DesktopFollow.h"
 #include "StatusIconsController.h"
@@ -406,9 +408,9 @@ int main(int argc, char* argv[])
     PhosphorShellApp::ColorModeController colorMode(PhosphorTheme::AppearanceStore::create(nullptr, nullptr));
     PhosphorShellApp::StatusIconsController statusIcons(PhosphorTheme::AppearanceStore::create(nullptr, nullptr),
                                                         &quickSettings, &airplane, &notificationController);
-    // The appearance library measures the wallpaper and runs matugen for the
-    // wallpaper palette. Created at start, so that the palette follows a
-    // wallpaper that changes outside the picker too.
+    // The appearance library measures the wallpaper and runs PaletteGenerator
+    // for the wallpaper palette. Created at start, so that the palette follows
+    // a wallpaper that changes outside the picker too.
     PhosphorShellPicker::AppearanceLibrary::create(nullptr, nullptr);
 
     // The PolicyKit agent owner and the picker strip's open state, same
@@ -473,6 +475,11 @@ int main(int argc, char* argv[])
     } else {
         qCInfo(lcShell) << "appearance socket:" << appearanceRouter.socketPath();
     }
+
+    // Session D-Bus publication (org.phosphor_works.Appearance) for external
+    // apps and scripts. Declared after appearancePublisher so reverse
+    // destruction tears it down before the publisher goes away.
+    PhosphorShellApp::AppearanceDBusService appearanceDBusService(&appearancePublisher);
 
     // Popout infrastructure, declared BEFORE the engine for the same
     // reverse-destruction reason as barController: the engine must die (and
@@ -1009,6 +1016,13 @@ int main(int argc, char* argv[])
         qCCritical(lcShell) << "Could not register portal bus name while LAMBENT_REQUIRE_PORTAL_BUS=1. Exiting.";
         return 1;
     }
+    appearanceDBusService.registerService();
+    // Template fan-out (~/.config/phosphor-works/templates.json) starts only
+    // after startup checks succeed, avoiding aborted-start workers and double
+    // initial dispatch. Reverse destruction still tears it down before
+    // appearancePublisher and appearanceFeed.
+    PhosphorShellApp::AppearanceTemplateFanout appearanceTemplateFanout(&appearancePublisher);
+    appearanceTemplateFanout.sync();
 
     const int result = app.exec();
     // A clean shutdown withdraws the appearance: each app goes back to its

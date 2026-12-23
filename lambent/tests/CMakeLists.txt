@@ -307,6 +307,38 @@ target_link_libraries(test_appearance_ipc PRIVATE Qt6::Test Qt6::Gui PhosphorIpc
     PhosphorTheme::PhosphorTheme)
 add_test(NAME test_appearance_ipc COMMAND test_appearance_ipc)
 
+# End-to-end wallpaper palette generation (in-process PaletteGenerator with no
+# external matugen), async TemplateFanout rendering, and org.phosphor_works.Appearance
+# session D-Bus publication over a private dbus-daemon.
+if(TARGET PhosphorShellPicker::PhosphorShellPickerQml)
+    add_executable(test_appearance_fanout
+        test_appearance_fanout.cpp
+        ${LAMBENT_SOURCE_DIR}/src/AppearanceSnapshot.h
+        ${LAMBENT_SOURCE_DIR}/src/appearancesnapshot.cpp
+        ${LAMBENT_SOURCE_DIR}/src/AppearancePublisher.h
+        ${LAMBENT_SOURCE_DIR}/src/appearancepublisher.cpp
+        ${LAMBENT_SOURCE_DIR}/src/AppearanceFeed.h
+        ${LAMBENT_SOURCE_DIR}/src/appearancefeed.cpp
+        ${LAMBENT_SOURCE_DIR}/src/AppearanceTemplateFanout.h
+        ${LAMBENT_SOURCE_DIR}/src/appearancetemplatefanout.cpp
+        ${LAMBENT_SOURCE_DIR}/src/AppearanceDBusService.h
+        ${LAMBENT_SOURCE_DIR}/src/appearancedbusservice.cpp
+    )
+    target_include_directories(test_appearance_fanout PRIVATE ${LAMBENT_SOURCE_DIR}/src)
+    target_link_libraries(test_appearance_fanout
+        PRIVATE
+            Qt6::Test
+            Qt6::Core
+            Qt6::Gui
+            Qt6::DBus
+            PhosphorTheme::PhosphorTheme
+            PhosphorShellPicker::PhosphorShellPickerQml
+    )
+    target_compile_definitions(test_appearance_fanout PRIVATE
+        LAMBENT_DBUS_DAEMON="${LAMBENT_DBUS_DAEMON}" LAMBENT_TEST_BUS_CONFIG="${LAMBENT_TEST_BUS_CONFIG}")
+    add_test(NAME test_appearance_fanout COMMAND test_appearance_fanout)
+endif()
+
 # The shell never reads its own appearance socket: the process-wide switch
 # that main.cpp sets, against a router on that socket and a scene that reads
 # the theme of Phosphor.Design.

@@ -55,9 +55,9 @@ void AppearanceFeed::sync()
     AppearanceSource source;
     source.editing = m_store->editing();
     // Every key counts, also the ones that the app derives in the background
-    // (a wallpaper palette from matugen): a preview writes them only to its
-    // draft. The store saves the ones for the saved wallpaper at the end of
-    // the preview, and they are published then.
+    // (a wallpaper palette from PaletteGenerator): a preview writes them only
+    // to its draft. The store saves the ones for the saved wallpaper at the end
+    // of the preview, and they are published then.
     source.dirty = !m_store->matchesSaved();
     source.dark = m_dark;
     source.followsSystem = values.value(QStringLiteral("followSystemColorScheme")).toBool();
