@@ -9,7 +9,6 @@
 #include <PhosphorLayer/SurfaceConfig.h>
 #include <PhosphorLayer/SurfaceFactory.h>
 
-#include <QColor>
 #include <QCoreApplication>
 #include <QEvent>
 #include <QLoggingCategory>
@@ -25,9 +24,6 @@
 
 namespace {
 Q_LOGGING_CATEGORY(lcPopoutTransport, "phosphorshell.popout.transport")
-
-// Only modal surfaces dim the desktop. Cooperative panels retain context.
-constexpr int kModalScrimAlpha = 160;
 
 // Handle prefix. RoutingPopoutTransport keys close-routing on the handle
 // string and documents these as disjoint by construction, so this must not
@@ -312,21 +308,10 @@ QString LayerPopoutTransport::openSurface(const PhosphorPopout::PopoutRequest& r
     if (!hostItem->setProperty("keyboardFocus", request.keyboardFocus)) {
         qCWarning(lcPopoutTransport) << "popout" << request.popoutId << "— PopoutHost rejected the keyboardFocus write";
     }
-    // The approved floating panels leave the desktop and bar at full brightness.
-    QColor backdrop;
-    switch (request.exclusive) {
-    case PhosphorPopout::ExclusiveMode::Modal:
-        backdrop = QColor(0, 0, 0, kModalScrimAlpha);
-        break;
-    case PhosphorPopout::ExclusiveMode::Cooperative:
-        backdrop = QColor(Qt::transparent);
-        break;
-    case PhosphorPopout::ExclusiveMode::Detached:
-        backdrop = QColor(Qt::transparent);
-        break;
-    }
-    if (!hostItem->setProperty("backdropColor", backdrop)) {
-        qCWarning(lcPopoutTransport) << "popout" << request.popoutId << "— PopoutHost rejected the backdropColor write";
+    // Only a modal popout has the shade of the design behind it. The floating
+    // panels leave the desktop and the bar at full brightness.
+    if (!hostItem->setProperty("modal", request.exclusive == PhosphorPopout::ExclusiveMode::Modal)) {
+        qCWarning(lcPopoutTransport) << "popout" << request.popoutId << "— PopoutHost rejected the modal write";
     }
     // Placement, resolved above. Checked like the other host writes: a
     // rejected write means the host renamed a property and every
