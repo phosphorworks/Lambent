@@ -131,7 +131,7 @@ ControlCenter {
     powerAvailable: QuickSettings.powerAvailable
     readonly property int batteryMinutes: !batteryAvailable ? 0 : Math.round((batteryCharging ? power.displayDevice.timeToFull : power.displayDevice.timeToEmpty) / 60)
     batteryCharging: batteryAvailable && power.displayDevice.state === UPowerDevice.Charging
-    batterySummary: batteryAvailable && Number.isFinite(power.displayDevice.percentage) ? i18n("%1 %").arg(Math.round(Math.max(0, Math.min(100, power.displayDevice.percentage)))) : i18n("Battery")
+    batterySummary: batteryAvailable && Number.isFinite(power.displayDevice.percentage) ? i18n("%1%").arg(Math.round(Math.max(0, Math.min(100, power.displayDevice.percentage)))) : i18n("Battery")
     batteryTime: batteryMinutes <= 0 ? "" : batteryMinutes < 60 ? i18n("%1 min").arg(batteryMinutes) : i18n("%1 h %2 min").arg(Math.floor(batteryMinutes / 60)).arg(batteryMinutes % 60)
     powerProfile: QuickSettings.powerProfile
     onFocusToggled: NotificationRegistry.doNotDisturb = !NotificationRegistry.doNotDisturb
