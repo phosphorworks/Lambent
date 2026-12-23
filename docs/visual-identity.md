@@ -87,7 +87,7 @@ surfaces. The source watcher ignores writes to other settings files, and it stil
 - Wi-Fi and Bluetooth rows have one continuous background, with an inset divider before their details button.
   Labels and trailing actions have the same geometry in each material.
 - Media cards use the real MPRIS metadata, artwork and player capabilities. Ribbon, Bars and Halo use one shared
-  CAVA spectrum. Off turns the visualization off. No decorative sample takes the place of stopped or unavailable
+  PipeWire audio spectrum. Off turns the visualization off. No decorative sample takes the place of stopped or unavailable
   audio.
 - The spectrum runs only for a visible consumer that plays. Pause, a closed surface, media or visualization turned
   off, or reduced motion releases it.

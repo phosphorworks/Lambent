@@ -79,7 +79,7 @@ The libraries are LGPL and own no policy. The shell process and its composition 
 | Status icons | `Phosphor.Bar.Status`, `StatusIconsController` | A group of nine icons. Each icon has an order, a policy (Always, When active or Hidden) and its own context menu. The group has a visible limit, overflow and a battery percentage. |
 | Calendar | `Phosphor.Bar.CalendarPanel` | Local time and date, month navigation, Today, and day selection with the keyboard |
 | Appearance | `Phosphor.Picker.AppearanceWorkspace` | Wallpaper, Style, Bar and Presets pages, a preview for each display, atomic Apply, Revert, import and export |
-| Media card | `Phosphor.Widgets.MediaCard` | The MPRIS state and artwork, and a CAVA visualization (Ribbon, Bars or Halo) |
+| Media card | `Phosphor.Widgets.MediaCard` | The MPRIS state and artwork, and a PipeWire audio visualization (Ribbon, Bars or Halo) |
 | Launcher | `Phosphor.Launcher` | Search, provider filters, readable results and keyboard actions |
 | OSD edge bands and readouts | `Phosphor.OSD` | Value feedback, placed from the placement map of the focused window |
 | Toasts and notification history | `Phosphor.Notifications`, `Phosphor.Bar.NotificationPanel` | Rich arrivals, a grouped history, an unread filter, replies, actions, Do not disturb, and clear with undo |
