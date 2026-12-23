@@ -236,7 +236,7 @@ public:
                 battery.percent >= 0 && battery.percent <= 15 && m_display->state() == UPowerDevice::Discharging;
             battery.iconName = m_display->iconName();
             const QString charge =
-                battery.percent < 0 ? PhosphorI18n::tr("Charge unknown") : PhosphorI18n::tr("%1%").arg(battery.percent);
+                battery.percent < 0 ? PhosphorI18n::tr("Charge unknown") : statusPercentText(battery.percent);
             if (m_display->state() == UPowerDevice::Charging)
                 battery.summary = m_display->timeToFull() > 0 && std::isfinite(m_display->timeToFull())
                     ? PhosphorI18n::tr("%1, charging, %2 until full").arg(charge, duration(m_display->timeToFull()))
@@ -400,7 +400,7 @@ private:
         audio.summary = !connected ? PhosphorI18n::tr("Sound service unavailable")
             : !sink                ? PhosphorI18n::tr("No output device")
             : result.muted         ? PhosphorI18n::tr("Muted")
-                                   : PhosphorI18n::tr("%1%, %2").arg(result.volume).arg(nodeName(sink));
+                                   : PhosphorI18n::tr("%1, %2").arg(statusPercentText(result.volume), nodeName(sink));
         result.states.insert(QStringLiteral("audio"), audio);
         StatusIconState microphone;
         microphone.available = source != nullptr;
