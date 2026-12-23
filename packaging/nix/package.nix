@@ -51,27 +51,27 @@ let
   # are the sources of the Phosphor libraries below. Of those, Lambent's own
   # build reads only the CMake modules of phosphor-libs.
   phosphorLibsArchive = {
-    name = "phosphor-libs-c72d990d3e95f6e064ea90015006cc9fd537d4f0.tar.gz";
+    name = "phosphor-libs-dfb784f9160539953eb3b546727827dab514a3c3.tar.gz";
     path = fetchurl {
-      url = "https://github.com/phosphorworks/phosphor-libs/archive/c72d990d3e95f6e064ea90015006cc9fd537d4f0.tar.gz";
-      # sha256 0da5d0f865a278e9b21747c56055c2a3b84038facd70a23757dd5b40ce262cc8
-      hash = "sha256-DaXQ+GWieOmyF0fFYFXCo7hAOPrNcKI3V91bQM4mLMg=";
+      url = "https://github.com/phosphorworks/phosphor-libs/archive/dfb784f9160539953eb3b546727827dab514a3c3.tar.gz";
+      # sha256 2ede6cb1c8474772c88216aeba8ffafd96645c0c7819c1c35a150a13a9282913
+      hash = "sha256-Lt5sschHR3LIghauuo/6/ZZkXAx4GcHDWhUKE6koKRM=";
     };
   };
   phosphorComponentsArchive = {
-    name = "phosphor-components-0679d69852032774693dbdaea484c3c4b7f8cef6.tar.gz";
+    name = "phosphor-components-bb3c6be1f99379dd2e8b24c5854b93efc420e7f6.tar.gz";
     path = fetchurl {
-      url = "https://github.com/phosphorworks/phosphor-components/archive/0679d69852032774693dbdaea484c3c4b7f8cef6.tar.gz";
-      # sha256 eb7618ac2781c5c0f227c8d95b132c6eeb565ff873d529c4a040446ddb8fda33
-      hash = "sha256-63YYrCeBxcDyJ8jZWxMsbutWX/hz1SnEoEBEbduP2jM=";
+      url = "https://github.com/phosphorworks/phosphor-components/archive/bb3c6be1f99379dd2e8b24c5854b93efc420e7f6.tar.gz";
+      # sha256 9f0d9debc0555266cd1514a000e545d670cdc7af1ae57be9f7bfff6505e5e384
+      hash = "sha256-nw2d68BVUmbNFRSgAOVF1nDNx68a5Xvp97//ZQXl44Q=";
     };
   };
   phosphorShellLibsArchive = {
-    name = "phosphor-shell-libs-13c1789d3ea4a70461f2db16aaf743a9679264c3.tar.gz";
+    name = "phosphor-shell-libs-9c4839bff8fc997fd033356b16fad0da22dd32c6.tar.gz";
     path = fetchurl {
-      url = "https://github.com/phosphorworks/phosphor-shell-libs/archive/13c1789d3ea4a70461f2db16aaf743a9679264c3.tar.gz";
-      # sha256 658bbc50558200c0788c40c0fd2e41b94811d7a1e54d7588b0ef277964a4e76c
-      hash = "sha256-ZYu8UFWCAMB4jEDA/S5BuUgR16HlTXWIsO8neWSk52w=";
+      url = "https://github.com/phosphorworks/phosphor-shell-libs/archive/9c4839bff8fc997fd033356b16fad0da22dd32c6.tar.gz";
+      # sha256 a24ec60ca0f7a04d657a19d525e99c7ba62580ae90363ae5fdbf95642ea2addb
+      hash = "sha256-ok7GDKD3oE1lehnVJemce6YlgK6QNjrl/b+VZC6irds=";
     };
   };
   depsArchives = linkFarm "lambent-deps-archives" [
