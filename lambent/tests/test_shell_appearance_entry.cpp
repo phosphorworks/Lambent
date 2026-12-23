@@ -365,6 +365,14 @@ private Q_SLOTS:
         QTRY_VERIFY(itemNamed(workspace, QStringLiteral("appearanceNav")));
         QTest::qWait(50);
         QVERIFY(window.activeFocusItem() && actions->isAncestorOf(window.activeFocusItem()));
+        // An apply turns its button off. The keyboard stays on the preview.
+        auto* apply = itemNamed(actions, QStringLiteral("applyInPreview"));
+        QVERIFY(apply);
+        QTRY_VERIFY(apply->isEnabled());
+        apply->forceActiveFocus(Qt::TabFocusReason);
+        QTest::keyClick(&window, Qt::Key_Space);
+        QTRY_VERIFY(!apply->isEnabled());
+        QVERIFY(window.activeFocusItem() && actions->isAncestorOf(window.activeFocusItem()));
         controller.setProperty("desktopPreview", false);
         QTRY_VERIFY(window.activeFocusItem() && workspace->isAncestorOf(window.activeFocusItem()));
         surface->setWidth(900);
