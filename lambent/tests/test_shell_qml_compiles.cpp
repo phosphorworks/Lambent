@@ -79,6 +79,7 @@
 #include <QTest>
 #include <QUrl>
 
+#include <functional>
 #include <memory>
 #include <optional>
 
@@ -322,6 +323,7 @@ private Q_SLOTS:
     void aToastUnderThePointerDoesNotExpire();
     void aCriticalToastStaysUntilTheUserActs();
     void aRuleTimesACriticalToast();
+    void anOpenToastFollowsThePreviewSetting();
     void theServicesShowTheirDisplays();
     void cheatsheetSurfaceWiresShellBindings();
     void theThemeAndTheShellDrawTheSameGlass();
@@ -1919,6 +1921,137 @@ void TestShellQmlCompiles::aRuleTimesACriticalToast()
     QVERIFY(surface->setProperty("popupBlocked", false));
     QCoreApplication::processEvents();
     QCOMPARE(flashed.count(), 3);
+}
+
+// A critical toast stays open while the user turns the previews off in
+// Appearance. Its text, its picture and its buttons go at that moment, and
+// they come back with the setting.
+void TestShellQmlCompiles::anOpenToastFollowsThePreviewSetting()
+{
+    PhosphorIpc::IpcRouter ipcRouter;
+    PhosphorShellApp::ToastController toastController;
+    QQmlEngine engine;
+    PhosphorIpc::IpcEngine::install(&engine, &ipcRouter);
+    QQmlComponent registryComp(&engine);
+    registryComp.setData(kNotificationRegistryStub, QUrl(QStringLiteral("qrc:/notif-stub.qml")));
+    std::unique_ptr<QObject> registry(registryComp.create());
+    QVERIFY2(registry, qPrintable(registryComp.errorString()));
+    engine.rootContext()->setContextProperty(QStringLiteral("NotificationRegistry"), registry.get());
+    engine.rootContext()->setContextProperty(QStringLiteral("ToastRegistry"), &toastController);
+    QSignalSpy warnings(&engine, &QQmlEngine::warnings);
+
+    // The spec and the card are the text of shell.qml itself.
+    const QString shellPath = QFINDTESTDATA("../shell/shell.qml");
+    QVERIFY(!shellPath.isEmpty());
+    QFile shellFile(shellPath);
+    QVERIFY(shellFile.open(QIODevice::ReadOnly | QIODevice::Text));
+    const QString shellSource = QString::fromUtf8(shellFile.readAll());
+    // The block of the shell's root object that starts with @p start.
+    const auto block = [&shellSource](const QString& start) {
+        const qsizetype from = shellSource.indexOf(start);
+        const QString close = QStringLiteral("\n    }\n");
+        const qsizetype to = from < 0 ? -1 : shellSource.indexOf(close, from);
+        return to < 0 ? QString() : shellSource.mid(from, to + close.size() - from);
+    };
+    QString blocks;
+    for (const QString& start :
+         {QStringLiteral("    function _transientSpec("), QStringLiteral("    function _toastSpec("),
+          QStringLiteral("    function _toastDuration("),
+          QStringLiteral("    Component {\n        id: toastDrawerComponent\n")}) {
+        const QString text = block(start);
+        QVERIFY2(!text.isEmpty(), qPrintable(start));
+        blocks += text;
+    }
+
+    // In place of the drawer, _showTransient mounts the content as BarHost
+    // does: the props are the initial values of the card.
+    const QString harness = QStringLiteral(R"(
+import QtQuick
+import Phosphor.Bar
+import Phosphor.Theme
+Item {
+    id: root
+    property string drawerId: ""
+    property Item card: null
+    function closeDrawer() {}
+    function toggleWidgetPanel(id, source) {}
+    function _showTransient(spec, durationMs) {
+        transientDrawer.flash(spec, durationMs, null);
+        root.drawerId = spec.id;
+        root.card = spec.content.createObject(root, Object.assign({}, spec.props));
+    }
+    TransientDrawer {
+        id: transientDrawer
+    }
+    NotificationSurfaces {
+        id: notificationSurfaces
+        toastOpen: transientDrawer.toastShown
+        onToastFlashRequested: (notification, timeoutMs) => root._showTransient(root._toastSpec(notification), root._toastDuration(timeoutMs))
+    }
+%1}
+)")
+                                .arg(blocks);
+    QQmlComponent shellComp(&engine);
+    shellComp.setData(
+        harness.toUtf8(),
+        QUrl::fromLocalFile(QFileInfo(shellPath).absolutePath() + QStringLiteral("/toast-preview-test.qml")));
+    std::unique_ptr<QObject> shell(shellComp.create());
+    QVERIFY2(shell, qPrintable(shellComp.errorString()));
+
+    auto* store = engine.singletonInstance<PhosphorTheme::AppearanceStore*>("Phosphor.Theme", "AppearanceStore");
+    QVERIFY(store);
+    const QVariantMap saved = store->values();
+    const auto restore = qScopeGuard([store, saved] {
+        store->setValues(saved);
+    });
+    QVERIFY(store->setValue(QStringLiteral("notificationPreviews"), true));
+
+    const QUrl picture(QStringLiteral("qrc:/no-such-picture.png"));
+    QCOMPARE(toastController.show({{QStringLiteral("id"), 51},
+                                   {QStringLiteral("urgency"), 2},
+                                   {QStringLiteral("summary"), QStringLiteral("Message")},
+                                   {QStringLiteral("body"), QStringLiteral("The code is 1234")},
+                                   {QStringLiteral("actions"),
+                                    QVariantList{QVariantMap{{QStringLiteral("key"), QStringLiteral("copy")},
+                                                             {QStringLiteral("label"), QStringLiteral("Copy 1234")}}}},
+                                   {QStringLiteral("imageSource"), picture}}),
+             51);
+    auto* card = shell->property("card").value<QQuickItem*>();
+    QVERIFY(card);
+    // The item in the toast that shows the text.
+    const std::function<QQuickItem*(QQuickItem*)> withBody = [&withBody](QQuickItem* parent) -> QQuickItem* {
+        for (auto* child : parent->childItems()) {
+            if (child->property("body").isValid() && child->property("title").isValid())
+                return child;
+            if (auto* found = withBody(child))
+                return found;
+        }
+        return nullptr;
+    };
+    auto* face = withBody(card);
+    QVERIFY(face);
+    const auto shows = [&](bool shown) {
+        QCOMPARE(face->property("body").toString(), shown ? QStringLiteral("The code is 1234") : QString());
+        QCOMPARE(face->property("picture").toUrl(), shown ? picture : QUrl());
+        QCOMPARE(namedItem(card, QStringLiteral("toastAction-copy")) != nullptr, shown);
+    };
+    shows(true);
+    QVERIFY(store->setValue(QStringLiteral("notificationPreviews"), false));
+    QCOMPARE(shell->property("card").value<QQuickItem*>(), card);
+    shows(false);
+    QVERIFY(store->setValue(QStringLiteral("notificationPreviews"), true));
+    shows(true);
+
+    shell.reset();
+    QStringList messages;
+    for (const auto& warning : warnings) {
+        for (const auto& error : qvariant_cast<QList<QQmlError>>(warning.first()))
+            messages.append(error.toString());
+    }
+    messages.removeIf([](const QString& message) {
+        return message.contains(QLatin1String("no-such-picture.png"));
+    });
+    QVERIFY2(messages.isEmpty(), qPrintable(messages.join(QLatin1Char('\n'))));
 }
 
 void TestShellQmlCompiles::theServicesShowTheirDisplays()
