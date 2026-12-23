@@ -27,7 +27,7 @@ The libraries are LGPL and own no policy. The shell process and its composition 
 | `phosphor-shell-bar` | `Phosphor.Bar`: `BarHost`, `BarRegion`, `Slot`, `MapPane`, `OsdDrawerPanel`, `ToastDrawerCard`, `CalendarPanel`, the connection and audio panels, `BatteryPanel`, `Stats/*`, `Status/*`, `Tray/*`, `Widgets/*` |
 | `phosphor-shell-control-center` | `Phosphor.ControlCenter`: `ControlCenter`, `Tile`, `SliderTile` and the tiles |
 | `phosphor-shell-launcher` | `Phosphor.Launcher` and `PhosphorShellLauncher` (the providers and `FuzzyMatcher`, a port of the fzf matcher) |
-| `phosphor-shell-notifications` | `Phosphor.Notifications`: `NotificationCenter`, `NotificationCard`, `NotificationRulesPanel` |
+| `phosphor-shell-notifications` | `Phosphor.Notifications`: `NotificationCenter`, `NotificationCard`, `NotificationRulesPanel`, `NotificationRulesModel` |
 | `phosphor-shell-power` | `Phosphor.Power`: `PowerMenu`, the word column |
 | `phosphor-shell-lock` | `Phosphor.Lock`: `LockScreen`, `LockController`, `LockCard`, `LockBackdrop`, `LockClock`, `LockAuthField`, `LockMedia`, `LockPowerMenu` |
 | `phosphor-shell-dashboard` | `Phosphor.Dashboard`: `StageOverview`, `Cheatsheet` |
@@ -167,8 +167,9 @@ Stage draws its desktop preview from the placement map. The compositor does not 
 
 `OsdController` (`OsdRegistry`) and `ToastController` (`ToastRegistry`) send a show request to the bridges in
 `shell.qml` and `NotificationSurfaces.qml`. The bridges open `OsdDrawerPanel` or `ToastDrawerCard` in the drawer of the
-bar. A key binding calls the IPC target `osd`. `OsdTriggers.qml` opens the OSD for the keyboard light, the power profile
-and a new track, which follow a service. `TransientDrawer.qml` keeps the time. An OSD that covers a toast holds the
+bar. A key binding calls the IPC target `osd`. `OsdTriggers.qml` follows the services. It opens the OSD for the keyboard
+light, the power profile and a new track. While a window or Appearance covers the bar, `TransientSurface` of
+`Phosphor.Bar` shows the two panels instead of the drawer. `TransientDrawer.qml` keeps the time. An OSD that covers a toast holds the
 toast, and the toast returns after it.
 
 The kinds of OSD that the IPC target `osd` accepts are a fixed list (`OsdController::kinds()`). A package or a
