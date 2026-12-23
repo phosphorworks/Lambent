@@ -69,6 +69,7 @@ ControlCenter {
         id: powerPanel
         PowerProfilesPanel {
             controller: QuickSettings
+            serviceHost: power
         }
     }
     Component {
