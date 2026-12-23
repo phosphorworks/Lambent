@@ -220,6 +220,9 @@ All notable changes to Lambent are documented in this file. The format is based 
 
 ### Fixed
 
+- An icon that leaves its color to the desktop has the text color of the shell in the launcher, the window map and the
+  tray. Before, a small folder icon could be white on a white surface.
+- A panel shows its scroll bar only when its content is taller than the panel.
 - To open Appearance no longer changes the wallpaper of a user who chose none.
 - The default wallpaper shows with a palette from the list. The shell looked for a picture that does not exist.
 - The desktop preview of Appearance shows the default wallpaper for a user who chose none. It was empty.
