@@ -104,6 +104,8 @@ All notable changes to Lambent are documented in this file. The format is based 
 
 ### Changed
 
+- A percentage has no space before the sign, as in "58%". The pictures of the media card, the notifications, the window
+  map and the Appearance window have smooth corners. The popup of a notification shows its picture.
 - The MediaCard audio spectrum captures desktop audio over PipeWire through `PhosphorAudio::PipeWireSpectrumProvider`.
   It no longer requires an external `cava` binary. (phosphorworks/workspace#191)
 - The pages of Appearance follow the design language: settings rows, smaller cards, no slogans, and the Apply and Revert
