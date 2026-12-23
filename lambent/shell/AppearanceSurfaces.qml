@@ -201,10 +201,15 @@ Item {
                         }
                     }
                     ShellButton {
+                        objectName: "applyInPreview"
                         text: qsTr("Apply changes")
                         highlighted: true
                         enabled: AppearanceStore.dirty && !AppearanceLibrary.busy
-                        onClicked: PickerRegistry.apply()
+                        onClicked: {
+                            // The button goes off when all is saved, and an item that is off loses the keyboard.
+                            backToAppearance.forceActiveFocus(focusReason);
+                            PickerRegistry.apply();
+                        }
                     }
                 }
             }

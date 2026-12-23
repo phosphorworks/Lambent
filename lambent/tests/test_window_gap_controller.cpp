@@ -335,9 +335,11 @@ private Q_SLOTS:
         m_compositorBus.unregisterService(ServiceName);
         QTRY_VERIFY(!controller.available());
         store.endPreview();
-        settings.silentReads = 1;
+        // No read gets an answer: one from before the restart can still come, and it must not use up the silence.
+        const int silence = 100;
+        settings.silentReads = silence;
         QVERIFY(m_compositorBus.registerService(ServiceName));
-        QTRY_COMPARE(settings.silentReads, 0);
+        QTRY_VERIFY(settings.silentReads < silence);
         QCOMPARE(settings.gap, 24);
         controller.dropDraft();
         QTRY_COMPARE(settings.gap, 8);
