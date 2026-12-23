@@ -406,6 +406,7 @@ Item {
             }
             onOpenInboxRequested: root.toggleWidgetPanel("notification", null)
             onDismissRequested: id => {
+                notificationSurfaces.handleCritical(id);
                 if (id > 0)
                     NotificationRegistry.setExpiryPaused(id, false, "toast");
                 transientDrawer.dropToast();
@@ -428,10 +429,13 @@ Item {
         centerOpen: root.drawerId === "notification"
         toastOpen: transientDrawer.toastShown
         toastPaused: transientDrawer.paused
-        popupBlocked: Popouts.modalActive || (root.drawerId !== "" && root.drawerId !== "osd" && root.drawerId !== "toast")
+        popupBlocked: Popouts.modalActive || (root.drawerId !== "" && root.drawerId !== "osd" && root.drawerId !== "toast") || root._barHosts.some(host => host.ownBodyOpen)
+        osdOpen: root.drawerId === "osd"
         rules: NotificationRulesRegistry
         onOpenCenterRequested: root.toggleWidgetPanel("notification", null)
         onCloseCenterRequested: {
+            // Before the end of the toast, or the next critical one shows.
+            notificationSurfaces.handleAllCritical();
             // A hide also takes the toast that an OSD covers.
             transientDrawer.dropToast();
             if (root.drawerId === "notification" || root.drawerId === "toast")

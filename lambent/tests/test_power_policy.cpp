@@ -354,6 +354,11 @@ public:
         }
         if (member == QLatin1String("Suspend")) {
             suspendInteractiveArgs.append(msg.arguments().value(0).toBool());
+            if (failNextSuspend) {
+                failNextSuspend = false;
+                conn.send(msg.createErrorReply(QDBusError::Failed, QStringLiteral("Refused")));
+                return true;
+            }
             conn.send(msg.createReply());
             return true;
         }
@@ -373,6 +378,7 @@ public:
     QString canSuspendReply = QStringLiteral("yes");
     QString canHibernateReply = QStringLiteral("yes");
     bool failNextHibernate = false;
+    bool failNextSuspend = false;
     QList<bool> suspendInteractiveArgs;
     QList<bool> hibernateInteractiveArgs;
 
@@ -668,6 +674,114 @@ private Q_SLOTS:
         QCOMPARE(sys.suspendCalls, 1);
     }
 
+    // The popup of the warning stays until the user acts, so it goes with its countdown.
+    void aCanceledCountdownTakesItsWarning_data()
+    {
+        QTest::addColumn<bool>("discharging");
+        QTest::addColumn<double>("percentage");
+        QTest::addColumn<int>("lowWarnings");
+        QTest::newRow("charges") << false << 4.0 << 0;
+        QTest::newRow("above critical") << true << 6.0 << 1;
+        QTest::newRow("above critical and hysteresis") << true << 9.0 << 1;
+    }
+    void aCanceledCountdownTakesItsWarning()
+    {
+        QFETCH(bool, discharging);
+        QFETCH(double, percentage);
+        QFETCH(int, lowWarnings);
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        RecordedSystemBackend sys;
+        PhosphorShellApp::PowerPolicyController policy(dir.filePath(QStringLiteral("power-policy.json")), sys.make());
+        policy.setCriticalGraceDelayMsForTesting(60000);
+        policy.applyBatterySnapshot({.hasBattery = true, .onBattery = true, .discharging = true, .percentage = 4.0});
+        QVERIFY(policy.isCriticalGraceActive());
+        QCOMPARE(sys.notifications.size(), 1);
+        QVERIFY(sys.dismissedNotifications.isEmpty());
+
+        policy.applyBatterySnapshot(
+            {.hasBattery = true, .onBattery = true, .discharging = discharging, .percentage = percentage});
+        QVERIFY(!policy.isCriticalGraceActive());
+        QCOMPARE(sys.dismissedNotifications.size(), 1);
+        QCOMPARE(sys.notifications.size(), 1 + lowWarnings);
+        QCOMPARE(sys.notifications.last().urgency, lowWarnings > 0 ? 1 : 2);
+
+        // The next countdown has a warning of its own.
+        policy.applyBatterySnapshot({.hasBattery = true, .onBattery = true, .discharging = true, .percentage = 4.0});
+        QVERIFY(policy.isCriticalGraceActive());
+        QCOMPARE(sys.notifications.size(), 2 + lowWarnings);
+        QCOMPARE(sys.notifications.last().urgency, 2);
+    }
+    void theWarningFollowsTheCriticalAction()
+    {
+        using Policy = PhosphorShellApp::PowerPolicyController;
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        RecordedSystemBackend sys;
+        Policy policy(dir.filePath(QStringLiteral("power-policy.json")), sys.make());
+        policy.setCriticalGraceDelayMsForTesting(60000);
+        const Policy::BatterySnapshot critical{.hasBattery = true,
+                                               .onBattery = true,
+                                               .discharging = true,
+                                               .percentage = 4.0};
+        policy.applyBatterySnapshot(critical);
+        QVERIFY(sys.notifications.last().body.contains(QStringLiteral("suspends")));
+        policy.setCriticalAction(Policy::CriticalAction::Ignore);
+        policy.applyBatterySnapshot(critical);
+        QVERIFY(!policy.isCriticalGraceActive());
+        QCOMPARE(sys.notifications.size(), 2);
+        QVERIFY(sys.notifications.last().body.contains(QStringLiteral("Connect power now")));
+        policy.setCriticalAction(Policy::CriticalAction::Suspend);
+        policy.applyBatterySnapshot(critical);
+        QVERIFY(policy.isCriticalGraceActive());
+        QCOMPARE(sys.notifications.size(), 3);
+        QVERIFY(sys.notifications.last().body.contains(QStringLiteral("suspends")));
+        policy.applyBatterySnapshot(critical);
+        QCOMPARE(sys.notifications.size(), 3);
+    }
+
+    void aFailedSuspendReplacesTheWarningOnce()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        RecordedSystemBackend sys;
+        sys.suspendResult = false;
+        PhosphorShellApp::PowerPolicyController policy(dir.filePath(QStringLiteral("power-policy.json")), sys.make());
+        policy.setCriticalGraceDelayMsForTesting(0);
+        policy.applyBatterySnapshot({.hasBattery = true, .onBattery = true, .discharging = true, .percentage = 4.0});
+        QCOMPARE(sys.suspendCalls, 1);
+        QCOMPARE(sys.notifications.size(), 2);
+        QVERIFY(sys.notifications.last().body.contains(QStringLiteral("Connect power now")));
+        policy.applyBatterySnapshot({.hasBattery = true, .onBattery = true, .discharging = true, .percentage = 3.0});
+        QCOMPARE(sys.suspendCalls, 1);
+        QCOMPARE(sys.notifications.size(), 2);
+    }
+
+    // The sleep can fail after the battery rose above critical. The next critical battery tries again.
+    void aLateFailureDoesNotStopTheNextCountdown()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        RecordedSystemBackend sys;
+        PhosphorShellApp::PowerPolicyController policy(dir.filePath(QStringLiteral("power-policy.json")), sys.make());
+        policy.setCriticalGraceDelayMsForTesting(60000);
+        const auto discharge = [&policy](double percentage) {
+            policy.applyBatterySnapshot(
+                {.hasBattery = true, .onBattery = true, .discharging = true, .percentage = percentage});
+        };
+        discharge(4.0);
+        discharge(6.0);
+        QVERIFY(!policy.isCriticalWarningSent());
+        sys.suspendResult = false;
+        QVERIFY(!policy.triggerCriticalPowerActionNow());
+        const auto warned = sys.notifications.size();
+        discharge(9.0);
+        QCOMPARE(sys.notifications.size(), warned);
+        discharge(4.0);
+        QVERIFY(policy.isCriticalGraceActive());
+        QCOMPARE(sys.notifications.last().urgency, 2);
+    }
+
     void criticalBatteryHibernateAndFallbackToSuspend()
     {
         QTemporaryDir dir;
@@ -760,8 +874,31 @@ private Q_SLOTS:
         policy.applyBatterySnapshot({.hasBattery = true, .onBattery = true, .discharging = true, .percentage = 4.0});
         QTest::qWait(80);
         QCOMPARE(sys.suspendCalls, 1);
+        // No countdown runs, so the warning names none, and it comes once.
+        QVERIFY(!policy.isCriticalGraceActive());
+        const auto warned = sys.notifications.size();
+        QVERIFY(sys.notifications.last().body.contains(QStringLiteral("Connect power now")));
+        policy.applyBatterySnapshot({.hasBattery = true, .onBattery = true, .discharging = true, .percentage = 3.0});
+        QCOMPARE(sys.notifications.size(), warned);
 
+        // The app that holds off the sleep comes after the start of the countdown.
+        policy.setCriticalGraceDelayMsForTesting(200);
+        policy.setOverrideSuspendInhibitOnCritical(true);
+        QVERIFY(policy.isCriticalGraceActive());
+        QCOMPARE(sys.notifications.size(), warned + 1);
+        QVERIFY(sys.notifications.last().body.contains(QStringLiteral("suspends")));
+        policy.setOverrideSuspendInhibitOnCritical(false);
+        QTRY_COMPARE_WITH_TIMEOUT(sys.notifications.size(), warned + 2, 2000);
+        QVERIFY(sys.notifications.last().body.contains(QStringLiteral("Connect power now")));
+        QCOMPARE(sys.suspendCalls, 1);
+
+        // The app ends. The countdown starts with no new reading of the battery.
         portal.unregisterPortal();
+        QVERIFY(!portal.isSuspendInhibited());
+        QVERIFY(policy.isCriticalGraceActive());
+        QCOMPARE(sys.notifications.size(), warned + 3);
+        QVERIFY(sys.notifications.last().body.contains(QStringLiteral("suspends")));
+        QTRY_COMPARE_WITH_TIMEOUT(sys.suspendCalls, 2, 2000);
     }
 
     void desktopNoBatteryAndUPowerWarningLevels()
@@ -900,6 +1037,7 @@ private Q_SLOTS:
         QVERIFY(!policy.isCriticalWarningSent());
         QVERIFY(!policy.isCriticalGraceActive());
         QCOMPARE(stateSpy.count(), stateBeforeWake + 1);
+        QCOMPARE(sys.dismissedNotifications.size(), 1);
         QCOMPARE(sys.suspendCalls, 0);
 
         // PrepareForSleep(false) arriving when PrepareForSleep(true) was missed still cancels stale grace timer.
@@ -1008,6 +1146,29 @@ private Q_SLOTS:
         policy.setCriticalAction(PhosphorShellApp::PowerPolicyController::CriticalAction::Suspend);
         fakeLogind.emitPrepareForSleep(false);
         QTRY_COMPARE_WITH_TIMEOUT(fakeLogind.suspendInteractiveArgs.size(), 3, 2000);
+
+        // logind refuses the suspend: the warning names no countdown any more.
+        const auto newestBody = [&notifications] {
+            return notifications.data(notifications.index(0), notifications.roleNames().key("body")).toString();
+        };
+        QVERIFY(newestBody().contains(QStringLiteral("suspends")));
+        fakeLogind.failNextSuspend = true;
+        fakeLogind.emitPrepareForSleep(false);
+        QTRY_COMPARE_WITH_TIMEOUT(fakeLogind.suspendInteractiveArgs.size(), 4, 2000);
+        QTRY_VERIFY_WITH_TIMEOUT(newestBody().contains(QStringLiteral("Connect power now")), 2000);
+
+        // logind refuses an idle suspend while a countdown runs: its warning stays.
+        policy.setCriticalGraceDelayMsForTesting(60000);
+        fakeLogind.emitPrepareForSleep(false);
+        QTRY_VERIFY_WITH_TIMEOUT(policy.isCriticalGraceActive(), 2000);
+        QVERIFY(newestBody().contains(QStringLiteral("suspends")));
+        const int warnings = notifications.rowCount();
+        fakeLogind.failNextSuspend = true;
+        QVERIFY(policy.requestIdleSuspend());
+        QTRY_COMPARE_WITH_TIMEOUT(fakeLogind.suspendInteractiveArgs.size(), 5, 2000);
+        QTest::qWait(100);
+        QCOMPARE(notifications.rowCount(), warnings);
+        QVERIFY(policy.isCriticalGraceActive());
     }
 };
 

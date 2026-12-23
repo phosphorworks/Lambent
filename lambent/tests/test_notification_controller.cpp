@@ -648,6 +648,15 @@ void TestNotificationController::groupedPresentationAndSuppression()
     const uint a = notify(QStringLiteral("One"));
     notify(QStringLiteral("Two"));
     QCOMPARE(arrivals.count(), 0);
+    // The host keeps a critical one, for the end of the lock screen.
+    const uint critical = notify(QStringLiteral("Critical"), {}, 0, -1, {}, {{QStringLiteral("urgency"), 2}});
+    QCOMPARE(arrivals.count(), 1);
+    QCOMPARE(arrivals.first().first().toMap().value(QStringLiteral("id")).toUInt(), critical);
+    m_controller->setDoNotDisturb(true);
+    m_controller->dismiss(notify(QStringLiteral("Quiet"), {}, 0, -1, {}, {{QStringLiteral("urgency"), 2}}));
+    m_controller->setDoNotDisturb(false);
+    QCOMPARE(arrivals.count(), 1);
+    m_controller->dismiss(critical);
     auto rows = m_controller->presentation(false, true, {});
     QCOMPARE(rows.size(), 4); // Date, app group, newest card, earlier flap.
     const QString key =
