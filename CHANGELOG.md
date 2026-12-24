@@ -242,6 +242,8 @@ All notable changes to Lambent are documented in this file. The format is based 
 
 ### Fixed
 
+- The lock screen covers each monitor. With two monitors, both lock surfaces went to one of them. The compositor then ended
+  Lambent, and the session stayed locked with no lock screen.
 - The launcher shows an action of the shell above the emoji of the same name. The query "lock" showed only emoji in the
   first rows, and not "Lock the screen".
 - The bar "Previewing your desktop" has no line of four colors at the top. The design shows that line only on the edge
