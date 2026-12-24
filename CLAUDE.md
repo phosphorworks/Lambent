@@ -20,7 +20,7 @@ fit each prompt.
 
 ## Overview
 
-Lambent is a desktop shell for Wayland: Qt 6, C++20 and QML. The `lambent` binary hosts the shell QML tree, its
+Lambent is a desktop shell for Wayland: Qt 6, C++23 and QML. The `lambent` binary hosts the shell QML tree, its
 controllers in `lambent/src/` own the registries, services and popout transports the QML reads, and `lambentctl`
 drives a running shell over phosphor-ipc. Application ID `org.phosphor_works.Lambent` (the `.desktop` file, AppStream
 id and icon); user files in `~/.config/phosphor-works/lambent/`, installed data in `share/phosphor-works/lambent/`.
