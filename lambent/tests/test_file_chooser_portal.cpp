@@ -231,6 +231,21 @@ private:
         return conn.asyncCall(closeCall);
     }
 
+    /// The bus keeps the order of the calls of one connection. When the portal answers this call,
+    /// it has each call that m_client sent before. The portal refuses the call, because it has no
+    /// arguments, so the queue does not change.
+    bool clientCallsArrived()
+    {
+        QDBusPendingCall call = m_client->asyncCall(QDBusMessage::createMethodCall(
+            m_serviceName, QString::fromLatin1(PhosphorShellApp::FileChooserPortal::kDesktopObjectPath),
+            QString::fromLatin1(PhosphorShellApp::FileChooserPortal::kFileChooserInterface),
+            QStringLiteral("OpenFile")));
+        return QTest::qWaitFor([&call] {
+                   return call.isFinished();
+               })
+            && call.reply().errorName() == QDBusError::errorString(QDBusError::InvalidArgs);
+    }
+
 private Q_SLOTS:
     void initTestCase()
     {
@@ -541,8 +556,7 @@ private Q_SLOTS:
         QDBusPendingCallWatcher w3(p3);
         QSignalSpy s3(&w3, &QDBusPendingCallWatcher::finished);
 
-        // Allow queued calls to arrive on the service side.
-        QTest::qWait(50);
+        QVERIFY(clientCallsArrived());
         QCOMPARE(m_portal->title(), QStringLiteral("First"));
 
         // Unauthorized close of queued request h2 fails.
@@ -597,7 +611,7 @@ private Q_SLOTS:
         QDBusPendingCall p2 = callPortalMethod(QStringLiteral("OpenFile"), h2, QStringLiteral("Queued"), {});
         QDBusPendingCallWatcher w2(p2);
         QSignalSpy s2(&w2, &QDBusPendingCallWatcher::finished);
-        QTest::qWait(50);
+        QVERIFY(clientCallsArrived());
 
         m_portal->abortAll();
 
@@ -622,7 +636,7 @@ private Q_SLOTS:
         QDBusPendingCall p4 = callPortalMethod(QStringLiteral("OpenFile"), h4, QStringLiteral("QueuedDtor"), {});
         QDBusPendingCallWatcher w4(p4);
         QSignalSpy s4(&w4, &QDBusPendingCallWatcher::finished);
-        QTest::qWait(50);
+        QVERIFY(clientCallsArrived());
 
         m_portal.reset();
         QTRY_COMPARE(s3.size(), 1);
