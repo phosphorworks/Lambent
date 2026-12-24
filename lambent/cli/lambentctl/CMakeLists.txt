@@ -14,7 +14,7 @@ target_link_libraries(lambentctl
         Qt6::Core
 )
 
-target_compile_features(lambentctl PRIVATE cxx_std_20)
+target_compile_features(lambentctl PRIVATE cxx_std_23)
 target_compile_definitions(lambentctl PRIVATE LAMBENT_VERSION="${PROJECT_VERSION}")
 
 if(NOT DEFINED KDE_INSTALL_BINDIR)
