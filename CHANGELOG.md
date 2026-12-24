@@ -11,6 +11,10 @@ All notable changes to Lambent are documented in this file. The format is based 
 
 ### Added
 
+- Do not disturb keeps its state when the shell or the computer restarts. The state is in
+  `~/.local/state/phosphor-works/lambent/notifications.json`. `NotificationController` can also turn it on until a time
+  (`setDoNotDisturbFor`, `setDoNotDisturbUntilTomorrow`, `doNotDisturbUntil`). The panels do not use the time yet.
+  (phosphorworks/workspace#211)
 - `WhatsNewController`, `WhatsNewPanel`, and `lambent/data/whatsnew.json` add release notes to the shell. After an
   upgrade, the shell shows a non-modal update toast with a "What is new" action. The narrow panel opens from the
   toast, the launcher actions list, or the `whats-new` IPC target. (phosphorworks/workspace#60)

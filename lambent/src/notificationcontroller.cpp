@@ -7,14 +7,52 @@
 #include <PhosphorServiceIconTheme/IconImageProvider.h>
 #include <PhosphorWayland/XdgActivation.h>
 #include <QCoreApplication>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QLoggingCategory>
+#include <QSaveFile>
 #include <QTimer>
 #include <algorithm>
+#include <optional>
+#include <utility>
 
 using namespace PhosphorServiceNotifications;
 using PhosphorServiceIconTheme::IconImageProvider;
 namespace PhosphorShellApp {
 namespace {
+Q_LOGGING_CATEGORY(lcNotifications, "lambent.notifications", QtWarningMsg)
 constexpr int kMaxEntries = 50;
+constexpr int kStateVersion = 1;
+constexpr QLatin1StringView kVersionKey{"version"};
+constexpr QLatin1StringView kEnabledKey{"doNotDisturb"};
+constexpr QLatin1StringView kUntilKey{"doNotDisturbUntil"};
+
+struct SavedQuiet
+{
+    bool on = false;
+    /// Not valid when do not disturb has no end.
+    QDateTime until;
+};
+
+/// The state in @p bytes, or nothing when it is not a state of this version.
+std::optional<SavedQuiet> parseState(const QByteArray& bytes)
+{
+    const QJsonObject state = QJsonDocument::fromJson(bytes).object();
+    const QJsonValue on = state.value(kEnabledKey);
+    if (state.value(kVersionKey).toInt() != kStateVersion || !on.isBool())
+        return std::nullopt;
+    SavedQuiet saved{.on = on.toBool(), .until = {}};
+    if (const QJsonValue until = state.value(kUntilKey); !until.isUndefined()) {
+        saved.until = QDateTime::fromString(until.toString(), Qt::ISODateWithMs);
+        // An end with no time zone is not a point in time.
+        if (!saved.until.isValid() || saved.until.timeSpec() == Qt::LocalTime)
+            return std::nullopt;
+    }
+    return saved;
+}
 }
 NotificationController::NotificationController(QObject* parent)
     : NotificationController(nullptr, parent)
@@ -29,6 +67,7 @@ NotificationController::NotificationController(NotificationServer* server, Token
     , m_live(std::make_unique<NotificationModel>())
     , m_tokenSource(std::move(tokenSource))
 {
+    connect(&m_quiet, &TimedSwitch::changed, this, &NotificationController::onQuietChanged);
     if (!m_tokenSource)
         m_activation = std::make_unique<PhosphorWayland::XdgActivation>();
     if (server)
@@ -203,12 +242,75 @@ QVariantMap NotificationController::payload(const Entry& e) const
 }
 void NotificationController::setDoNotDisturb(bool enabled)
 {
-    if (m_doNotDisturb == enabled)
-        return;
-    m_doNotDisturb = enabled;
     if (enabled)
+        m_quiet.turnOn();
+    else
+        m_quiet.turnOff();
+}
+bool NotificationController::setDoNotDisturbFor(int minutes)
+{
+    if (minutes < 1 || minutes > kMaxDoNotDisturbMinutes)
+        return false;
+    m_quiet.turnOn(m_quiet.now().addSecs(qint64(minutes) * 60));
+    return true;
+}
+void NotificationController::setDoNotDisturbUntilTomorrow()
+{
+    m_quiet.turnOn(TimedSwitch::tomorrow(m_quiet.now()));
+}
+void NotificationController::checkDoNotDisturb()
+{
+    m_quiet.check();
+}
+void NotificationController::setClock(TimedSwitch::Clock clock)
+{
+    m_quiet.setClock(std::move(clock));
+}
+void NotificationController::onQuietChanged()
+{
+    saveState();
+    const bool quiet = m_quiet.isOn();
+    const bool wasQuiet = std::exchange(m_wasQuiet, quiet);
+    if (quiet && !wasQuiet)
         Q_EMIT dismissAllArrivals();
     Q_EMIT doNotDisturbChanged();
+}
+void NotificationController::setStateFilePath(const QString& path)
+{
+    // No save while the state is read.
+    m_statePath.clear();
+    SavedQuiet saved;
+    if (QFile file(path); file.exists()) {
+        if (!file.open(QIODevice::ReadOnly)) {
+            qCWarning(lcNotifications) << "Could not open the state of do not disturb:" << path << file.errorString();
+        } else if (const auto parsed = parseState(file.readAll())) {
+            saved = *parsed;
+        } else {
+            qCWarning(lcNotifications) << "Ignoring the state of do not disturb, which is not valid:" << path;
+        }
+    }
+    if (saved.on)
+        m_quiet.turnOn(saved.until);
+    else
+        m_quiet.turnOff();
+    m_statePath = path;
+    // The end passed while the shell did not run.
+    if (saved.on && !m_quiet.isOn())
+        saveState();
+}
+void NotificationController::saveState() const
+{
+    if (m_statePath.isEmpty())
+        return;
+    QJsonObject state{{kVersionKey, kStateVersion}, {kEnabledKey, m_quiet.isOn()}};
+    if (m_quiet.until().isValid())
+        state.insert(kUntilKey, m_quiet.until().toString(Qt::ISODateWithMs));
+    const QByteArray bytes = QJsonDocument(state).toJson();
+    QSaveFile file(m_statePath);
+    if (!QDir().mkpath(QFileInfo(m_statePath).absolutePath()) || !file.open(QIODevice::WriteOnly)
+        || file.write(bytes) != bytes.size() || !file.commit())
+        qCWarning(lcNotifications) << "Could not save the state of do not disturb:" << m_statePath
+                                   << file.errorString();
 }
 void NotificationController::setPopupsSuppressed(bool suppressed)
 {
@@ -247,7 +349,7 @@ void NotificationController::onNotificationAdded(Notification* notification)
     changed();
     // The host shows no popup while they are suppressed. It keeps a critical
     // one, so that its popup shows after the lock screen.
-    if (!m_doNotDisturb && (!m_popupsSuppressed || entry.urgency == 2))
+    if (!m_quiet.isOn() && (!m_popupsSuppressed || entry.urgency == 2))
         Q_EMIT notificationArrived(payload(entry));
 }
 void NotificationController::refreshEntry(Notification* notification)

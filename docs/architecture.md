@@ -55,7 +55,7 @@ The libraries are LGPL and own no policy. The shell process and its composition 
 | `AppearanceDBusService` | Publishes the committed appearance on session D-Bus (`org.phosphor_works.Appearance` at `/org/phosphor_works/Appearance`) |
 | `PortalDesktopHost` | Owns the bus name and the object of the portal backend, and gives each call to the backend of its interface |
 | `FileChooserPortal`, `InhibitPortal`, `GlobalShortcutsPortal`, `ScreenshotPortal`, `SettingsPortal` | The portal backends: the file picker, idle inhibition, global shortcuts, screenshots and color picking, and `color-scheme` and `accent-color` |
-| `NotificationController` | The notification history: retained, bounded snapshots with read state, groups, replies, actions and Do not disturb |
+| `NotificationController` | The notification history: retained, bounded snapshots with read state, groups, replies, actions and Do not disturb, whose state and end time stay over a restart |
 | `StatusIconsController` | The configurable status-icon group of the bar. It reads the services through a `StatusIconsSource`, which tests replace with a fake. |
 | `LauncherController` | Owns the provider registry and the result model |
 | `OsdController`, `ToastController` | Send the show request of an IPC call or a notification to the drawer of the bar. `OsdController` refuses an unknown kind of OSD. |

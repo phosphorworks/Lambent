@@ -393,6 +393,9 @@ int main(int argc, char* argv[])
     // notification with it. Same reverse-destruction placement as the
     // controllers above.
     PhosphorShellApp::NotificationController notificationController;
+    // Do not disturb keeps its state over a restart. The event loop does not
+    // run yet, so no popup shows before the state is known.
+    notificationController.setStateFilePath(PhosphorPaths::appStateDir() + QStringLiteral("/notifications.json"));
     PhosphorShellNotifications::NotificationRulesModel notificationRules;
     notificationRules.setStateFilePath(PhosphorPaths::appConfigDir() + QStringLiteral("/notification-rules.json"));
     PhosphorShellApp::QuickSettingsController quickSettings;

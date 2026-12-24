@@ -224,7 +224,8 @@ public:
     Q_INVOKABLE bool triggerCriticalPowerActionNow();
 
 public Q_SLOTS:
-    /// Handle logind `PrepareForSleep(beforeSleep)` transitions.
+    /// Handle logind `PrepareForSleep(beforeSleep)` transitions. After a resume, do not
+    /// disturb compares its end with the clock before the policy reads the battery again.
     void handlePrepareForSleep(bool beforeSleep);
 
 Q_SIGNALS:
