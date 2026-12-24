@@ -11,6 +11,9 @@ All notable changes to Lambent are documented in this file. The format is based 
 
 ### Added
 
+- The shell also publishes its interface font on the IPC target `appearance` (`uiFont`). The text scale, the corner
+  radius, the density and the animations are there too. Afterglow draws its window chrome with that font. The D-Bus
+  service `org.phosphor_works.Appearance` does not change.
 - Do not disturb keeps its state when the shell or the computer restarts. The state is in
   `~/.local/state/phosphor-works/lambent/notifications.json`. `NotificationController` can also turn it on until a time
   (`setDoNotDisturbFor`, `setDoNotDisturbUntilTomorrow`, `doNotDisturbUntil`). The panels do not use the time yet.

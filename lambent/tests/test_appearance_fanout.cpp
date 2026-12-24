@@ -320,7 +320,7 @@ private Q_SLOTS:
 
         const QJsonDocument parsedJson = QJsonDocument::fromJson(dbusPaletteJson().toUtf8());
         QVERIFY(parsedJson.isObject());
-        QCOMPARE(parsedJson.object(), Appearance::toJson(expected));
+        QCOMPARE(parsedJson.object(), Appearance::colorsToJson(expected));
     }
 
     void previewEditsDoNotTriggerFanoutOrDBusUntilApply()
@@ -405,7 +405,7 @@ private Q_SLOTS:
 
         const QJsonDocument parsedJson = QJsonDocument::fromJson(dbusPaletteJson().toUtf8());
         QVERIFY(parsedJson.isObject());
-        QCOMPARE(parsedJson.object(), Appearance::toJson(applied));
+        QCOMPARE(parsedJson.object(), Appearance::colorsToJson(applied));
     }
 
     void rapidSequentialCommitsSerializeFinalPaletteWins()

@@ -209,8 +209,9 @@ saves of other settings files.
 
 ## Published appearance
 
-Other programs follow the colors of the shell. `AppearanceFeed` turns `AppearanceStore` into one `AppearanceSnapshot`
-(plain data: the mode, the role map, the focus choice), and `AppearancePublisher` owns it. A snapshot is what is
+Other programs follow the look of the shell. `AppearanceFeed` turns `AppearanceStore` into one `AppearanceSnapshot`
+(plain data: the mode, the role map, the focus choice, the interface font, the text scale, the corner radius, the
+density and the animations), and `AppearancePublisher` owns it. A snapshot is what is
 saved: a step of a preview in the picker is not published, and Apply is. A change outside the picker, such as a
 wallpaper palette from `PaletteGenerator` or a wallpaper that `lambentctl` sets, is published at once. A wallpaper
 palette for the saved wallpaper that arrives during a preview is saved when the preview ends, and is published then.
@@ -230,13 +231,21 @@ that change the appearance. A subscription there ends when the shell reloads its
 C++ target that lives as long as the process.
 
 ```json
-{"version": 1, "mode": "dark", "roles": {"primary": "#ff8ab4f8", "background": "#ff101418"}, "focusStop": -1}
+{"version": 1, "mode": "dark", "roles": {"primary": "#ff8ab4f8", "background": "#ff101418"}, "focusStop": -1,
+ "uiFont": "Manrope", "textScale": 100, "cornerRadius": 18, "density": "comfortable", "animations": true}
 ```
 
 - `mode` is `dark` or `light`, the mode of the roles.
 - `roles` is the role map of `AppearanceStore.roles`, which the README of phosphor-theme lists. Each value is a color
   as `#aarrggbb`: 9 characters, lower case, sRGB, alpha first.
 - `focusStop` is 0 to 3 for a spectrum stop, and -1 when the focus follows the theme.
+- `uiFont` is the family of the interface font that the shell shows. When the user selected none, or one that is not
+  installed, it is `Manrope`, the font that Phosphor.Design brings.
+- `textScale` is the size of text in percent (`AppearanceStore` key `textScale`).
+- `cornerRadius` is the radius of the bar in logical pixels (key `radius`).
+- `density` is `comfortable` or `compact`.
+- `animations` is `false` when the user turned the animations of the shell off (key `motion`).
+- The last five fields are newer than the others. A reader must not need them.
 - A change that adds a field or a role keeps `version` 1, and a reader ignores what it does not know. A change of
   what a field means is version 2. A reader that does not know the version uses its own colors.
 - After a crash the shell sends nothing. A reader keeps the last colors and connects again when the shell is back.

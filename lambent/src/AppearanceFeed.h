@@ -8,6 +8,9 @@
 #include <QMap>
 #include <QObject>
 #include <QPointer>
+#include <QString>
+
+#include <functional>
 
 namespace PhosphorTheme {
 class AppearanceStore;
@@ -24,8 +27,14 @@ class AppearanceFeed : public QObject
 {
     Q_OBJECT
 public:
-    /// `store` and `publisher` outlive the feed.
-    AppearanceFeed(PhosphorTheme::AppearanceStore* store, AppearancePublisher* publisher, QObject* parent = nullptr);
+    /// The family that the shell shows for the family that the user selected,
+    /// which can be empty or not installed.
+    using FontInUse = std::function<QString(const QString& selected)>;
+
+    /// `store` and `publisher` outlive the feed. With no `fontInUse`, the
+    /// feed publishes the family of the store.
+    AppearanceFeed(PhosphorTheme::AppearanceStore* store, AppearancePublisher* publisher, FontInUse fontInUse = {},
+                   QObject* parent = nullptr);
 
     /// Stops the feed and withdraws the published appearance, for a clean
     /// shutdown.
@@ -36,6 +45,7 @@ private:
     void sync();
     QMap<QString, QColor> m_roles;
     bool m_dark = true;
+    FontInUse m_fontInUse;
     QPointer<PhosphorTheme::AppearanceStore> m_store;
     QPointer<AppearancePublisher> m_publisher;
 };

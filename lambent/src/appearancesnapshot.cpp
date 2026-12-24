@@ -12,7 +12,7 @@ QString encodeColor(const QColor& color)
     return color.toRgb().name(QColor::HexArgb);
 }
 
-QJsonObject toJson(const AppearanceSnapshot& snapshot)
+QJsonObject colorsToJson(const AppearanceSnapshot& snapshot)
 {
     QJsonObject roles;
     for (auto it = snapshot.roles.cbegin(); it != snapshot.roles.cend(); ++it) {
@@ -24,6 +24,17 @@ QJsonObject toJson(const AppearanceSnapshot& snapshot)
         {QStringLiteral("roles"), roles},
         {QStringLiteral("focusStop"), snapshot.focusStop},
     };
+}
+
+QJsonObject toJson(const AppearanceSnapshot& snapshot)
+{
+    QJsonObject json = colorsToJson(snapshot);
+    json.insert(QStringLiteral("uiFont"), snapshot.uiFont);
+    json.insert(QStringLiteral("textScale"), snapshot.textScale);
+    json.insert(QStringLiteral("cornerRadius"), snapshot.cornerRadius);
+    json.insert(QStringLiteral("density"), snapshot.density);
+    json.insert(QStringLiteral("animations"), !snapshot.reducedMotion);
+    return json;
 }
 
 QMap<QString, QColor> colorRoles(const QVariantMap& roles)
@@ -49,6 +60,10 @@ AppearanceSnapshot snapshotOf(const AppearanceSource& source)
     AppearanceSnapshot snapshot;
     snapshot.dark = source.dark;
     snapshot.focusStop = std::clamp(source.focusStop, -1, 3);
+    snapshot.uiFont = source.uiFont;
+    snapshot.textScale = source.textScale;
+    snapshot.cornerRadius = source.cornerRadius;
+    snapshot.density = source.density;
     snapshot.followsSystem = source.followsSystem;
     snapshot.highContrast = source.highContrast;
     snapshot.reducedMotion = source.reducedMotion;

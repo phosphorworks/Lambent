@@ -7,10 +7,16 @@
 
 #include <PhosphorTheme/AppearanceStore.h>
 
+#include <QGuiApplication>
+
+#include <utility>
+
 namespace PhosphorShellApp {
 
-AppearanceFeed::AppearanceFeed(PhosphorTheme::AppearanceStore* store, AppearancePublisher* publisher, QObject* parent)
+AppearanceFeed::AppearanceFeed(PhosphorTheme::AppearanceStore* store, AppearancePublisher* publisher,
+                               FontInUse fontInUse, QObject* parent)
     : QObject(parent)
+    , m_fontInUse(std::move(fontInUse))
     , m_store(store)
     , m_publisher(publisher)
 {
@@ -23,6 +29,12 @@ AppearanceFeed::AppearanceFeed(PhosphorTheme::AppearanceStore* store, Appearance
             sync();
         });
         connect(store, &PhosphorTheme::AppearanceStore::changed, this, &AppearanceFeed::sync);
+        // The program can add or remove the font that the user selected. Queued:
+        // the first `fontInUse` registers the bundled fonts, which emits this
+        // signal while the call still runs.
+        if (m_fontInUse && qGuiApp) {
+            connect(qGuiApp, &QGuiApplication::fontDatabaseChanged, this, &AppearanceFeed::sync, Qt::QueuedConnection);
+        }
         readRoles();
         sync();
     }
@@ -41,9 +53,15 @@ void AppearanceFeed::stop()
     if (m_store) {
         disconnect(m_store, nullptr, this, nullptr);
     }
+    if (qGuiApp) {
+        disconnect(qGuiApp, nullptr, this, nullptr);
+    }
     if (m_publisher) {
         m_publisher->withdraw();
     }
+    // A sync() that is queued already must not publish again.
+    m_store = nullptr;
+    m_publisher = nullptr;
 }
 
 void AppearanceFeed::sync()
@@ -73,6 +91,13 @@ void AppearanceFeed::sync()
     }
     source.reducedMotion = !values.value(QStringLiteral("motion"), true).toBool();
     source.focusStop = values.value(QStringLiteral("focusStop"), -1).toInt();
+    source.uiFont = values.value(QStringLiteral("uiFont")).toString();
+    if (m_fontInUse) {
+        source.uiFont = m_fontInUse(source.uiFont);
+    }
+    source.textScale = values.value(QStringLiteral("textScale"), source.textScale).toInt();
+    source.cornerRadius = values.value(QStringLiteral("radius"), source.cornerRadius).toInt();
+    source.density = values.value(QStringLiteral("density"), source.density).toString();
     source.roles = m_roles;
     m_publisher->publish(Appearance::nextSnapshot(m_publisher->snapshot(), source));
 }
