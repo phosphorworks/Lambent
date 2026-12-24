@@ -23,13 +23,16 @@
 #include <PhosphorServiceNotifications/NotificationServer.h>
 
 #include <QCoreApplication>
+#include <QFile>
 #include <QTemporaryDir>
+#include <QTimeZone>
 #include <PhosphorServiceIconTheme/IconImageProvider.h>
 #include <QDBusConnection>
 #include <QDBusMessage>
 #include <QDBusPendingCall>
 #include <QDBusServer>
 #include <QDeadlineTimer>
+#include <QRegularExpression>
 #include <QSignalSpy>
 #include <QTest>
 #include <QVariantMap>
@@ -131,6 +134,17 @@ private Q_SLOTS:
     void aStackLeavesOutTheCriticalNotificationsOfItsApp();
     void unreadCountsByAppUsesAppKeyAndAppName();
     void payloadIncludesDesktopEntry();
+    void quietWithNoEndStaysOnAfterARestart();
+    void quietKeepsItsEndOverARestart();
+    void anEndThatPassedWhileTheShellWasOffTurnsQuietOff();
+    void quietThatWasTurnedOffStaysOffAfterARestart();
+    void aStateFileThatIsNotValidMeansOff_data();
+    void aStateFileThatIsNotValidMeansOff();
+    void aStateThatCannotBeSavedStillWorks();
+    void noArrivalShowsWhenTheRestoredStateIsOn();
+    void quietEndsAfterAResume();
+    void aNewSelectionReplacesTheEnd();
+    void onlyMinutesInTheRangeAreAccepted();
 
 private:
     /// Send a Notify over the wire and return the id the server assigned.
@@ -143,6 +157,10 @@ private:
     /// fake, and return the fake.
     std::shared_ptr<FakeTokens> useTokens();
 
+    /// A shell that starts now: a new controller that reads the state of the last one.
+    void restart(const QString& statePath);
+
+    QDateTime m_now{QDate(2026, 12, 23), QTime(10, 24), QTimeZone::UTC};
     std::unique_ptr<QDBusServer> m_dbusServer;
     QDBusConnection m_serverSide{QStringLiteral("invalid")};
     QDBusConnection m_clientSide{QStringLiteral("invalid")};
@@ -174,6 +192,7 @@ void TestNotificationController::init()
     // ids keep climbing across cases, which is why nothing below asserts on
     // a literal id; the list, however, has to start empty or every case
     // would have to be written count-agnostically for no benefit.
+    m_now = QDateTime(QDate(2026, 12, 23), QTime(10, 24), QTimeZone::UTC);
     m_controller.reset();
     for (auto* n : m_server->notifications())
         m_server->CloseNotification(n->id());
@@ -562,6 +581,191 @@ void TestNotificationController::newestIsFirst()
 
     QCOMPARE(m_controller->index(0, 0).data(NotificationController::SummaryRole).toString(), QStringLiteral("Newer"));
     QCOMPARE(m_controller->index(1, 0).data(NotificationController::SummaryRole).toString(), QStringLiteral("Older"));
+}
+
+void TestNotificationController::restart(const QString& statePath)
+{
+    m_controller = std::make_unique<NotificationController>(m_server.get());
+    m_controller->setClock([this] {
+        return m_now;
+    });
+    m_controller->setStateFilePath(statePath);
+}
+
+void TestNotificationController::quietWithNoEndStaysOnAfterARestart()
+{
+    const QTemporaryDir dir;
+    // The shell makes the directory.
+    const QString path = dir.filePath(QStringLiteral("state/notifications.json"));
+    restart(path);
+    QVERIFY(!m_controller->doNotDisturb());
+    m_controller->setDoNotDisturb(true);
+
+    m_now = m_now.addDays(40);
+    restart(path);
+    QVERIFY(m_controller->doNotDisturb());
+    QVERIFY(!m_controller->doNotDisturbUntil().isValid());
+}
+
+void TestNotificationController::quietKeepsItsEndOverARestart()
+{
+    const QTemporaryDir dir;
+    const QString path = dir.filePath(QStringLiteral("notifications.json"));
+    restart(path);
+    const QDateTime end = m_now.addSecs(2 * 3600);
+    QVERIFY(m_controller->setDoNotDisturbFor(120));
+
+    m_now = m_now.addSecs(3600);
+    restart(path);
+    QVERIFY(m_controller->doNotDisturb());
+    QCOMPARE(m_controller->doNotDisturbUntil(), end);
+}
+
+void TestNotificationController::anEndThatPassedWhileTheShellWasOffTurnsQuietOff()
+{
+    const QTemporaryDir dir;
+    const QString path = dir.filePath(QStringLiteral("notifications.json"));
+    restart(path);
+    const QDateTime start = m_now;
+    QVERIFY(m_controller->setDoNotDisturbFor(30));
+
+    m_now = start.addSecs(31 * 60);
+    restart(path);
+    QVERIFY(!m_controller->doNotDisturb());
+    QVERIFY(!m_controller->doNotDisturbUntil().isValid());
+
+    // The file is written again, so a clock that goes back does not turn it on.
+    m_now = start;
+    restart(path);
+    QVERIFY(!m_controller->doNotDisturb());
+}
+
+void TestNotificationController::quietThatWasTurnedOffStaysOffAfterARestart()
+{
+    const QTemporaryDir dir;
+    const QString path = dir.filePath(QStringLiteral("notifications.json"));
+    restart(path);
+    QVERIFY(m_controller->setDoNotDisturbFor(120));
+    m_controller->setDoNotDisturb(false);
+
+    restart(path);
+    QVERIFY(!m_controller->doNotDisturb());
+}
+
+void TestNotificationController::aStateFileThatIsNotValidMeansOff_data()
+{
+    QTest::addColumn<QByteArray>("bytes");
+    QTest::newRow("empty") << QByteArray();
+    QTest::newRow("not JSON") << QByteArray("{\"version\": 1, \"doNotDisturb\": tr");
+    QTest::newRow("not an object") << QByteArray("[true]");
+    QTest::newRow("no version") << QByteArray(R"({"doNotDisturb": true})");
+    QTest::newRow("a later version") << QByteArray(R"({"version": 2, "doNotDisturb": true})");
+    QTest::newRow("a state that is a text") << QByteArray(R"({"version": 1, "doNotDisturb": "true"})");
+    QTest::newRow("an end that is no time")
+        << QByteArray(R"({"version": 1, "doNotDisturb": true, "doNotDisturbUntil": "soon"})");
+    QTest::newRow("an end that is a number")
+        << QByteArray(R"({"version": 1, "doNotDisturb": true, "doNotDisturbUntil": 12})");
+    QTest::newRow("an end with no time zone")
+        << QByteArray(R"({"version": 1, "doNotDisturb": true, "doNotDisturbUntil": "2027-01-01T00:00:00"})");
+}
+
+void TestNotificationController::aStateFileThatIsNotValidMeansOff()
+{
+    QFETCH(QByteArray, bytes);
+    const QTemporaryDir dir;
+    const QString path = dir.filePath(QStringLiteral("notifications.json"));
+    QFile file(path);
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    QCOMPARE(file.write(bytes), bytes.size());
+    file.close();
+
+    QTest::ignoreMessage(
+        QtWarningMsg, QRegularExpression(QStringLiteral("Ignoring the state of do not disturb, which is not valid")));
+    restart(path);
+    QVERIFY(!m_controller->doNotDisturb());
+
+    // The next change replaces the file.
+    m_controller->setDoNotDisturb(true);
+    restart(path);
+    QVERIFY(m_controller->doNotDisturb());
+}
+
+void TestNotificationController::aStateThatCannotBeSavedStillWorks()
+{
+    const QTemporaryDir dir;
+    // The parent of the file is a file, so no directory can be there.
+    QFile blocker(dir.filePath(QStringLiteral("state")));
+    QVERIFY(blocker.open(QIODevice::WriteOnly));
+    restart(dir.filePath(QStringLiteral("state/notifications.json")));
+
+    QTest::ignoreMessage(QtWarningMsg,
+                         QRegularExpression(QStringLiteral("Could not save the state of do not disturb")));
+    m_controller->setDoNotDisturb(true);
+    QVERIFY(m_controller->doNotDisturb());
+}
+
+void TestNotificationController::noArrivalShowsWhenTheRestoredStateIsOn()
+{
+    const QTemporaryDir dir;
+    const QString path = dir.filePath(QStringLiteral("notifications.json"));
+    restart(path);
+    m_controller->setDoNotDisturb(true);
+
+    restart(path);
+    QSignalSpy arrived(m_controller.get(), &NotificationController::notificationArrived);
+    QVERIFY(notify(QStringLiteral("Quiet")) != 0);
+    QCOMPARE(m_controller->rowCount(), 1);
+    QCOMPARE(arrived.count(), 0);
+}
+
+void TestNotificationController::quietEndsAfterAResume()
+{
+    const QTemporaryDir dir;
+    const QString path = dir.filePath(QStringLiteral("notifications.json"));
+    restart(path);
+    QVERIFY(m_controller->setDoNotDisturbFor(30));
+    QSignalSpy changed(m_controller.get(), &NotificationController::doNotDisturbChanged);
+
+    // The computer sleeps over the end. No timer runs in this time.
+    m_now = m_now.addSecs(8 * 3600);
+    QVERIFY(m_controller->doNotDisturb());
+    m_controller->checkDoNotDisturb();
+    QVERIFY(!m_controller->doNotDisturb());
+    QCOMPARE(changed.count(), 1);
+
+    QSignalSpy arrived(m_controller.get(), &NotificationController::notificationArrived);
+    QVERIFY(notify(QStringLiteral("Morning")) != 0);
+    QCOMPARE(arrived.count(), 1);
+}
+
+void TestNotificationController::aNewSelectionReplacesTheEnd()
+{
+    restart({});
+    QSignalSpy dismissed(m_controller.get(), &NotificationController::dismissAllArrivals);
+    QSignalSpy changed(m_controller.get(), &NotificationController::doNotDisturbChanged);
+    QVERIFY(m_controller->setDoNotDisturbFor(30));
+    QCOMPARE(m_controller->doNotDisturbUntil(), m_now.addSecs(30 * 60));
+    QVERIFY(m_controller->setDoNotDisturbFor(60));
+    QCOMPARE(m_controller->doNotDisturbUntil(), m_now.addSecs(60 * 60));
+    m_controller->setDoNotDisturbUntilTomorrow();
+    QCOMPARE(m_controller->doNotDisturbUntil(), QDateTime(QDate(2026, 12, 24), QTime(6, 0), QTimeZone::UTC));
+    m_controller->setDoNotDisturb(true);
+    QVERIFY(m_controller->doNotDisturb());
+    QVERIFY(!m_controller->doNotDisturbUntil().isValid());
+    // Each selection is a change, and only the first one closes the popups.
+    QCOMPARE(changed.count(), 4);
+    QCOMPARE(dismissed.count(), 1);
+}
+
+void TestNotificationController::onlyMinutesInTheRangeAreAccepted()
+{
+    restart({});
+    for (const int minutes : {-1, 0, NotificationController::kMaxDoNotDisturbMinutes + 1}) {
+        QVERIFY(!m_controller->setDoNotDisturbFor(minutes));
+        QVERIFY(!m_controller->doNotDisturb());
+    }
+    QVERIFY(m_controller->setDoNotDisturbFor(NotificationController::kMaxDoNotDisturbMinutes));
+    QCOMPARE(m_controller->doNotDisturbUntil(), m_now.addDays(1));
 }
 
 QTEST_MAIN(TestNotificationController)

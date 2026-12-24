@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
+#include "TimedSwitch.h"
 
 #include <QAbstractListModel>
 #include <QDateTime>
@@ -29,6 +30,8 @@ class NotificationController : public QAbstractListModel
 {
     Q_OBJECT
     Q_PROPERTY(bool doNotDisturb READ doNotDisturb WRITE setDoNotDisturb NOTIFY doNotDisturbChanged)
+    /// When do not disturb ends by itself, in UTC. Not valid while it is off or has no end.
+    Q_PROPERTY(QDateTime doNotDisturbUntil READ doNotDisturbUntil NOTIFY doNotDisturbChanged)
     Q_PROPERTY(bool popupsSuppressed READ popupsSuppressed WRITE setPopupsSuppressed NOTIFY popupsSuppressedChanged)
     Q_PROPERTY(bool serverActive READ isServerActive NOTIFY serverActiveChanged)
     Q_PROPERTY(int count READ rowCount NOTIFY countChanged)
@@ -70,9 +73,30 @@ public:
     bool isServerActive() const;
     bool doNotDisturb() const
     {
-        return m_doNotDisturb;
+        return m_quiet.isOn();
     }
+    QDateTime doNotDisturbUntil() const
+    {
+        return m_quiet.until();
+    }
+    /// Turns do not disturb off, or on with no end.
     void setDoNotDisturb(bool enabled);
+    /// The longest time that setDoNotDisturbFor() accepts.
+    static constexpr int kMaxDoNotDisturbMinutes = 24 * 60;
+    /// Turns do not disturb on for @p minutes, from 1 to kMaxDoNotDisturbMinutes.
+    /// False, with no change, for another number.
+    Q_INVOKABLE bool setDoNotDisturbFor(int minutes);
+    /// Turns do not disturb on until the next morning (TimedSwitch::tomorrow).
+    Q_INVOKABLE void setDoNotDisturbUntilTomorrow();
+    /// Compares the end of do not disturb with the clock, after the computer
+    /// resumes from sleep.
+    void checkDoNotDisturb();
+    /// Reads the saved state of do not disturb from @p path, and saves each
+    /// change to it. Call it before the event loop runs, so that no popup
+    /// shows before the state is known. With no path, nothing is saved.
+    void setStateFilePath(const QString& path);
+    /// For tests: @p clock replaces the clock of the computer.
+    void setClock(TimedSwitch::Clock clock);
     bool popupsSuppressed() const
     {
         return m_popupsSuppressed;
@@ -140,11 +164,18 @@ private:
     void changed();
     void removeEntries(const QList<uint>& ids);
     void trim();
+    void onQuietChanged();
+    void saveState() const;
     void finishActivation(uint id, quint64 generation, const QString& key, const QString& token);
     QList<Entry> m_entries, m_undo;
     QSet<uint> m_images;
     int m_unread = 0;
-    bool m_doNotDisturb = false, m_popupsSuppressed = false;
+    /// Do not disturb and its end.
+    TimedSwitch m_quiet;
+    QString m_statePath;
+    /// The state that the last doNotDisturbChanged() gave.
+    bool m_wasQuiet = false;
+    bool m_popupsSuppressed = false;
     PhosphorServiceNotifications::NotificationServer* m_server = nullptr;
     std::unique_ptr<PhosphorServiceNotifications::NotificationServer> m_ownedServer;
     std::unique_ptr<PhosphorServiceNotifications::NotificationModel> m_live;

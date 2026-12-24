@@ -398,6 +398,8 @@ if(TARGET PhosphorServiceNotifications::PhosphorServiceNotifications)
         test_notification_controller.cpp
         ${LAMBENT_SOURCE_DIR}/src/NotificationController.h
         ${LAMBENT_SOURCE_DIR}/src/notificationcontroller.cpp
+        ${LAMBENT_SOURCE_DIR}/src/TimedSwitch.h
+        ${LAMBENT_SOURCE_DIR}/src/timedswitch.cpp
     )
     target_link_libraries(test_notification_controller
         PRIVATE
@@ -412,6 +414,16 @@ if(TARGET PhosphorServiceNotifications::PhosphorServiceNotifications)
     target_include_directories(test_notification_controller PRIVATE ${LAMBENT_SOURCE_DIR}/src)
     add_test(NAME test_notification_controller COMMAND test_notification_controller)
 endif()
+
+# The switch with an end time, against a clock that the test moves.
+add_executable(test_timed_switch
+    test_timed_switch.cpp
+    ${LAMBENT_SOURCE_DIR}/src/TimedSwitch.h
+    ${LAMBENT_SOURCE_DIR}/src/timedswitch.cpp
+)
+target_link_libraries(test_timed_switch PRIVATE Qt6::Test Qt6::Core)
+target_include_directories(test_timed_switch PRIVATE ${LAMBENT_SOURCE_DIR}/src)
+add_test(NAME test_timed_switch COMMAND test_timed_switch)
 
 # SIGTERM and SIGINT quit the event loop. The test sends both to itself.
 add_executable(test_quit_signals
@@ -974,6 +986,8 @@ add_executable(test_power_policy
     ${LAMBENT_SOURCE_DIR}/src/inhibitportal.cpp
     ${LAMBENT_SOURCE_DIR}/src/NotificationController.h
     ${LAMBENT_SOURCE_DIR}/src/notificationcontroller.cpp
+    ${LAMBENT_SOURCE_DIR}/src/TimedSwitch.h
+    ${LAMBENT_SOURCE_DIR}/src/timedswitch.cpp
     ${LAMBENT_SOURCE_DIR}/src/PowerPolicyController.h
     ${LAMBENT_SOURCE_DIR}/src/powerpolicycontroller.cpp
 )

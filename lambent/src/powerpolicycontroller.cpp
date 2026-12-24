@@ -539,6 +539,12 @@ void PowerPolicyController::handlePrepareForSleep(bool beforeSleep)
     if (!self) {
         return;
     }
+    if (m_notificationController) {
+        m_notificationController->checkDoNotDisturb();
+        if (!self) {
+            return;
+        }
+    }
     const bool warningCleared = m_criticalWarningSent;
     m_criticalActionTaken = false;
     m_criticalWarningSent = false;

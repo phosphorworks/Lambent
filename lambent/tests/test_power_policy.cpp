@@ -19,6 +19,7 @@
 #include <QDBusPendingCallWatcher>
 #include <QDBusVariant>
 #include <QDBusVirtualObject>
+#include <QDateTime>
 #include <QEventLoop>
 #include <QFile>
 #include <QProcess>
@@ -26,6 +27,7 @@
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QTimeZone>
 #include <QTimer>
 #include <QVariantList>
 #include <QVariantMap>
@@ -1226,6 +1228,68 @@ private Q_SLOTS:
         fakeLogind.answerCanHibernate();
         QTRY_VERIFY_WITH_TIMEOUT(newestBody().contains(QStringLiteral("suspends")), 2000);
         QVERIFY(policy.isCriticalGraceActive());
+    }
+
+    // The computer sleeps over the end of do not disturb. The timer of the end
+    // did not count that time, so the signal of logind must turn it off.
+    void aResumeEndsDoNotDisturb()
+    {
+        PrivateBusFixture busFixture;
+        QVERIFY(busFixture.start());
+        const QString mockConnName = QStringLiteral("power-policy-resume-mock");
+        const QString clientConnName = QStringLiteral("power-policy-resume-client");
+        QDBusConnection mockBus = QDBusConnection::connectToBus(busFixture.address(), mockConnName);
+        QDBusConnection clientBus = QDBusConnection::connectToBus(busFixture.address(), clientConnName);
+        auto cleanupConns = qScopeGuard([&]() {
+            QDBusConnection::disconnectFromBus(clientConnName);
+            QDBusConnection::disconnectFromBus(mockConnName);
+        });
+        const QString logindService = QStringLiteral("org.phosphor.test.Logind");
+        QVERIFY(mockBus.registerService(logindService));
+        FakeLogindManager fakeLogind(mockBus);
+        QVERIFY(mockBus.registerVirtualObject(QStringLiteral("/org/freedesktop/login1"), &fakeLogind,
+                                              QDBusConnection::SingleNode));
+
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        PhosphorServiceNotifications::NotificationServer notifServer(clientBus,
+                                                                     QStringLiteral("org.phosphor.test.Notify"));
+        PhosphorShellApp::NotificationController notifications(&notifServer);
+        QDateTime now(QDate(2026, 12, 23), QTime(22, 0), QTimeZone::UTC);
+        notifications.setClock([&now] {
+            return now;
+        });
+        PhosphorShellApp::PowerPolicyController policy(dir.filePath(QStringLiteral("power-policy.json")), clientBus,
+                                                       QString(), logindService, nullptr, nullptr, &notifications);
+
+        QVERIFY(notifications.setDoNotDisturbFor(60));
+        QSignalSpy changed(&notifications, &PhosphorShellApp::NotificationController::doNotDisturbChanged);
+
+        // The bus keeps the order of the messages of the fake, so each signal arrives before this answer.
+        const auto signalsArrived = [&] {
+            const QDBusMessage call = QDBusMessage::createMethodCall(
+                logindService, QStringLiteral("/org/freedesktop/login1"),
+                QStringLiteral("org.freedesktop.login1.Manager"), QStringLiteral("CanSuspend"));
+            return callAsync(clientBus, call).type() == QDBusMessage::ReplyMessage;
+        };
+        // The subscription of the policy is on the bus now.
+        QVERIFY(signalsArrived());
+
+        // A resume before the end keeps it on.
+        fakeLogind.emitPrepareForSleep(true);
+        now = now.addSecs(30 * 60);
+        fakeLogind.emitPrepareForSleep(false);
+        QVERIFY(signalsArrived());
+        QVERIFY(notifications.doNotDisturb());
+        QCOMPARE(changed.count(), 0);
+
+        fakeLogind.emitPrepareForSleep(true);
+        now = now.addSecs(30 * 60);
+        QVERIFY(signalsArrived());
+        QVERIFY(notifications.doNotDisturb());
+        fakeLogind.emitPrepareForSleep(false);
+        QTRY_VERIFY_WITH_TIMEOUT(!notifications.doNotDisturb(), 2000);
+        QCOMPARE(changed.count(), 1);
     }
 };
 

@@ -107,6 +107,9 @@ add_executable(lambent
     # keeps its own snapshots (see the header).
     src/NotificationController.h
     src/notificationcontroller.cpp
+    # A switch with an end time: do not disturb.
+    src/TimedSwitch.h
+    src/timedswitch.cpp
     # The PolicyKit agent owner (registers the shell as the session's
     # agent, starts each PAM conversation, carries the requester's pid
     # and the prompt's placement) and the picker strip's open state:
