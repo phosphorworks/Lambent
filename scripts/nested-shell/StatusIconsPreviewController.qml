@@ -23,7 +23,7 @@ QtObject {
     property bool focusEnabled: false
     property string selectedOutput: "speakers"
     property string error: ""
-    readonly property var ids: ["wifi", "audio", "battery", "bluetooth", "microphone", "power", "focus", "nightlight", "airplane"]
+    readonly property var ids: ["focus", "wifi", "audio", "battery", "bluetooth", "microphone", "power", "nightlight", "airplane"]
     readonly property int maxVisible: AppearanceStore.values.statusLimit
     readonly property bool showBatteryPercentage: AppearanceStore.values.statusBatteryPercent
     readonly property string powerProfile: quickController.powerProfile
@@ -47,14 +47,15 @@ QtObject {
             battery: [i18n("Battery"), i18n("Remaining charge and charging state"), i18n("When present"), "battery-good-symbolic", "battery"],
             microphone: [i18n("Microphone"), i18n("Active input or hardware mute"), i18n("When in use"), "audio-input-microphone", "microphone"],
             nightlight: [i18n("Night light"), i18n("Warmer colors on the screen"), i18n("When on"), "weather-clear-night-symbolic", "nightlight"],
-            focus: [i18n("Do not disturb"), i18n("Pauses arriving notification toasts"), i18n("When on"), "notifications-disabled", "notification"],
+            focus: [i18n("Do not disturb"), i18n("Shows when the bar has no bell"), i18n("When on"), "notifications-disabled", "notification"],
             airplane: [i18n("Airplane mode"), i18n("Wireless radio state"), i18n("When on"), "flightmode-on", "airplane"],
             power: [i18n("Power profile"), i18n("Balanced, Power saver or Performance"), i18n("When changed"), "speedometer", "power"]
         })
     readonly property var icons: AppearanceStore.values.statusOrder.map(id => root.entry(id))
     readonly property var eligibleIcons: icons.filter(item => item.visibility === "always" || item.visibility === "auto" && item.active)
-    readonly property var shownIcons: eligibleIcons.slice(0, maxVisible)
-    readonly property var overflowIcons: eligibleIcons.slice(maxVisible)
+    // As in the app, the limit does not count do not disturb.
+    readonly property var overflowIcons: eligibleIcons.filter(item => item.id !== "focus").slice(maxVisible)
+    readonly property var shownIcons: eligibleIcons.filter(item => !overflowIcons.includes(item))
 
     function entry(id: string): var {
         const metadata = catalog[id];
@@ -185,7 +186,7 @@ QtObject {
                 battery: "auto",
                 microphone: "auto",
                 nightlight: "hidden",
-                focus: "hidden",
+                focus: "auto",
                 airplane: "auto",
                 power: "auto"
             },

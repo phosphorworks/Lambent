@@ -29,6 +29,30 @@ Item {
     readonly property var centerGroups: groupsOf("center")
     readonly property var rightGroups: groupsOf("right")
 
+    // Where the bell of the bar is, as BarHost tells it to the status chip: the picture has the same
+    // icons. It follows after the layout, because the chip is part of the layout.
+    readonly property string bellNow: {
+        const cell = cellFor("notification");
+        return !cell?.widget ? "none" : cell.shown ? "shown" : "crowded";
+    }
+    property string bell: "shown"
+    onBellNowChanged: Qt.callLater(followBell)
+    readonly property Item statusChip: cellFor("controlcenter")?.widget ?? null
+    onStatusChipChanged: Qt.callLater(followBell)
+    Component.onCompleted: Qt.callLater(followBell)
+
+    function followBell(): void {
+        bell = bellNow;
+        if (statusChip && statusChip.bell !== undefined)
+            statusChip.bell = bell;
+    }
+    function cellFor(id: string): Item {
+        void left.mountedCount;
+        void center.mountedCount;
+        void right.mountedCount;
+        return left.cellFor(id) || center.cellFor(id) || right.cellFor(id);
+    }
+
     function groupsOf(name: string): var {
         return (layout[name] || []).filter(group => group.length > 0);
     }
@@ -58,6 +82,7 @@ Item {
         screenWidth: root.width
         screenName: root.screenName
         narrow: root.narrow
+        dropIds: ["focusedapp"]
     }
     BarRegion {
         id: center
@@ -69,6 +94,7 @@ Item {
         screenWidth: root.width
         screenName: root.screenName
         narrow: root.narrow
+        dropIds: ["focusedapp"]
     }
     BarRegion {
         id: right
@@ -82,6 +108,8 @@ Item {
         screenWidth: root.width
         screenName: root.screenName
         narrow: root.narrow
+        dropIds: ["focusedapp"]
         collapseFromStart: true
+        keepIds: ["notification", "controlcenter", "power"]
     }
 }

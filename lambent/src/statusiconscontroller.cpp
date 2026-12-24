@@ -8,9 +8,9 @@
 
 namespace PhosphorShellApp {
 namespace {
-const QStringList ids{QStringLiteral("wifi"),      QStringLiteral("audio"),      QStringLiteral("battery"),
-                      QStringLiteral("bluetooth"), QStringLiteral("microphone"), QStringLiteral("power"),
-                      QStringLiteral("focus"),     QStringLiteral("nightlight"), QStringLiteral("airplane")};
+const QStringList ids{QStringLiteral("focus"),   QStringLiteral("wifi"),       QStringLiteral("audio"),
+                      QStringLiteral("battery"), QStringLiteral("bluetooth"),  QStringLiteral("microphone"),
+                      QStringLiteral("power"),   QStringLiteral("nightlight"), QStringLiteral("airplane")};
 const QString orderKey = QStringLiteral("statusOrder");
 const QString visibilityKey = QStringLiteral("statusVisibility");
 const QString limitKey = QStringLiteral("statusLimit");
@@ -65,7 +65,7 @@ QVariantMap catalog(const QString& id)
         detail = id;
     } else if (id == QLatin1String("focus")) {
         title = PhosphorI18n::tr("Do not disturb");
-        description = PhosphorI18n::tr("Pauses arriving notification toasts");
+        description = PhosphorI18n::tr("Shows when the bar has no bell");
         condition = PhosphorI18n::tr("When on");
         icon = QStringLiteral("notifications-disabled");
         detail = QStringLiteral("notification");
@@ -135,6 +135,7 @@ void StatusIconsController::rebuild()
     const int limit = qBound(2, preferences.value(limitKey, 4).toInt(), 6);
     const auto snapshot = m_source ? m_source->snapshot() : StatusIconsSnapshot{};
     QVariantList all, shown, overflow;
+    int counted = 0;
     for (const auto& id : order()) {
         auto row = catalog(id);
         const auto state = snapshot.states.value(id);
@@ -155,7 +156,8 @@ void StatusIconsController::rebuild()
             row.insert(QStringLiteral("iconName"), state.iconName);
         all.append(row);
         if (policy == QLatin1String("always") || (policy == QLatin1String("auto") && state.active)) {
-            if (shown.size() < limit)
+            // The status chip shows do not disturb only in a bar with no bell, so the limit does not count it.
+            if (id == QLatin1String("focus") || counted++ < limit)
                 shown.append(row);
             else
                 overflow.append(row);
