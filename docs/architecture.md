@@ -82,7 +82,7 @@ The libraries are LGPL and own no policy. The shell process and its composition 
 | Media card | `Phosphor.Widgets.MediaCard` | The MPRIS state and artwork, and a PipeWire audio visualization (Ribbon, Bars or Halo) |
 | Launcher | `Phosphor.Launcher` | Search, provider filters, readable results and keyboard actions |
 | OSD | `Phosphor.Bar.OsdDrawerPanel` | Value, state, power profile and track feedback in the drawer of the bar |
-| Toasts and notification history | `Phosphor.Bar.ToastDrawerCard`, `Phosphor.Bar.NotificationPanel`, `Phosphor.Notifications` | Rich arrivals, a grouped history, an unread filter, replies, actions, Do not disturb, and clear with undo |
+| Toasts and notification history | `Phosphor.Bar.ToastDrawerCard`, `Phosphor.Bar.NotificationPanel`, `Phosphor.Notifications` | Rich arrivals, a history with one stack for each app, rules for each app, replies, actions, and clear with undo. Quick settings has Do not disturb. |
 | System stats | The `Stats` components of `Phosphor.Bar`, `Phosphor.Shell.SystemStats` | Live system metrics, history charts and configurable bar readouts |
 | System tray | The `Tray` components of `Phosphor.Bar`, `Phosphor.Service.Sni` | Configurable SNI application icons, an overflow drawer and the native application menus. It is not the status-icon group. |
 | Battery | `Phosphor.Bar.BatteryPanel`, `Phosphor.Service.UPower` | Charge, the charging, full and low states, time estimates, health, energy, draw and device readouts. It tells a service failure from a system with no battery, links to the power profiles and offers Power saver where the system has it. |
