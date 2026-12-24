@@ -107,6 +107,8 @@ All notable changes to Lambent are documented in this file. The format is based 
 
 ### Changed
 
+- The notification center has one stack for each app, also over days, and no date headings. A notification that the user
+  saw shows its popup again when it becomes critical.
 - The shell shows Manrope and JetBrains Mono by default, from its own resources, so they need no installation. Before,
   it used the first installed font of a list. A font that the user selects in Appearance still wins, and each text
   follows a change at once.
@@ -209,6 +211,8 @@ All notable changes to Lambent are documented in this file. The format is based 
 
 ### Removed
 
+- The decoration paths `shell.phosphor.osd` and `shell.phosphor.notification`. The drawer of the bar draws both, so the
+  paths had no effect. A configuration that has them still loads.
 - The IPC function `appearance.presentation` and its setting. The design has one overview.
 - The text "PHOSPHOR" and "your windows, in place" on the default wallpaper.
 - "Surface effects" and "Match desktop windows" in Appearance, which had no effect.

@@ -7,7 +7,6 @@
 #include <PhosphorServiceIconTheme/IconImageProvider.h>
 #include <PhosphorWayland/XdgActivation.h>
 #include <QCoreApplication>
-#include <QLocale>
 #include <QTimer>
 #include <algorithm>
 
@@ -256,8 +255,11 @@ void NotificationController::refreshEntry(Notification* notification)
     const int row = indexOf(notification->id());
     if (row < 0)
         return;
-    const bool unread = m_entries[row].unread;
+    const int urgency = m_entries[row].urgency;
+    bool unread = m_entries[row].unread;
     m_entries[row] = snapshot(notification);
+    // It became critical, so it is new for the user, also after the list showed it.
+    unread = unread || (urgency < 2 && m_entries[row].urgency == 2);
     m_entries[row].unread = unread;
     Q_EMIT dataChanged(index(row), index(row));
     Q_EMIT notificationUpdated(payload(m_entries[row]));
@@ -477,9 +479,9 @@ void NotificationController::changed()
 QVariantList NotificationController::presentation(bool unreadOnly, bool byApp, const QStringList& expanded) const
 {
     QVariantList rows;
-    auto append = [&rows](const QString& kind, const QString& key, const QVariantMap& value) {
-        rows.append(QVariantMap{{QStringLiteral("kind"), kind},
-                                {QStringLiteral("key"), key},
+    auto append = [&rows](uint id, const QVariantMap& value) {
+        rows.append(QVariantMap{{QStringLiteral("kind"), QStringLiteral("notification")},
+                                {QStringLiteral("key"), QStringLiteral("n%1").arg(id)},
                                 {QStringLiteral("payload"), value}});
     };
     // The newest entry is the first one.
@@ -493,31 +495,21 @@ QVariantList NotificationController::presentation(bool unreadOnly, bool byApp, c
         return !byApp || e->skipGrouping || e->urgency == 2;
     };
     auto card = [&](const Entry* e) {
-        append(QStringLiteral("notification"), QStringLiteral("n%1").arg(e->id), payload(*e));
+        append(e->id, payload(*e));
     };
     QSet<QString> visited;
     for (const auto* entry : entries) {
-        const auto date = entry->timestamp.date();
-        const QString dateKey = date.toString(Qt::ISODate);
-        if (!visited.contains(dateKey)) {
-            visited.insert(dateKey);
-            // The notifications of today are the first ones and need no title.
-            if (date != QDate::currentDate()) {
-                append(QStringLiteral("section"), dateKey,
-                       {{QStringLiteral("label"), QLocale().toString(date, QLocale::ShortFormat)}});
-            }
-        }
         if (alone(entry)) {
             card(entry);
             continue;
         }
-        const QString groupKey = dateKey + QLatin1Char('/') + entry->appKey;
+        const QString groupKey = entry->appKey;
         if (visited.contains(groupKey))
             continue;
         visited.insert(groupKey);
         QList<const Entry*> group;
         for (const auto* other : entries)
-            if (!alone(other) && other->appKey == entry->appKey && other->timestamp.date() == date)
+            if (!alone(other) && other->appKey == entry->appKey)
                 group.append(other);
         // The newest card is the top of the stack and knows the others.
         auto top = payload(*entry);
@@ -529,7 +521,7 @@ QVariantList NotificationController::presentation(bool unreadOnly, bool byApp, c
             top.insert(QStringLiteral("groupKey"), groupKey);
             top.insert(QStringLiteral("groupIds"), ids);
         }
-        append(QStringLiteral("notification"), QStringLiteral("n%1").arg(entry->id), top);
+        append(entry->id, top);
         if (expanded.contains(groupKey))
             for (int i = 1; i < group.size(); ++i)
                 card(group[i]);

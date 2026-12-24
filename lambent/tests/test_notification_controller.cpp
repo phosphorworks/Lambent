@@ -127,6 +127,7 @@ private Q_SLOTS:
     void richContentSurvivesExpiry();
     void groupedPresentationAndSuppression();
     void aCriticalNotificationKeepsItsPlaceInTime();
+    void aSeenNotificationThatBecomesCriticalIsNew();
     void aStackLeavesOutTheCriticalNotificationsOfItsApp();
     void unreadCountsByAppUsesAppKeyAndAppName();
     void payloadIncludesDesktopEntry();
@@ -660,11 +661,13 @@ void TestNotificationController::groupedPresentationAndSuppression()
     QCOMPARE(arrivals.count(), 1);
     m_controller->dismiss(critical);
     auto rows = m_controller->presentation(false, true, {});
-    QCOMPARE(rows.size(), 1); // The newest card is the top of the stack. Today has no title.
+    QCOMPARE(rows.size(), 1); // The newest card is the top of the stack.
     const QVariantMap top = rows[0].toMap().value(QStringLiteral("payload")).toMap();
     const QVariantList ids = top.value(QStringLiteral("groupIds")).toList();
     QCOMPARE(ids.size(), 2);
     QCOMPARE(ids.last().toUInt(), a);
+    // The app is the full key, so a stack holds the cards of each day.
+    QCOMPARE(top.value(QStringLiteral("groupKey")).toString(), QStringLiteral("test-app"));
     rows = m_controller->presentation(false, true, {top.value(QStringLiteral("groupKey")).toString()});
     QCOMPARE(rows.size(), 2);
     QVERIFY(!rows[1].toMap().value(QStringLiteral("payload")).toMap().contains(QStringLiteral("groupIds")));
@@ -678,6 +681,21 @@ void TestNotificationController::groupedPresentationAndSuppression()
     m_controller->undoClear();
     QCOMPARE(m_controller->rowCount(), 3);
     QCOMPARE(m_controller->unreadCount(), 2);
+}
+// The open list marks all as seen. A battery warning that becomes critical later must still show its popup.
+void TestNotificationController::aSeenNotificationThatBecomesCriticalIsNew()
+{
+    const uint id = notify(QStringLiteral("Battery low"));
+    m_controller->markAllRead();
+    QSignalSpy updates(m_controller.get(), &NotificationController::notificationUpdated);
+    notify(QStringLiteral("Battery at 9%"), {}, id);
+    QCOMPARE(m_controller->unreadCount(), 0);
+    notify(QStringLiteral("Battery at 3%"), {}, id, -1, {}, {{QStringLiteral("urgency"), 2}});
+    QCOMPARE(m_controller->unreadCount(), 1);
+    QVERIFY(updates.last().first().toMap().value(QStringLiteral("unread")).toBool());
+    m_controller->markAllRead();
+    notify(QStringLiteral("Battery at 2%"), {}, id, -1, {}, {{QStringLiteral("urgency"), 2}});
+    QCOMPARE(m_controller->unreadCount(), 0);
 }
 // The list is in the order of time. A critical notification has its place there, and no stack hides it.
 void TestNotificationController::aCriticalNotificationKeepsItsPlaceInTime()
