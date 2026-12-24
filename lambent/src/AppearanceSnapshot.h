@@ -12,7 +12,7 @@
 
 namespace PhosphorShellApp {
 
-/// The colors that the shell gives to other programs, as plain data.
+/// The look that the shell gives to other programs, as plain data.
 ///
 /// The IPC target `appearance` sends it to the apps of the suite, and the
 /// settings portal makes `color-scheme`, `accent-color`, `contrast`, and
@@ -28,6 +28,15 @@ struct AppearanceSnapshot
     QMap<QString, QColor> roles;
     /// The focus choice: 0 to 3 is a spectrum stop, -1 follows the theme.
     int focusStop = -1;
+    /// The family of the interface font that the shell shows, also when the
+    /// user selected none or one that is not installed.
+    QString uiFont;
+    /// The size of text in percent.
+    int textScale = 100;
+    /// The radius of the bar in logical pixels.
+    int cornerRadius = 18;
+    /// "comfortable" or "compact".
+    QString density = QStringLiteral("comfortable");
     /// The shell follows the color scheme of the system. It is not on the
     /// wire. The settings portal then serves no `color-scheme`, so that the
     /// shell never follows its own value.
@@ -39,9 +48,9 @@ struct AppearanceSnapshot
     /// Higher contrast preference for `org.freedesktop.appearance` `contrast`
     /// (`0` = no preference, `1` = higher contrast). Not on the IPC wire.
     bool highContrast = false;
-    /// Reduced motion preference for `org.freedesktop.appearance`
-    /// `reduced-motion` (`0` = no preference, `1` = reduced motion). Not on
-    /// the IPC wire.
+    /// The user turned the animations of the shell off. For
+    /// `org.freedesktop.appearance` `reduced-motion` (`0` = no preference,
+    /// `1` = reduced motion), and `animations` on the IPC wire.
     bool reducedMotion = false;
 
     bool operator==(const AppearanceSnapshot&) const = default;
@@ -60,6 +69,11 @@ struct AppearanceSource
     bool highContrast = false;
     bool reducedMotion = false;
     int focusStop = -1;
+    /// The family in use, not the choice of the user.
+    QString uiFont;
+    int textScale = 100;
+    int cornerRadius = 18;
+    QString density = QStringLiteral("comfortable");
     /// The color roles of the store (Appearance::colorRoles).
     QMap<QString, QColor> roles;
 };
@@ -74,7 +88,12 @@ inline constexpr int WireVersion = 1;
 /// for each channel, alpha first and not premultiplied (QColor::HexArgb).
 [[nodiscard]] QString encodeColor(const QColor& color);
 
-/// The wire form: `{"version":1,"mode":"dark"|"light","roles":{..},"focusStop":n}`.
+/// The colors as JSON: `{"version":1,"mode":"dark"|"light","roles":{..},"focusStop":n}`.
+/// The D-Bus service gives this object.
+[[nodiscard]] QJsonObject colorsToJson(const AppearanceSnapshot& snapshot);
+
+/// The wire form of the IPC target: colorsToJson(), with
+/// `"uiFont":family,"textScale":percent,"cornerRadius":pixels,"density":name,"animations":bool`.
 [[nodiscard]] QJsonObject toJson(const AppearanceSnapshot& snapshot);
 
 /// The colors of a role map of the appearance store

@@ -12,7 +12,9 @@ import Phosphor.Theme
 // through its private socket. `get` and the event `changed` give the
 // appearance that other programs follow (PublishedAppearance, the
 // AppearanceIpcTarget of the process): what is saved, as
-// {"version": 1, "mode": "dark" | "light", "roles": {name: "#aarrggbb"}, "focusStop": -1..3},
+// {"version": 1, "mode": "dark" | "light", "roles": {name: "#aarrggbb"}, "focusStop": -1..3,
+//  "uiFont": family, "textScale": percent, "cornerRadius": pixels, "density": "comfortable" | "compact",
+//  "animations": bool},
 // or an empty object when the shell publishes nothing. The appearance socket,
 // which the apps of the suite read, has the same call and the same event and
 // nothing else.

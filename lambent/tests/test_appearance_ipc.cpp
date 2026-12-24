@@ -15,6 +15,7 @@
 #include <PhosphorTheme/AppearanceStore.h>
 
 #include <QColor>
+#include <QGuiApplication>
 #include <QImage>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -135,6 +136,11 @@ private Q_SLOTS:
     {
         const auto json = Appearance::toJson(Appearance::snapshotOf(source(false, QColor(0x33, 0x66, 0x99))));
         QCOMPARE(json.keys(),
+                 (QStringList{QStringLiteral("animations"), QStringLiteral("cornerRadius"), QStringLiteral("density"),
+                              QStringLiteral("focusStop"), QStringLiteral("mode"), QStringLiteral("roles"),
+                              QStringLiteral("textScale"), QStringLiteral("uiFont"), QStringLiteral("version")}));
+        // The colors alone are what D-Bus gives.
+        QCOMPARE(Appearance::colorsToJson(Appearance::snapshotOf(source(false, Qt::red))).keys(),
                  (QStringList{QStringLiteral("focusStop"), QStringLiteral("mode"), QStringLiteral("roles"),
                               QStringLiteral("version")}));
         QCOMPARE(json.value(QStringLiteral("version")).toInt(), 1);
@@ -311,6 +317,58 @@ private Q_SLOTS:
         QVERIFY(!publisher.snapshot());
         QVERIFY(store.setValue(QStringLiteral("focusStop"), 2));
         QCOMPARE(changes.size(), published + 1);
+    }
+
+    void theFeedPublishesTheFontInUseAndTheRestOfTheLook()
+    {
+        AppearanceStore store{QString()};
+        AppearancePublisher publisher;
+        QString bundled = QStringLiteral("Bundled Sans");
+        AppearanceFeed feed(&store, &publisher, [&bundled](const QString& selected) {
+            return selected == QLatin1String("Installed Sans") ? selected : bundled;
+        });
+        const auto wire = [&publisher] {
+            return Appearance::toJson(*publisher.snapshot());
+        };
+        QCOMPARE(wire().value(QStringLiteral("uiFont")).toString(), bundled);
+        QCOMPARE(wire().value(QStringLiteral("textScale")).toInt(), 100);
+        QCOMPARE(wire().value(QStringLiteral("cornerRadius")).toInt(), 18);
+        QCOMPARE(wire().value(QStringLiteral("density")).toString(), QStringLiteral("comfortable"));
+        QVERIFY(wire().value(QStringLiteral("animations")).toBool());
+
+        QVERIFY(store.setValue(QStringLiteral("uiFont"), QStringLiteral("Installed Sans")));
+        QCOMPARE(wire().value(QStringLiteral("uiFont")).toString(), QStringLiteral("Installed Sans"));
+        QVERIFY(store.setValue(QStringLiteral("uiFont"), QStringLiteral("Missing Sans")));
+        QCOMPARE(wire().value(QStringLiteral("uiFont")).toString(), bundled);
+
+        // A preview is not published, and Apply is, in one change.
+        QSignalSpy changes(&publisher, &AppearancePublisher::changed);
+        QVERIFY(store.beginPreview());
+        QVERIFY(store.setValue(QStringLiteral("uiFont"), QStringLiteral("Installed Sans")));
+        QVERIFY(store.setValue(QStringLiteral("textScale"), 115));
+        QVERIFY(store.setValue(QStringLiteral("radius"), 8));
+        QVERIFY(store.setValue(QStringLiteral("density"), QStringLiteral("compact")));
+        QVERIFY(store.setValue(QStringLiteral("motion"), false));
+        QCOMPARE(changes.size(), 0);
+        QVERIFY(store.applyPreview());
+        store.endPreview();
+        QCOMPARE(changes.size(), 1);
+        QCOMPARE(wire().value(QStringLiteral("uiFont")).toString(), QStringLiteral("Installed Sans"));
+        QCOMPARE(wire().value(QStringLiteral("textScale")).toInt(), 115);
+        QCOMPARE(wire().value(QStringLiteral("cornerRadius")).toInt(), 8);
+        QCOMPARE(wire().value(QStringLiteral("density")).toString(), QStringLiteral("compact"));
+        QVERIFY(!wire().value(QStringLiteral("animations")).toBool());
+
+        // A font that the program adds or removes changes the family in use.
+        QVERIFY(store.setValue(QStringLiteral("uiFont"), QStringLiteral("Missing Sans")));
+        bundled = QStringLiteral("Other Sans");
+        Q_EMIT qGuiApp->fontDatabaseChanged();
+        QTRY_COMPARE(wire().value(QStringLiteral("uiFont")).toString(), bundled);
+        // One that is still queued when the shell ends publishes nothing.
+        Q_EMIT qGuiApp->fontDatabaseChanged();
+        feed.stop();
+        QCoreApplication::processEvents();
+        QVERIFY(!publisher.snapshot());
     }
 
     void theTargetAnswersOnBothSocketsAndSendsEachChangeOnce()

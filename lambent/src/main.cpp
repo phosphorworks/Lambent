@@ -14,6 +14,7 @@
 #include "DesktopFollow.h"
 #include "StatusIconsController.h"
 #include <PhosphorControl/LocalizedContext.h>
+#include <PhosphorDesign/Fonts.h>
 #include <PhosphorPaths/QmlRuntime.h>
 #include <PhosphorPaths/SuiteDirectories.h>
 #include "LauncherController.h"
@@ -409,7 +410,7 @@ int main(int argc, char* argv[])
     // shell has a mode of its own, so either answer is safe.
     PhosphorShellApp::AppearancePublisher appearancePublisher;
     PhosphorShellApp::AppearanceFeed appearanceFeed(PhosphorTheme::AppearanceStore::create(nullptr, nullptr),
-                                                    &appearancePublisher);
+                                                    &appearancePublisher, &PhosphorDesign::uiFontFamily);
     PhosphorShellApp::ColorModeController colorMode(PhosphorTheme::AppearanceStore::create(nullptr, nullptr));
     PhosphorShellApp::WindowGapController windowGap(PhosphorTheme::AppearanceStore::create(nullptr, nullptr));
     PhosphorShellApp::StatusIconsController statusIcons(PhosphorTheme::AppearanceStore::create(nullptr, nullptr),

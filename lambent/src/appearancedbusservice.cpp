@@ -140,7 +140,8 @@ void AppearanceDBusService::updateFromPublisher(bool emitSignal)
                 nextColors.insert(it.key(), it.value().toRgb().name(QColor::HexRgb));
             }
         }
-        nextPaletteJson = QString::fromUtf8(QJsonDocument(Appearance::toJson(snapshot)).toJson(QJsonDocument::Compact));
+        nextPaletteJson =
+            QString::fromUtf8(QJsonDocument(Appearance::colorsToJson(snapshot)).toJson(QJsonDocument::Compact));
     }
 
     if (nextMode == m_mode && nextFocusStop == m_focusStop && nextColors == m_colors
