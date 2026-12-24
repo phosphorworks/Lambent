@@ -299,6 +299,66 @@ private Q_SLOTS:
         controller.discard();
         QCOMPARE(navigation.size(), 0);
     }
+    // The status chip shows do not disturb when the bar has no bell, so the preview tells it where the
+    // bell is, as the bar does.
+    void thePreviewTellsThePlaceOfTheBell()
+    {
+        QQmlEngine engine;
+        QQmlComponent registryComponent(&engine);
+        registryComponent.setData(R"(
+            import QtQuick
+            QtObject {
+                id: registry
+                property Component status: Item {
+                    objectName: "statusChip"
+                    property string bell: "shown"
+                    implicitWidth: 30
+                    implicitHeight: 30
+                }
+                property Component other: Item { implicitWidth: 100; implicitHeight: 30 }
+                function createPreviewWidget(id: string, parent: Item): Item {
+                    return (id === "controlcenter" ? status : other).createObject(parent);
+                }
+            }
+        )",
+                                  QUrl());
+        std::unique_ptr<QObject> registry(registryComponent.create());
+        QVERIFY2(registry, qPrintable(registryComponent.errorString()));
+        engine.rootContext()->setContextProperty(QStringLiteral("BarRegistry"), registry.get());
+        auto* store = AppearanceStore::create(nullptr, nullptr);
+        const auto setBar = [store](const QVariantList& left) {
+            QVariantList status;
+            status.append(QVariant(QVariantList{QStringLiteral("controlcenter")}));
+            return store->setValue(QStringLiteral("barLayout"),
+                                   QVariantMap{{QStringLiteral("left"), left},
+                                               {QStringLiteral("center"), QVariantList{}},
+                                               {QStringLiteral("right"), status}});
+        };
+        QVariantList bellGroups;
+        bellGroups.append(QVariant(QVariantList{QStringLiteral("notification")}));
+        QVERIFY(setBar(bellGroups));
+        QQmlComponent component(&engine, QUrl(QStringLiteral("qrc:/qt/qml/Lambent/Shell/AppearanceBarPreview.qml")));
+        std::unique_ptr<QObject> object(component.create());
+        QVERIFY2(object, qPrintable(component.errorString()));
+        auto* preview = qobject_cast<QQuickItem*>(object.get());
+        QVERIFY(preview);
+        QQuickWindow window;
+        window.resize(1000, 100);
+        preview->setParentItem(window.contentItem());
+        preview->setSize(QSizeF(1000, 40));
+        window.show();
+        const auto bell = [preview] {
+            const auto* chip = itemNamed(preview, QStringLiteral("statusChip"));
+            return chip ? chip->property("bell").toString() : QString();
+        };
+        QTRY_COMPARE(bell(), QStringLiteral("shown"));
+        preview->setWidth(200);
+        QTRY_COMPARE(bell(), QStringLiteral("crowded"));
+        preview->setWidth(1000);
+        QTRY_COMPARE(bell(), QStringLiteral("shown"));
+        QVERIFY(setBar({}));
+        QTRY_COMPARE(bell(), QStringLiteral("none"));
+    }
     void overlayReleasesInputAndTracksTheVisibleMaterial()
     {
         EntryScreens screens;

@@ -137,13 +137,18 @@ private Q_SLOTS:
         source.publish();
         StatusIconsController controller(&store, &source);
         QCOMPARE(names(controller.icons()),
-                 QStringList({QStringLiteral("wifi"), QStringLiteral("audio"), QStringLiteral("battery"),
-                              QStringLiteral("bluetooth"), QStringLiteral("microphone"), QStringLiteral("power"),
-                              QStringLiteral("focus"), QStringLiteral("nightlight"), QStringLiteral("airplane")}));
-        // The bell of the bar shows Do not disturb, so its own icon is not in the bar by default.
+                 QStringList({QStringLiteral("focus"), QStringLiteral("wifi"), QStringLiteral("audio"),
+                              QStringLiteral("battery"), QStringLiteral("bluetooth"), QStringLiteral("microphone"),
+                              QStringLiteral("power"), QStringLiteral("nightlight"), QStringLiteral("airplane")}));
+        // Do not disturb is first, and the limit of four does not count it.
         QCOMPARE(names(controller.shownIcons()),
-                 QStringList({QStringLiteral("wifi"), QStringLiteral("audio"), QStringLiteral("battery"),
-                              QStringLiteral("bluetooth")}));
+                 QStringList({QStringLiteral("focus"), QStringLiteral("wifi"), QStringLiteral("audio"),
+                              QStringLiteral("battery"), QStringLiteral("bluetooth")}));
+        QVERIFY(controller.overflowIcons().isEmpty());
+        const auto quiet = row(controller, QStringLiteral("focus"));
+        QCOMPARE(quiet.value(QStringLiteral("visibility")).toString(), QStringLiteral("auto"));
+        QCOMPARE(quiet.value(QStringLiteral("description")).toString(),
+                 QStringLiteral("Shows when the bar has no bell"));
         const auto wifi = row(controller, QStringLiteral("wifi"));
         QCOMPARE(wifi.value(QStringLiteral("description")).toString(),
                  QStringLiteral("Wireless connection and signal"));
@@ -192,7 +197,7 @@ private Q_SLOTS:
         QVERIFY(controller.moveBefore(QStringLiteral("battery"), QStringLiteral("wifi")));
         QCOMPARE(names(controller.shownIcons()).constFirst(), QStringLiteral("battery"));
         QVERIFY(controller.moveIcon(QStringLiteral("battery"), 1));
-        QCOMPARE(names(controller.icons()).at(1), QStringLiteral("battery"));
+        QCOMPARE(names(controller.icons()).at(2), QStringLiteral("battery"));
         QVERIFY(controller.moveBefore(QStringLiteral("wifi"), QString{}));
         QCOMPARE(names(controller.icons()).constLast(), QStringLiteral("wifi"));
         PhosphorTheme::AppearanceStore restored(path);
@@ -204,7 +209,7 @@ private Q_SLOTS:
         QVERIFY(controller.resetIcons());
         QCOMPARE(controller.maxVisible(), 4);
         QCOMPARE(controller.showBatteryPercentage(), defaultPercentage);
-        QCOMPARE(names(controller.icons()).constFirst(), QStringLiteral("wifi"));
+        QCOMPARE(names(controller.icons()).constFirst(), QStringLiteral("focus"));
         QCOMPARE(store.values().value(QStringLiteral("radius")).toInt(), 22);
     }
     void invalidRequestsCannotCorruptPreferences()
@@ -218,7 +223,7 @@ private Q_SLOTS:
         QVERIFY(!controller.setVisibility(QStringLiteral("wifi"), QStringLiteral("sometimes")));
         QVERIFY(!controller.setMaxVisible(1));
         QVERIFY(!controller.setMaxVisible(7));
-        QVERIFY(!controller.moveIcon(QStringLiteral("wifi"), -1));
+        QVERIFY(!controller.moveIcon(QStringLiteral("focus"), -1));
         QVERIFY(!controller.moveIcon(QStringLiteral("wifi"), 100));
         QVERIFY(!controller.moveBefore(QStringLiteral("wifi"), QStringLiteral("unknown")));
         QVERIFY(!controller.moveBefore(QStringLiteral("unknown"), QStringLiteral("wifi")));

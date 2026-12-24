@@ -182,6 +182,8 @@ Item {
                     ControlCenterButton {
                         id: statusPill
                         controller: statusFixture
+                        // This bar has no notification chip.
+                        bell: "none"
                         quickSettingsOpen: root.view === "controlcenter"
                         expandedStatusPage: root.view === "status-icons" && root.activePanel ? root.activePanel.page : ""
                         onActivated: {
@@ -220,6 +222,7 @@ Item {
         id: statusComponent
         StatusIconsPanel {
             controller: statusFixture
+            bell: "none"
             page: root.statusPage
             maximumHeight: root.previewHeight > 0 ? root.previewHeight : Math.max(220, Screen.height - 112)
             onDetailRequested: panelId => root.openStatusDetail(panelId)
