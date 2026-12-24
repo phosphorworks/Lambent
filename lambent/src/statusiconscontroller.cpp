@@ -8,9 +8,9 @@
 
 namespace PhosphorShellApp {
 namespace {
-const QStringList ids{QStringLiteral("wifi"),    QStringLiteral("audio"),      QStringLiteral("bluetooth"),
-                      QStringLiteral("battery"), QStringLiteral("microphone"), QStringLiteral("nightlight"),
-                      QStringLiteral("focus"),   QStringLiteral("airplane"),   QStringLiteral("power")};
+const QStringList ids{QStringLiteral("wifi"),      QStringLiteral("audio"),      QStringLiteral("battery"),
+                      QStringLiteral("bluetooth"), QStringLiteral("microphone"), QStringLiteral("power"),
+                      QStringLiteral("focus"),     QStringLiteral("nightlight"), QStringLiteral("airplane")};
 const QString orderKey = QStringLiteral("statusOrder");
 const QString visibilityKey = QStringLiteral("statusVisibility");
 const QString limitKey = QStringLiteral("statusLimit");
@@ -29,31 +29,31 @@ QVariantMap catalog(const QString& id)
     QString title, description, condition, icon, detail;
     if (id == QLatin1String("wifi")) {
         title = PhosphorI18n::tr("Wi-Fi");
-        description = PhosphorI18n::tr("Wireless connection");
-        condition = PhosphorI18n::tr("When connected");
+        description = PhosphorI18n::tr("Wireless connection and signal");
+        condition = PhosphorI18n::tr("When active");
         icon = QStringLiteral("network-wireless");
         detail = QStringLiteral("network");
     } else if (id == QLatin1String("audio")) {
         title = PhosphorI18n::tr("Sound");
-        description = PhosphorI18n::tr("Volume and output device");
+        description = PhosphorI18n::tr("Output volume and mute state");
         condition = PhosphorI18n::tr("When muted");
         icon = QStringLiteral("audio-volume-high");
         detail = id;
     } else if (id == QLatin1String("bluetooth")) {
         title = PhosphorI18n::tr("Bluetooth");
-        description = PhosphorI18n::tr("Connected devices");
+        description = PhosphorI18n::tr("Headphones and accessories");
         condition = PhosphorI18n::tr("When connected");
         icon = QStringLiteral("network-bluetooth-symbolic");
         detail = id;
     } else if (id == QLatin1String("battery")) {
         title = PhosphorI18n::tr("Battery");
-        description = PhosphorI18n::tr("Charge and time remaining");
+        description = PhosphorI18n::tr("Remaining charge and charging state");
         condition = PhosphorI18n::tr("When present");
         icon = QStringLiteral("battery-good-symbolic");
         detail = id;
     } else if (id == QLatin1String("microphone")) {
         title = PhosphorI18n::tr("Microphone");
-        description = PhosphorI18n::tr("Input activity and mute");
+        description = PhosphorI18n::tr("Active input or hardware mute");
         condition = PhosphorI18n::tr("When in use");
         icon = QStringLiteral("audio-input-microphone");
         detail = id;
@@ -65,7 +65,7 @@ QVariantMap catalog(const QString& id)
         detail = id;
     } else if (id == QLatin1String("focus")) {
         title = PhosphorI18n::tr("Do not disturb");
-        description = PhosphorI18n::tr("Stops notification toasts");
+        description = PhosphorI18n::tr("Pauses arriving notification toasts");
         condition = PhosphorI18n::tr("When on");
         icon = QStringLiteral("notifications-disabled");
         detail = QStringLiteral("notification");
@@ -77,8 +77,8 @@ QVariantMap catalog(const QString& id)
         detail = id;
     } else {
         title = PhosphorI18n::tr("Power profile");
-        description = PhosphorI18n::tr("Performance and energy use");
-        condition = PhosphorI18n::tr("When not balanced");
+        description = PhosphorI18n::tr("Balanced, Power saver or Performance");
+        condition = PhosphorI18n::tr("When changed");
         icon = QStringLiteral("speedometer");
         detail = id;
     }

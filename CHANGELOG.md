@@ -121,6 +121,7 @@ All notable changes to Lambent are documented in this file. The format is based 
   follows a change at once.
 - A percentage has no space before the sign, as in "58%". The pictures of the media panel, the notifications, the window
   map and the Appearance window have smooth corners. The popup of a notification shows its picture.
+- The page of the status icons has the order, the words and the defaults of the design. A saved order or choice stays.
 - The audio spectrum of the media panel captures desktop audio over PipeWire through
   `PhosphorAudio::PipeWireSpectrumProvider`. It no longer requires an external `cava` binary.
   (phosphorworks/workspace#191)

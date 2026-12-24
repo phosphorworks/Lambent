@@ -23,7 +23,7 @@ QtObject {
     property bool focusEnabled: false
     property string selectedOutput: "speakers"
     property string error: ""
-    readonly property var ids: ["wifi", "audio", "bluetooth", "battery", "microphone", "nightlight", "focus", "airplane", "power"]
+    readonly property var ids: ["wifi", "audio", "battery", "bluetooth", "microphone", "power", "focus", "nightlight", "airplane"]
     readonly property int maxVisible: AppearanceStore.values.statusLimit
     readonly property bool showBatteryPercentage: AppearanceStore.values.statusBatteryPercent
     readonly property string powerProfile: quickController.powerProfile
@@ -41,15 +41,15 @@ QtObject {
         }
     ] : []
     readonly property var catalog: ({
-            wifi: [i18n("Wi-Fi"), i18n("Wireless connection"), i18n("When connected"), "network-wireless", "network"],
-            audio: [i18n("Sound"), i18n("Volume and output device"), i18n("When muted"), "audio-volume-high", "audio"],
-            bluetooth: [i18n("Bluetooth"), i18n("Connected devices"), i18n("When connected"), "network-bluetooth-symbolic", "bluetooth"],
-            battery: [i18n("Battery"), i18n("Charge and time remaining"), i18n("When present"), "battery-good-symbolic", "battery"],
-            microphone: [i18n("Microphone"), i18n("Input activity and mute"), i18n("When in use"), "audio-input-microphone", "microphone"],
+            wifi: [i18n("Wi-Fi"), i18n("Wireless connection and signal"), i18n("When active"), "network-wireless", "network"],
+            audio: [i18n("Sound"), i18n("Output volume and mute state"), i18n("When muted"), "audio-volume-high", "audio"],
+            bluetooth: [i18n("Bluetooth"), i18n("Headphones and accessories"), i18n("When connected"), "network-bluetooth-symbolic", "bluetooth"],
+            battery: [i18n("Battery"), i18n("Remaining charge and charging state"), i18n("When present"), "battery-good-symbolic", "battery"],
+            microphone: [i18n("Microphone"), i18n("Active input or hardware mute"), i18n("When in use"), "audio-input-microphone", "microphone"],
             nightlight: [i18n("Night light"), i18n("Warmer colors on the screen"), i18n("When on"), "weather-clear-night-symbolic", "nightlight"],
-            focus: [i18n("Do not disturb"), i18n("Stops notification toasts"), i18n("When on"), "notifications-disabled", "notification"],
+            focus: [i18n("Do not disturb"), i18n("Pauses arriving notification toasts"), i18n("When on"), "notifications-disabled", "notification"],
             airplane: [i18n("Airplane mode"), i18n("Wireless radio state"), i18n("When on"), "flightmode-on", "airplane"],
-            power: [i18n("Power profile"), i18n("Performance and energy use"), i18n("When not balanced"), "speedometer", "power"]
+            power: [i18n("Power profile"), i18n("Balanced, Power saver or Performance"), i18n("When changed"), "speedometer", "power"]
         })
     readonly property var icons: AppearanceStore.values.statusOrder.map(id => root.entry(id))
     readonly property var eligibleIcons: icons.filter(item => item.visibility === "always" || item.visibility === "auto" && item.active)
@@ -181,16 +181,16 @@ QtObject {
             statusVisibility: {
                 wifi: "always",
                 audio: "always",
-                bluetooth: "hidden",
+                bluetooth: "auto",
                 battery: "auto",
                 microphone: "auto",
                 nightlight: "hidden",
-                focus: "auto",
+                focus: "hidden",
                 airplane: "auto",
-                power: "hidden"
+                power: "auto"
             },
             statusLimit: 4,
-            statusBatteryPercent: true
+            statusBatteryPercent: false
         };
         const saved = AppearanceStore.setValues(Object.assign({}, AppearanceStore.values, defaults));
         error = saved ? "" : AppearanceStore.error;
