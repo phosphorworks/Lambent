@@ -38,6 +38,9 @@ All notable changes to Lambent are documented in this file. The format is based 
   panel or the lock screen can cover it, and then it comes back. A time in a notification rule still applies.
 - The warning for a critical battery goes when its countdown stops. The next countdown sends a new warning. When
   an app holds off the sleep or the sleep fails, the warning names no countdown. The countdown starts when the app ends.
+- A critical notification shows its popup also while do not disturb is on, as in KDE and GNOME. Its popup stays when
+  do not disturb comes on, and it shows after the lock screen. A notification rule that mutes the app also stops its
+  critical popups. (phosphorworks/workspace#211)
 - Small displays for the keyboard light, a change of the power profile and the start of a track.
 - The launcher finds shell actions, such as "Lock the screen" and "Open quick settings". The actions filter lists them.
 - `SystemBellController` (`SystemBellRegistry`) and `SystemBellSurface` handle `xdg_system_bell_v1` bell events from

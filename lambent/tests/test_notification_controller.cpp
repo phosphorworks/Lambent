@@ -126,6 +126,7 @@ private Q_SLOTS:
     void theAppIdIsTheDesktopFileId();
     void newestIsFirst();
     void focusRetainsNotificationsWithoutToasting();
+    void onlyACriticalArrivalShowsInDoNotDisturb();
     void unreadCountFollowsRetentionAndUndo();
     void richContentSurvivesExpiry();
     void groupedPresentationAndSuppression();
@@ -790,6 +791,22 @@ void TestNotificationController::focusRetainsNotificationsWithoutToasting()
     QCOMPARE(m_controller->rowCount(), 2);
 }
 
+// The list and the badge hold each notification. Only a critical one also shows a popup.
+void TestNotificationController::onlyACriticalArrivalShowsInDoNotDisturb()
+{
+    m_controller->setDoNotDisturb(true);
+    QSignalSpy arrivals(m_controller.get(), &NotificationController::notificationArrived);
+    notify(QStringLiteral("Low"), {}, 0, -1, {}, {{QStringLiteral("urgency"), 0}});
+    notify(QStringLiteral("Normal"));
+    QCOMPARE(arrivals.count(), 0);
+    const uint critical = notify(QStringLiteral("Critical"), {}, 0, -1, {}, {{QStringLiteral("urgency"), 2}});
+    QCOMPARE(arrivals.count(), 1);
+    QCOMPARE(arrivals.first().first().toMap().value(QStringLiteral("id")).toUInt(), critical);
+    QCOMPARE(m_controller->rowCount(), 3);
+    QCOMPARE(m_controller->unreadCount(), 3);
+    QVERIFY(m_controller->doNotDisturb());
+}
+
 void TestNotificationController::unreadCountFollowsRetentionAndUndo()
 {
     for (int i = 0; i < 55; ++i)
@@ -860,9 +877,10 @@ void TestNotificationController::groupedPresentationAndSuppression()
     QCOMPARE(arrivals.count(), 1);
     QCOMPARE(arrivals.first().first().toMap().value(QStringLiteral("id")).toUInt(), critical);
     m_controller->setDoNotDisturb(true);
+    // Do not disturb does not change that.
     m_controller->dismiss(notify(QStringLiteral("Quiet"), {}, 0, -1, {}, {{QStringLiteral("urgency"), 2}}));
     m_controller->setDoNotDisturb(false);
-    QCOMPARE(arrivals.count(), 1);
+    QCOMPARE(arrivals.count(), 2);
     m_controller->dismiss(critical);
     auto rows = m_controller->presentation(false, true, {});
     QCOMPARE(rows.size(), 1); // The newest card is the top of the stack.

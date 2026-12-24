@@ -23,6 +23,7 @@ Item {
 
     property int _pausedToastId: 0
     property int _activeTimeoutMs: -1
+    property bool _activeCritical: false
 
     // The critical notifications that the user did not act on, the oldest first.
     // A newer toast, a drawer or the lock screen can cover their toast, and it
@@ -45,6 +46,7 @@ Item {
         root._releasePausedToast();
         root.activeToastId = Number(notification.id);
         root._activeTimeoutMs = 0;
+        root._activeCritical = true;
         root.toastFlashRequested(notification, 0);
     }
 
@@ -95,10 +97,14 @@ Item {
         NotificationRegistry.setExpiryPaused(id, false, "toast-critical");
     }
 
+    function _isCritical(notification: var): bool {
+        return Number(notification?.urgency ?? 1) >= 2;
+    }
+
     // True for a notification that stays until the user acts: a critical one,
     // when no rule of the user gives it a time. A time of 0 is no limit.
     function _stays(notification: var, ruleTimeoutMs: int): bool {
-        return ruleTimeoutMs <= 0 && Number(notification?.urgency ?? 1) >= 2;
+        return ruleTimeoutMs <= 0 && root._isCritical(notification);
     }
 
     readonly property int _pointedId: root.toastPaused ? root.activeToastId : 0
@@ -124,6 +130,7 @@ Item {
         if (!toastOpen) {
             root.activeToastId = 0;
             root._activeTimeoutMs = -1;
+            root._activeCritical = false;
             root._releasePausedToast();
         }
     }
@@ -160,7 +167,8 @@ Item {
 
         // Untyped parameters so C++ QMetaObject::invokeMethod(..., Q_ARG(QVariant, ...)) matches.
         function show(notification) {
-            if (root.centerOpen || NotificationRegistry.doNotDisturb) {
+            // Do not disturb does not stop a critical one.
+            if (root.centerOpen || (NotificationRegistry.doNotDisturb && !root._isCritical(notification))) {
                 // The user sees it in the notification center.
                 if (root.centerOpen && Number(notification?.id ?? 0) > 0)
                     root._setHandled(Number(notification.id));
@@ -196,6 +204,7 @@ Item {
             }
             root.activeToastId = id;
             root._activeTimeoutMs = timeoutMs;
+            root._activeCritical = root._isCritical(notification);
             root.toastFlashRequested(notification, timeoutMs);
             return id > 0 ? id : 1;
         }
@@ -229,6 +238,7 @@ Item {
                     root._releaseCritical(id);
                 }
                 root._activeTimeoutMs = timeoutMs;
+                root._activeCritical = root._isCritical(notification);
                 root.toastUpdateRequested(notification, timeoutMs);
             } else if (id > 0) {
                 // This one has no toast now, or something covers its toast.
@@ -242,7 +252,7 @@ Item {
                     root._setHandled(id);
                 } else if (root._criticalIndex(id) >= 0) {
                     root._keepCritical(notification);
-                } else if (notification.unread !== false && !root._handled.includes(id) && !NotificationRegistry.doNotDisturb) {
+                } else if (notification.unread !== false && !root._handled.includes(id)) {
                     // It became critical, for example a low battery that is now almost empty.
                     show(notification);
                 }
@@ -255,17 +265,22 @@ Item {
             if (Number(id) === root.activeToastId) {
                 root.activeToastId = 0;
                 root._activeTimeoutMs = -1;
+                root._activeCritical = false;
                 root._releasePausedToast();
                 root.toastDismissRequested();
             }
         }
 
         function clear() {
-            // The lock screen only covers the critical ones.
-            if (!root.locked || root.centerOpen || NotificationRegistry.doNotDisturb)
+            // The user sees the critical ones in the notification center. The
+            // lock screen only covers them, and do not disturb leaves them.
+            if (root.centerOpen)
                 root.handleAllCritical();
+            else if (!root.locked && root._activeCritical)
+                return;
             root.activeToastId = 0;
             root._activeTimeoutMs = -1;
+            root._activeCritical = false;
             root._releasePausedToast();
             root.toastDismissRequested();
         }
