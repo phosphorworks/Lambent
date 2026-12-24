@@ -169,7 +169,7 @@ private Q_SLOTS:
         for (const QString& leaf : shellDecorationLeafPaths())
             expected.append(DecorationSurface{leaf});
         QCOMPARE(registeredDecorationSurfaces(), expected);
-        QCOMPARE(shellDecorationLeafPaths().size(), 7);
+        QCOMPARE(shellDecorationLeafPaths().size(), 5);
         for (const QString& leaf : shellDecorationLeafPaths()) {
             QVERIFY2(decorationSurfaceSupported(leaf), qPrintable(leaf));
             QVERIFY2(decorationPathIsBaselineIsolated(leaf), qPrintable(leaf));
@@ -189,7 +189,7 @@ private Q_SLOTS:
                 {"path": "shell", "profile": {"parameters": {"s": {"k": 2}}}},
                 {"path": "shell.panel", "profile": {"chain": ["sp"]}},
                 {"path": "shell.phosphor", "profile": {"chain": ["sph"]}},
-                {"path": "shell.phosphor.osd", "profile": {"chain": ["spo"], "disabledPacks": ["sph"]}}
+                {"path": "shell.phosphor.popout", "profile": {"chain": ["spo"], "disabledPacks": ["sph"]}}
             ]})json")
                                      .object();
         const DecorationProfileTree parsed = DecorationProfileTree::fromJson(tree);
@@ -201,16 +201,34 @@ private Q_SLOTS:
                                {QStringLiteral("presetIds"), QJsonObject{}}};
         };
         for (const QString& path : {decorationShellPhosphorRootPath(), decorationShellPhosphorBarPath(),
-                                    decorationShellPhosphorPopoutPath(), decorationShellPhosphorNotificationPath(),
-                                    decorationShellPhosphorPickerPath(), decorationShellPhosphorLockPath()}) {
+                                    decorationShellPhosphorCheatsheetPath(), decorationShellPhosphorPickerPath(),
+                                    decorationShellPhosphorLockPath()}) {
             QCOMPARE(parsed.resolve(path).toJson(), expected(QStringLiteral("sph"), {}));
         }
-        QCOMPARE(parsed.resolve(decorationShellPhosphorOsdPath()).toJson(),
+        QCOMPARE(parsed.resolve(decorationShellPhosphorPopoutPath()).toJson(),
                  expected(QStringLiteral("spo"), {QStringLiteral("sph")}));
         // The shell keeps only its own family of the tree.
         QCOMPARE(parsed.overriddenPaths(),
                  (QStringList{QStringLiteral("shell"), QStringLiteral("shell.phosphor"),
-                              QStringLiteral("shell.phosphor.osd")}));
+                              QStringLiteral("shell.phosphor.popout")}));
+    }
+
+    /// A user can have overrides for the paths that the shell had before. The
+    /// rest of the tree loads, and nothing complains.
+    void aTreeWithTheOldPathsLoads()
+    {
+        QTest::failOnWarning();
+        ShellChrome chrome({QStringLiteral(LAMBENT_SURFACE_PACKS_DIR)}, nullptr);
+        QVERIFY(chrome.setTreeJson(QStringLiteral(R"json({
+            "overrides": [
+                {"path": "shell.phosphor.osd", "profile": {"chain": ["glow"]}},
+                {"path": "shell.phosphor.notification", "profile": {"chain": ["glow"]}},
+                {"path": "shell.phosphor.popout", "profile": {"chain": ["glow"]}}
+            ]})json")));
+        QCOMPARE(chrome.chainFor(decorationShellPhosphorPopoutPath()).size(), 1);
+        QVERIFY(chrome.chainFor(decorationShellPhosphorBarPath()).isEmpty());
+        QVERIFY(!decorationSurfaceSupported(QStringLiteral("shell.phosphor.osd")));
+        QVERIFY(!decorationSurfaceSupported(QStringLiteral("shell.phosphor.notification")));
     }
 
     // writeSurfacePreset() drops JSON into the target's XDG_DATA_HOME, which
@@ -320,8 +338,8 @@ private Q_SLOTS:
         QVariantMap glow;
         glow.insert(QStringLiteral("glowSize"), 40);
         params.insert(QStringLiteral("glow"), glow);
-        QVERIFY(chrome.setTreeJson(treeJson(decorationShellPhosphorOsdPath(), {QStringLiteral("glow")}, params)));
-        QCOMPARE(chrome.outerPaddingFor(decorationShellPhosphorOsdPath()), 40.0);
+        QVERIFY(chrome.setTreeJson(treeJson(decorationShellPhosphorPopoutPath(), {QStringLiteral("glow")}, params)));
+        QCOMPARE(chrome.outerPaddingFor(decorationShellPhosphorPopoutPath()), 40.0);
         // Another surface is untouched.
         QVERIFY(chrome.chainFor(decorationShellPhosphorBarPath()).isEmpty());
     }
@@ -340,8 +358,8 @@ private Q_SLOTS:
         params.insert(QStringLiteral("glow"), glow);
         params.insert(QStringLiteral("shadow"), shadow);
         QVERIFY(chrome.setTreeJson(
-            treeJson(decorationShellPhosphorOsdPath(), {QStringLiteral("glow"), QStringLiteral("shadow")}, params)));
-        QCOMPARE(chrome.outerPaddingFor(decorationShellPhosphorOsdPath()), 30.0);
+            treeJson(decorationShellPhosphorPopoutPath(), {QStringLiteral("glow"), QStringLiteral("shadow")}, params)));
+        QCOMPARE(chrome.outerPaddingFor(decorationShellPhosphorPopoutPath()), 30.0);
 
         QVariantMap swapped;
         QVariantMap bigGlow;
@@ -350,9 +368,9 @@ private Q_SLOTS:
         smallShadow.insert(QStringLiteral("shadowSize"), 5);
         swapped.insert(QStringLiteral("glow"), bigGlow);
         swapped.insert(QStringLiteral("shadow"), smallShadow);
-        QVERIFY(chrome.setTreeJson(
-            treeJson(decorationShellPhosphorOsdPath(), {QStringLiteral("glow"), QStringLiteral("shadow")}, swapped)));
-        QCOMPARE(chrome.outerPaddingFor(decorationShellPhosphorOsdPath()), 44.0);
+        QVERIFY(chrome.setTreeJson(treeJson(decorationShellPhosphorPopoutPath(),
+                                            {QStringLiteral("glow"), QStringLiteral("shadow")}, swapped)));
+        QCOMPARE(chrome.outerPaddingFor(decorationShellPhosphorPopoutPath()), 44.0);
     }
 
     void outerPaddingSkipsAPackTheRegistryDoesNotHave()
@@ -364,9 +382,9 @@ private Q_SLOTS:
         QVariantMap glow;
         glow.insert(QStringLiteral("glowSize"), 18);
         params.insert(QStringLiteral("glow"), glow);
-        QVERIFY(chrome.setTreeJson(treeJson(decorationShellPhosphorOsdPath(),
+        QVERIFY(chrome.setTreeJson(treeJson(decorationShellPhosphorPopoutPath(),
                                             {QStringLiteral("no-such-pack"), QStringLiteral("glow")}, params)));
-        QCOMPARE(chrome.outerPaddingFor(decorationShellPhosphorOsdPath()), 18.0);
+        QCOMPARE(chrome.outerPaddingFor(decorationShellPhosphorPopoutPath()), 18.0);
     }
 
     void aPackDeclaredPresetSuppliesTheSurfacesParameters()
@@ -380,10 +398,10 @@ private Q_SLOTS:
         QVERIFY(writePackWithPreset(packs.path(), QStringLiteral("seeded-glow"), QStringLiteral("Wide"), 52));
 
         ShellChrome chrome({packs.path()}, nullptr);
-        QVERIFY(chrome.setTreeJson(treeJson(decorationShellPhosphorOsdPath(), {QStringLiteral("seeded-glow")}, {},
+        QVERIFY(chrome.setTreeJson(treeJson(decorationShellPhosphorPopoutPath(), {QStringLiteral("seeded-glow")}, {},
                                             {{QStringLiteral("seeded-glow"), QStringLiteral("Wide")}})));
         // The PRESET's value, not the pack's declared default of 24.
-        QCOMPARE(chrome.outerPaddingFor(decorationShellPhosphorOsdPath()), 52.0);
+        QCOMPARE(chrome.outerPaddingFor(decorationShellPhosphorPopoutPath()), 52.0);
     }
 
     void aPresetSuppliesTheShellSurfacesParameters()
@@ -401,24 +419,24 @@ private Q_SLOTS:
                                    {{QStringLiteral("glowSize"), 48}}));
 
         ShellChrome chrome({QStringLiteral(LAMBENT_SURFACE_PACKS_DIR)}, nullptr);
-        QVERIFY(chrome.setTreeJson(treeJson(decorationShellPhosphorOsdPath(), {QStringLiteral("glow")}, {},
+        QVERIFY(chrome.setTreeJson(treeJson(decorationShellPhosphorPopoutPath(), {QStringLiteral("glow")}, {},
                                             {{QStringLiteral("glow"), QStringLiteral("shell-wide")}})));
         // The PRESET's value, not the pack's default of 24.
-        QCOMPARE(chrome.outerPaddingFor(decorationShellPhosphorOsdPath()), 48.0);
+        QCOMPARE(chrome.outerPaddingFor(decorationShellPhosphorPopoutPath()), 48.0);
 
         // An assignment's own value still wins over the preset, which is the delta rule
         // every other surface follows.
         QVariantMap own;
         own.insert(QStringLiteral("glow"), QVariantMap{{QStringLiteral("glowSize"), 12}});
-        QVERIFY(chrome.setTreeJson(treeJson(decorationShellPhosphorOsdPath(), {QStringLiteral("glow")}, own,
+        QVERIFY(chrome.setTreeJson(treeJson(decorationShellPhosphorPopoutPath(), {QStringLiteral("glow")}, own,
                                             {{QStringLiteral("glow"), QStringLiteral("shell-wide")}})));
-        QCOMPARE(chrome.outerPaddingFor(decorationShellPhosphorOsdPath()), 12.0);
+        QCOMPARE(chrome.outerPaddingFor(decorationShellPhosphorPopoutPath()), 12.0);
 
         // And a preset id naming nothing degrades to the pack's default rather than
         // rendering nothing.
-        QVERIFY(chrome.setTreeJson(treeJson(decorationShellPhosphorOsdPath(), {QStringLiteral("glow")}, {},
+        QVERIFY(chrome.setTreeJson(treeJson(decorationShellPhosphorPopoutPath(), {QStringLiteral("glow")}, {},
                                             {{QStringLiteral("glow"), QStringLiteral("gone-away")}})));
-        QCOMPARE(chrome.outerPaddingFor(decorationShellPhosphorOsdPath()), 24.0);
+        QCOMPARE(chrome.outerPaddingFor(decorationShellPhosphorPopoutPath()), 24.0);
     }
 
     void retuningAPresetOnDiskRevisesTheShellChrome()
@@ -430,16 +448,16 @@ private Q_SLOTS:
                                    {{QStringLiteral("glowSize"), 40}}));
 
         ShellChrome chrome({QStringLiteral(LAMBENT_SURFACE_PACKS_DIR)}, nullptr);
-        QVERIFY(chrome.setTreeJson(treeJson(decorationShellPhosphorOsdPath(), {QStringLiteral("glow")}, {},
+        QVERIFY(chrome.setTreeJson(treeJson(decorationShellPhosphorPopoutPath(), {QStringLiteral("glow")}, {},
                                             {{QStringLiteral("glow"), QStringLiteral("shell-live")}})));
-        QCOMPARE(chrome.outerPaddingFor(decorationShellPhosphorOsdPath()), 40.0);
+        QCOMPARE(chrome.outerPaddingFor(decorationShellPhosphorPopoutPath()), 40.0);
 
         QSignalSpy revised(&chrome, &ShellChrome::revisionChanged);
         QVERIFY(writeSurfacePreset(QStringLiteral("shell-live"), QStringLiteral("glow"),
                                    {{QStringLiteral("glowSize"), 56}}));
         // The store watches the directory, so the revision arrives asynchronously.
         QVERIFY2(revised.wait(5000), "a retuned preset must revise the chrome");
-        QCOMPARE(chrome.outerPaddingFor(decorationShellPhosphorOsdPath()), 56.0);
+        QCOMPARE(chrome.outerPaddingFor(decorationShellPhosphorPopoutPath()), 56.0);
     }
 
     void outerPaddingIsBoundedByTheDeclaredRange()
@@ -458,8 +476,8 @@ private Q_SLOTS:
         QVariantMap glow;
         glow.insert(QStringLiteral("glowSize"), 100000);
         params.insert(QStringLiteral("glow"), glow);
-        QVERIFY(chrome.setTreeJson(treeJson(decorationShellPhosphorOsdPath(), {QStringLiteral("glow")}, params)));
-        const double clamped = chrome.outerPaddingFor(decorationShellPhosphorOsdPath());
+        QVERIFY(chrome.setTreeJson(treeJson(decorationShellPhosphorPopoutPath(), {QStringLiteral("glow")}, params)));
+        const double clamped = chrome.outerPaddingFor(decorationShellPhosphorPopoutPath());
         QCOMPARE(clamped, 64.0);
         // Still under the ceiling, which is what makes the declared range the tighter
         // of the two bounds rather than a second copy of it.
@@ -473,8 +491,8 @@ private Q_SLOTS:
         QVariantMap shrink;
         shrink.insert(QStringLiteral("glowSize"), -60);
         negative.insert(QStringLiteral("glow"), shrink);
-        QVERIFY(chrome.setTreeJson(treeJson(decorationShellPhosphorOsdPath(), {QStringLiteral("glow")}, negative)));
-        QCOMPARE(chrome.outerPaddingFor(decorationShellPhosphorOsdPath()), 4.0);
+        QVERIFY(chrome.setTreeJson(treeJson(decorationShellPhosphorPopoutPath(), {QStringLiteral("glow")}, negative)));
+        QCOMPARE(chrome.outerPaddingFor(decorationShellPhosphorPopoutPath()), 4.0);
     }
 
     void malformedJsonKeepsTheTree()
@@ -509,8 +527,8 @@ private Q_SLOTS:
 
         QSignalSpy reloads(&chrome, &ShellChrome::decorationReloadGenerationChanged);
         QSignalSpy revised(&chrome, &ShellChrome::revisionChanged);
-        QVERIFY(chrome.setTreeJson(treeJson(decorationShellPhosphorOsdPath(), {QStringLiteral("reload-glow")})));
-        QCOMPARE(chrome.chainFor(decorationShellPhosphorOsdPath()).size(), 1);
+        QVERIFY(chrome.setTreeJson(treeJson(decorationShellPhosphorPopoutPath(), {QStringLiteral("reload-glow")})));
+        QCOMPARE(chrome.chainFor(decorationShellPhosphorPopoutPath()).size(), 1);
 
         // The tree edit DID revise the chrome and did NOT ask for a re-bake. Both
         // halves matter: without the first this passes on a chrome that noticed

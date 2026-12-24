@@ -15,10 +15,9 @@ namespace PhosphorShellApp {
 // root of phosphor-surface, which isolates it from the baseline, so a global
 // window chain never reaches the shell's chrome. ShellChrome resolves these
 // paths, and the QML of a surface (in phosphor-shell-libs) binds the same
-// spelling as its `surfacePath`. No surface of the shell binds the `osd` and
-// `notification` paths, because the drawer of the bar draws both. They stay so
-// that the parse keeps the overrides that a user stored there. The daemon that stores the tree keeps them
-// through its open `shell` family, so only this process names them.
+// spelling as its `surfacePath`. The daemon that stores the tree keeps an
+// override of any other `shell` path through its open `shell` family, and the
+// parse here leaves it out.
 
 inline QString decorationShellPhosphorRootPath()
 {
@@ -31,14 +30,6 @@ inline QString decorationShellPhosphorBarPath()
 inline QString decorationShellPhosphorPopoutPath()
 {
     return QStringLiteral("shell.phosphor.popout");
-}
-inline QString decorationShellPhosphorOsdPath()
-{
-    return QStringLiteral("shell.phosphor.osd");
-}
-inline QString decorationShellPhosphorNotificationPath()
-{
-    return QStringLiteral("shell.phosphor.notification");
 }
 inline QString decorationShellPhosphorPickerPath()
 {
@@ -56,10 +47,8 @@ inline QString decorationShellPhosphorCheatsheetPath()
 /// The leaves above.
 inline QStringList shellDecorationLeafPaths()
 {
-    return {decorationShellPhosphorBarPath(),       decorationShellPhosphorPopoutPath(),
-            decorationShellPhosphorOsdPath(),       decorationShellPhosphorNotificationPath(),
-            decorationShellPhosphorPickerPath(),    decorationShellPhosphorLockPath(),
-            decorationShellPhosphorCheatsheetPath()};
+    return {decorationShellPhosphorBarPath(), decorationShellPhosphorPopoutPath(), decorationShellPhosphorPickerPath(),
+            decorationShellPhosphorLockPath(), decorationShellPhosphorCheatsheetPath()};
 }
 
 /// Register the leaves with the decoration surface table of this process.
