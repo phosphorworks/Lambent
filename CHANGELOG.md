@@ -114,6 +114,9 @@ All notable changes to Lambent are documented in this file. The format is based 
 
 ### Changed
 
+- The window map of the bar has a new design: the screen in its real shape, the names of the windows, and a small
+  picture of each workspace. It also shows the windows that float. A drag moves a window to a workspace, and the wheel
+  moves the strip of a scrolling workspace.
 - The notification center has one stack for each app, also over days, and no date headings. A notification that the user
   saw shows its popup again when it becomes critical.
 - The shell shows Manrope and JetBrains Mono by default, from its own resources, so they need no installation. Before,
@@ -184,9 +187,10 @@ All notable changes to Lambent are documented in this file. The format is based 
 - **Breaking:** Lambent's IPC socket is `$LAMBENT_SOCKET`, or `$XDG_RUNTIME_DIR/lambent.sock`. The name `phosphor.sock`
   and `PHOSPHOR_SOCKET` belong to the Phosphor compositor. Binds and scripts call `lambentctl call ...`.
   (phosphor-works-archive/workspace#76)
-- `lambentctl` is the command-line client of Lambent's socket, with the subcommands `call`, `list`, `schema` and
-  `subscribe`. It is built on phosphor-ipc's `PhosphorIpcCli`. The name `phosphorctl` belongs to the compositor. It
-  exits with 0 for success, 1 for an error and 2 for a usage error, as the other clients of the suite do.
+- `lambentctl` is the command-line client of Lambent's socket, with the subcommands `call`, `list`, `schema`,
+  `subscribe` and `batch`. `lambentctl <target> <fn> [value...]` is the short form of `call`. It is built on
+  phosphor-ipc's `PhosphorIpcCli`. The name `phosphorctl` belongs to the compositor. It exits with 0 for success, 1 for
+  an error, 2 for a usage error, 3 when it has no connection to the shell and 4 when no answer comes in time.
   (phosphor-works-archive/workspace#76)
 - The IPC router accepts at most 64 connections at once. (phosphor-works-archive/workspace#36)
 - The bundled shell QML module is `Lambent.Shell`, at `qrc:/qt/qml/Lambent/Shell/`.
@@ -221,6 +225,8 @@ All notable changes to Lambent are documented in this file. The format is based 
 
 ### Removed
 
+- The section "All shortcuts" of the shortcut list. Each shortcut is in one of the other sections, and the search still
+  looks in all of them.
 - The decoration paths `shell.phosphor.osd` and `shell.phosphor.notification`. The drawer of the bar draws both, so the
   paths had no effect. A configuration that has them still loads.
 - The IPC function `appearance.presentation` and its setting. The design has one overview.
@@ -242,6 +248,7 @@ All notable changes to Lambent are documented in this file. The format is based 
 
 ### Fixed
 
+- The position slider of the media panel tells a screen reader the correct time when the panel opens.
 - The lock screen covers each monitor. With two monitors, both lock surfaces went to one of them. The compositor then ended
   Lambent, and the session stayed locked with no lock screen.
 - The launcher shows an action of the shell above the emoji of the same name. The query "lock" showed only emoji in the

@@ -26,7 +26,7 @@ all of the shell.
 
 | Surface | What it shows |
 | --- | --- |
-| Navigator | A bounded popup anchored to the workspace map. A preview and a readable window list let the user activate a window directly. |
+| Navigator | A bounded popup anchored to the workspace map. It shows the screen in its real shape, the names of the windows, and a small picture of each workspace. The user activates a window directly, or drags it to a workspace. |
 | Overview | Workspace maps on the left and a live desktop preview in the center. An inspector for the selected window is on the right, and a bounded window strip is below. |
 
 The workspace overview does not set the popup geometry. Quick settings is a compact vertical panel that opens next to the
@@ -38,9 +38,10 @@ match its preview. Selection and activation are different actions. The arrow key
 it.
 
 The bar stays compact with four, ten or twenty scrolling windows. Its miniature shows a viewport and capped markers
-with counts for the windows off the screen. The navigator and the overview use cards of a fixed width and scroll the list. They
-do not make the cards smaller or the bar wider. Minimized windows, inactive tabs and columns off the screen stay in
-the full navigation model.
+with counts for the windows off the screen. The navigator keeps its width. It shows a scrolling workspace in the sizes
+of the screen, and the wheel moves the strip. The overview uses cards of a fixed width and scrolls the list. It does
+not make the cards smaller. Minimized windows, inactive tabs and columns off the screen stay in the full navigation
+model.
 
 ## Materials and customization
 

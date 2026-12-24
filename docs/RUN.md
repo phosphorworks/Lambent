@@ -21,10 +21,21 @@ systemctl --user enable --now lambent.service
 
 | Subcommand | What it does |
 | --- | --- |
-| `call <target>.<fn>` | Calls a function on a target and prints the return value |
+| `call <target>.<fn> [value...]` | Calls a function on a target and prints the return value. `lambentctl <target> <fn> [value...]` does the same |
 | `list` | Prints the id of each registered target |
 | `schema <target>` | Prints the JSON Schema of a target |
 | `subscribe <target>.<signal>` | Prints the JSON events of a signal until you push Ctrl+C |
+| `batch` | Reads one call from each line of its input and makes them on one connection |
+
+The exit code tells a script what happened:
+
+| Exit code | Meaning |
+| --- | --- |
+| `0` | Success, also when a function returns `false` |
+| `1` | An error from the shell, or another failure |
+| `2` | A usage error |
+| `3` | No connection to the shell. No call went out, so a script can safely do something else |
+| `4` | No answer in time. The call can still run |
 
 Lambent binds `$LAMBENT_SOCKET`, or `$XDG_RUNTIME_DIR/lambent.sock` when that variable is not set.
 `lambentctl` finds the socket in the same order. The `--socket` option overrides both.

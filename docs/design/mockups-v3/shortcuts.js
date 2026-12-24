@@ -5,8 +5,8 @@
 window.PhosphorShortcuts = {
   create({root,review,icon,getContext,onContextMode,onDismiss}) {
     const esc = value => String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-    const names = {tiling:'Tiling',scrolling:'Scrolling',snapping:'Snapping',general:'General',shell:'Shell',all:'All shortcuts'};
-    const accents = {tiling:'var(--c2)',scrolling:'var(--c3)',snapping:'var(--c1)',general:'var(--c2)',shell:'var(--c4)',all:'var(--c2)'};
+    const names = {tiling:'Tiling',scrolling:'Scrolling',snapping:'Snapping',general:'General',shell:'Shell'};
+    const accents = {tiling:'var(--c2)',scrolling:'var(--c3)',snapping:'var(--c1)',general:'var(--c2)',shell:'var(--c4)'};
     const groupOrder = ['Focus','Arrange','Zones','Columns','Sizing','View','Tabs','Column size','Window size','Layouts','General','Virtual screens','Shell'];
     const groupIcons = {Focus:'eye',Arrange:'grid',Zones:'grid',Columns:'grid',Sizing:'tune',View:'eye',Tabs:'folder','Column size':'tune','Window size':'tune',Layouts:'grid',General:'keyboard','Virtual screens':'grid',Shell:'keyboard'};
     const state = {scope:'tiling',query:'',profile:'defaults',assigned:false,guide:true,large:false,layouts:true};
@@ -28,7 +28,7 @@ window.PhosphorShortcuts = {
     }
     function applies(row) {
       if(row.modes==='layouts'&&!state.layouts)return false;
-      if(state.scope==='all')return true;
+      if(state.query)return true;
       if(['general','shell'].includes(state.scope))return row.modes===state.scope;
       return row.modes==='all'||row.modes==='layouts'||row.modes===state.scope||row.modes==='managed'&&state.scope!=='snapping';
     }
@@ -78,7 +78,7 @@ window.PhosphorShortcuts = {
     }
     function symbol(mode) {
       if(['tiling','scrolling','snapping'].includes(mode))return `<span class="sc-mode-symbol ${mode}" aria-hidden="true">${'<i></i>'.repeat(mode==='snapping'?4:3)}</span>`;
-      return icon(mode==='shell'?'keyboard':mode==='general'?'tune':'search');
+      return icon(mode==='shell'?'keyboard':'tune');
     }
     function guideHTML() {
       if(!state.guide||state.query||!['tiling','scrolling','snapping'].includes(state.scope))return '';
@@ -103,17 +103,20 @@ window.PhosphorShortcuts = {
     function drawContent() {
       const rows=results(),count=root.querySelector('#sc-count'),body=root.querySelector('.sc-scroll');
       if(!body)return;
+      // A search looks in every section, so no section is the current one.
+      root.querySelectorAll('[data-sc-scope]').forEach(b=>b.setAttribute('aria-pressed',String(!state.query&&state.scope===b.dataset.scScope)));
+      body.setAttribute('aria-label',state.query?'Search results':`${names[state.scope]} shortcut reference`);
       const unavailable=state.profile==='unavailable';
-      count.textContent=unavailable?'Catalog unavailable':`${rows.length} ${rows.length===1?'action':'actions'}${['tiling','scrolling','snapping'].includes(state.scope)?' · includes shared shortcuts':''}`;
+      count.textContent=unavailable?'Catalog unavailable':`${rows.length} ${rows.length===1?'action':'actions'}${!state.query&&['tiling','scrolling','snapping'].includes(state.scope)?' · includes shared shortcuts':''}`;
       root.querySelector('[data-sc-clear]').hidden=!state.query;
       root.querySelector('.sc-search-hint').hidden=!!state.query;
       if(unavailable) {
         body.innerHTML=`<div class="sc-empty">${icon('keyboard')}<h3>Shortcuts aren’t available yet.</h3><p>The shortcut service couldn’t be reached. Try reconnecting to load your bindings.</p><button data-sc-retry>Try again</button></div>`;return;
       }
       if(!rows.length) {
-        body.innerHTML=`<div class="sc-empty">${icon('search')}<h3>${state.query?'No matching shortcuts.':'No assigned shortcuts here.'}</h3><p>${state.query?`Try an action, a key, or another section. Searching ${names[state.scope]}.`:'Turn off “Assigned only” to see actions you can bind.'}</p>${state.query?'<button data-sc-reset>Clear search</button>':'<button data-sc-show-all>Show unassigned actions</button>'}${state.query&&state.scope!=='all'?'<button data-sc-scope="all">Search all shortcuts</button>':''}</div>`;return;
+        body.innerHTML=`<div class="sc-empty">${icon('search')}<h3>${state.query?'No matching shortcuts.':'No assigned shortcuts here.'}</h3><p>${state.query?'Try another action or key.':'Turn off “Assigned only” to see actions you can bind.'}</p>${state.query?'<button data-sc-reset>Clear search</button>':'<button data-sc-show-all>Show unassigned actions</button>'}</div>`;return;
       }
-      const note=state.scope==='shell'?'<div class="sc-note">Shell actions use compositor shortcuts. A missing binding means it hasn’t been provided here.</div>':'';
+      const note=!state.query&&state.scope==='shell'?'<div class="sc-note">Shell actions use compositor shortcuts. A missing binding means it hasn’t been provided here.</div>':'';
       body.innerHTML=`${guideHTML()}${note}<div class="sc-groups">${groupOrder.filter(group=>rows.some(row=>row.group===group)).map(group=>groupHTML(group,rows.filter(row=>row.group===group))).join('')}</div>`;
     }
     function draw() {
@@ -125,12 +128,12 @@ window.PhosphorShortcuts = {
       const context=getContext();
       root.innerHTML=`<div class="sc-scrim" data-sc-dismiss></div><section class="sc-sheet material" role="dialog" aria-modal="true" aria-labelledby="sc-title" style="--sc-accent:${accents[state.scope]}">
         <aside class="sc-sidebar"><div class="sc-brand"><span class="phosphor-mark" aria-hidden="true"></span><div><b>PHOSPHOR</b><small>At your fingertips.</small></div></div><span class="sc-overline">Browse shortcuts</span>
-          <nav class="sc-navigation" aria-label="Shortcut sections">${Object.entries(names).map(([id,label],i)=>`${i===3?'<div class="sc-nav-divider"></div>':''}<button data-sc-scope="${id}" aria-pressed="${state.scope===id}" style="--sc-accent:${accents[id]}">${symbol(id)}${label}${id===contextMode?'<span class="sc-live-dot" title="Current workspace mode" aria-label="Current workspace mode"></span>':''}</button>`).join('')}</nav>
+          <nav class="sc-navigation" aria-label="Shortcut sections">${Object.entries(names).map(([id,label],i)=>`${i===3?'<div class="sc-nav-divider"></div>':''}<button data-sc-scope="${id}" style="--sc-accent:${accents[id]}">${symbol(id)}${label}${id===contextMode?'<span class="sc-live-dot" title="Current workspace mode" aria-label="Current workspace mode"></span>':''}</button>`).join('')}</nav>
           <div class="sc-context"><div class="sc-mini-line"></div><span class="sc-overline">This workspace</span><b>${esc(context.workspace)} · ${names[contextMode]}</b><p>Browse any mode.<br>Your windows stay in place.</p></div></aside>
         <div class="sc-main"><header class="sc-heading"><div><h2 id="sc-title">Keyboard shortcuts</h2><p>Find your next move.</p></div><button class="close" data-sc-dismiss aria-label="Close shortcut reference">${icon('close-icon')}</button></header>
-          <div class="sc-search">${icon('search')}<input id="sc-search" type="search" aria-label="Search ${names[state.scope]} shortcuts" placeholder="Find an action or key…" autocomplete="off" spellcheck="false" value="${esc(state.query)}"><span class="sc-search-hint sc-chords"><kbd>Ctrl</kbd><kbd>F</kbd></span><button data-sc-clear aria-label="Clear shortcut search">${icon('close-icon')}</button></div>
+          <div class="sc-search">${icon('search')}<input id="sc-search" type="search" aria-label="Search shortcuts" placeholder="Find an action or key…" autocomplete="off" spellcheck="false" value="${esc(state.query)}"><span class="sc-search-hint sc-chords"><kbd>Ctrl</kbd><kbd>F</kbd></span><button data-sc-clear aria-label="Clear shortcut search">${icon('close-icon')}</button></div>
           <div class="sc-toolbar"><span id="sc-count" role="status" aria-live="polite"></span><label><input id="sc-assigned" type="checkbox"${state.assigned?' checked':''}>Assigned only</label><button data-sc-guide aria-pressed="${state.guide}"${!['tiling','scrolling','snapping'].includes(state.scope)?' hidden':''}>${icon('grid')}${state.guide?'Hide':'Show'} field guide</button></div>
-          <div class="sc-scroll" tabindex="0" aria-label="${names[state.scope]} shortcut reference"></div>
+          <div class="sc-scroll" tabindex="0"></div>
           <footer class="sc-footer"><span>${icon('keyboard')}Meta is the Super / Windows key</span><span><kbd>Esc</kbd>${state.query?'Clear search':'Close reference'}</span></footer></div></section>`;
       drawContent();
       root.querySelector('.sc-scroll').scrollTop=scrollTop;
@@ -155,7 +158,7 @@ window.PhosphorShortcuts = {
       event.stopPropagation();
       const b=event.target.closest('button,[data-sc-dismiss]');if(!b)return;
       if(b.hasAttribute('data-sc-dismiss')){onDismiss();return;}
-      if(b.dataset.scScope){state.scope=b.dataset.scScope;draw();root.querySelector('.sc-scroll').scrollTop=0;root.querySelector(`.sc-navigation [data-sc-scope="${state.scope}"]`)?.focus({preventScroll:true});}
+      if(b.dataset.scScope){state.scope=b.dataset.scScope;state.query='';draw();root.querySelector('.sc-scroll').scrollTop=0;root.querySelector(`.sc-navigation [data-sc-scope="${state.scope}"]`)?.focus({preventScroll:true});}
       else if(b.hasAttribute('data-sc-clear')||b.hasAttribute('data-sc-reset'))clearSearch();
       else if(b.hasAttribute('data-sc-guide')){state.guide=!state.guide;redrawAndFocus('[data-sc-guide]');}
       else if(b.hasAttribute('data-sc-show-all')){state.assigned=false;redrawAndFocus('#sc-assigned');}

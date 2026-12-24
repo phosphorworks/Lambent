@@ -73,7 +73,7 @@ The libraries are LGPL and own no policy. The shell process and its composition 
 | Surface | Module | Behavior |
 | --- | --- | --- |
 | Floating bar and placement miniature | `Phosphor.Bar` | The placement map of each output, a workspace caption, saved widget groups and bounded overflow |
-| Navigator | `Phosphor.Bar.MapPane`, `Phosphor.Widgets.WorkspaceNavigator` | An anchored preview and the full window list, with keyboard activation |
+| Navigator | `Phosphor.Bar.MapPane`, `Phosphor.Widgets.WorkspaceNavigator` | An anchored picture of the screen with the windows that float, the list of the window names and a picture of each workspace. It has drag, keyboard activation and a page for the layouts |
 | Stage | `Phosphor.Dashboard.StageOverview` | Workspace maps, a desktop preview from the placement map, a window inspector and a bounded filmstrip |
 | Quick settings | `Phosphor.ControlCenter`, the detail panels of `Phosphor.Bar` | A compact panel anchored to the status area. It has pages for Wi-Fi, Bluetooth, Output, Input, Apps, Night light, Dark mode, Airplane mode, Power profiles, Wallpaper and Battery. |
 | Status icons | `Phosphor.Bar.Status`, `StatusIconsController` | A group of nine icons. Each icon has an order, a policy (Always, When active or Hidden) and its own context menu. The group has a visible limit, overflow and a battery percentage. |
