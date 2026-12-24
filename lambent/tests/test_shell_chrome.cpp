@@ -18,6 +18,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QRegularExpression>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
@@ -217,7 +218,9 @@ private Q_SLOTS:
     /// rest of the tree loads, and nothing complains.
     void aTreeWithTheOldPathsLoads()
     {
-        QTest::failOnWarning();
+        // Only the warnings about the tree. Qt has others, for example when XDG_RUNTIME_DIR is not set.
+        QTest::failOnWarning(
+            QRegularExpression(QStringLiteral("decoration|override"), QRegularExpression::CaseInsensitiveOption));
         ShellChrome chrome({QStringLiteral(LAMBENT_SURFACE_PACKS_DIR)}, nullptr);
         QVERIFY(chrome.setTreeJson(QStringLiteral(R"json({
             "overrides": [
