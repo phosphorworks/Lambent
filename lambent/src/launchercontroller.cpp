@@ -132,28 +132,8 @@ LauncherController::LauncherController(QObject* parent)
         QStringLiteral("clipboard.read"), [this](QObject* p) {
             return new PhosphorShellLauncher::ClipboardProvider(m_clipboard, p);
         });
-    reg(QStringLiteral("emoji"), QCoreApplication::translate("PhosphorShellLauncher", "Emoji"),
-        QStringLiteral("clipboard.write"), [this](QObject* p) {
-            m_emoji = new PhosphorShellLauncher::EmojiProvider(p);
-            m_emoji->setStateFilePath(PhosphorPaths::appConfigDir() + QStringLiteral("/emoji-state.json"));
-            const QPointer<PhosphorServiceClipboard::ClipboardService> clipboard(m_clipboard);
-            m_emoji->setClipboardWriter([clipboard](const QString& text) {
-                if (text.isEmpty()) {
-                    return false;
-                }
-                if (clipboard && clipboard->copyText(text)) {
-                    return true;
-                }
-                if (auto* gui = qobject_cast<QGuiApplication*>(QCoreApplication::instance())) {
-                    if (QClipboard* qtClipboard = gui->clipboard()) {
-                        qtClipboard->setText(text);
-                        return true;
-                    }
-                }
-                return false;
-            });
-            return m_emoji.data();
-        });
+    // Before the emoji: "lock" is the whole name of an emoji, and the user
+    // finds "Lock the screen" with the same word.
     reg(QStringLiteral("shell-actions"), QCoreApplication::translate("PhosphorShellLauncher", "Actions"),
         QStringLiteral("shell.actions"), [this](QObject* p) {
             using Action = PhosphorShellLauncher::ActionsProvider::Action;
@@ -180,6 +160,28 @@ LauncherController::LauncherController(QObject* parent)
             connect(actions, &PhosphorShellLauncher::ActionsProvider::triggered, this,
                     &LauncherController::actionTriggered);
             return actions;
+        });
+    reg(QStringLiteral("emoji"), QCoreApplication::translate("PhosphorShellLauncher", "Emoji"),
+        QStringLiteral("clipboard.write"), [this](QObject* p) {
+            m_emoji = new PhosphorShellLauncher::EmojiProvider(p);
+            m_emoji->setStateFilePath(PhosphorPaths::appConfigDir() + QStringLiteral("/emoji-state.json"));
+            const QPointer<PhosphorServiceClipboard::ClipboardService> clipboard(m_clipboard);
+            m_emoji->setClipboardWriter([clipboard](const QString& text) {
+                if (text.isEmpty()) {
+                    return false;
+                }
+                if (clipboard && clipboard->copyText(text)) {
+                    return true;
+                }
+                if (auto* gui = qobject_cast<QGuiApplication*>(QCoreApplication::instance())) {
+                    if (QClipboard* qtClipboard = gui->clipboard()) {
+                        qtClipboard->setText(text);
+                        return true;
+                    }
+                }
+                return false;
+            });
+            return m_emoji.data();
         });
     reg(QStringLiteral("command"), QCoreApplication::translate("PhosphorShellLauncher", "Run Command"),
         QStringLiteral("process.spawn"), [](QObject* p) {

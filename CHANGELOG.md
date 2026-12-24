@@ -240,6 +240,8 @@ All notable changes to Lambent are documented in this file. The format is based 
 
 ### Fixed
 
+- The launcher shows an action of the shell above the emoji of the same name. The query "lock" showed only emoji in the
+  first rows, and not "Lock the screen".
 - The bar "Previewing your desktop" has no line of four colors at the top. The design shows that line only on the edge
   of the shell body.
 - The desktop behind the file picker, the dialog for global shortcuts, the shortcut list and the password dialog has the
