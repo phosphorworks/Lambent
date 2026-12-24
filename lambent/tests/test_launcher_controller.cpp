@@ -111,6 +111,8 @@ private Q_SLOTS:
     void initTestCase();
     void registersEmojiProviderWithPersistenceAndClipboard();
     void aQueryFindsAShellAction();
+    void aShellActionComesBeforeTheEmoji_data();
+    void aShellActionComesBeforeTheEmoji();
     void theStartPageHasNoAppThatIsNotPinned();
     void forwardsCompositorWindowsAndIconsToWindowsProvider();
 };
@@ -207,6 +209,39 @@ void LauncherControllerTest::aQueryFindsAShellAction()
     QVERIFY(model->activate(static_cast<int>(lock), false));
     QCOMPARE(triggered.count(), 1);
     QCOMPARE(triggered.first().first().toString(), QStringLiteral("lock"));
+}
+
+void LauncherControllerTest::aShellActionComesBeforeTheEmoji_data()
+{
+    QTest::addColumn<QString>("query");
+    QTest::addColumn<QString>("title");
+    QTest::newRow("lock") << QStringLiteral("lock") << QStringLiteral("Lock the screen");
+    QTest::newRow("quick") << QStringLiteral("quick") << QStringLiteral("Open quick settings");
+    QTest::newRow("notifications") << QStringLiteral("notifications") << QStringLiteral("Open notifications");
+    QTest::newRow("appearance") << QStringLiteral("appearance") << QStringLiteral("Change the appearance");
+    QTest::newRow("shortcuts") << QStringLiteral("shortcuts") << QStringLiteral("Show the shortcuts");
+    QTest::newRow("power") << QStringLiteral("power") << QStringLiteral("Open the power menu");
+}
+
+// The launcher has no filter for the actions, so one word of an action is
+// enough to show it above the emoji.
+void LauncherControllerTest::aShellActionComesBeforeTheEmoji()
+{
+    QFETCH(QString, query);
+    QFETCH(QString, title);
+    LauncherController controller;
+    LauncherModel* model = controller.model();
+    model->setQuery(query);
+    QStringList before;
+    for (int i = 0; i < model->rowCount(); ++i) {
+        const QModelIndex row = model->index(i);
+        if (model->data(row, LauncherModel::TitleRole).toString() == title) {
+            QVERIFY2(!before.contains(QLatin1String("emoji")), qPrintable(before.join(u", ")));
+            return;
+        }
+        before.append(model->data(row, LauncherModel::ProviderIdRole).toString());
+    }
+    QFAIL("the action is not in the list");
 }
 
 void LauncherControllerTest::forwardsCompositorWindowsAndIconsToWindowsProvider()
