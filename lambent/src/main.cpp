@@ -11,6 +11,7 @@
 #include "AppearancePublisher.h"
 #include "AppearanceTemplateFanout.h"
 #include "ColorModeController.h"
+#include "CommandLine.h"
 #include "DesktopFollow.h"
 #include "StatusIconsController.h"
 #include <PhosphorControl/LocalizedContext.h>
@@ -88,7 +89,6 @@
 
 #include "version.h"
 
-#include <QCommandLineParser>
 #include <QCoreApplication>
 #include <QDBusConnection>
 #include <QDBusMessage>
@@ -126,32 +126,9 @@ int main(int argc, char* argv[])
     // Lambent's folder of the suite, before anything reads a path.
     PhosphorPaths::setAppDirectoryName(Lambent::APP_DIRECTORY_NAME);
     // Answer --help / --help-all / --version headlessly, before any
-    // Wayland-touching work: a scoped QCoreApplication that never opens a
-    // display, so a box without a compositor still gets an answer on stdout
-    // instead of a silent start.
-    // parse() rather than process(): an unknown flag is not fatal here, so
-    // the shell keeps ignoring what it does not understand. --help-all gets
-    // the ordinary help text, since the extended Qt-options form is
-    // reachable only through process(). The shell tier
-    // carries no PhosphorI18n link (see barcontroller.cpp), so the
-    // description is a plain literal like every other shell-side string.
-    {
-        QCoreApplication probe(argc, argv);
-        QCoreApplication::setApplicationName(QStringLiteral("lambent"));
-        QCoreApplication::setApplicationVersion(Lambent::VERSION_STRING);
-
-        QCommandLineParser parser;
-        parser.setApplicationDescription(QStringLiteral("Lambent, a desktop shell"));
-        parser.addHelpOption();
-        parser.addVersionOption();
-        parser.parse(probe.arguments());
-        if (parser.isSet(QStringLiteral("help")) || parser.isSet(QStringLiteral("help-all"))) {
-            parser.showHelp(0);
-        }
-        if (parser.isSet(QStringLiteral("version"))) {
-            parser.showVersion();
-        }
-    }
+    // Wayland-touching work. Make no application object of its own here: see
+    // CommandLine.h.
+    Lambent::answerCommandLine(argc, argv);
 
     // MUST run before QGuiApplication is constructed: selects the
     // phosphorwayland Wayland shell-integration plugin (via the
