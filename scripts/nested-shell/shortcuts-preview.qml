@@ -334,7 +334,7 @@ Item {
             return true;
         }
         function scope(name: string): bool {
-            if (!root.sheet || ["tiling", "scrolling", "snapping", "general", "shell", "all"].indexOf(name) < 0)
+            if (!root.sheet || ["tiling", "scrolling", "snapping", "general", "shell"].indexOf(name) < 0)
                 return false;
             root.sheet.scope = name;
             return true;
