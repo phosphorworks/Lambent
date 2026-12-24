@@ -126,6 +126,31 @@ private Q_SLOTS:
         QCOMPARE(row(controller, QStringLiteral("microphone")).value(QStringLiteral("percent")).toInt(), -1);
         QVERIFY(source.actions.isEmpty());
     }
+    /// The rows have the order of the story, and each one has its own words.
+    void theRowsHaveTheOrderAndTheWordsOfTheStory()
+    {
+        QTemporaryDir dir;
+        PhosphorTheme::AppearanceStore store(dir.filePath(QStringLiteral("appearance.json")));
+        FixtureSource source;
+        source.value.states[QStringLiteral("bluetooth")].active = true;
+        source.value.states[QStringLiteral("focus")].active = true;
+        source.publish();
+        StatusIconsController controller(&store, &source);
+        QCOMPARE(names(controller.icons()),
+                 QStringList({QStringLiteral("wifi"), QStringLiteral("audio"), QStringLiteral("battery"),
+                              QStringLiteral("bluetooth"), QStringLiteral("microphone"), QStringLiteral("power"),
+                              QStringLiteral("focus"), QStringLiteral("nightlight"), QStringLiteral("airplane")}));
+        // The bell of the bar shows Do not disturb, so its own icon is not in the bar by default.
+        QCOMPARE(names(controller.shownIcons()),
+                 QStringList({QStringLiteral("wifi"), QStringLiteral("audio"), QStringLiteral("battery"),
+                              QStringLiteral("bluetooth")}));
+        const auto wifi = row(controller, QStringLiteral("wifi"));
+        QCOMPARE(wifi.value(QStringLiteral("description")).toString(),
+                 QStringLiteral("Wireless connection and signal"));
+        QCOMPARE(wifi.value(QStringLiteral("condition")).toString(), QStringLiteral("When active"));
+        QCOMPARE(row(controller, QStringLiteral("power")).value(QStringLiteral("condition")).toString(),
+                 QStringLiteral("When changed"));
+    }
     void filteringOverflowAndServiceLossPreservePreferences()
     {
         QTemporaryDir dir;
@@ -141,7 +166,7 @@ private Q_SLOTS:
         source.publish();
         QCOMPARE(names(controller.shownIcons()), QStringList({QStringLiteral("wifi"), QStringLiteral("audio")}));
         QCOMPARE(names(controller.overflowIcons()),
-                 QStringList({QStringLiteral("bluetooth"), QStringLiteral("battery"), QStringLiteral("microphone"),
+                 QStringList({QStringLiteral("battery"), QStringLiteral("bluetooth"), QStringLiteral("microphone"),
                               QStringLiteral("nightlight")}));
         const auto preferences = store.values();
         source.value.states[QStringLiteral("bluetooth")].available = false;
