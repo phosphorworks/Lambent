@@ -293,3 +293,6 @@ All notable changes to Lambent are documented in this file. The format is based 
   (`QV4_GC_TIMELIMIT=0`). That Qt can destroy the QML wrapper of an object that is still in use (QTBUG-152364). The
   properties and functions of the object then read as undefined. The apps and commands that Lambent starts do not get
   this setting. A number that you set in `QV4_GC_TIMELIMIT` stays.
+- A configure tries the download of CPM.cmake again after a network fault, and the fetch script
+  (`-DPHOSPHOR_DEPS_FETCH=<dir>`) does the same for each archive. Each makes three tries at most. A 404 or a wrong
+  hash still stops it at once.
