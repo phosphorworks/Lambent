@@ -322,6 +322,7 @@ private Q_SLOTS:
     void aToastUnderAnOsdKeepsItsNotification();
     void aToastUnderThePointerDoesNotExpire();
     void aCriticalToastStaysUntilTheUserActs();
+    void aCriticalToastShowsInDoNotDisturb();
     void aRuleTimesACriticalToast();
     void anOpenToastFollowsThePreviewSetting();
     void theServicesShowTheirDisplays();
@@ -1394,6 +1395,28 @@ void TestShellQmlCompiles::notificationRulesSurfaceAndPanel()
     QCOMPARE(suppressedId, -1);
     QCOMPARE(flashSpy.count(), 0);
 
+    // The rule of the user is stronger than an app that marks each notification
+    // as critical, with do not disturb and without it.
+    for (const bool quiet : {false, true}) {
+        QVERIFY(notifStub->setProperty("doNotDisturb", quiet));
+        const QVariantMap critical{{QStringLiteral("id"), 15},
+                                   {QStringLiteral("desktopEntry"), QStringLiteral("org.example.silent")},
+                                   {QStringLiteral("appName"), QStringLiteral("Silent App")},
+                                   {QStringLiteral("urgency"), 2}};
+        QCOMPARE(toastController.show(critical), -1);
+        toastController.update(critical);
+        QCoreApplication::processEvents();
+        QCOMPARE(flashSpy.count(), 0);
+        // One that comes on the lock screen does not show after it.
+        QVERIFY(surface->setProperty("locked", true));
+        QCOMPARE(toastController.show(critical), -1);
+        toastController.update(critical);
+        QVERIFY(surface->setProperty("locked", false));
+        QCoreApplication::processEvents();
+        QCOMPARE(flashSpy.count(), 0);
+    }
+    QVERIFY(notifStub->setProperty("doNotDisturb", false));
+
     // Custom 3 s timeout flashes with 3000 ms and pauses server auto-expiry.
     const int fastId = toastController.show({{QStringLiteral("id"), 11},
                                              {QStringLiteral("desktopEntry"), QStringLiteral("org.example.fast")},
@@ -1861,6 +1884,109 @@ void TestShellQmlCompiles::aCriticalToastStaysUntilTheUserActs()
     QCOMPARE(held(), QSet<int>());
 }
 
+// Do not disturb stops the toasts, but not a critical one: not when it arrives,
+// not when it shows already, and not behind the lock screen.
+void TestShellQmlCompiles::aCriticalToastShowsInDoNotDisturb()
+{
+    PhosphorShellApp::ToastController toastController;
+    QQmlEngine engine;
+    engine.addImportPath(QStringLiteral("qrc:/qt/qml"));
+    QQmlComponent registryComp(&engine);
+    registryComp.setData(kNotificationRegistryStub, QUrl());
+    std::unique_ptr<QObject> registry(registryComp.create());
+    QVERIFY2(registry, qPrintable(registryComp.errorString()));
+    engine.rootContext()->setContextProperty(QStringLiteral("NotificationRegistry"), registry.get());
+    engine.rootContext()->setContextProperty(QStringLiteral("ToastRegistry"), &toastController);
+    QQmlComponent surfaceComp(&engine, QUrl::fromLocalFile(QFINDTESTDATA("../shell/NotificationSurfaces.qml")));
+    std::unique_ptr<QObject> surface(surfaceComp.create());
+    QVERIFY2(surface, qPrintable(surfaceComp.errorString()));
+    QSignalSpy flashed(surface.get(), SIGNAL(toastFlashRequested(QVariant, int)));
+    QSignalSpy dismissed(surface.get(), SIGNAL(toastDismissRequested()));
+    const auto notification = [](int id, int urgency) {
+        return QVariantMap{{QStringLiteral("id"), id}, {QStringLiteral("urgency"), urgency}};
+    };
+    const auto lastId = [&flashed] {
+        return flashed.last().at(0).toMap().value(QStringLiteral("id")).toInt();
+    };
+    const auto open = [&surface](bool shown) {
+        QVERIFY(surface->setProperty("toastOpen", shown));
+        QCoreApplication::processEvents();
+    };
+    const auto act = [&surface, &open](int id) {
+        QVERIFY(QMetaObject::invokeMethod(surface.get(), "handleCritical", Q_ARG(int, id)));
+        open(false);
+    };
+    // As the controller does it.
+    const auto quiet = [&registry, &toastController](bool on) {
+        if (on)
+            toastController.clear();
+        QVERIFY(registry->setProperty("doNotDisturb", on));
+    };
+
+    // The banner: a normal toast goes, and no other one shows. A critical one shows and stays.
+    QCOMPARE(toastController.show(notification(1, 1)), 1);
+    open(true);
+    quiet(true);
+    QCOMPARE(dismissed.count(), 1);
+    open(false);
+    QCOMPARE(toastController.show(notification(2, 1)), -1);
+    QCOMPARE(toastController.show(notification(3, 0)), -1);
+    QCOMPARE(flashed.count(), 1);
+    QCOMPARE(toastController.show(notification(4, 2)), 4);
+    QCOMPARE(lastId(), 4);
+    QCOMPARE(flashed.last().at(1).toInt(), 0);
+    open(true);
+
+    // One that becomes critical shows too, for example a low battery that is now almost empty.
+    toastController.update(notification(2, 2));
+    QCOMPARE(lastId(), 2);
+    act(2);
+    QCOMPARE(lastId(), 4);
+    open(true);
+
+    // It stays when do not disturb comes on.
+    quiet(false);
+    quiet(true);
+    QCOMPARE(dismissed.count(), 1);
+    QCOMPARE(surface->property("activeToastId").toInt(), 4);
+
+    // When a normal one covers it, the normal one goes and the critical one returns.
+    quiet(false);
+    QCOMPARE(toastController.show(notification(5, 1)), 5);
+    quiet(true);
+    QCOMPARE(dismissed.count(), 2);
+    open(false);
+    QCOMPARE(lastId(), 4);
+    open(true);
+
+    // The lock screen: no toast shows on it. The critical ones show after it, the newest first.
+    QVERIFY(surface->setProperty("locked", true));
+    toastController.clear();
+    open(false);
+    const auto beforeLock = flashed.count();
+    QCOMPARE(toastController.show(notification(6, 2)), -1);
+    QCOMPARE(toastController.show(notification(7, 1)), -1);
+    QCoreApplication::processEvents();
+    QCOMPARE(flashed.count(), beforeLock);
+    QVERIFY(surface->setProperty("locked", false));
+    QCoreApplication::processEvents();
+    QCOMPARE(flashed.count(), beforeLock + 1);
+    QCOMPARE(lastId(), 6);
+    open(true);
+    act(6);
+    QCOMPARE(lastId(), 4);
+    open(true);
+
+    // The list: the user sees them in the notification center, so none returns.
+    QVERIFY(surface->setProperty("centerOpen", true));
+    toastController.clear();
+    open(false);
+    const auto beforeCenter = flashed.count();
+    QVERIFY(surface->setProperty("centerOpen", false));
+    QCoreApplication::processEvents();
+    QCOMPARE(flashed.count(), beforeCenter);
+}
+
 // A time of a rule applies to a critical toast. A time of 0 is no limit.
 void TestShellQmlCompiles::aRuleTimesACriticalToast()
 {
@@ -1900,8 +2026,20 @@ void TestShellQmlCompiles::aRuleTimesACriticalToast()
     QCOMPARE(toastController.show(critical), 1);
     QCOMPARE(flashed.last().at(1).toInt(), 900);
     open(true);
+    // Do not disturb comes on: the toast keeps its time.
+    QSignalSpy dismissed(surface.get(), SIGNAL(toastDismissRequested()));
+    toastController.clear();
+    QVERIFY(registry->setProperty("doNotDisturb", true));
+    QCOMPARE(dismissed.count(), 0);
     open(false);
     QCOMPARE(flashed.count(), 1);
+
+    // A rule that mutes the app is stronger than a critical notification.
+    QVERIFY(rules->setProperty("suppress", true));
+    QCOMPARE(toastController.show(critical), -1);
+    QCOMPARE(flashed.count(), 1);
+    QVERIFY(rules->setProperty("suppress", false));
+    QVERIFY(registry->setProperty("doNotDisturb", false));
 
     QVERIFY(rules->setProperty("timeout", 0));
     QCOMPARE(toastController.show(critical), 1);
