@@ -249,7 +249,8 @@ public:
     [[nodiscard]] static QStringList windowMetadataKeysFor(const QVariantMap& window);
     /// Builds a `PlacementMap::setWindowMetadataSnapshot` payload from Phosphor
     /// IPC window entries, including validated global logical frame geometry
-    /// (`frameX`, `frameY`, `frameWidth`, `frameHeight`).
+    /// (`frameX`, `frameY`, `frameWidth`, `frameHeight`) and the keyboard focus
+    /// (`focused`), which the placement service does not have for a snapping screen.
     [[nodiscard]] static QVariantList buildWindowMetadataSnapshot(const QVariantList& windows);
 
 Q_SIGNALS:

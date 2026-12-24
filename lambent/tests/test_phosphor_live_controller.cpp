@@ -1306,6 +1306,42 @@ private Q_SLOTS:
         QCOMPARE(meta.value(QStringLiteral("win-mapped")).title, QStringLiteral("Visible"));
     }
 
+    void tellsPlacementMapsWhichWindowHasTheFocus()
+    {
+        // The placement service has no focused window for a snapping screen, so each id of a window tells it.
+        const QVariantList windows{
+            QVariantMap{
+                {QStringLiteral("stableId"), QStringLiteral("win-1")},
+                {QStringLiteral("appId"), QStringLiteral("org.example.editor")},
+                {QStringLiteral("focused"), false},
+            },
+            QVariantMap{
+                {QStringLiteral("stableId"), QStringLiteral("win-2")},
+                {QStringLiteral("appId"), QStringLiteral("org.example.browser")},
+                {QStringLiteral("focused"), true},
+            },
+        };
+        QStringList focused;
+        QStringList others;
+        const QVariantList snapshot = PhosphorShellApp::PhosphorLiveController::buildWindowMetadataSnapshot(windows);
+        for (const QVariant& item : snapshot) {
+            const QVariantMap entry = item.toMap();
+            QVERIFY(entry.contains(QStringLiteral("focused")));
+            (entry.value(QStringLiteral("focused")).toBool() ? focused : others)
+                .append(entry.value(QStringLiteral("windowId")).toString());
+        }
+        focused.sort();
+        others.sort();
+        QCOMPARE(focused, (QStringList{QStringLiteral("org.example.browser|win-2"), QStringLiteral("win-2")}));
+        QCOMPARE(others, (QStringList{QStringLiteral("org.example.editor|win-1"), QStringLiteral("win-1")}));
+
+        // A focused window with no app and no title yet is not left out.
+        const QVariantList unnamed = PhosphorShellApp::PhosphorLiveController::buildWindowMetadataSnapshot(
+            {QVariantMap{{QStringLiteral("stableId"), QStringLiteral("win-3")}, {QStringLiteral("focused"), true}}});
+        QCOMPARE(unnamed.size(), 1);
+        QVERIFY(unnamed.constFirst().toMap().value(QStringLiteral("focused")).toBool());
+    }
+
     void forwardsInactiveDesktopFrameGeometryToPlacementMap()
     {
         QTemporaryDir dir;

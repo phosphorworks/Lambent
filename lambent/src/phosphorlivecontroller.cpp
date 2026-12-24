@@ -1471,6 +1471,7 @@ QVariantList PhosphorLiveController::buildWindowMetadataSnapshot(const QVariantL
     static const QString kAppId = QStringLiteral("appId");
     static const QString kTitle = QStringLiteral("title");
     static const QString kIconName = QStringLiteral("iconName");
+    static const QString kFocused = QStringLiteral("focused");
     static const QString kFrameX = QStringLiteral("frameX");
     static const QString kFrameY = QStringLiteral("frameY");
     static const QString kFrameWidth = QStringLiteral("frameWidth");
@@ -1488,7 +1489,8 @@ QVariantList PhosphorLiveController::buildWindowMetadataSnapshot(const QVariantL
         const QString title = win.value(kTitle).toString();
         const QString iconName = win.value(kIconName).toString();
         const std::optional<QRectF> frameGeometry = extractFrameGeometry(win);
-        if (appId.isEmpty() && title.isEmpty() && iconName.isEmpty() && !frameGeometry.has_value()) {
+        const bool focused = win.value(kFocused).toBool();
+        if (!focused && appId.isEmpty() && title.isEmpty() && iconName.isEmpty() && !frameGeometry.has_value()) {
             continue;
         }
         const QStringList keys = windowMetadataKeysFor(win);
@@ -1497,7 +1499,7 @@ QVariantList PhosphorLiveController::buildWindowMetadataSnapshot(const QVariantL
                 continue;
             }
             emittedKeys.insert(key);
-            QVariantMap entry{{kWindowId, key}};
+            QVariantMap entry{{kWindowId, key}, {kFocused, focused}};
             if (!appId.isEmpty()) {
                 entry.insert(kAppId, appId);
             }
