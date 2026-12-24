@@ -106,7 +106,7 @@ Item {
     }
 
     // Flash a transient chip-anchored panel (OSD or arrival toast). Never
-    // interrupts a user-opened drawer.
+    // interrupts a user-opened drawer, or the map or the More menu of a bar.
     function flashDrawer(id: string, anchor: string, content: Component, props: var, screenName: string, durationMs: int, opts: var): void {
         root._showTransient(root._transientSpec(id, anchor, content, props, screenName, opts), durationMs);
     }
@@ -143,7 +143,7 @@ Item {
     function _showTransient(spec: var, durationMs: int): void {
         if (Popouts.modalActive || root.sessionLocked)
             return;
-        if (root.drawerId !== "" && !root._transientDrawerOpen)
+        if ((root.drawerId !== "" && !root._transientDrawerOpen) || root._anyBarBodyOpen())
             return;
         root._drawerRevision += 1;
         const next = Object.assign({}, spec, {

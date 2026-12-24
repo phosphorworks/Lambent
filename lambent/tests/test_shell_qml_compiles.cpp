@@ -325,6 +325,7 @@ private Q_SLOTS:
     void aCriticalToastShowsInDoNotDisturb();
     void aRuleTimesACriticalToast();
     void anOpenToastFollowsThePreviewSetting();
+    void aTransientPanelLeavesTheBodyOfABarOpen();
     void theServicesShowTheirDisplays();
     void cheatsheetSurfaceWiresShellBindings();
     void theThemeAndTheShellDrawTheSameGlass();
@@ -2190,6 +2191,80 @@ Item {
         return message.contains(QLatin1String("no-such-picture.png"));
     });
     QVERIFY2(messages.isEmpty(), qPrintable(messages.join(QLatin1Char('\n'))));
+}
+
+// The map and the More menu belong to the bar, and not to the drawer. A display
+// or a toast that comes while one of them is open must not close it.
+void TestShellQmlCompiles::aTransientPanelLeavesTheBodyOfABarOpen()
+{
+    // The functions are the text of shell.qml itself.
+    QFile shellFile(QFINDTESTDATA("../shell/shell.qml"));
+    QVERIFY(shellFile.open(QIODevice::ReadOnly | QIODevice::Text));
+    const QString shellSource = QString::fromUtf8(shellFile.readAll());
+    QString functions;
+    for (const QString& start :
+         {QStringLiteral("    function _showTransient("), QStringLiteral("    function _anyBarBodyOpen(")}) {
+        const QString close = QStringLiteral("\n    }\n");
+        const qsizetype from = shellSource.indexOf(start);
+        const qsizetype to = from < 0 ? -1 : shellSource.indexOf(close, from);
+        QVERIFY2(to >= 0, qPrintable(start));
+        functions += shellSource.mid(from, to + close.size() - from);
+    }
+
+    const QString harness = QStringLiteral(R"(
+import QtQml
+QtObject {
+    id: root
+    property bool sessionLocked: false
+    property int _drawerRevision: 0
+    property var drawerSpec: null
+    readonly property string drawerId: root.drawerSpec ? String(root.drawerSpec.id || "") : ""
+    readonly property bool _transientDrawerOpen: root.drawerId === "osd" || root.drawerId === "toast"
+    property QtObject bar: QtObject {
+        property bool ownBodyOpen: false
+    }
+    property QtObject otherBar: QtObject {
+        property bool ownBodyOpen: false
+    }
+    property var _barHosts: [root.otherBar, root.bar]
+    property QtObject popouts: QtObject {
+        property bool modalActive: false
+    }
+    property int flashes: 0
+    property QtObject drawer: QtObject {
+        function flash(spec, durationMs, previous) {
+            root.flashes += 1;
+        }
+    }
+    function show(id: string): void {
+        root._showTransient({ "id": id }, 1500);
+    }
+%1}
+)")
+                                .arg(functions.replace(QStringLiteral("Popouts."), QStringLiteral("root.popouts."))
+                                         .replace(QStringLiteral("transientDrawer."), QStringLiteral("root.drawer.")));
+    QQmlEngine engine;
+    QQmlComponent component(&engine);
+    component.setData(harness.toUtf8(), QUrl(QStringLiteral("qrc:/transient-body-test.qml")));
+    std::unique_ptr<QObject> shell(component.create());
+    QVERIFY2(shell, qPrintable(component.errorString()));
+    auto* bar = shell->property("bar").value<QObject*>();
+    QVERIFY(bar);
+    const auto show = [&shell](const QString& id) {
+        return QMetaObject::invokeMethod(shell.get(), "show", Q_ARG(QString, id));
+    };
+
+    QVERIFY(bar->setProperty("ownBodyOpen", true));
+    for (const QString& id : {QStringLiteral("osd"), QStringLiteral("toast")}) {
+        QVERIFY(show(id));
+        QCOMPARE(shell->property("drawerId").toString(), QString());
+        QCOMPARE(shell->property("flashes").toInt(), 0);
+    }
+
+    QVERIFY(bar->setProperty("ownBodyOpen", false));
+    QVERIFY(show(QStringLiteral("osd")));
+    QCOMPARE(shell->property("drawerId").toString(), QStringLiteral("osd"));
+    QCOMPARE(shell->property("flashes").toInt(), 1);
 }
 
 void TestShellQmlCompiles::theServicesShowTheirDisplays()

@@ -251,6 +251,8 @@ All notable changes to Lambent are documented in this file. The format is based 
 
 ### Fixed
 
+- A display or a toast no longer closes the window map or the More menu of the bar. Before, the map closed when a media
+  player started or a track changed.
 - The shell tells the window map which window has the focus. Before, the map marked the first window of a workspace in
   snapping mode.
 - A screen reader can read the shell. Before, the start of the shell took the windows of the bar, its panels and the
