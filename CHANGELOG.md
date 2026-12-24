@@ -251,6 +251,8 @@ All notable changes to Lambent are documented in this file. The format is based 
 
 ### Fixed
 
+- A screen reader can read the shell. Before, the start of the shell took the windows of the bar, its panels and the
+  lock screen away from it.
 - The position slider of the media panel tells a screen reader the correct time when the panel opens.
 - The lock screen covers each monitor. With two monitors, both lock surfaces went to one of them. The compositor then ended
   Lambent, and the session stayed locked with no lock screen.

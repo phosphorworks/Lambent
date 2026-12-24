@@ -42,6 +42,8 @@ install(DIRECTORY shell/
 
 add_executable(lambent
     src/main.cpp
+    src/CommandLine.h
+    src/commandline.cpp
     src/QuitSignals.h
     src/quitsignals.cpp
     src/IdleHeapTrim.h

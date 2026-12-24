@@ -425,6 +425,22 @@ target_link_libraries(test_timed_switch PRIVATE Qt6::Test Qt6::Core)
 target_include_directories(test_timed_switch PRIVATE ${LAMBENT_SOURCE_DIR}/src)
 add_test(NAME test_timed_switch COMMAND test_timed_switch)
 
+# --help and --version with no display, and the windows of the shell for screen readers after it.
+add_executable(test_command_line
+    test_command_line.cpp
+    ${LAMBENT_SOURCE_DIR}/src/CommandLine.h
+    ${LAMBENT_SOURCE_DIR}/src/commandline.cpp
+)
+target_link_libraries(test_command_line
+    PRIVATE
+        Qt6::Test
+        Qt6::Core
+        Qt6::Gui
+        Qt6::Quick
+)
+target_include_directories(test_command_line PRIVATE ${LAMBENT_SOURCE_DIR}/src)
+add_test(NAME test_command_line COMMAND test_command_line)
+
 # SIGTERM and SIGINT quit the event loop. The test sends both to itself.
 add_executable(test_quit_signals
     test_quit_signals.cpp
