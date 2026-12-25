@@ -29,9 +29,9 @@ drop_home_dirs() {
 }
 
 # use_private_environment HOME_DIR: HOME is HOME_DIR, and no variable names the
-# host display, session bus, terminal, editor, agents, shell socket or
-# appearance socket (the colors of the host shell). XDG_RUNTIME_DIR and
-# the XDG homes are the caller's to set. PATH stays: the build tree and the
+# host display, session bus, terminal, editor, agents, shell socket,
+# appearance socket (the colors of the host shell) or placement socket (the
+# windows of the host). XDG_RUNTIME_DIR and the XDG homes are the caller's to set. PATH stays: the build tree and the
 # tools of the session are on it.
 use_private_environment() {
     local entry name
@@ -39,7 +39,8 @@ use_private_environment() {
     unset WAYLAND_DISPLAY WAYLAND_SOCKET DISPLAY XAUTHORITY ICEAUTHORITY SESSION_MANAGER NOTIFY_SOCKET \
         DBUS_SESSION_BUS_ADDRESS DBUS_SYSTEM_BUS_ADDRESS DBUS_STARTER_ADDRESS DBUS_STARTER_BUS_TYPE \
         AT_SPI_BUS_ADDRESS SSH_AUTH_SOCK SSH_AGENT_PID GPG_AGENT_INFO GNUPGHOME TMUX TMUX_PANE NVIM \
-        PULSE_SERVER PIPEWIRE_REMOTE PIPEWIRE_RUNTIME_DIR SWAYSOCK LAMBENT_SOCKET PHOSPHOR_APPEARANCE_SOCKET
+        PULSE_SERVER PIPEWIRE_REMOTE PIPEWIRE_RUNTIME_DIR SWAYSOCK LAMBENT_SOCKET PHOSPHOR_APPEARANCE_SOCKET \
+        PHOSPHOR_PLACEMENT_SOCKET
     # The variables of a terminal pane or an editor: they name its control
     # socket, its session and its agents. The names come from env -0, not
     # compgen, which a bash built without completion (Nix's) does not have.
