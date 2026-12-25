@@ -1,0 +1,77 @@
+{
+    "name": "lambentctl",
+    "title": "lambentctl reference",
+    "summary": "control a running Lambent shell",
+    "introduction": "This page lists the commands of `lambentctl` and each function and event of the shell. It is for the writers of scripts and of compositor binds.",
+    "project": "Lambent",
+    "copyright": "2026 Phosphor Works Team",
+    "license": "GPL-3.0-or-later",
+    "description": [
+        "`lambentctl` controls a running Lambent shell through its IPC socket. A compositor bind can run it, and so can a script.",
+        "Lambent has the functions in groups, which are the targets. `lambentctl list` prints them, and `lambentctl help TARGET` describes one.",
+        "Most functions fail with `SESSION_LOCKED` while the session is locked. The text of a function tells when it still works. No function unlocks the session."
+    ],
+    "environment": [
+        {
+            "name": "LAMBENT_SOCKET",
+            "description": "The path of the socket of the shell. The shell and `lambentctl` both read it."
+        },
+        {
+            "name": "XDG_RUNTIME_DIR",
+            "description": "The directory of the socket `lambent.sock` when `LAMBENT_SOCKET` is not set."
+        }
+    ],
+    "sections": [
+        {
+            "title": "Examples",
+            "content": [
+                {
+                    "text": "Open the launcher, or close it:"
+                },
+                {
+                    "code": [
+                        "lambentctl launcher toggle"
+                    ]
+                },
+                {
+                    "text": "Open the sound page of the quick settings on one monitor:"
+                },
+                {
+                    "code": [
+                        "lambentctl call panels.show quick-settings audio --arg output=DP-1"
+                    ]
+                },
+                {
+                    "text": "Turn the volume down by 5 percent, with no display on the screen:"
+                },
+                {
+                    "code": [
+                        "lambentctl call audio.changeVolume --arg delta=-5 --arg showOsd=false"
+                    ]
+                },
+                {
+                    "text": "Send a notification and print its ID:"
+                },
+                {
+                    "code": [
+                        "lambentctl call notifications.send Build done --field id"
+                    ]
+                },
+                {
+                    "text": "Print each change of the appearance, and the current appearance first:"
+                },
+                {
+                    "code": [
+                        "lambentctl subscribe appearance.changed --initial"
+                    ]
+                }
+            ]
+        }
+    ],
+    "seeAlso": [
+        {
+            "title": "Run Lambent",
+            "link": "RUN.md"
+        }
+    ]
+}

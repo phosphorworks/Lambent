@@ -110,8 +110,8 @@ the phosphor-shader-packs commit pinned there too.
 | Chrome and motion | `lambent/src/shellchrome.cpp` (decoration packs), `shellmotion.cpp`, `shelleffects.cpp` |
 | Controllers | `lambent/src/*controller.cpp`: control center, quick settings, status icons, launcher, OSD, toasts, notifications, polkit, picker, color mode, airplane |
 | Shell QML | `lambent/shell/` (the bundled tree, linked in as the `Lambent.Shell` module at `qrc:/qt/qml/Lambent/Shell/` and installed to `share/phosphor-works/lambent/`) |
-| CLI | `lambent/cli/lambentctl/` |
-| IPC targets of `lambentctl` | `lambent/src/ipc/`: one file for each group of targets, `shellipc.cpp` registers them and has the lock check. `ShellScene` connects them to `shell.qml` |
+| CLI | `lambent/cli/lambentctl/`, with `lambentctl.program.json`, the text of the man page and of `docs/lambentctl.md` |
+| IPC targets of `lambentctl` | `lambent/src/ipc/`: one file for each group of targets, `shellipc.cpp` registers them and has the lock check. `ShellScene` connects them to `shell.qml`. `docs/lambentctl.schemas.json` and `docs/lambentctl.md` are generated from them (`docs/architecture.md`, "IPC targets") |
 | Tests | `lambent/tests/` |
 | Desktop integration | `lambent/data/`: the `.desktop` file, AppStream metadata, `lambent.portal`, the `lambent.service` user unit |
 | Dependency pins | `cmake/LambentDependencies.cmake`, repeated in `packaging/nix/package.nix` |

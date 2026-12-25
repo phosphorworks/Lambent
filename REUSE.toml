@@ -35,3 +35,9 @@ SPDX-License-Identifier = "GPL-3.0-or-later"
 path = "lambent/data/whatsnew.json"
 SPDX-FileCopyrightText = "2026 Phosphor Works Team"
 SPDX-License-Identifier = "GPL-3.0-or-later"
+
+# The two sources of the reference page and the man page of lambentctl.
+[[annotations]]
+path = ["docs/lambentctl.schemas.json", "lambent/cli/lambentctl/lambentctl.program.json"]
+SPDX-FileCopyrightText = "2026 Phosphor Works Team"
+SPDX-License-Identifier = "GPL-3.0-or-later"

@@ -1,0 +1,2722 @@
+{
+    "schemas": [
+        {
+            "functions": [
+                {
+                    "description": "Gives the saved appearance that other programs follow.",
+                    "lockClass": "allowed",
+                    "name": "get",
+                    "params": [
+                    ],
+                    "returns": {
+                        "description": "The appearance, or an empty object when the shell publishes none.",
+                        "fields": [
+                            {
+                                "description": "The version of the format, 1.",
+                                "name": "version",
+                                "type": "integer"
+                            },
+                            {
+                                "description": "dark or light.",
+                                "name": "mode",
+                                "type": "string"
+                            },
+                            {
+                                "description": "The colors by name, as #aarrggbb.",
+                                "name": "roles",
+                                "type": "object"
+                            },
+                            {
+                                "description": "The brand color of the focus, from 0 to 3, or -1 for the primary one.",
+                                "name": "focusStop",
+                                "type": "integer"
+                            },
+                            {
+                                "description": "The font family of the interface.",
+                                "name": "uiFont",
+                                "type": "string"
+                            },
+                            {
+                                "description": "The size of the text.",
+                                "name": "textScale",
+                                "type": "integer",
+                                "unit": "%"
+                            },
+                            {
+                                "description": "The radius of the corners.",
+                                "name": "cornerRadius",
+                                "type": "integer",
+                                "unit": "px"
+                            },
+                            {
+                                "description": "comfortable or compact.",
+                                "name": "density",
+                                "type": "string"
+                            },
+                            {
+                                "description": "The animations are on.",
+                                "name": "animations",
+                                "type": "boolean"
+                            }
+                        ],
+                        "type": "object"
+                    }
+                },
+                {
+                    "description": "Changes one setting.",
+                    "effect": "saved",
+                    "errors": [
+                        {
+                            "code": "WRITE_FAILED",
+                            "description": "The settings were not saved."
+                        },
+                        {
+                            "code": "BUSY",
+                            "description": "Appearance is open."
+                        }
+                    ],
+                    "lockClass": "refused",
+                    "name": "set",
+                    "params": [
+                        {
+                            "description": "The setting.",
+                            "enum": [
+                                "accent",
+                                "appsBadges",
+                                "appsCounts",
+                                "appsFocusPill",
+                                "appsGrouping",
+                                "appsIndicators",
+                                "appsLines",
+                                "appsLively",
+                                "appsNames",
+                                "appsScope",
+                                "barInset",
+                                "barLayout",
+                                "density",
+                                "dockAutoHide",
+                                "dockDownloads",
+                                "dockEdge",
+                                "dockEnabled",
+                                "dockIconSize",
+                                "dockMagnify",
+                                "dockTrash",
+                                "drawerFused",
+                                "edge",
+                                "focusStop",
+                                "gap",
+                                "glow",
+                                "libraryPalette",
+                                "libraryPaletteName",
+                                "lockLayout",
+                                "lockMedia",
+                                "lockNotifications",
+                                "material",
+                                "media",
+                                "monoFont",
+                                "motion",
+                                "notificationGrouping",
+                                "notificationPreviews",
+                                "pinnedApps",
+                                "radius",
+                                "statsGpuId",
+                                "statsInterval",
+                                "statsMemoryUnit",
+                                "statsMetrics",
+                                "statsStyle",
+                                "statusBatteryPercent",
+                                "statusLimit",
+                                "statusOrder",
+                                "statusVisibility",
+                                "surfaceTint",
+                                "textScale",
+                                "trayAttention",
+                                "trayIcons",
+                                "trayLimit",
+                                "trayOrder",
+                                "trayVisibility",
+                                "uiFont",
+                                "visualizer",
+                                "wallpaperScheme"
+                            ],
+                            "name": "key",
+                            "type": "string"
+                        },
+                        {
+                            "description": "The value. The error of a wrong one names those that are possible.",
+                            "name": "value"
+                        }
+                    ]
+                },
+                {
+                    "description": "Sets the palette. An included palette also sets its color mode.",
+                    "effect": "saved",
+                    "errors": [
+                        {
+                            "code": "WRITE_FAILED",
+                            "description": "The settings were not saved."
+                        },
+                        {
+                            "code": "BUSY",
+                            "description": "Appearance is open."
+                        },
+                        {
+                            "code": "NO_PALETTE",
+                            "description": "There is no saved palette."
+                        }
+                    ],
+                    "lockClass": "refused",
+                    "name": "setPalette",
+                    "params": [
+                        {
+                            "description": "The palette. With wallpaper, the colors come from the wallpaper, and library is the saved palette.",
+                            "enum": [
+                                "spectrum",
+                                "midnight",
+                                "ember-bright",
+                                "paper",
+                                "fjord",
+                                "ember",
+                                "wallpaper",
+                                "library"
+                            ],
+                            "name": "name",
+                            "type": "string"
+                        }
+                    ]
+                },
+                {
+                    "description": "Sets the color mode.",
+                    "effect": "saved",
+                    "errors": [
+                        {
+                            "code": "WRITE_FAILED",
+                            "description": "The settings were not saved."
+                        },
+                        {
+                            "code": "BUSY",
+                            "description": "Appearance is open."
+                        },
+                        {
+                            "code": "UNAVAILABLE",
+                            "description": "The system gives no color preference."
+                        }
+                    ],
+                    "lockClass": "allowed",
+                    "name": "setColorMode",
+                    "params": [
+                        {
+                            "description": "The mode. With system, it follows the color preference of the system.",
+                            "enum": [
+                                "dark",
+                                "light",
+                                "system"
+                            ],
+                            "name": "mode",
+                            "type": "string"
+                        }
+                    ]
+                },
+                {
+                    "description": "Sets the wallpaper of every screen, shortly after the answer. When Appearance opens before that, the wallpaper is a part of its preview.",
+                    "effect": "saved",
+                    "errors": [
+                        {
+                            "code": "WRITE_FAILED",
+                            "description": "The settings were not saved."
+                        },
+                        {
+                            "code": "BUSY",
+                            "description": "Appearance is open."
+                        }
+                    ],
+                    "lockClass": "refused",
+                    "name": "setWallpaper",
+                    "params": [
+                        {
+                            "description": "The absolute path of an image file.",
+                            "name": "path",
+                            "type": "string"
+                        }
+                    ]
+                },
+                {
+                    "description": "Sets the appearance to a preset.",
+                    "effect": "saved",
+                    "errors": [
+                        {
+                            "code": "WRITE_FAILED",
+                            "description": "The settings were not saved."
+                        },
+                        {
+                            "code": "BUSY",
+                            "description": "Appearance is open."
+                        }
+                    ],
+                    "lockClass": "refused",
+                    "name": "applyPreset",
+                    "params": [
+                        {
+                            "description": "The preset.",
+                            "enum": [
+                                "phosphor",
+                                "paper",
+                                "ember"
+                            ],
+                            "name": "id",
+                            "type": "string"
+                        }
+                    ]
+                },
+                {
+                    "description": "Moves a widget of the bar, or removes it.",
+                    "effect": "saved",
+                    "errors": [
+                        {
+                            "code": "WRITE_FAILED",
+                            "description": "The settings were not saved."
+                        },
+                        {
+                            "code": "BUSY",
+                            "description": "Appearance is open."
+                        },
+                        {
+                            "code": "NO_WIDGET",
+                            "description": "No widget has the ID."
+                        }
+                    ],
+                    "lockClass": "refused",
+                    "name": "moveWidget",
+                    "params": [
+                        {
+                            "description": "The ID of the widget, such as clock.",
+                            "name": "id",
+                            "type": "string"
+                        },
+                        {
+                            "description": "The part of the bar. An empty text removes the widget.",
+                            "enum": [
+                                "left",
+                                "center",
+                                "right",
+                                ""
+                            ],
+                            "name": "region",
+                            "type": "string"
+                        },
+                        {
+                            "description": "The place in the region from 0. With -1, the widget goes to the end.",
+                            "name": "index",
+                            "type": "integer"
+                        }
+                    ]
+                },
+                {
+                    "description": "Saves the preview and closes Appearance.",
+                    "effect": "saved",
+                    "errors": [
+                        {
+                            "code": "BUSY",
+                            "description": "The library still reads an image."
+                        },
+                        {
+                            "code": "NO_PREVIEW",
+                            "description": "Appearance is not open."
+                        },
+                        {
+                            "code": "WRITE_FAILED",
+                            "description": "The settings were not saved."
+                        }
+                    ],
+                    "lockClass": "refused",
+                    "name": "apply",
+                    "params": [
+                    ]
+                },
+                {
+                    "description": "Closes Appearance and drops the preview.",
+                    "lockClass": "refused",
+                    "name": "discard",
+                    "params": [
+                    ]
+                }
+            ],
+            "signals": [
+                {
+                    "description": "The appearance that other programs follow changed.",
+                    "name": "changed",
+                    "params": [
+                        {
+                            "description": "The new appearance, as get gives it.",
+                            "name": "appearance",
+                            "type": "object"
+                        }
+                    ],
+                    "query": "get"
+                }
+            ],
+            "target": "appearance"
+        },
+        {
+            "functions": [
+                {
+                    "description": "The default output and the default input.",
+                    "lockClass": "allowed",
+                    "name": "status",
+                    "params": [
+                    ],
+                    "returns": {
+                        "fields": [
+                            {
+                                "description": "The audio service answers.",
+                                "name": "available",
+                                "type": "boolean"
+                            },
+                            {
+                                "description": "id, name, volume and muted. null: there is none, or it is not known yet.",
+                                "name": "output",
+                                "type": "object"
+                            },
+                            {
+                                "description": "As output, for the microphone.",
+                                "name": "input",
+                                "type": "object"
+                            }
+                        ],
+                        "type": "object"
+                    }
+                },
+                {
+                    "description": "Every output.",
+                    "errors": [
+                        {
+                            "code": "UNAVAILABLE",
+                            "description": "The audio service does not answer."
+                        }
+                    ],
+                    "lockClass": "allowed",
+                    "name": "outputs",
+                    "params": [
+                    ],
+                    "returns": {
+                        "fields": [
+                            {
+                                "name": "id",
+                                "type": "string"
+                            },
+                            {
+                                "name": "name",
+                                "type": "string"
+                            },
+                            {
+                                "name": "default",
+                                "type": "boolean"
+                            }
+                        ],
+                        "type": "array"
+                    }
+                },
+                {
+                    "description": "Every input.",
+                    "errors": [
+                        {
+                            "code": "UNAVAILABLE",
+                            "description": "The audio service does not answer."
+                        }
+                    ],
+                    "lockClass": "allowed",
+                    "name": "inputs",
+                    "params": [
+                    ],
+                    "returns": {
+                        "fields": [
+                            {
+                                "name": "id",
+                                "type": "string"
+                            },
+                            {
+                                "name": "name",
+                                "type": "string"
+                            },
+                            {
+                                "name": "default",
+                                "type": "boolean"
+                            }
+                        ],
+                        "type": "array"
+                    }
+                },
+                {
+                    "description": "The sound of each app.",
+                    "errors": [
+                        {
+                            "code": "UNAVAILABLE",
+                            "description": "The audio service does not answer."
+                        }
+                    ],
+                    "lockClass": "refused",
+                    "name": "streams",
+                    "params": [
+                    ],
+                    "returns": {
+                        "fields": [
+                            {
+                                "name": "id",
+                                "type": "string"
+                            },
+                            {
+                                "name": "app",
+                                "type": "string"
+                            },
+                            {
+                                "name": "title",
+                                "type": "string"
+                            },
+                            {
+                                "description": "null: it is not known yet.",
+                                "name": "volume",
+                                "type": "integer",
+                                "unit": "%"
+                            },
+                            {
+                                "name": "muted",
+                                "type": "boolean"
+                            },
+                            {
+                                "description": "Empty when the stream goes to the default output.",
+                                "name": "outputId",
+                                "type": "string"
+                            }
+                        ],
+                        "type": "array"
+                    }
+                },
+                {
+                    "description": "Sets the volume of the default output.",
+                    "errors": [
+                        {
+                            "code": "UNAVAILABLE",
+                            "description": "The audio service does not answer, has not told the volume yet, or cannot make the change now."
+                        },
+                        {
+                            "code": "NO_DEVICE",
+                            "description": "There is no such device, or no default one."
+                        }
+                    ],
+                    "lockClass": "allowed",
+                    "name": "setVolume",
+                    "params": [
+                        {
+                            "description": "The volume.",
+                            "maximum": 100,
+                            "minimum": 0,
+                            "name": "percent",
+                            "type": "integer",
+                            "unit": "%"
+                        },
+                        {
+                            "default": true,
+                            "description": "Also shows the new state for a short time, when no panel is open.",
+                            "name": "showOsd",
+                            "optional": true,
+                            "type": "boolean"
+                        }
+                    ],
+                    "returns": {
+                        "description": "The new state of the device.",
+                        "fields": [
+                            {
+                                "name": "id",
+                                "type": "string"
+                            },
+                            {
+                                "name": "name",
+                                "type": "string"
+                            },
+                            {
+                                "description": "null: it is not known yet.",
+                                "name": "volume",
+                                "type": "integer",
+                                "unit": "%"
+                            },
+                            {
+                                "name": "muted",
+                                "type": "boolean"
+                            }
+                        ],
+                        "type": "object"
+                    }
+                },
+                {
+                    "description": "Changes the volume of the default output.",
+                    "errors": [
+                        {
+                            "code": "UNAVAILABLE",
+                            "description": "The audio service does not answer, has not told the volume yet, or cannot make the change now."
+                        },
+                        {
+                            "code": "NO_DEVICE",
+                            "description": "There is no such device, or no default one."
+                        }
+                    ],
+                    "lockClass": "allowed",
+                    "name": "changeVolume",
+                    "params": [
+                        {
+                            "description": "The step. The volume stops at 0 and 100.",
+                            "maximum": 100,
+                            "minimum": -100,
+                            "name": "delta",
+                            "type": "integer",
+                            "unit": "%"
+                        },
+                        {
+                            "default": true,
+                            "description": "Also shows the new state for a short time, when no panel is open.",
+                            "name": "showOsd",
+                            "optional": true,
+                            "type": "boolean"
+                        }
+                    ],
+                    "returns": {
+                        "description": "The new state of the device.",
+                        "fields": [
+                            {
+                                "name": "id",
+                                "type": "string"
+                            },
+                            {
+                                "name": "name",
+                                "type": "string"
+                            },
+                            {
+                                "description": "null: it is not known yet.",
+                                "name": "volume",
+                                "type": "integer",
+                                "unit": "%"
+                            },
+                            {
+                                "name": "muted",
+                                "type": "boolean"
+                            }
+                        ],
+                        "type": "object"
+                    }
+                },
+                {
+                    "description": "Turns the default output off or on.",
+                    "errors": [
+                        {
+                            "code": "UNAVAILABLE",
+                            "description": "The audio service does not answer, has not told the volume yet, or cannot make the change now."
+                        },
+                        {
+                            "code": "NO_DEVICE",
+                            "description": "There is no such device, or no default one."
+                        }
+                    ],
+                    "lockClass": "allowed",
+                    "name": "setMuted",
+                    "params": [
+                        {
+                            "description": "True turns the sound off.",
+                            "name": "muted",
+                            "type": "boolean"
+                        },
+                        {
+                            "default": true,
+                            "description": "Also shows the new state for a short time, when no panel is open.",
+                            "name": "showOsd",
+                            "optional": true,
+                            "type": "boolean"
+                        }
+                    ],
+                    "returns": {
+                        "description": "The new state of the device.",
+                        "fields": [
+                            {
+                                "name": "id",
+                                "type": "string"
+                            },
+                            {
+                                "name": "name",
+                                "type": "string"
+                            },
+                            {
+                                "description": "null: it is not known yet.",
+                                "name": "volume",
+                                "type": "integer",
+                                "unit": "%"
+                            },
+                            {
+                                "name": "muted",
+                                "type": "boolean"
+                            }
+                        ],
+                        "type": "object"
+                    }
+                },
+                {
+                    "description": "Turns the default output off, or on again.",
+                    "errors": [
+                        {
+                            "code": "UNAVAILABLE",
+                            "description": "The audio service does not answer, has not told the volume yet, or cannot make the change now."
+                        },
+                        {
+                            "code": "NO_DEVICE",
+                            "description": "There is no such device, or no default one."
+                        }
+                    ],
+                    "lockClass": "allowed",
+                    "name": "toggleMuted",
+                    "params": [
+                        {
+                            "default": true,
+                            "description": "Also shows the new state for a short time, when no panel is open.",
+                            "name": "showOsd",
+                            "optional": true,
+                            "type": "boolean"
+                        }
+                    ],
+                    "returns": {
+                        "description": "The new state of the device.",
+                        "fields": [
+                            {
+                                "name": "id",
+                                "type": "string"
+                            },
+                            {
+                                "name": "name",
+                                "type": "string"
+                            },
+                            {
+                                "description": "null: it is not known yet.",
+                                "name": "volume",
+                                "type": "integer",
+                                "unit": "%"
+                            },
+                            {
+                                "name": "muted",
+                                "type": "boolean"
+                            }
+                        ],
+                        "type": "object"
+                    }
+                },
+                {
+                    "description": "Sets the volume of the default input.",
+                    "errors": [
+                        {
+                            "code": "UNAVAILABLE",
+                            "description": "The audio service does not answer, has not told the volume yet, or cannot make the change now."
+                        },
+                        {
+                            "code": "NO_DEVICE",
+                            "description": "There is no such device, or no default one."
+                        }
+                    ],
+                    "lockClass": "allowed",
+                    "name": "setInputVolume",
+                    "params": [
+                        {
+                            "description": "The volume.",
+                            "maximum": 100,
+                            "minimum": 0,
+                            "name": "percent",
+                            "type": "integer",
+                            "unit": "%"
+                        },
+                        {
+                            "default": true,
+                            "description": "Also shows the new state for a short time, when no panel is open.",
+                            "name": "showOsd",
+                            "optional": true,
+                            "type": "boolean"
+                        }
+                    ],
+                    "returns": {
+                        "description": "The new state of the device.",
+                        "fields": [
+                            {
+                                "name": "id",
+                                "type": "string"
+                            },
+                            {
+                                "name": "name",
+                                "type": "string"
+                            },
+                            {
+                                "description": "null: it is not known yet.",
+                                "name": "volume",
+                                "type": "integer",
+                                "unit": "%"
+                            },
+                            {
+                                "name": "muted",
+                                "type": "boolean"
+                            }
+                        ],
+                        "type": "object"
+                    }
+                },
+                {
+                    "description": "Changes the volume of the default input.",
+                    "errors": [
+                        {
+                            "code": "UNAVAILABLE",
+                            "description": "The audio service does not answer, has not told the volume yet, or cannot make the change now."
+                        },
+                        {
+                            "code": "NO_DEVICE",
+                            "description": "There is no such device, or no default one."
+                        }
+                    ],
+                    "lockClass": "allowed",
+                    "name": "changeInputVolume",
+                    "params": [
+                        {
+                            "description": "The step. The volume stops at 0 and 100.",
+                            "maximum": 100,
+                            "minimum": -100,
+                            "name": "delta",
+                            "type": "integer",
+                            "unit": "%"
+                        },
+                        {
+                            "default": true,
+                            "description": "Also shows the new state for a short time, when no panel is open.",
+                            "name": "showOsd",
+                            "optional": true,
+                            "type": "boolean"
+                        }
+                    ],
+                    "returns": {
+                        "description": "The new state of the device.",
+                        "fields": [
+                            {
+                                "name": "id",
+                                "type": "string"
+                            },
+                            {
+                                "name": "name",
+                                "type": "string"
+                            },
+                            {
+                                "description": "null: it is not known yet.",
+                                "name": "volume",
+                                "type": "integer",
+                                "unit": "%"
+                            },
+                            {
+                                "name": "muted",
+                                "type": "boolean"
+                            }
+                        ],
+                        "type": "object"
+                    }
+                },
+                {
+                    "description": "Turns the default input off or on.",
+                    "errors": [
+                        {
+                            "code": "UNAVAILABLE",
+                            "description": "The audio service does not answer, has not told the volume yet, or cannot make the change now."
+                        },
+                        {
+                            "code": "NO_DEVICE",
+                            "description": "There is no such device, or no default one."
+                        }
+                    ],
+                    "lockClass": "allowed",
+                    "name": "setInputMuted",
+                    "params": [
+                        {
+                            "description": "True turns the sound off.",
+                            "name": "muted",
+                            "type": "boolean"
+                        },
+                        {
+                            "default": true,
+                            "description": "Also shows the new state for a short time, when no panel is open.",
+                            "name": "showOsd",
+                            "optional": true,
+                            "type": "boolean"
+                        }
+                    ],
+                    "returns": {
+                        "description": "The new state of the device.",
+                        "fields": [
+                            {
+                                "name": "id",
+                                "type": "string"
+                            },
+                            {
+                                "name": "name",
+                                "type": "string"
+                            },
+                            {
+                                "description": "null: it is not known yet.",
+                                "name": "volume",
+                                "type": "integer",
+                                "unit": "%"
+                            },
+                            {
+                                "name": "muted",
+                                "type": "boolean"
+                            }
+                        ],
+                        "type": "object"
+                    }
+                },
+                {
+                    "description": "Turns the default input off, or on again.",
+                    "errors": [
+                        {
+                            "code": "UNAVAILABLE",
+                            "description": "The audio service does not answer, has not told the volume yet, or cannot make the change now."
+                        },
+                        {
+                            "code": "NO_DEVICE",
+                            "description": "There is no such device, or no default one."
+                        }
+                    ],
+                    "lockClass": "allowed",
+                    "name": "toggleInputMuted",
+                    "params": [
+                        {
+                            "default": true,
+                            "description": "Also shows the new state for a short time, when no panel is open.",
+                            "name": "showOsd",
+                            "optional": true,
+                            "type": "boolean"
+                        }
+                    ],
+                    "returns": {
+                        "description": "The new state of the device.",
+                        "fields": [
+                            {
+                                "name": "id",
+                                "type": "string"
+                            },
+                            {
+                                "name": "name",
+                                "type": "string"
+                            },
+                            {
+                                "description": "null: it is not known yet.",
+                                "name": "volume",
+                                "type": "integer",
+                                "unit": "%"
+                            },
+                            {
+                                "name": "muted",
+                                "type": "boolean"
+                            }
+                        ],
+                        "type": "object"
+                    }
+                },
+                {
+                    "description": "Makes an output the default one.",
+                    "errors": [
+                        {
+                            "code": "UNAVAILABLE",
+                            "description": "The audio service does not answer, has not told the volume yet, or cannot make the change now."
+                        },
+                        {
+                            "code": "NO_DEVICE",
+                            "description": "There is no such device, or no default one."
+                        }
+                    ],
+                    "lockClass": "allowed",
+                    "name": "setOutput",
+                    "params": [
+                        {
+                            "description": "The ID of the device.",
+                            "name": "id",
+                            "type": "string"
+                        }
+                    ],
+                    "returns": {
+                        "description": "The new state of the device.",
+                        "fields": [
+                            {
+                                "name": "id",
+                                "type": "string"
+                            },
+                            {
+                                "name": "name",
+                                "type": "string"
+                            },
+                            {
+                                "description": "null: it is not known yet.",
+                                "name": "volume",
+                                "type": "integer",
+                                "unit": "%"
+                            },
+                            {
+                                "name": "muted",
+                                "type": "boolean"
+                            }
+                        ],
+                        "type": "object"
+                    }
+                },
+                {
+                    "description": "Makes an input the default one.",
+                    "errors": [
+                        {
+                            "code": "UNAVAILABLE",
+                            "description": "The audio service does not answer, has not told the volume yet, or cannot make the change now."
+                        },
+                        {
+                            "code": "NO_DEVICE",
+                            "description": "There is no such device, or no default one."
+                        }
+                    ],
+                    "lockClass": "allowed",
+                    "name": "setInput",
+                    "params": [
+                        {
+                            "description": "The ID of the device.",
+                            "name": "id",
+                            "type": "string"
+                        }
+                    ],
+                    "returns": {
+                        "description": "The new state of the device.",
+                        "fields": [
+                            {
+                                "name": "id",
+                                "type": "string"
+                            },
+                            {
+                                "name": "name",
+                                "type": "string"
+                            },
+                            {
+                                "description": "null: it is not known yet.",
+                                "name": "volume",
+                                "type": "integer",
+                                "unit": "%"
+                            },
+                            {
+                                "name": "muted",
+                                "type": "boolean"
+                            }
+                        ],
+                        "type": "object"
+                    }
+                },
+                {
+                    "description": "Sets the volume of an app.",
+                    "errors": [
+                        {
+                            "code": "UNAVAILABLE",
+                            "description": "The audio service does not answer, has not told the volume yet, or cannot make the change now."
+                        },
+                        {
+                            "code": "NO_STREAM",
+                            "description": "No stream has the ID."
+                        }
+                    ],
+                    "lockClass": "refused",
+                    "name": "setStreamVolume",
+                    "params": [
+                        {
+                            "description": "The ID of a stream.",
+                            "name": "streamId",
+                            "type": "string"
+                        },
+                        {
+                            "description": "The volume.",
+                            "maximum": 100,
+                            "minimum": 0,
+                            "name": "percent",
+                            "type": "integer",
+                            "unit": "%"
+                        }
+                    ],
+                    "returns": {
+                        "description": "The new state of the stream.",
+                        "fields": [
+                            {
+                                "name": "id",
+                                "type": "string"
+                            },
+                            {
+                                "name": "app",
+                                "type": "string"
+                            },
+                            {
+                                "name": "title",
+                                "type": "string"
+                            },
+                            {
+                                "description": "null: it is not known yet.",
+                                "name": "volume",
+                                "type": "integer",
+                                "unit": "%"
+                            },
+                            {
+                                "name": "muted",
+                                "type": "boolean"
+                            },
+                            {
+                                "description": "Empty when the stream goes to the default output.",
+                                "name": "outputId",
+                                "type": "string"
+                            }
+                        ],
+                        "type": "object"
+                    }
+                },
+                {
+                    "description": "Turns the sound of an app off or on.",
+                    "errors": [
+                        {
+                            "code": "UNAVAILABLE",
+                            "description": "The audio service does not answer, has not told the volume yet, or cannot make the change now."
+                        },
+                        {
+                            "code": "NO_STREAM",
+                            "description": "No stream has the ID."
+                        }
+                    ],
+                    "lockClass": "refused",
+                    "name": "setStreamMuted",
+                    "params": [
+                        {
+                            "description": "The ID of a stream.",
+                            "name": "streamId",
+                            "type": "string"
+                        },
+                        {
+                            "description": "True turns the sound off.",
+                            "name": "muted",
+                            "type": "boolean"
+                        }
+                    ],
+                    "returns": {
+                        "description": "The new state of the stream.",
+                        "fields": [
+                            {
+                                "name": "id",
+                                "type": "string"
+                            },
+                            {
+                                "name": "app",
+                                "type": "string"
+                            },
+                            {
+                                "name": "title",
+                                "type": "string"
+                            },
+                            {
+                                "description": "null: it is not known yet.",
+                                "name": "volume",
+                                "type": "integer",
+                                "unit": "%"
+                            },
+                            {
+                                "name": "muted",
+                                "type": "boolean"
+                            },
+                            {
+                                "description": "Empty when the stream goes to the default output.",
+                                "name": "outputId",
+                                "type": "string"
+                            }
+                        ],
+                        "type": "object"
+                    }
+                },
+                {
+                    "description": "Moves the sound of an app to an output.",
+                    "errors": [
+                        {
+                            "code": "UNAVAILABLE",
+                            "description": "The audio service does not answer, has not told the volume yet, or cannot make the change now."
+                        },
+                        {
+                            "code": "NO_STREAM",
+                            "description": "No stream has the ID."
+                        },
+                        {
+                            "code": "NO_DEVICE",
+                            "description": "There is no such device, or no default one."
+                        },
+                        {
+                            "code": "NOT_SUPPORTED",
+                            "description": "The app does not let its sound move."
+                        }
+                    ],
+                    "lockClass": "refused",
+                    "name": "setStreamOutput",
+                    "params": [
+                        {
+                            "description": "The ID of a stream.",
+                            "name": "streamId",
+                            "type": "string"
+                        },
+                        {
+                            "default": "",
+                            "description": "The ID of an output. An empty text is the default one.",
+                            "name": "outputId",
+                            "optional": true,
+                            "type": "string"
+                        }
+                    ],
+                    "returns": {
+                        "description": "The new state of the stream.",
+                        "fields": [
+                            {
+                                "name": "id",
+                                "type": "string"
+                            },
+                            {
+                                "name": "app",
+                                "type": "string"
+                            },
+                            {
+                                "name": "title",
+                                "type": "string"
+                            },
+                            {
+                                "description": "null: it is not known yet.",
+                                "name": "volume",
+                                "type": "integer",
+                                "unit": "%"
+                            },
+                            {
+                                "name": "muted",
+                                "type": "boolean"
+                            },
+                            {
+                                "description": "Empty when the stream goes to the default output.",
+                                "name": "outputId",
+                                "type": "string"
+                            }
+                        ],
+                        "type": "object"
+                    }
+                }
+            ],
+            "signals": [
+                {
+                    "description": "The default output or input is another one, or has another volume.",
+                    "name": "changed",
+                    "params": [
+                        {
+                            "description": "output and input, each with id, volume and muted. null: there is none, or it is not known yet.",
+                            "name": "state",
+                            "type": "object"
+                        }
+                    ],
+                    "query": "status"
+                }
+            ],
+            "target": "audio"
+        },
+        {
+            "functions": [
+                {
+                    "description": "Activates a widget of the bar, as a click on it does.",
+                    "errors": [
+                        {
+                            "code": "DIALOG_OPEN",
+                            "description": "Another dialog is open."
+                        },
+                        {
+                            "code": "UNAVAILABLE",
+                            "description": "The shell shows no surfaces now."
+                        },
+                        {
+                            "code": "NO_WIDGET",
+                            "description": "The bar has no such widget that a click activates."
+                        }
+                    ],
+                    "lockClass": "refused",
+                    "name": "activate",
+                    "params": [
+                        {
+                            "description": "The ID of the widget, such as clock.",
+                            "name": "id",
+                            "type": "string"
+                        }
+                    ]
+                }
+            ],
+            "signals": [
+            ],
+            "target": "bar"
+        },
+        {
+            "functions": [
+                {
+                    "description": "Every built-in display and keyboard with a light.",
+                    "lockClass": "allowed",
+                    "name": "list",
+                    "params": [
+                    ],
+                    "returns": {
+                        "fields": [
+                            {
+                                "name": "device",
+                                "type": "string"
+                            },
+                            {
+                                "description": "display or keyboard.",
+                                "name": "kind",
+                                "type": "string"
+                            },
+                            {
+                                "name": "percent",
+                                "type": "integer",
+                                "unit": "%"
+                            }
+                        ],
+                        "type": "array"
+                    }
+                },
+                {
+                    "description": "Sets the light. 0 makes a display dark.",
+                    "errors": [
+                        {
+                            "code": "NO_DEVICE",
+                            "description": "No device has the ID, or there is no built-in display."
+                        },
+                        {
+                            "code": "UNAVAILABLE",
+                            "description": "The system does not let the shell change the light."
+                        }
+                    ],
+                    "lockClass": "allowed",
+                    "name": "set",
+                    "params": [
+                        {
+                            "description": "The brightness.",
+                            "maximum": 100,
+                            "minimum": 0,
+                            "name": "percent",
+                            "type": "integer",
+                            "unit": "%"
+                        },
+                        {
+                            "default": "",
+                            "description": "The ID of a device. An empty text is the first built-in display.",
+                            "name": "device",
+                            "optional": true,
+                            "type": "string"
+                        },
+                        {
+                            "default": true,
+                            "description": "Also shows the new state for a short time, when no panel is open.",
+                            "name": "showOsd",
+                            "optional": true,
+                            "type": "boolean"
+                        }
+                    ],
+                    "returns": {
+                        "description": "The new state of the device.",
+                        "fields": [
+                            {
+                                "name": "device",
+                                "type": "string"
+                            },
+                            {
+                                "name": "percent",
+                                "type": "integer",
+                                "unit": "%"
+                            }
+                        ],
+                        "type": "object"
+                    }
+                },
+                {
+                    "description": "Changes the light by a step.",
+                    "errors": [
+                        {
+                            "code": "NO_DEVICE",
+                            "description": "No device has the ID, or there is no built-in display."
+                        },
+                        {
+                            "code": "UNAVAILABLE",
+                            "description": "The system does not let the shell change the light."
+                        }
+                    ],
+                    "lockClass": "allowed",
+                    "name": "change",
+                    "params": [
+                        {
+                            "description": "The step. A display stops at 1 and 100, and a keyboard at 0 and 100.",
+                            "maximum": 100,
+                            "minimum": -100,
+                            "name": "delta",
+                            "type": "integer",
+                            "unit": "%"
+                        },
+                        {
+                            "default": "",
+                            "description": "The ID of a device. An empty text is the first built-in display.",
+                            "name": "device",
+                            "optional": true,
+                            "type": "string"
+                        },
+                        {
+                            "default": true,
+                            "description": "Also shows the new state for a short time, when no panel is open.",
+                            "name": "showOsd",
+                            "optional": true,
+                            "type": "boolean"
+                        }
+                    ],
+                    "returns": {
+                        "description": "The new state of the device.",
+                        "fields": [
+                            {
+                                "name": "device",
+                                "type": "string"
+                            },
+                            {
+                                "name": "percent",
+                                "type": "integer",
+                                "unit": "%"
+                            }
+                        ],
+                        "type": "object"
+                    }
+                }
+            ],
+            "signals": [
+                {
+                    "description": "The light of a device has another brightness.",
+                    "name": "changed",
+                    "params": [
+                        {
+                            "description": "device and percent.",
+                            "name": "state",
+                            "type": "object"
+                        }
+                    ],
+                    "query": "list"
+                }
+            ],
+            "target": "brightness"
+        },
+        {
+            "functions": [
+                {
+                    "description": "Opens the sheet of the shortcuts.",
+                    "errors": [
+                        {
+                            "code": "DIALOG_OPEN",
+                            "description": "Another dialog is open."
+                        },
+                        {
+                            "code": "NO_OUTPUT",
+                            "description": "No monitor has the name."
+                        },
+                        {
+                            "code": "UNAVAILABLE",
+                            "description": "The shell shows no surfaces now."
+                        }
+                    ],
+                    "lockClass": "refused",
+                    "name": "show",
+                    "params": [
+                        {
+                            "default": "",
+                            "description": "The name of the monitor. An empty text is the focused one.",
+                            "name": "output",
+                            "optional": true,
+                            "type": "string"
+                        }
+                    ]
+                },
+                {
+                    "description": "Opens the sheet of the shortcuts, or closes it when it is open.",
+                    "errors": [
+                        {
+                            "code": "DIALOG_OPEN",
+                            "description": "Another dialog is open."
+                        },
+                        {
+                            "code": "NO_OUTPUT",
+                            "description": "No monitor has the name."
+                        },
+                        {
+                            "code": "UNAVAILABLE",
+                            "description": "The shell shows no surfaces now."
+                        }
+                    ],
+                    "lockClass": "refused",
+                    "name": "toggle",
+                    "params": [
+                        {
+                            "default": "",
+                            "description": "The name of the monitor. An empty text is the focused one.",
+                            "name": "output",
+                            "optional": true,
+                            "type": "string"
+                        }
+                    ]
+                },
+                {
+                    "description": "Closes the sheet of the shortcuts.",
+                    "lockClass": "allowed",
+                    "name": "hide",
+                    "params": [
+                    ]
+                },
+                {
+                    "description": "Opens the sheet of the shortcuts on a monitor, or closes it when it is open.",
+                    "lockClass": "reduced",
+                    "name": "toggleForScreen",
+                    "params": [
+                        {
+                            "description": "The name of the monitor, or an empty text for the focused one.",
+                            "name": "screenName",
+                            "type": "string"
+                        }
+                    ],
+                    "returns": {
+                        "description": "True when the shell took the request, also when the session is locked or a dialog is open and no sheet shows.",
+                        "type": "boolean"
+                    }
+                }
+            ],
+            "signals": [
+            ],
+            "target": "cheatsheet"
+        },
+        {
+            "functions": [
+                {
+                    "description": "Opens the overview.",
+                    "errors": [
+                        {
+                            "code": "DIALOG_OPEN",
+                            "description": "Another dialog is open."
+                        },
+                        {
+                            "code": "NO_OUTPUT",
+                            "description": "No monitor has the name."
+                        },
+                        {
+                            "code": "UNAVAILABLE",
+                            "description": "The shell shows no surfaces now."
+                        }
+                    ],
+                    "lockClass": "refused",
+                    "name": "show",
+                    "params": [
+                        {
+                            "default": "",
+                            "description": "The name of the monitor. An empty text is the focused one. Phosphor shows its own overview on every monitor.",
+                            "name": "output",
+                            "optional": true,
+                            "type": "string"
+                        }
+                    ]
+                },
+                {
+                    "description": "Opens the overview, or closes it when it is open.",
+                    "errors": [
+                        {
+                            "code": "DIALOG_OPEN",
+                            "description": "Another dialog is open."
+                        },
+                        {
+                            "code": "NO_OUTPUT",
+                            "description": "No monitor has the name."
+                        },
+                        {
+                            "code": "UNAVAILABLE",
+                            "description": "The shell shows no surfaces now."
+                        }
+                    ],
+                    "lockClass": "refused",
+                    "name": "toggle",
+                    "params": [
+                        {
+                            "default": "",
+                            "description": "The name of the monitor. An empty text is the focused one. Phosphor shows its own overview on every monitor.",
+                            "name": "output",
+                            "optional": true,
+                            "type": "string"
+                        }
+                    ]
+                },
+                {
+                    "description": "Closes the overview.",
+                    "lockClass": "allowed",
+                    "name": "hide",
+                    "params": [
+                    ]
+                }
+            ],
+            "signals": [
+            ],
+            "target": "dashboard"
+        },
+        {
+            "functions": [
+                {
+                    "description": "Pins an app.",
+                    "effect": "saved",
+                    "errors": [
+                        {
+                            "code": "NO_APP",
+                            "description": "The shell does not know the app."
+                        },
+                        {
+                            "code": "BUSY",
+                            "description": "Appearance is open."
+                        },
+                        {
+                            "code": "WRITE_FAILED",
+                            "description": "The settings were not saved."
+                        }
+                    ],
+                    "lockClass": "refused",
+                    "name": "pin",
+                    "params": [
+                        {
+                            "description": "The ID of the desktop file of the app.",
+                            "name": "appId",
+                            "type": "string"
+                        }
+                    ]
+                },
+                {
+                    "description": "Removes the pin of an app.",
+                    "effect": "saved",
+                    "errors": [
+                        {
+                            "code": "NO_APP",
+                            "description": "The shell does not know the app."
+                        },
+                        {
+                            "code": "BUSY",
+                            "description": "Appearance is open."
+                        },
+                        {
+                            "code": "WRITE_FAILED",
+                            "description": "The settings were not saved."
+                        }
+                    ],
+                    "lockClass": "refused",
+                    "name": "unpin",
+                    "params": [
+                        {
+                            "description": "The ID of the desktop file of the app.",
+                            "name": "appId",
+                            "type": "string"
+                        }
+                    ]
+                },
+                {
+                    "description": "Opens the panel with the windows of an app.",
+                    "errors": [
+                        {
+                            "code": "NO_APP",
+                            "description": "The app is not pinned and has no window."
+                        },
+                        {
+                            "code": "DIALOG_OPEN",
+                            "description": "A dialog is open."
+                        },
+                        {
+                            "code": "UNAVAILABLE",
+                            "description": "The shell shows no surfaces now."
+                        }
+                    ],
+                    "lockClass": "refused",
+                    "name": "openApp",
+                    "params": [
+                        {
+                            "description": "The ID of the desktop file of the app.",
+                            "name": "appId",
+                            "type": "string"
+                        }
+                    ]
+                }
+            ],
+            "signals": [
+            ],
+            "target": "dock"
+        },
+        {
+            "functions": [
+                {
+                    "description": "Opens the dialog that selects files to open.",
+                    "errors": [
+                        {
+                            "code": "UNAVAILABLE",
+                            "description": "The shell shows no surfaces now."
+                        },
+                        {
+                            "code": "BUSY",
+                            "description": "An app uses the file dialog."
+                        }
+                    ],
+                    "lockClass": "refused",
+                    "name": "open",
+                    "params": [
+                        {
+                            "description": "The folder to start in, or an empty text for the home folder.",
+                            "name": "path",
+                            "type": "string"
+                        },
+                        {
+                            "description": "The title of the dialog, or an empty text for the usual one.",
+                            "name": "title",
+                            "type": "string"
+                        },
+                        {
+                            "description": "The user can select more than one file.",
+                            "name": "multiple",
+                            "type": "boolean"
+                        }
+                    ]
+                },
+                {
+                    "description": "Opens the dialog that selects where to save a file.",
+                    "errors": [
+                        {
+                            "code": "UNAVAILABLE",
+                            "description": "The shell shows no surfaces now."
+                        },
+                        {
+                            "code": "BUSY",
+                            "description": "An app uses the file dialog."
+                        }
+                    ],
+                    "lockClass": "refused",
+                    "name": "save",
+                    "params": [
+                        {
+                            "description": "The folder to start in, or an empty text for the home folder.",
+                            "name": "path",
+                            "type": "string"
+                        },
+                        {
+                            "description": "The proposed name of the file, or an empty text.",
+                            "name": "fileName",
+                            "type": "string"
+                        },
+                        {
+                            "description": "The title of the dialog, or an empty text for the usual one.",
+                            "name": "title",
+                            "type": "string"
+                        }
+                    ]
+                },
+                {
+                    "description": "Opens the dialog that selects the folder for several files.",
+                    "errors": [
+                        {
+                            "code": "UNAVAILABLE",
+                            "description": "The shell shows no surfaces now."
+                        },
+                        {
+                            "code": "BUSY",
+                            "description": "An app uses the file dialog."
+                        }
+                    ],
+                    "lockClass": "refused",
+                    "name": "saveFiles",
+                    "params": [
+                        {
+                            "description": "The folder to start in, or an empty text for the home folder.",
+                            "name": "path",
+                            "type": "string"
+                        },
+                        {
+                            "description": "The names of the files, without folders.",
+                            "items": {
+                                "type": "string"
+                            },
+                            "name": "files",
+                            "type": "array"
+                        },
+                        {
+                            "description": "The title of the dialog, or an empty text for the usual one.",
+                            "name": "title",
+                            "type": "string"
+                        }
+                    ]
+                },
+                {
+                    "description": "Opens the dialog that selects a folder.",
+                    "errors": [
+                        {
+                            "code": "UNAVAILABLE",
+                            "description": "The shell shows no surfaces now."
+                        },
+                        {
+                            "code": "BUSY",
+                            "description": "An app uses the file dialog."
+                        }
+                    ],
+                    "lockClass": "refused",
+                    "name": "folder",
+                    "params": [
+                        {
+                            "description": "The folder to start in, or an empty text for the home folder.",
+                            "name": "path",
+                            "type": "string"
+                        },
+                        {
+                            "description": "The title of the dialog, or an empty text for the usual one.",
+                            "name": "title",
+                            "type": "string"
+                        }
+                    ]
+                },
+                {
+                    "description": "Closes the dialog, as its Cancel button does.",
+                    "lockClass": "refused",
+                    "name": "close",
+                    "params": [
+                    ]
+                },
+                {
+                    "description": "Tells if the dialog is open. The answer has no file names.",
+                    "lockClass": "allowed",
+                    "name": "status",
+                    "params": [
+                    ],
+                    "returns": {
+                        "description": "The state of the dialog.",
+                        "fields": [
+                            {
+                                "description": "The dialog is open.",
+                                "name": "active",
+                                "type": "boolean"
+                            },
+                            {
+                                "description": "The kind of the dialog: open, save, saveFiles or folder.",
+                                "name": "mode",
+                                "type": "string"
+                            },
+                            {
+                                "description": "How the last dialog ended.",
+                                "name": "lastOutcome",
+                                "type": "string"
+                            }
+                        ],
+                        "type": "object"
+                    }
+                }
+            ],
+            "signals": [
+            ],
+            "target": "filepicker"
+        },
+        {
+            "functions": [
+                {
+                    "description": "Tells about the shortcuts portal and its dialog.",
+                    "lockClass": "reduced",
+                    "name": "status",
+                    "params": [
+                    ],
+                    "returns": {
+                        "description": "The state of the portal.",
+                        "fields": [
+                            {
+                                "description": "The version of the portal interface.",
+                                "name": "version",
+                                "type": "integer"
+                            },
+                            {
+                                "description": "The portal is on the session bus.",
+                                "name": "registered",
+                                "type": "boolean"
+                            },
+                            {
+                                "description": "The compositor has a socket for shortcuts.",
+                                "name": "ipcAvailable",
+                                "type": "boolean"
+                            },
+                            {
+                                "description": "The shell is connected to that socket.",
+                                "name": "ipcConnected",
+                                "type": "boolean"
+                            },
+                            {
+                                "description": "The number of sessions of apps.",
+                                "name": "sessionCount",
+                                "type": "integer"
+                            },
+                            {
+                                "description": "The number of requests without an answer.",
+                                "name": "pendingRequestCount",
+                                "type": "integer"
+                            },
+                            {
+                                "description": "The dialog is open.",
+                                "name": "configureOpen",
+                                "type": "boolean"
+                            },
+                            {
+                                "description": "The dialog saves the shortcuts now.",
+                                "name": "configureSaving",
+                                "type": "boolean"
+                            },
+                            {
+                                "description": "The session that the dialog is for.",
+                                "name": "configureSessionHandle",
+                                "private": true,
+                                "type": "string"
+                            },
+                            {
+                                "description": "The app that the dialog is for.",
+                                "name": "configureAppId",
+                                "private": true,
+                                "type": "string"
+                            },
+                            {
+                                "description": "The error that the dialog shows.",
+                                "name": "configureError",
+                                "private": true,
+                                "type": "string"
+                            }
+                        ],
+                        "type": "object"
+                    }
+                },
+                {
+                    "description": "Lists the shortcuts in the open dialog.",
+                    "lockClass": "refused",
+                    "name": "shortcuts",
+                    "params": [
+                    ],
+                    "returns": {
+                        "description": "The shortcuts, or an empty list without a dialog.",
+                        "type": "array"
+                    }
+                },
+                {
+                    "description": "Closes the dialog and refuses the request of the app.",
+                    "lockClass": "refused",
+                    "name": "cancel",
+                    "params": [
+                    ]
+                }
+            ],
+            "signals": [
+            ],
+            "target": "globalshortcuts"
+        },
+        {
+            "functions": [
+                {
+                    "description": "Opens the launcher.",
+                    "errors": [
+                        {
+                            "code": "DIALOG_OPEN",
+                            "description": "A dialog is open."
+                        },
+                        {
+                            "code": "NO_OUTPUT",
+                            "description": "No monitor has the name."
+                        },
+                        {
+                            "code": "UNAVAILABLE",
+                            "description": "The shell shows no surfaces now."
+                        }
+                    ],
+                    "lockClass": "refused",
+                    "name": "show",
+                    "params": [
+                        {
+                            "default": "",
+                            "description": "The name of the monitor. An empty text is the focused one.",
+                            "name": "output",
+                            "optional": true,
+                            "type": "string"
+                        }
+                    ]
+                },
+                {
+                    "description": "Opens the launcher with a search.",
+                    "errors": [
+                        {
+                            "code": "DIALOG_OPEN",
+                            "description": "A dialog is open."
+                        },
+                        {
+                            "code": "NO_OUTPUT",
+                            "description": "No monitor has the name."
+                        },
+                        {
+                            "code": "UNAVAILABLE",
+                            "description": "The shell shows no surfaces now."
+                        }
+                    ],
+                    "lockClass": "refused",
+                    "name": "open",
+                    "params": [
+                        {
+                            "default": "",
+                            "description": "The text of the search.",
+                            "name": "query",
+                            "optional": true,
+                            "type": "string"
+                        },
+                        {
+                            "default": "",
+                            "description": "The kind of result that the launcher shows, such as emoji. An empty text is every kind.",
+                            "name": "filter",
+                            "optional": true,
+                            "type": "string"
+                        },
+                        {
+                            "default": "",
+                            "description": "The group of emoji to start with. An empty text is the recent ones.",
+                            "name": "category",
+                            "optional": true,
+                            "type": "string"
+                        },
+                        {
+                            "default": "",
+                            "description": "The name of the monitor. An empty text is the focused one.",
+                            "name": "output",
+                            "optional": true,
+                            "type": "string"
+                        }
+                    ]
+                },
+                {
+                    "description": "Opens the launcher, or closes it when it is open.",
+                    "errors": [
+                        {
+                            "code": "DIALOG_OPEN",
+                            "description": "A dialog is open."
+                        },
+                        {
+                            "code": "NO_OUTPUT",
+                            "description": "No monitor has the name."
+                        },
+                        {
+                            "code": "UNAVAILABLE",
+                            "description": "The shell shows no surfaces now."
+                        }
+                    ],
+                    "lockClass": "refused",
+                    "name": "toggle",
+                    "params": [
+                        {
+                            "default": "",
+                            "description": "The name of the monitor. An empty text is the focused one.",
+                            "name": "output",
+                            "optional": true,
+                            "type": "string"
+                        }
+                    ]
+                },
+                {
+                    "description": "Closes the launcher.",
+                    "lockClass": "allowed",
+                    "name": "hide",
+                    "params": [
+                    ]
+                }
+            ],
+            "signals": [
+            ],
+            "target": "launcher"
+        },
+        {
+            "functions": [
+                {
+                    "description": "Locks the session.",
+                    "errors": [
+                        {
+                            "code": "NOT_SUPPORTED",
+                            "description": "The compositor cannot lock the session."
+                        },
+                        {
+                            "code": "UNAVAILABLE",
+                            "description": "The shell shows no surfaces now."
+                        }
+                    ],
+                    "lockClass": "allowed",
+                    "name": "lock",
+                    "params": [
+                    ]
+                }
+            ],
+            "signals": [
+            ],
+            "target": "lock"
+        },
+        {
+            "functions": [
+                {
+                    "description": "Every player.",
+                    "lockClass": "allowed",
+                    "name": "list",
+                    "params": [
+                    ],
+                    "returns": {
+                        "fields": [
+                            {
+                                "name": "player",
+                                "type": "string"
+                            },
+                            {
+                                "name": "name",
+                                "type": "string"
+                            },
+                            {
+                                "description": "playing, paused or stopped.",
+                                "name": "state",
+                                "type": "string"
+                            }
+                        ],
+                        "type": "array"
+                    }
+                },
+                {
+                    "description": "The state of a player and its track.",
+                    "errors": [
+                        {
+                            "code": "NO_PLAYER",
+                            "description": "No player has the ID, or there is none."
+                        }
+                    ],
+                    "lockClass": "reduced",
+                    "name": "status",
+                    "params": [
+                        {
+                            "default": "",
+                            "description": "The ID of a player. An empty text is the player that the media panel shows.",
+                            "name": "player",
+                            "optional": true,
+                            "type": "string"
+                        }
+                    ],
+                    "returns": {
+                        "fields": [
+                            {
+                                "name": "player",
+                                "type": "string"
+                            },
+                            {
+                                "description": "playing, paused or stopped.",
+                                "name": "state",
+                                "type": "string"
+                            },
+                            {
+                                "name": "position",
+                                "type": "number",
+                                "unit": "s"
+                            },
+                            {
+                                "description": "0: the player does not tell it.",
+                                "name": "length",
+                                "type": "number",
+                                "unit": "s"
+                            },
+                            {
+                                "name": "shuffle",
+                                "type": "boolean"
+                            },
+                            {
+                                "description": "none, track or playlist.",
+                                "name": "loop",
+                                "type": "string"
+                            },
+                            {
+                                "name": "volume",
+                                "type": "integer",
+                                "unit": "%"
+                            },
+                            {
+                                "name": "canSeek",
+                                "type": "boolean"
+                            },
+                            {
+                                "name": "canGoNext",
+                                "type": "boolean"
+                            },
+                            {
+                                "name": "canGoPrevious",
+                                "type": "boolean"
+                            },
+                            {
+                                "description": "Not while the session is locked.",
+                                "name": "title",
+                                "type": "string"
+                            },
+                            {
+                                "description": "Not while the session is locked.",
+                                "name": "artist",
+                                "type": "string"
+                            },
+                            {
+                                "description": "Not while the session is locked.",
+                                "name": "album",
+                                "type": "string"
+                            },
+                            {
+                                "description": "Not while the session is locked.",
+                                "name": "artUrl",
+                                "type": "string"
+                            }
+                        ],
+                        "type": "object"
+                    }
+                },
+                {
+                    "description": "Starts the player.",
+                    "errors": [
+                        {
+                            "code": "NO_PLAYER",
+                            "description": "No player has the ID, or there is none."
+                        },
+                        {
+                            "code": "NOT_SUPPORTED",
+                            "description": "The player cannot do this now."
+                        }
+                    ],
+                    "lockClass": "allowed",
+                    "name": "play",
+                    "params": [
+                        {
+                            "default": "",
+                            "description": "The ID of a player. An empty text is the player that the media panel shows.",
+                            "name": "player",
+                            "optional": true,
+                            "type": "string"
+                        }
+                    ]
+                },
+                {
+                    "description": "Pauses the player.",
+                    "errors": [
+                        {
+                            "code": "NO_PLAYER",
+                            "description": "No player has the ID, or there is none."
+                        },
+                        {
+                            "code": "NOT_SUPPORTED",
+                            "description": "The player cannot do this now."
+                        }
+                    ],
+                    "lockClass": "allowed",
+                    "name": "pause",
+                    "params": [
+                        {
+                            "default": "",
+                            "description": "The ID of a player. An empty text is the player that the media panel shows.",
+                            "name": "player",
+                            "optional": true,
+                            "type": "string"
+                        }
+                    ]
+                },
+                {
+                    "description": "Pauses the player, or starts it again.",
+                    "errors": [
+                        {
+                            "code": "NO_PLAYER",
+                            "description": "No player has the ID, or there is none."
+                        },
+                        {
+                            "code": "NOT_SUPPORTED",
+                            "description": "The player cannot do this now."
+                        }
+                    ],
+                    "lockClass": "allowed",
+                    "name": "playPause",
+                    "params": [
+                        {
+                            "default": "",
+                            "description": "The ID of a player. An empty text is the player that the media panel shows.",
+                            "name": "player",
+                            "optional": true,
+                            "type": "string"
+                        }
+                    ]
+                },
+                {
+                    "description": "Stops the player.",
+                    "errors": [
+                        {
+                            "code": "NO_PLAYER",
+                            "description": "No player has the ID, or there is none."
+                        },
+                        {
+                            "code": "NOT_SUPPORTED",
+                            "description": "The player cannot do this now."
+                        }
+                    ],
+                    "lockClass": "allowed",
+                    "name": "stop",
+                    "params": [
+                        {
+                            "default": "",
+                            "description": "The ID of a player. An empty text is the player that the media panel shows.",
+                            "name": "player",
+                            "optional": true,
+                            "type": "string"
+                        }
+                    ]
+                },
+                {
+                    "description": "Goes to the next track.",
+                    "errors": [
+                        {
+                            "code": "NO_PLAYER",
+                            "description": "No player has the ID, or there is none."
+                        },
+                        {
+                            "code": "NOT_SUPPORTED",
+                            "description": "The player cannot do this now."
+                        }
+                    ],
+                    "lockClass": "allowed",
+                    "name": "next",
+                    "params": [
+                        {
+                            "default": "",
+                            "description": "The ID of a player. An empty text is the player that the media panel shows.",
+                            "name": "player",
+                            "optional": true,
+                            "type": "string"
+                        }
+                    ]
+                },
+                {
+                    "description": "Goes to the previous track.",
+                    "errors": [
+                        {
+                            "code": "NO_PLAYER",
+                            "description": "No player has the ID, or there is none."
+                        },
+                        {
+                            "code": "NOT_SUPPORTED",
+                            "description": "The player cannot do this now."
+                        }
+                    ],
+                    "lockClass": "allowed",
+                    "name": "previous",
+                    "params": [
+                        {
+                            "default": "",
+                            "description": "The ID of a player. An empty text is the player that the media panel shows.",
+                            "name": "player",
+                            "optional": true,
+                            "type": "string"
+                        }
+                    ]
+                },
+                {
+                    "description": "Moves in the track.",
+                    "errors": [
+                        {
+                            "code": "NO_PLAYER",
+                            "description": "No player has the ID, or there is none."
+                        },
+                        {
+                            "code": "NOT_SUPPORTED",
+                            "description": "The player cannot do this now."
+                        }
+                    ],
+                    "lockClass": "allowed",
+                    "name": "seek",
+                    "params": [
+                        {
+                            "description": "The step. A negative number goes back.",
+                            "maximum": 604800,
+                            "minimum": -604800,
+                            "name": "seconds",
+                            "type": "number",
+                            "unit": "s"
+                        },
+                        {
+                            "default": "",
+                            "description": "The ID of a player. An empty text is the player that the media panel shows.",
+                            "name": "player",
+                            "optional": true,
+                            "type": "string"
+                        }
+                    ]
+                },
+                {
+                    "description": "Goes to a position in the track.",
+                    "errors": [
+                        {
+                            "code": "NO_PLAYER",
+                            "description": "No player has the ID, or there is none."
+                        },
+                        {
+                            "code": "NOT_SUPPORTED",
+                            "description": "The player cannot do this now."
+                        }
+                    ],
+                    "lockClass": "allowed",
+                    "name": "setPosition",
+                    "params": [
+                        {
+                            "description": "The time from the start, up to the length of the track.",
+                            "maximum": 604800,
+                            "minimum": 0,
+                            "name": "seconds",
+                            "type": "number",
+                            "unit": "s"
+                        },
+                        {
+                            "default": "",
+                            "description": "The ID of a player. An empty text is the player that the media panel shows.",
+                            "name": "player",
+                            "optional": true,
+                            "type": "string"
+                        }
+                    ]
+                },
+                {
+                    "description": "Turns the random order on or off.",
+                    "errors": [
+                        {
+                            "code": "NO_PLAYER",
+                            "description": "No player has the ID, or there is none."
+                        },
+                        {
+                            "code": "NOT_SUPPORTED",
+                            "description": "The player cannot do this now."
+                        }
+                    ],
+                    "lockClass": "allowed",
+                    "name": "setShuffle",
+                    "params": [
+                        {
+                            "description": "True turns it on.",
+                            "name": "shuffle",
+                            "type": "boolean"
+                        },
+                        {
+                            "default": "",
+                            "description": "The ID of a player. An empty text is the player that the media panel shows.",
+                            "name": "player",
+                            "optional": true,
+                            "type": "string"
+                        }
+                    ]
+                },
+                {
+                    "description": "Sets what the player repeats.",
+                    "errors": [
+                        {
+                            "code": "NO_PLAYER",
+                            "description": "No player has the ID, or there is none."
+                        },
+                        {
+                            "code": "NOT_SUPPORTED",
+                            "description": "The player cannot do this now."
+                        }
+                    ],
+                    "lockClass": "allowed",
+                    "name": "setLoop",
+                    "params": [
+                        {
+                            "description": "What it repeats.",
+                            "enum": [
+                                "none",
+                                "track",
+                                "playlist"
+                            ],
+                            "name": "mode",
+                            "type": "string"
+                        },
+                        {
+                            "default": "",
+                            "description": "The ID of a player. An empty text is the player that the media panel shows.",
+                            "name": "player",
+                            "optional": true,
+                            "type": "string"
+                        }
+                    ]
+                },
+                {
+                    "description": "Sets the volume of the player.",
+                    "errors": [
+                        {
+                            "code": "NO_PLAYER",
+                            "description": "No player has the ID, or there is none."
+                        },
+                        {
+                            "code": "NOT_SUPPORTED",
+                            "description": "The player cannot do this now."
+                        }
+                    ],
+                    "lockClass": "allowed",
+                    "name": "setVolume",
+                    "params": [
+                        {
+                            "description": "The volume.",
+                            "maximum": 100,
+                            "minimum": 0,
+                            "name": "percent",
+                            "type": "integer",
+                            "unit": "%"
+                        },
+                        {
+                            "default": "",
+                            "description": "The ID of a player. An empty text is the player that the media panel shows.",
+                            "name": "player",
+                            "optional": true,
+                            "type": "string"
+                        }
+                    ]
+                }
+            ],
+            "signals": [
+                {
+                    "description": "The player that an empty ID means is another one, or has another state or track. The event does not tell the track. It also comes after an unlock, when status left the track out.",
+                    "name": "changed",
+                    "params": [
+                        {
+                            "description": "player, state, shuffle, loop and volume. player is empty when there is none.",
+                            "name": "state",
+                            "type": "object"
+                        }
+                    ],
+                    "query": "status"
+                }
+            ],
+            "target": "media"
+        },
+        {
+            "functions": [
+                {
+                    "description": "Sends a notification.",
+                    "lockClass": "allowed",
+                    "name": "send",
+                    "params": [
+                        {
+                            "description": "The title.",
+                            "name": "summary",
+                            "type": "string"
+                        },
+                        {
+                            "description": "The text below the title, or an empty text.",
+                            "name": "body",
+                            "type": "string"
+                        },
+                        {
+                            "default": {
+                            },
+                            "description": "icon is the name or the path of an icon. urgency is low, normal or critical. timeout is the time of the popup in milliseconds, and 0 is no limit. replacesId is the ID of the notification that this one replaces.",
+                            "name": "options",
+                            "optional": true,
+                            "type": "object"
+                        }
+                    ],
+                    "returns": {
+                        "description": "id is the ID of the notification.",
+                        "type": "object"
+                    }
+                }
+            ],
+            "signals": [
+            ],
+            "target": "notifications"
+        },
+        {
+            "functions": [
+                {
+                    "description": "Shows a value for a short time.",
+                    "errors": [
+                        {
+                            "code": "DIALOG_OPEN",
+                            "description": "Another dialog is open."
+                        },
+                        {
+                            "code": "NO_OUTPUT",
+                            "description": "No monitor has the name."
+                        },
+                        {
+                            "code": "PANEL_OPEN",
+                            "description": "A panel of the bar is open in the place of the display."
+                        },
+                        {
+                            "code": "UNAVAILABLE",
+                            "description": "The shell shows no surfaces now."
+                        }
+                    ],
+                    "lockClass": "refused",
+                    "name": "show",
+                    "params": [
+                        {
+                            "description": "What the value belongs to.",
+                            "enum": [
+                                "volume",
+                                "brightness",
+                                "keyboard",
+                                "mic",
+                                "caps"
+                            ],
+                            "name": "kind",
+                            "type": "string"
+                        },
+                        {
+                            "description": "The value in percent. For mic and caps, 0 is off and another number is on.",
+                            "name": "value",
+                            "type": "integer"
+                        },
+                        {
+                            "default": false,
+                            "description": "Shows volume or mic as off. The other kinds ignore it.",
+                            "name": "muted",
+                            "optional": true,
+                            "type": "boolean"
+                        },
+                        {
+                            "default": "",
+                            "description": "The name of the monitor. An empty text is every monitor.",
+                            "name": "output",
+                            "optional": true,
+                            "type": "string"
+                        }
+                    ]
+                }
+            ],
+            "signals": [
+            ],
+            "target": "osd"
+        },
+        {
+            "functions": [
+                {
+                    "description": "Opens a panel. A panel that is open stays open.",
+                    "errors": [
+                        {
+                            "code": "DIALOG_OPEN",
+                            "description": "A dialog is open."
+                        },
+                        {
+                            "code": "NO_OUTPUT",
+                            "description": "No monitor has the name."
+                        },
+                        {
+                            "code": "UNAVAILABLE",
+                            "description": "The shell shows no surfaces now."
+                        }
+                    ],
+                    "lockClass": "refused",
+                    "name": "show",
+                    "params": [
+                        {
+                            "description": "The panel.",
+                            "enum": [
+                                "quick-settings",
+                                "power",
+                                "status",
+                                "whats-new",
+                                "notifications",
+                                "appearance"
+                            ],
+                            "name": "id",
+                            "type": "string"
+                        },
+                        {
+                            "default": "",
+                            "description": "The page of the panel. An empty text is the first one. quick-settings has the pages network, bluetooth, audio, microphone, nightlight, power, airplane, darkmode, wallpaper, battery. status has settings, overflow and the ID of each status icon.",
+                            "name": "page",
+                            "optional": true,
+                            "type": "string"
+                        },
+                        {
+                            "default": "",
+                            "description": "The name of the monitor. An empty text is the focused one.",
+                            "name": "output",
+                            "optional": true,
+                            "type": "string"
+                        }
+                    ]
+                },
+                {
+                    "description": "Opens a panel, or closes it when it is open. An open panel on another monitor or with another page changes to the one that the call names.",
+                    "errors": [
+                        {
+                            "code": "DIALOG_OPEN",
+                            "description": "A dialog is open."
+                        },
+                        {
+                            "code": "NO_OUTPUT",
+                            "description": "No monitor has the name."
+                        },
+                        {
+                            "code": "UNAVAILABLE",
+                            "description": "The shell shows no surfaces now."
+                        }
+                    ],
+                    "lockClass": "refused",
+                    "name": "toggle",
+                    "params": [
+                        {
+                            "description": "The panel.",
+                            "enum": [
+                                "quick-settings",
+                                "power",
+                                "status",
+                                "whats-new",
+                                "notifications",
+                                "appearance"
+                            ],
+                            "name": "id",
+                            "type": "string"
+                        },
+                        {
+                            "default": "",
+                            "description": "The page of the panel. An empty text is the first one. quick-settings has the pages network, bluetooth, audio, microphone, nightlight, power, airplane, darkmode, wallpaper, battery. status has settings, overflow and the ID of each status icon.",
+                            "name": "page",
+                            "optional": true,
+                            "type": "string"
+                        },
+                        {
+                            "default": "",
+                            "description": "The name of the monitor. An empty text is the focused one.",
+                            "name": "output",
+                            "optional": true,
+                            "type": "string"
+                        }
+                    ]
+                },
+                {
+                    "description": "Closes a panel. notifications also closes each popup. With changes that are not saved, Appearance asks the user first.",
+                    "lockClass": "allowed",
+                    "name": "hide",
+                    "params": [
+                        {
+                            "default": "",
+                            "description": "The panel. An empty text is the open panel of the bar and Appearance.",
+                            "enum": [
+                                "quick-settings",
+                                "power",
+                                "status",
+                                "whats-new",
+                                "notifications",
+                                "appearance",
+                                ""
+                            ],
+                            "name": "id",
+                            "optional": true,
+                            "type": "string"
+                        }
+                    ]
+                }
+            ],
+            "signals": [
+            ],
+            "target": "panels"
+        }
+    ]
+}

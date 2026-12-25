@@ -231,6 +231,16 @@ is a file in this directory and a line in that function.
   one, then the primary screen. A surface without a source opens there.
 - **Lock state**: the session is locked when the lock service of the scene or `session.status` of Phosphor says so.
 
+`test_shell_ipc` compares the tables with `docs/lambentctl.schemas.json`. The build makes the man page from that file and
+`lambent/cli/lambentctl/lambentctl.program.json`. After a change of a function, write the file and then the page
+[lambentctl.md](lambentctl.md):
+
+```sh
+cmake --build build --target test_shell_ipc
+LAMBENT_WRITE_SCHEMAS=1 ctest --test-dir build -R test_shell_ipc
+cmake --build build --target lambentctl_page
+```
+
 A QML scene can still have an `IpcTarget`. It has no lock class, so it is refused while the session is locked.
 
 ## Published appearance
