@@ -164,6 +164,8 @@ All notable changes to Lambent are documented in this file. The format is based 
   that is in no zone or off the screen. A column of tabs shows its tabs. With placement off, the windows have cards.
 - On another compositor with wlr-layer-shell that has no overview of its own, the overview shows a red dot for a window
   that wants attention when it is off the screen, behind a tab, or behind another window.
+- The window map of the bar shows the same red dot on the front window of a tab group when a window behind it wants
+  attention. (phosphorworks/phosphor-shell-libs#154)
 - A surface that a key or a command opens goes to the focused monitor, not to the primary one. A toggle closes it on
   each monitor. (phosphorworks/workspace#204)
 - When no window has the focus, such a surface opens on the monitor below the pointer. It needs a Phosphor that names
