@@ -23,7 +23,7 @@ The libraries are LGPL and own no policy. The shell process and its composition 
 | --- | --- |
 | `phosphor-theme` | `Phosphor.Theme`: `Theme`, `Tokens`, `Motion`, `StateLayer`, `Spectrum`, `Appearance`, and the C++ `PaletteStore`, `AppearanceStore`, `PaletteGenerator`, `TemplateEngine`, `TemplateFanout` |
 | `phosphor-shell-widgets` | `Phosphor.Widgets`: `SpectrumRail`, `SpectrumStroke`, `SpectrumUnderline`, `TabularText`, `PlacementMiniature` (with `MiniatureEdges.js`), `SettleAnimation`, `DecorationSlot`, `ShellSurface`, `WorkspaceNavigator`, `SpectrumVisualizer` |
-| `phosphor-shell` | `Phosphor.Shell`: `ShellEngine`, `PanelWindow`, `FloatingWindow`, `PerScreenPanels`, `PlacementMap` (the D-Bus model of the placement engines), `Toplevels`, `Workspaces`, `WallpaperService`, `SystemStats` |
+| `phosphor-shell` | `Phosphor.Shell`: `ShellEngine`, `PanelWindow`, `FloatingWindow`, `PerScreenPanels`, `PlacementMap` (the model of the placement engines over their socket), `Toplevels`, `Workspaces`, `WallpaperService`, `SystemStats` |
 | `phosphor-shell-bar` | `Phosphor.Bar`: `BarHost`, `BarRegion`, `Slot`, `MapPane`, `OsdDrawerPanel`, `ToastDrawerCard`, `CalendarPanel`, the connection and audio panels, `BatteryPanel`, `Stats/*`, `Status/*`, `Tray/*`, `Widgets/*` |
 | `phosphor-shell-control-center` | `Phosphor.ControlCenter`: `ControlCenter`, `Tile`, `SliderTile` and the tiles |
 | `phosphor-shell-launcher` | `Phosphor.Launcher` and `PhosphorShellLauncher` (the providers and `FuzzyMatcher`, a port of the fzf matcher) |
@@ -135,21 +135,21 @@ Without that service, Appearance hides the control.
 
 ## Placement state
 
-Phosphor IPC (`PHOSPHOR_SOCKET`) and the `org.phosphor_works.Placement` D-Bus API supply the live placement state.
-When a placement host provides `org.phosphor_works.Placement`, the shell reads these interfaces:
+Phosphor IPC (`PHOSPHOR_SOCKET`) and the socket `phosphor-placement` of the placement host supply the live placement
+state. `PHOSPHOR_PLACEMENT_SOCKET` gives another path. The shell uses these targets of the socket:
 
-| Interface | What the shell uses it for |
+| Target | What the shell uses it for |
 | --- | --- |
-| `WindowTracking` | Windows, focus, metadata, urgency and the window states of each desktop |
-| `Tiling` | The current tiles |
-| `Scrolling` | The strip model and the view |
-| `LayoutRegistry` | The layout assignments |
-| `Control` | The shortcuts, for the shortcut reference (`ShortcutCatalog`) |
-| `Settings` | The decoration tree of the chrome |
-| `WindowDrag` | The drop proxies |
+| `placement` | Windows, focus, urgency, tiles, the shortcuts (`ShortcutCatalog`) and the drop proxies |
+| `strip` | The strip model and the view |
+| `assignments` | The mode and the layout of each desktop, and the choice of another one |
+| `layouts` | The layouts and their zones |
+| `screens` | The monitors with their parts |
+
+The chrome reads its decoration tree over D-Bus, from the interface `org.phosphor_works.Placement.Settings`.
 
 `PlacementMap` in `phosphor-shell` puts these into one model for each screen (`PlacementMap.forScreen(name)`). The
-bar miniature, Navigator, Stage and the shortcut reference read it. Actions go back through the same API
+bar miniature, Navigator, Stage and the shortcut reference read it. Actions go back through the same socket
 (`activateWindow`, `moveColumnTo`, `switchDesktop`, the drop proxies). If no placement host runs, the bar shows no
 window map and each popout opens at its anchor.
 

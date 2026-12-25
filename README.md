@@ -19,8 +19,8 @@ Lambent uses [phosphor-libs](https://github.com/phosphorworks/phosphor-libs) and
 and also runs under other `wlr-layer-shell` compositors (such as `labwc` or `sway`) for standalone testing. It never
 runs on KWin.
 
-Phosphor IPC (`PHOSPHOR_SOCKET`) and the `org.phosphor_works.Placement` D-Bus API supply the live window map. If no
-placement host runs, the bar shows no window map and each popout opens at its anchor.
+Phosphor IPC (`PHOSPHOR_SOCKET`) and the socket `phosphor-placement` of the placement host supply the live window map.
+If no placement host runs, the bar shows no window map and each popout opens at its anchor.
 
 ## Install
 
