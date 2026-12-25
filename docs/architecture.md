@@ -227,8 +227,9 @@ is a file in this directory and a line in that function.
   the scene refused, and the target makes an error of it.
 - **Names**: `panels` opens each panel by its ID, and `appearance.set` changes each plain setting. A new panel or
   setting needs no new function. A function for one setting exists only when the setting has more steps.
-- **Focused monitor**: `FocusedScreenProvider` gives the output of the focused window, then the last output that had
-  one, then the primary screen. A surface without a source opens there.
+- **Focused monitor**: `FocusedScreenProvider` gives the output of the focused window, then the one that Phosphor names
+  (`activeOutput`), then the last output that had either, then the primary screen. A surface without a source opens
+  there.
 - **Lock state**: the session is locked when the lock service of the scene or `session.status` of Phosphor says so.
 
 `test_shell_ipc` compares the tables with `docs/lambentctl.schemas.json`. The build makes the man page from that file and

@@ -160,6 +160,8 @@ All notable changes to Lambent are documented in this file. The format is based 
   no zone or off the screen. A column of tabs shows its tabs. With placement off, the windows have cards.
 - A surface that a key or a command opens goes to the focused monitor, not to the primary one. A toggle closes it on
   each monitor. (phosphorworks/workspace#204)
+- When no window has the focus, such a surface opens on the monitor below the pointer. It needs a Phosphor that names
+  that monitor. (phosphorworks/workspace#205)
 - A function of `lambentctl` that does not do its work now fails with a code and a reason, and `lambentctl` exits with
   1. Before, many functions returned `false` or nothing, and the exit code was 0. A setter returns nothing when it
   works. `docs/RUN.md` lists the codes. (phosphorworks/workspace#204)

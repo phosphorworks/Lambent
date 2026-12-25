@@ -356,12 +356,13 @@ int main(int argc, char* argv[])
     // launcherController cleanly before phosphorLive is torn down.
     PhosphorShellApp::PhosphorLiveController phosphorLive;
 
-    // A surface that a command or a key opens goes to the focused monitor. The
-    // focused window tells it, and on an empty workspace the last one does.
+    // A surface that a command or a key opens goes to the focused monitor.
+    // The focused window tells it. On an empty workspace Phosphor names it, and
+    // on another compositor the last one counts.
     PhosphorShell::Toplevels toplevels;
     screenProvider->setFocusedOutput([&phosphorLive, &toplevels] {
         using namespace PhosphorShellApp;
-        QString output = WindowEntries::focusedOutput(phosphorLive.windows());
+        QString output = phosphorLive.focusedOutput();
         if (output.isEmpty()) {
             if (auto* active = toplevels.activeToplevel()) {
                 output =
@@ -372,6 +373,8 @@ int main(int argc, char* argv[])
     });
     QObject::connect(&phosphorLive, &PhosphorShellApp::PhosphorLiveController::windowsChanged, screenProvider.get(),
                      &PhosphorShellApp::FocusedScreenProvider::remember);
+    QObject::connect(&phosphorLive, &PhosphorShellApp::PhosphorLiveController::activeOutputChanged,
+                     screenProvider.get(), &PhosphorShellApp::FocusedScreenProvider::remember);
     const auto followActive = [&toplevels, provider = screenProvider.get()] {
         provider->remember();
         if (auto* active = toplevels.activeToplevel()) {
