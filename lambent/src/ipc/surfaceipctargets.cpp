@@ -15,6 +15,7 @@
 
 namespace PhosphorShellApp {
 
+using PhosphorIpc::IpcArgumentInfo;
 using PhosphorIpc::IpcErrorInfo;
 using PhosphorIpc::IpcFunctionInfo;
 using PhosphorIpc::IpcLockClass;
@@ -52,6 +53,24 @@ QString overviewOutput()
     return QStringLiteral(
         "The name of the monitor. An empty text is the focused one. Phosphor shows its own overview on "
         "every monitor.");
+}
+
+/// The monitor of a display.
+IpcArgumentInfo osdOutput()
+{
+    return {.name = QStringLiteral("output"),
+            .description = QStringLiteral("The name of the monitor. An empty text is every monitor."),
+            .defaultValue = QString()};
+}
+
+QList<IpcErrorInfo> osdErrors()
+{
+    return {dialogOpenError(),
+            {.code = QString::fromLatin1(PhosphorIpc::ErrorCode::NoOutput),
+             .description = QStringLiteral("No monitor has the name.")},
+            {.code = QString::fromLatin1(ShellErrorCode::PanelOpen),
+             .description = QStringLiteral("A panel of the bar is open in the place of the display.")},
+            unavailableError()};
 }
 
 } // namespace
@@ -190,29 +209,55 @@ OsdIpcTarget::OsdIpcTarget(const ShellIpcContext& context)
                           {.name = QStringLiteral("muted"),
                            .description = QStringLiteral("Shows volume or mic as off. The other kinds ignore it."),
                            .defaultValue = false},
-                          {.name = QStringLiteral("output"),
-                           .description = QStringLiteral("The name of the monitor. An empty text is every monitor."),
-                           .defaultValue = QString()}},
-            .errors = {dialogOpenError(),
-                       {.code = QString::fromLatin1(PhosphorIpc::ErrorCode::NoOutput),
-                        .description = QStringLiteral("No monitor has the name.")},
-                       {.code = QString::fromLatin1(ShellErrorCode::PanelOpen),
-                        .description = QStringLiteral("A panel of the bar is open in the place of the display.")},
-                       unavailableError()}}})
+                          osdOutput()},
+            .errors = osdErrors()},
+           {.name = QStringLiteral("showText"),
+            .lockClass = IpcLockClass::Refused,
+            .description = QStringLiteral("Shows a line of text for a short time."),
+            .arguments = {{.name = QStringLiteral("icon"),
+                           .description = QStringLiteral(
+                               "The name of an icon, such as camera or audio-headphones. An unknown name gives a "
+                               "general icon.")},
+                          {.name = QStringLiteral("text"), .description = QStringLiteral("The text.")},
+                          osdOutput()},
+            .errors = osdErrors()}})
 {
+}
+
+bool OsdIpcTarget::cannotShow(const QString& output)
+{
+    if (!acceptOutput(output)) {
+        return true;
+    }
+    if (context().osd->hostCount() == 0) {
+        expectDone(std::nullopt);
+        return true;
+    }
+    return false;
+}
+
+void OsdIpcTarget::expectShown(bool shown)
+{
+    if (!shown && !dialogBlocks()) {
+        fail(ShellErrorCode::PanelOpen, QStringLiteral("A panel of the bar is open, so the display does not show."));
+    }
 }
 
 void OsdIpcTarget::show(const QString& kind, int value, bool muted, const QString& output)
 {
-    if (!acceptArgument(QLatin1StringView("show"), QLatin1StringView("kind"), kind) || !acceptOutput(output)) {
+    if (acceptArgument(QLatin1StringView("show"), QLatin1StringView("kind"), kind) && !cannotShow(output)) {
+        expectShown(context().osd->show(kind, value, muted, output));
+    }
+}
+
+void OsdIpcTarget::showText(const QString& icon, const QString& text, const QString& output)
+{
+    if (text.trimmed().isEmpty()) {
+        refuseArgument(QStringLiteral("text"), QStringLiteral("The text is empty."));
         return;
     }
-    if (context().osd->hostCount() == 0) {
-        expectDone(std::nullopt);
-        return;
-    }
-    if (!context().osd->show(kind, value, muted, output) && !dialogBlocks()) {
-        fail(ShellErrorCode::PanelOpen, QStringLiteral("A panel of the bar is open, so the display does not show."));
+    if (!cannotShow(output)) {
+        expectShown(context().osd->showText(icon, text, output));
     }
 }
 

@@ -1623,6 +1623,29 @@ Shows a value for a short time.
 
 While the session is locked, the call fails.
 
+#### osd.showText
+
+```text
+lambentctl osd showText <icon> <text> [output]
+```
+
+Shows a line of text for a short time.
+
+| Argument | Value | Description |
+| --- | --- | --- |
+| `icon` | string | The name of an icon, such as camera or audio-headphones. An unknown name gives a general icon. |
+| `text` | string | The text. |
+| `output` | string; default "" | The name of the monitor. An empty text is every monitor. |
+
+| Error | Meaning |
+| --- | --- |
+| `DIALOG_OPEN` | Another dialog is open. |
+| `NO_OUTPUT` | No monitor has the name. |
+| `PANEL_OPEN` | A panel of the bar is open in the place of the display. |
+| `UNAVAILABLE` | The shell shows no surfaces now. |
+
+While the session is locked, the call fails.
+
 ### panels
 
 #### panels.show

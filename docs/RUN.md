@@ -123,8 +123,9 @@ show the new value on the screen for a short time. For a silent script, add `--a
 | Command | What it does |
 | --- | --- |
 | `lambentctl call osd.show volume 40` | Shows a value: `volume`, `brightness`, `keyboard`, `mic` or `caps`. `--arg muted=true` shows `volume` or `mic` as off |
+| `lambentctl call osd.showText camera "Saved"` | Shows a line of text with an icon |
 
-It shows on every monitor, or on the one in `output`.
+Both show on every monitor, or on the one in `output`.
 
 ### Appearance
 
@@ -158,7 +159,7 @@ These are the codes of the targets of Lambent:
 | `INVALID_ARG` | An argument is not valid. `argument` in the detail of the error names it |
 | `SESSION_LOCKED` | The session is locked |
 | `DIALOG_OPEN` | An open dialog blocks the surface |
-| `PANEL_OPEN` | A panel of the bar is open, so `osd.show` shows nothing |
+| `PANEL_OPEN` | A panel of the bar is open, so `osd.show` and `osd.showText` show nothing |
 | `NO_OUTPUT` | No monitor has the name in `output` |
 | `NO_APP` | The shell does not know the app |
 | `NO_WIDGET` | The bar has no widget with this ID |
