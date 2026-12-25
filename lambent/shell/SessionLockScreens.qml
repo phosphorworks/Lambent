@@ -19,7 +19,10 @@ Item {
         // The lock surfaces show and hide with this property, also for the
         // time of the unlock fade. They are no popout surfaces. Tell the idle
         // heap trim to wait until they have settled.
-        onSurfacesWantedChanged: HeapTrim.postpone()
+        onSurfacesWantedChanged: {
+            HeapTrim.postpone();
+            root.coordinator.surfacesShown = authController.surfacesWanted;
+        }
     }
     UPowerHost {
         id: batteryHost

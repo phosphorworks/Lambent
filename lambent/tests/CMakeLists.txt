@@ -1058,6 +1058,19 @@ target_link_libraries(test_session_lock_coordinator
         PhosphorServiceSession::PhosphorServiceSession
         PhosphorShell::PhosphorShell
         lambent_shellplugin
+        # What SessionLockScreens.qml imports.
+        PhosphorDesign::PhosphorDesignQml
+        PhosphorDesignQmlplugin
+        PhosphorServiceMpris::PhosphorServiceMpris
+        PhosphorServiceUPower::PhosphorServiceUPower
+        PhosphorShell::PhosphorShellQml
+        PhosphorShellQmlplugin
+        PhosphorShellLock::PhosphorShellLockQml
+        PhosphorShellLockQmlplugin
+        PhosphorShellWidgets::PhosphorShellWidgetsQml
+        PhosphorShellWidgetsQmlplugin
+        PhosphorTheme::PhosphorThemeQml
+        PhosphorThemeQmlplugin
 )
 add_test(NAME test_session_lock_coordinator COMMAND test_session_lock_coordinator)
 

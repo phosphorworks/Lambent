@@ -26,6 +26,9 @@ QtObject {
     property QtObject idleController: typeof IdleRegistry !== "undefined" ? IdleRegistry : null
     property QtObject inhibitPortal: typeof InhibitRegistry !== "undefined" ? InhibitRegistry : null
     property bool _awaitingSleepLock: false
+    // The lock surfaces are on screen: from the lock request to the end of the
+    // unlock fade. SessionLockScreens sets it.
+    property bool surfacesShown: false
     property bool _relockOnUnlocked: false
     property bool _awaitingLogoutQueryEnd: false
 
@@ -49,6 +52,7 @@ QtObject {
     }
 
     onLockChanged: coordinator._syncScreensaverState()
+    onSurfacesShownChanged: Qt.callLater(coordinator._relock)
 
     onInhibitPortalChanged: {
         coordinator._awaitingLogoutQueryEnd = false;
@@ -91,8 +95,8 @@ QtObject {
             coordinator._awaitingSleepLock = true;
             return;
         }
-        // An unlock animation is finishing: wait for Unlocked before locking again.
-        if (state === LockService.Releasing) {
+        // An unlock is finishing: lock again after it.
+        if (coordinator._unlockIsFinishing()) {
             coordinator._relockOnUnlocked = true;
             coordinator._awaitingSleepLock = true;
             return;
@@ -100,12 +104,44 @@ QtObject {
         if (state === LockService.Unlocked) {
             coordinator._awaitingSleepLock = true;
             coordinator.lock.lock();
-            if (coordinator._awaitingSleepLock && coordinator.lock.state !== LockService.Locking) {
-                coordinator._awaitingSleepLock = false;
-                coordinator.session.allowSleep();
-            }
+            coordinator._settleSleep();
             return;
         }
+        coordinator.session.allowSleep();
+    }
+
+    // Locks the session. False when the compositor cannot lock.
+    function requestLock(): bool {
+        if (!coordinator.lock || !coordinator.lock.supported)
+            return false;
+        if (coordinator._unlockIsFinishing())
+            coordinator._relockOnUnlocked = true;
+        else
+            coordinator.lock.lock();
+        return true;
+    }
+
+    // A lock surface belongs to one lock. A new lock needs new surfaces, so the
+    // surfaces of the last lock must go before it starts.
+    function _unlockIsFinishing(): bool {
+        const state = coordinator.lock.state;
+        return state === LockService.Releasing || (state === LockService.Unlocked && coordinator.surfacesShown);
+    }
+
+    function _relock(): void {
+        if (!coordinator._relockOnUnlocked || !coordinator.lock || coordinator._unlockIsFinishing())
+            return;
+        coordinator._relockOnUnlocked = false;
+        coordinator.lock.lock();
+        coordinator._settleSleep();
+    }
+
+    // Ends a pending sleep handshake when the lock is Locked, Authenticating or
+    // refused.
+    function _settleSleep(): void {
+        if (!coordinator._awaitingSleepLock || coordinator.lock.state === LockService.Locking)
+            return;
+        coordinator._awaitingSleepLock = false;
         coordinator.session.allowSleep();
     }
 
@@ -142,8 +178,7 @@ QtObject {
         // A lock was requested through logind (a hardware lock key, `loginctl
         // lock-session`, or our own session.lock()): raise the lock surface.
         function onLockRequested(): void {
-            if (coordinator.lock)
-                coordinator.lock.lock();
+            coordinator.requestLock();
         }
 
         // The system is about to sleep and logind is holding on our delay
@@ -152,13 +187,12 @@ QtObject {
             coordinator.handleAboutToSleep();
         }
 
-        // On resume from sleep, clear any stale sleep-lock flags, refresh
+        // On resume from sleep, end a stale sleep handshake, refresh
         // compositor session status, wake idle-blanked displays, and re-arm
         // idle stage tracking for the next inactivity cycle.
         function onPrepareForSleep(beforeSleep: bool): void {
             if (!beforeSleep) {
                 coordinator._awaitingSleepLock = false;
-                coordinator._relockOnUnlocked = false;
                 if (coordinator.compositorLive && coordinator.compositorLive.connected)
                     coordinator.compositorLive.refreshSessionStatus();
                 if (coordinator.idleController) {
@@ -215,19 +249,10 @@ QtObject {
             coordinator._syncScreensaverState();
             if (!coordinator.lock || !coordinator.session)
                 return;
-            if (coordinator._relockOnUnlocked && coordinator.lock.state === LockService.Unlocked) {
-                coordinator._relockOnUnlocked = false;
-                coordinator.lock.lock();
-                if (coordinator._awaitingSleepLock && coordinator.lock.state !== LockService.Locking) {
-                    coordinator._awaitingSleepLock = false;
-                    coordinator.session.allowSleep();
-                }
-                return;
-            }
-            if (coordinator._awaitingSleepLock && coordinator.lock.state !== LockService.Locking) {
-                coordinator._awaitingSleepLock = false;
-                coordinator.session.allowSleep();
-            }
+            if (coordinator._relockOnUnlocked)
+                Qt.callLater(coordinator._relock);
+            else
+                coordinator._settleSleep();
         }
     }
 }

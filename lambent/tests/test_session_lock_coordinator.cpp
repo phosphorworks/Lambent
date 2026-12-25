@@ -7,21 +7,27 @@
 #include <PhosphorIpc/IpcRouter.h>
 #include <PhosphorServiceLock/LockService.h>
 #include <PhosphorServiceLock/QmlRegistration.h>
+#include <PhosphorServiceMpris/QmlRegistration.h>
 #include <PhosphorServiceSession/QmlRegistration.h>
 #include <PhosphorServiceSession/SessionHost.h>
+#include <PhosphorServiceUPower/QmlRegistration.h>
+#include <PhosphorShell/QmlRegistration.h>
 
 #include <QByteArray>
 #include <QCoreApplication>
 #include <QEvent>
+#include <QGuiApplication>
 #include <QQmlComponent>
 #include <QQmlContext>
 #include <QQmlEngine>
 #include <QQmlError>
 #include <QSignalSpy>
+#include <QStandardItemModel>
 #include <QTemporaryDir>
 #include <QTest>
 #include <QUrl>
 #include <QVariantMap>
+#include <QWindow>
 
 #include <memory>
 #include <optional>
@@ -193,6 +199,15 @@ private:
     bool m_queryEndActive = false;
 };
 
+class FakeHeapTrim final : public QObject
+{
+    Q_OBJECT
+public:
+    Q_INVOKABLE void postpone()
+    {
+    }
+};
+
 class FakeLockService final : public QObject
 {
     Q_OBJECT
@@ -238,6 +253,12 @@ public:
         }
     }
 
+    Q_INVOKABLE void finishUnlock()
+    {
+        setState(PhosphorServiceLock::LockService::State::Unlocked);
+        Q_EMIT unlocked();
+    }
+
     Q_INVOKABLE void lock()
     {
         ++lockCalls;
@@ -252,6 +273,9 @@ public:
 Q_SIGNALS:
     void supportedChanged();
     void stateChanged();
+    void aboutToUnlock();
+    void unlocked();
+    void authenticationFailed(const QString& reason);
 
 private:
     bool m_supported = true;
@@ -303,6 +327,10 @@ class TestSessionLockCoordinator final : public QObject
 
 private:
     std::optional<QByteArray> m_savedSystemBus;
+    // For the rows of aRelockGetsNewSurfaces().
+    QStandardItemModel m_outputs;
+    std::unique_ptr<QObject> m_heapTrim;
+    std::unique_ptr<QQmlEngine> m_engine;
 
 private Q_SLOTS:
     void initTestCase()
@@ -313,15 +341,99 @@ private Q_SLOTS:
         qputenv("DBUS_SYSTEM_BUS_ADDRESS", QByteArrayLiteral("unix:path=/nonexistent"));
         PhosphorServiceLock::registerQmlTypes();
         PhosphorServiceSession::registerQmlTypes();
+        PhosphorServiceMpris::registerQmlTypes();
+        PhosphorServiceUPower::registerQmlTypes();
+        PhosphorShell::registerQmlTypes();
+
+        // The roles of PhosphorShell::ScreenModel: the screen, its name and
+        // whether it is the primary one.
+        auto* output = new QStandardItem;
+        output->setData(QVariant::fromValue(QGuiApplication::primaryScreen()), Qt::UserRole + 1);
+        output->setData(QStringLiteral("DP-1"), Qt::UserRole + 2);
+        output->setData(true, Qt::UserRole + 5);
+        m_outputs.appendRow(output);
+        m_heapTrim = std::make_unique<FakeHeapTrim>();
+        m_engine = std::make_unique<QQmlEngine>();
+        m_engine->rootContext()->setContextProperty(QStringLiteral("HeapTrim"), m_heapTrim.get());
+        m_engine->rootContext()->setContextProperty(
+            QStringLiteral("PhosphorShell"),
+            QVariantMap{{QStringLiteral("screens"), QVariant::fromValue<QObject*>(&m_outputs)}});
     }
 
     void cleanupTestCase()
     {
+        m_engine.reset();
         if (m_savedSystemBus.has_value()) {
             qputenv("DBUS_SYSTEM_BUS_ADDRESS", *m_savedSystemBus);
         } else {
             qunsetenv("DBUS_SYSTEM_BUS_ADDRESS");
         }
+    }
+
+    // A lock surface belongs to one lock, so the surfaces go before the shell
+    // locks again. The new lock then gets new ones.
+    void aRelockGetsNewSurfaces_data()
+    {
+        QTest::addColumn<bool>("sleep");
+        QTest::addColumn<bool>("failsafe");
+        QTest::newRow("a request in the unlock fade") << false << false;
+        QTest::newRow("sleep in the unlock fade") << true << false;
+        QTest::newRow("a request after the failsafe released the lock") << false << true;
+        QTest::newRow("sleep after the failsafe released the lock") << true << true;
+    }
+    void aRelockGetsNewSurfaces()
+    {
+        QFETCH(bool, sleep);
+        QFETCH(bool, failsafe);
+        using State = PhosphorServiceLock::LockService::State;
+        FakeSessionHost session;
+        FakeLockService lock;
+        QQmlComponent component(m_engine.get(),
+                                QUrl(QStringLiteral("qrc:/qt/qml/Lambent/Shell/SessionLockCoordinator.qml")));
+        const std::unique_ptr<QObject> coordinator(
+            component.createWithInitialProperties({{QStringLiteral("session"), QVariant::fromValue<QObject*>(&session)},
+                                                   {QStringLiteral("lock"), QVariant::fromValue<QObject*>(&lock)}}));
+        QVERIFY2(coordinator, qPrintable(component.errorString()));
+        QQmlComponent screensComponent(m_engine.get(),
+                                       QUrl(QStringLiteral("qrc:/qt/qml/Lambent/Shell/SessionLockScreens.qml")));
+        std::unique_ptr<QObject> screens(screensComponent.createWithInitialProperties(
+            {{QStringLiteral("coordinator"), QVariant::fromValue(coordinator.get())}}));
+        QVERIFY2(screens, qPrintable(screensComponent.errorString()));
+        const QWindowList windows = QGuiApplication::allWindows();
+        QCOMPARE(windows.size(), 1);
+        // This process holds no real lock, so the surface refuses each show.
+        // The count of the refusals is the count of the shows.
+        QSignalSpy shown(windows.constFirst(), SIGNAL(refused()));
+        QVERIFY(shown.isValid());
+
+        lock.lock();
+        QTRY_COMPARE(shown.count(), 1);
+        QTRY_VERIFY(!windows.constFirst()->isVisible());
+        lock.setState(State::Locked);
+
+        // The password was right: the fade runs with the lock still held.
+        lock.setState(State::Releasing);
+        Q_EMIT lock.aboutToUnlock();
+        if (failsafe) {
+            lock.finishUnlock();
+        }
+        if (sleep) {
+            session.triggerAboutToSleep();
+        } else {
+            QVERIFY(QMetaObject::invokeMethod(coordinator.get(), "requestLock"));
+        }
+        QCOMPARE(lock.lockCalls, 1);
+        QTRY_COMPARE(lock.lockCalls, 2);
+        QCOMPARE(lock.state(), static_cast<int>(State::Locking));
+        // The surface went away and shows again for the new lock.
+        QTRY_COMPARE(shown.count(), 2);
+        QCOMPARE(session.allowSleepCalls, 0);
+        lock.setState(State::Locked);
+        QCOMPARE(session.allowSleepCalls, sleep ? 1 : 0);
+
+        // The windows of this row go before the next one.
+        screens.reset();
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
     }
 
     void gracefulLogoutAndPrepareForSleepCoordination()
@@ -402,7 +514,8 @@ private Q_SLOTS:
         QCOMPARE(fakeLock.lockCalls, 2);
         QCOMPARE(fakeSession.allowSleepCalls, 3);
         fakeLock.setState(PhosphorServiceLock::LockService::State::Unlocked);
-        QCOMPARE(fakeLock.lockCalls, 3);
+        QCOMPARE(fakeSession.allowSleepCalls, 3);
+        QTRY_COMPARE(fakeLock.lockCalls, 3);
         QCOMPARE(fakeSession.allowSleepCalls, 3);
         fakeLock.setState(PhosphorServiceLock::LockService::State::Locked);
         QCOMPARE(fakeSession.allowSleepCalls, 4);
@@ -413,7 +526,30 @@ private Q_SLOTS:
         fakeSession.triggerAboutToSleep();
         QCOMPARE(fakeLock.lockCalls, 3);
         QCOMPARE(fakeSession.allowSleepCalls, 5);
+
+        // A lock request says whether the compositor can lock. During Releasing it waits for Unlocked.
+        const auto requestLock = [&coord] {
+            bool accepted = false;
+            return QMetaObject::invokeMethod(coord.get(), "requestLock", Q_RETURN_ARG(bool, accepted)) && accepted;
+        };
+        QVERIFY(!requestLock());
+        QCOMPARE(fakeLock.lockCalls, 3);
         fakeLock.setSupported(true);
+        fakeLock.setState(PhosphorServiceLock::LockService::State::Releasing);
+        QVERIFY(requestLock());
+        QCOMPARE(fakeLock.lockCalls, 3);
+        // A resume from sleep does not drop the request.
+        fakeSession.triggerPrepareForSleep(false);
+        QCOMPARE(fakeIdle.systemResumedCalls, 1);
+        fakeIdle.systemResumedCalls = 0;
+        fakeLock.setState(PhosphorServiceLock::LockService::State::Unlocked);
+        QTRY_COMPARE(fakeLock.lockCalls, 4);
+        fakeLock.setState(PhosphorServiceLock::LockService::State::Unlocked);
+        QVERIFY(requestLock());
+        QCOMPARE(fakeLock.lockCalls, 5);
+        fakeLock.setState(PhosphorServiceLock::LockService::State::Unlocked);
+        fakeLock.lockCalls = 3;
+        QCOMPARE(fakeSession.allowSleepCalls, 5);
 
         // 3. Connected to Phosphor with compositorOwnsSleepLock == true:
         //    - logout invokes session.quit IPC instead of logind terminateSession().
