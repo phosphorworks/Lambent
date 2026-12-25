@@ -469,6 +469,21 @@ target_link_libraries(test_idle_heap_trim
 target_include_directories(test_idle_heap_trim PRIVATE ${LAMBENT_SOURCE_DIR}/src)
 add_test(NAME test_idle_heap_trim COMMAND test_idle_heap_trim)
 
+# The sound of the `audio` IPC target, against a PipeWire server of the test.
+add_executable(test_audio_control
+    test_audio_control.cpp
+    ${LAMBENT_SOURCE_DIR}/src/AudioControl.h
+    ${LAMBENT_SOURCE_DIR}/src/audiocontrol.cpp
+)
+target_include_directories(test_audio_control PRIVATE ${LAMBENT_SOURCE_DIR}/src)
+target_link_libraries(test_audio_control
+    PRIVATE
+        Qt6::Test
+        Qt6::Core
+        PhosphorServicePipeWire::PhosphorServicePipeWire
+)
+add_test(NAME test_audio_control COMMAND test_audio_control)
+
 # The OSD broker: the kinds that it accepts and the fan-out to its hosts.
 add_executable(test_osd_controller
     test_osd_controller.cpp
@@ -1251,6 +1266,10 @@ add_executable(test_shell_ipc
     ${LAMBENT_SOURCE_DIR}/src/pickercontroller.cpp
     ${LAMBENT_SOURCE_DIR}/src/qmlcomponentbarwidgetfactory.cpp
     ${LAMBENT_SOURCE_DIR}/src/timedswitch.cpp
+    ${LAMBENT_SOURCE_DIR}/src/AudioControl.h
+    ${LAMBENT_SOURCE_DIR}/src/audiocontrol.cpp
+    ${LAMBENT_SOURCE_DIR}/src/ipc/AudioIpcTarget.h
+    ${LAMBENT_SOURCE_DIR}/src/ipc/audioipctarget.cpp
     ${LAMBENT_SOURCE_DIR}/src/ipc/AppearanceControlTarget.h
     ${LAMBENT_SOURCE_DIR}/src/ipc/DockIpcTarget.h
     ${LAMBENT_SOURCE_DIR}/src/ipc/PanelIpcTargets.h
@@ -1288,6 +1307,7 @@ target_link_libraries(test_shell_ipc
         PhosphorServiceClipboard::PhosphorServiceClipboard
         PhosphorServiceIconTheme::PhosphorServiceIconTheme
         PhosphorServiceNotifications::PhosphorServiceNotifications
+        PhosphorServicePipeWire::PhosphorServicePipeWire
         PhosphorShell::PhosphorShell
         PhosphorShellFilePicker::PhosphorShellFilePicker
         PhosphorShellLauncher::PhosphorShellLauncher

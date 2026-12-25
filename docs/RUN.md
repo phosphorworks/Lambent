@@ -68,6 +68,31 @@ with `icon`, `urgency` (`low`, `normal` or `critical`), `timeout` (milliseconds,
 lambentctl call notifications.send "Build" "failed" '{"urgency": "critical", "icon": "dialog-error"}'
 ```
 
+### Sound
+
+| Command | What it does |
+| --- | --- |
+| `lambentctl call audio.status` | Prints the default output and the default input, each with its name, its volume in percent and `muted` |
+| `lambentctl call audio.setVolume 40` | Sets the volume of the default output, from 0 to 100 |
+| `lambentctl call audio.changeVolume -- -5` | Changes the volume by a step. It stops at 0 and 100. A step up keeps a volume that is above 100 |
+| `lambentctl call audio.toggleMuted` | Turns the sound off, or on again. `audio.setMuted true` turns it off |
+| `lambentctl call audio.setInputVolume 60` | The same for the microphone, with `changeInputVolume`, `setInputMuted` and `toggleInputMuted` |
+| `lambentctl call audio.outputs` | Lists the outputs. `audio.setOutput ID` chooses one. `audio.inputs` and `audio.setInput` are for the microphone |
+| `lambentctl call audio.streams` | Lists the sound of each app. `audio.setStreamVolume`, `setStreamMuted` and `setStreamOutput` change it |
+| `lambentctl subscribe audio.changed` | Prints each change of the default output and input |
+
+A volume is `null` until the audio service tells it. Each command that sets something prints the new state. The commands
+for the volume and the microphone also show it on the screen for a short time, as a key does. For a silent script, add
+`--arg showOsd=false`.
+
+### Displays on the screen
+
+| Command | What it does |
+| --- | --- |
+| `lambentctl call osd.show volume 40` | Shows a value: `volume`, `brightness`, `keyboard`, `mic` or `caps`. `--arg muted=true` shows `volume` or `mic` as off |
+
+It shows on every monitor, or on the one in `output`.
+
 ### Appearance
 
 The target `appearance` changes the look of the shell. A compositor bind can run these commands. While Appearance is
@@ -104,12 +129,14 @@ These are the codes of the targets of Lambent:
 | `NO_OUTPUT` | No monitor has the name in `output` |
 | `NO_APP` | The shell does not know the app |
 | `NO_WIDGET` | The bar has no widget with this ID |
+| `NO_DEVICE` | No sound device has the ID, or there is no default one |
+| `NO_STREAM` | No app plays the stream with this ID |
 | `NO_PALETTE` | There is no saved palette for `appearance.setPalette library` |
 | `NO_PREVIEW` | Appearance is not open, so `appearance.apply` has nothing to save |
 | `BUSY` | Appearance is open, the shell still reads an image, or an app uses the file dialog |
 | `WRITE_FAILED` | The settings were not saved |
-| `UNAVAILABLE` | Something that the function needs is not there, such as a display or the settings portal |
-| `NOT_SUPPORTED` | The compositor cannot lock the session |
+| `UNAVAILABLE` | Something that the function needs is not there, such as a display, the audio service or the settings portal |
+| `NOT_SUPPORTED` | The compositor cannot lock the session, or the app does not let its sound move |
 | `CALL_FAILED` | The function failed for another reason, which the text tells |
 
 ### While the session is locked
@@ -118,6 +145,7 @@ Most functions fail with `SESSION_LOCKED` while the session is locked. These fun
 
 - `lock.lock`, `notifications.send`, `appearance.get`, `appearance.setColorMode` and `filepicker.status`
 - the functions that close a surface: each `hide`
+- every function of `audio`, without a display on the screen, except those for the sound of an app
 - `globalshortcuts.status`, without the app and the text of an open dialog
 - `cheatsheet.toggleForScreen`, which returns `true` and shows nothing
 

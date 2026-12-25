@@ -7,6 +7,7 @@
 
 #include "AppearanceIpcTarget.h"
 #include "AppearancePublisher.h"
+#include "AudioControl.h"
 #include "BarController.h"
 #include "ColorModeController.h"
 #include "FileChooserPortal.h"
@@ -203,12 +204,86 @@ class FakeOsdHost : public QObject
 public:
     bool accepts = true;
     QStringList kinds;
-    Q_INVOKABLE QVariant show(const QVariant& kind, const QVariant&, const QVariant&, const QVariant&)
+    /// The kinds that it was asked for while it accepts none.
+    QStringList refused;
+    /// Each display as "kind/value/active/output".
+    QStringList shown;
+    Q_INVOKABLE QVariant show(const QVariant& kind, const QVariant& value, const QVariant& active,
+                              const QVariant& output)
     {
         if (accepts) {
             kinds.append(kind.toString());
+            shown.append(
+                QStringList{kind.toString(), value.toString(), active.toString(), output.toString()}.join(u'/'));
+        } else {
+            refused.append(kind.toString());
         }
         return accepts;
+    }
+};
+
+/// Two outputs, an input and two apps that play. It makes no sound.
+class FakeAudio final : public AudioControl
+{
+    Q_OBJECT
+public:
+    AudioState now{.available = true,
+                   .outputId = QStringLiteral("speaker"),
+                   .inputId = QStringLiteral("mic"),
+                   .outputs = {{QStringLiteral("speaker"), QStringLiteral("Speaker"), 40, false},
+                               {QStringLiteral("hdmi"), QStringLiteral("Monitor"), 80, true}},
+                   .inputs = {{QStringLiteral("mic"), QStringLiteral("Microphone"), 60, false}},
+                   .streams = {{QStringLiteral("71"), QStringLiteral("Player"), QStringLiteral("Halcyon"), 100, false,
+                                QString(), true},
+                               {QStringLiteral("72"), QStringLiteral("Game"), QStringLiteral("Sound"), 50, false,
+                                QStringLiteral("hdmi"), false}}};
+    int writes = 0;
+
+    [[nodiscard]] AudioState state() const override
+    {
+        return now;
+    }
+    void setVolume(Kind kind, const QString& id, int percent) override
+    {
+        change(kind, id, [percent](auto& entry) {
+            entry.volume = percent;
+        });
+    }
+    void setMuted(Kind kind, const QString& id, bool muted) override
+    {
+        change(kind, id, [muted](auto& entry) {
+            entry.muted = muted;
+        });
+    }
+    void setDefault(Kind kind, const QString& id) override
+    {
+        (kind == Kind::Output ? now.outputId : now.inputId) = id;
+        ++writes;
+        Q_EMIT changed();
+    }
+    bool moves = true;
+    [[nodiscard]] bool setStreamOutput(const QString& id, const QString& outputId) override
+    {
+        if (!moves) {
+            return false;
+        }
+        std::ranges::find(now.streams, id, &AudioStream::id)->outputId = outputId;
+        ++writes;
+        Q_EMIT changed();
+        return true;
+    }
+
+private:
+    template<typename Change>
+    void change(Kind kind, const QString& id, const Change& change)
+    {
+        if (kind == Kind::Stream) {
+            change(*std::ranges::find(now.streams, id, &AudioStream::id));
+        } else {
+            change(*std::ranges::find(kind == Kind::Output ? now.outputs : now.inputs, id, &AudioDevice::id));
+        }
+        ++writes;
+        Q_EMIT changed();
     }
 };
 
@@ -271,6 +346,7 @@ struct Shell
                             .popouts = &popouts,
                             .bar = &bar,
                             .osd = &osd,
+                            .audio = &audio,
                             .picker = &picker,
                             .launcher = &launcher,
                             .notifications = &notifications,
@@ -344,6 +420,7 @@ struct Shell
     QQuickItem barItem;
     FakeOsdHost osdHost;
     OsdController osd;
+    FakeAudio audio;
     LauncherController launcher;
     NotificationController notifications;
     ColorModeController colorMode;
@@ -398,6 +475,24 @@ QList<Row> rows(const QString& image)
         {QStringLiteral("panels.show"), {QStringLiteral("appearance")}},
         {QStringLiteral("appearance.apply"), {}},
         {QStringLiteral("appearance.discard"), {}},
+        {QStringLiteral("audio.status"), {}, allowed},
+        {QStringLiteral("audio.outputs"), {}, allowed},
+        {QStringLiteral("audio.inputs"), {}, allowed},
+        {QStringLiteral("audio.streams"), {}},
+        {QStringLiteral("audio.setVolume"), {50, false}, allowed},
+        {QStringLiteral("audio.changeVolume"), {5, false}, allowed},
+        {QStringLiteral("audio.setMuted"), {true, false}, allowed},
+        {QStringLiteral("audio.toggleMuted"), {false}, allowed},
+        {QStringLiteral("audio.setInputVolume"), {50, false}, allowed},
+        {QStringLiteral("audio.changeInputVolume"), {-5, false}, allowed},
+        {QStringLiteral("audio.setInputMuted"), {true, false}, allowed},
+        {QStringLiteral("audio.toggleInputMuted"), {false}, allowed},
+        {QStringLiteral("audio.setOutput"), {QStringLiteral("hdmi")}, allowed},
+        {QStringLiteral("audio.setInput"), {QStringLiteral("mic")}, allowed},
+        {QStringLiteral("audio.setStreamVolume"), {QStringLiteral("71"), 30}},
+        {QStringLiteral("audio.setStreamMuted"), {QStringLiteral("71"), true}},
+        {QStringLiteral("audio.setStreamOutput"), {QStringLiteral("71")}},
+        {QStringLiteral("audio.setStreamOutput"), {QStringLiteral("71"), QStringLiteral("hdmi")}},
         {QStringLiteral("bar.activate"), {QStringLiteral("clock")}, refused, {}, true},
         {QStringLiteral("cheatsheet.show"), {}, refused, {}, true},
         {QStringLiteral("cheatsheet.show"), {output}, refused, {}, true},
@@ -449,6 +544,7 @@ QList<Row> rows(const QString& image)
           QJsonObject{{QStringLiteral("urgency"), QStringLiteral("low")}}},
          allowed},
         {QStringLiteral("osd.show"), {QStringLiteral("volume"), 40}, refused},
+        {QStringLiteral("osd.show"), {QStringLiteral("volume"), 40, true, output}, refused},
         {QStringLiteral("panels.show"), {QStringLiteral("power")}, refused, {}, true},
         {QStringLiteral("panels.show"), {QStringLiteral("status"), QStringLiteral("wifi")}, refused, {}, true},
         {QStringLiteral("panels.show"),
@@ -576,7 +672,9 @@ private Q_SLOTS:
         }
         QCOMPARE(setting("edge").toString(), QStringLiteral("top"));
         QCOMPARE(setting("palette").toString(), QStringLiteral("fjord"));
-        QCOMPARE(shell.osdHost.kinds, QStringList{QStringLiteral("volume")});
+        QCOMPARE(shell.osdHost.shown,
+                 (QStringList{QStringLiteral("volume/40//"),
+                              QString(QStringLiteral("volume/0//") + QGuiApplication::screens().constLast()->name())}));
         const QString output = QGuiApplication::screens().constLast()->name();
         for (const QString& call :
              {QStringLiteral("show launcher//"), QString(QStringLiteral("toggle launcher//") + output),
@@ -604,6 +702,8 @@ private Q_SLOTS:
         QVERIFY(shell.start());
         QVERIFY(shell.call(QStringLiteral("appearance.setColorMode"), {QStringLiteral("light")}).errorCode.isEmpty());
         compositor ? shell.shellScene.setCompositorLocked(true) : shell.setLocked(true);
+        // The scene shows no display over the lock.
+        shell.osdHost.accepts = false;
 
         QStringList scene;
         for (const Row& row : rows(m_image)) {
@@ -621,7 +721,12 @@ private Q_SLOTS:
         QCOMPARE(setting("colorMode").toString(), QStringLiteral("dark"));
         QVERIFY(!shell.picker.openScreen().size());
         QVERIFY(!shell.fileChooser.isActive());
-        QCOMPARE(shell.osdHost.kinds, QStringList{});
+        // No row above asks for a display. A change of the volume does, and the
+        // change is made when the scene refuses the display.
+        QCOMPARE(shell.osdHost.refused, QStringList{});
+        QCOMPARE(shell.call(QStringLiteral("audio.setVolume"), {20}).result.toObject().value(QStringLiteral("volume")),
+                 QJsonValue(20));
+        QCOMPARE(shell.osdHost.refused, QStringList{QStringLiteral("volume")});
         // The scene closed surfaces and locked, and opened nothing.
         for (const QString& call : std::as_const(shell.scene->calls)) {
             QVERIFY2(call.startsWith(QLatin1String("hide ")) || call == QLatin1String("lock"), qPrintable(call));
@@ -668,6 +773,188 @@ private Q_SLOTS:
         QVERIFY(!shell.popouts.isOpen(QStringLiteral("dashboard")));
         QCOMPARE(activated.count(), 1);
         QCOMPARE(activated.constFirst().constFirst().toString(), QStringLiteral("clock"));
+    }
+
+    void theVolumeChanges()
+    {
+        Shell shell;
+        QVERIFY(shell.start());
+        const auto call = [&shell](const char* name, const QJsonArray& arguments = {}) {
+            const IpcReply reply = shell.call(QStringLiteral("audio.") + QLatin1StringView(name), arguments);
+            return reply.isError()
+                ? reply.errorCode
+                : QStringLiteral("%1 %2 %3")
+                      .arg(reply.result.toObject().value(QStringLiteral("id")).toString(),
+                           QString::number(reply.result.toObject().value(QStringLiteral("volume")).toInt()),
+                           reply.result.toObject().value(QStringLiteral("muted")).toBool() ? QStringLiteral("off")
+                                                                                           : QStringLiteral("on"));
+        };
+        QStringList& shown = shell.osdHost.shown;
+        QCOMPARE(call("setVolume", {55}), QStringLiteral("speaker 55 on"));
+        QCOMPARE(call("changeVolume", {5}), QStringLiteral("speaker 60 on"));
+        QCOMPARE(call("changeVolume", {-100}), QStringLiteral("speaker 0 on"));
+        QCOMPARE(call("changeVolume", {100}), QStringLiteral("speaker 100 on"));
+        // The ends are no error, and nothing is written there.
+        const int writes = shell.audio.writes;
+        QCOMPARE(call("changeVolume", {5}), QStringLiteral("speaker 100 on"));
+        QCOMPARE(shell.audio.writes, writes);
+        QCOMPARE(call("toggleMuted"), QStringLiteral("speaker 100 off"));
+        QCOMPARE(call("setMuted", {false}), QStringLiteral("speaker 100 on"));
+        QCOMPARE(
+            shown,
+            (QStringList{QStringLiteral("volume/55//"), QStringLiteral("volume/60//"), QStringLiteral("volume/0//"),
+                         QStringLiteral("volume/100//"), QStringLiteral("volume/100//"), QStringLiteral("volume/0//"),
+                         QStringLiteral("volume/100//")}));
+        shown.clear();
+        QCOMPARE(call("setInputVolume", {30}), QStringLiteral("mic 30 on"));
+        QCOMPARE(call("changeInputVolume", {10}), QStringLiteral("mic 40 on"));
+        QCOMPARE(call("toggleInputMuted"), QStringLiteral("mic 40 off"));
+        QCOMPARE(call("setInputMuted", {false}), QStringLiteral("mic 40 on"));
+        QCOMPARE(shown,
+                 (QStringList{QStringLiteral("mic/1/true/"), QStringLiteral("mic/1/true/"),
+                              QStringLiteral("mic/0/false/"), QStringLiteral("mic/1/true/")}));
+        shown.clear();
+        QCOMPARE(call("setVolume", {20, false}), QStringLiteral("speaker 20 on"));
+        QCOMPARE(shown, QStringList{});
+        // The change counts when nothing can show.
+        shell.osdHost.accepts = false;
+        QCOMPARE(call("setVolume", {25}), QStringLiteral("speaker 25 on"));
+
+        // An amplified volume does not go down with a step up.
+        shell.audio.now.outputs.first().volume = 130;
+        QCOMPARE(call("changeVolume", {5}), QStringLiteral("speaker 130 on"));
+        QCOMPARE(call("changeVolume", {0}), QStringLiteral("speaker 130 on"));
+        QCOMPARE(call("changeVolume", {-5}), QStringLiteral("speaker 100 on"));
+
+        QCOMPARE(call("setOutput", {QStringLiteral("hdmi")}), QStringLiteral("hdmi 80 off"));
+        QCOMPARE(call("setVolume", {10}), QStringLiteral("hdmi 10 off"));
+        for (const char* name : {"setOutput", "setInput"}) {
+            QCOMPARE(call(name, {QStringLiteral("none")}), QStringLiteral("NO_DEVICE"));
+            QCOMPARE(call(name, {QString()}), QStringLiteral("NO_DEVICE"));
+        }
+        for (const char* name : {"setVolume", "setInputVolume"}) {
+            QCOMPARE(call(name, {101}), QStringLiteral("INVALID_ARG"));
+            QCOMPARE(call(name, {-1}), QStringLiteral("INVALID_ARG"));
+        }
+        QCOMPARE(call("changeVolume", {101}), QStringLiteral("INVALID_ARG"));
+
+        // No default device, and then no service.
+        shell.audio.now.outputId.clear();
+        shell.audio.now.inputId.clear();
+        const char* const setters[] = {"toggleMuted", "toggleInputMuted"};
+        for (const char* name : setters) {
+            QCOMPARE(call(name), QStringLiteral("NO_DEVICE"));
+        }
+        shell.audio.now = {};
+        for (const char* name : setters) {
+            QCOMPARE(call(name), QStringLiteral("UNAVAILABLE"));
+        }
+        for (const char* name : {"outputs", "inputs", "streams"}) {
+            QCOMPARE(call(name), QStringLiteral("UNAVAILABLE"));
+        }
+        const QJsonObject status = shell.call(QStringLiteral("audio.status")).result.toObject();
+        QCOMPARE(status,
+                 (QJsonObject{{QStringLiteral("available"), false},
+                              {QStringLiteral("output"), QJsonValue::Null},
+                              {QStringLiteral("input"), QJsonValue::Null}}));
+    }
+
+    void theListsOfTheSound()
+    {
+        Shell shell;
+        QVERIFY(shell.start());
+        const QJsonObject status = shell.call(QStringLiteral("audio.status")).result.toObject();
+        QCOMPARE(status.value(QStringLiteral("output")).toObject(),
+                 (QJsonObject{{QStringLiteral("id"), QStringLiteral("speaker")},
+                              {QStringLiteral("name"), QStringLiteral("Speaker")},
+                              {QStringLiteral("volume"), 40},
+                              {QStringLiteral("muted"), false}}));
+        const QJsonArray outputs = shell.call(QStringLiteral("audio.outputs")).result.toArray();
+        QCOMPARE(outputs.size(), 2);
+        QCOMPARE(outputs.at(1).toObject(),
+                 (QJsonObject{{QStringLiteral("id"), QStringLiteral("hdmi")},
+                              {QStringLiteral("name"), QStringLiteral("Monitor")},
+                              {QStringLiteral("default"), false}}));
+        QVERIFY(outputs.at(0).toObject().value(QStringLiteral("default")).toBool());
+        QCOMPARE(shell.call(QStringLiteral("audio.inputs")).result.toArray().size(), 1);
+
+        const QString first = QStringLiteral("71");
+        const auto stream = [&shell](const char* name, const QJsonArray& arguments) {
+            return shell.call(QStringLiteral("audio.") + QLatin1StringView(name), arguments);
+        };
+        QCOMPARE(stream("setStreamVolume", {first, 30}).result.toObject().value(QStringLiteral("volume")).toInt(), 30);
+        QVERIFY(stream("setStreamMuted", {first, true}).result.toObject().value(QStringLiteral("muted")).toBool());
+        const auto outputOf = [](const IpcReply& reply) {
+            return reply.result.toObject().value(QStringLiteral("outputId")).toString();
+        };
+        QCOMPARE(outputOf(stream("setStreamOutput", {first, QStringLiteral("hdmi")})), QStringLiteral("hdmi"));
+        const IpcReply back = stream("setStreamOutput", {first});
+        QVERIFY(!back.isError());
+        QCOMPARE(outputOf(back), QString());
+        QCOMPARE(stream("setStreamOutput", {first, QStringLiteral("mic")}).errorCode, QStringLiteral("NO_DEVICE"));
+        QCOMPARE(stream("setStreamOutput", {QStringLiteral("72")}).errorCode, QStringLiteral("NOT_SUPPORTED"));
+        QCOMPARE(stream("setStreamMuted", {QStringLiteral("9"), true}).errorCode, QStringLiteral("NO_STREAM"));
+        QCOMPARE(stream("setStreamVolume", {first, 101}).errorCode, QStringLiteral("INVALID_ARG"));
+        const QJsonArray streams = shell.call(QStringLiteral("audio.streams")).result.toArray();
+        QCOMPARE(streams.at(0).toObject().value(QStringLiteral("title")).toString(), QStringLiteral("Halcyon"));
+        QCOMPARE(shell.osdHost.shown, QStringList{});
+
+        // A move that the service refuses is an error.
+        shell.audio.moves = false;
+        QCOMPARE(stream("setStreamOutput", {first, QStringLiteral("hdmi")}).errorCode, QStringLiteral("UNAVAILABLE"));
+        // A volume that is not known is no 0, and a step does not start there.
+        shell.audio.now.outputs.first().volume.reset();
+        shell.audio.now.streams.first().volume.reset();
+        const int writes = shell.audio.writes;
+        QCOMPARE(shell.call(QStringLiteral("audio.status"))
+                     .result.toObject()
+                     .value(QStringLiteral("output"))
+                     .toObject()
+                     .value(QStringLiteral("volume")),
+                 QJsonValue(QJsonValue::Null));
+        QCOMPARE(stream("changeVolume", {5}).errorCode, QStringLiteral("UNAVAILABLE"));
+        QCOMPARE(stream("setStreamVolume", {first, 5}).errorCode, QStringLiteral("UNAVAILABLE"));
+        QCOMPARE(stream("setStreamMuted", {first, true}).errorCode, QStringLiteral("UNAVAILABLE"));
+        QCOMPARE(shell.audio.writes, writes);
+        // A move needs no volume.
+        shell.audio.moves = true;
+        QVERIFY(!stream("setStreamOutput", {first, QStringLiteral("hdmi")}).isError());
+    }
+
+    // The event comes for a change of the default devices only, once for each,
+    // also for the change of another program.
+    void theSoundTellsItsChanges()
+    {
+        Shell shell;
+        QVERIFY(shell.start());
+        QList<QJsonObject> events;
+        connect(&shell.client, &PhosphorIpc::IpcClient::eventReceived, &shell.client,
+                [&events](qint64, const QString&, const QString&, const QJsonArray& arguments) {
+                    events.append(arguments.at(0).toObject());
+                });
+        std::optional<IpcReply> subscribed;
+        shell.client.subscribe(QStringLiteral("audio"), QStringLiteral("changed"), [&subscribed](const IpcReply& r) {
+            subscribed = r;
+        });
+        QTRY_VERIFY(subscribed.has_value());
+        QVERIFY2(!subscribed->isError(), qPrintable(subscribed->errorMessage));
+        QVERIFY(!shell.call(QStringLiteral("audio.setVolume"), {70}).isError());
+        QTRY_COMPARE(events.size(), 1);
+        QCOMPARE(events.at(0),
+                 (QJsonObject{{QStringLiteral("output"),
+                               QJsonObject{{QStringLiteral("id"), QStringLiteral("speaker")},
+                                           {QStringLiteral("volume"), 70},
+                                           {QStringLiteral("muted"), false}}},
+                              {QStringLiteral("input"),
+                               QJsonObject{{QStringLiteral("id"), QStringLiteral("mic")},
+                                           {QStringLiteral("volume"), 60},
+                                           {QStringLiteral("muted"), false}}}}));
+        // Not for an app, or for a device that is not the default.
+        shell.audio.setVolume(AudioControl::Kind::Stream, QStringLiteral("71"), 10);
+        shell.audio.setVolume(AudioControl::Kind::Output, QStringLiteral("hdmi"), 10);
+        shell.audio.setMuted(AudioControl::Kind::Input, QStringLiteral("mic"), true);
+        QTRY_COMPARE(events.size(), 2);
+        QVERIFY(events.at(1).value(QStringLiteral("input")).toObject().value(QStringLiteral("muted")).toBool());
     }
 
     // Each monitor has a bar with the widget.

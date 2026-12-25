@@ -36,6 +36,7 @@ class AppearanceStore;
 namespace PhosphorShellApp {
 
 class AppearanceIpcTarget;
+class AudioControl;
 class BarController;
 class ColorModeController;
 class FileChooserPortal;
@@ -54,6 +55,7 @@ struct ShellIpcContext
     PhosphorPopout::PopoutController* popouts = nullptr;
     BarController* bar = nullptr;
     OsdController* osd = nullptr;
+    AudioControl* audio = nullptr;
     PickerController* picker = nullptr;
     LauncherController* launcher = nullptr;
     NotificationController* notifications = nullptr;
@@ -77,6 +79,10 @@ constexpr auto NoPreview = "NO_PREVIEW";
 constexpr auto NoPalette = "NO_PALETTE";
 /// No widget of the bar has this ID.
 constexpr auto NoWidget = "NO_WIDGET";
+/// No sound device has this ID, or there is no default one.
+constexpr auto NoDevice = "NO_DEVICE";
+/// No app plays the stream with this ID.
+constexpr auto NoStream = "NO_STREAM";
 }
 
 /// A target of the shell's IPC socket (`lambentctl`).

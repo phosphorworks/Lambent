@@ -33,6 +33,9 @@ pam
 ddcutil
 # The offscreen and Wayland tests' runtime.
 mesa
+# test_audio_control starts a PipeWire server of its own.
+pipewire
+wireplumber
 # A real font family, so the theme's font tests resolve an installed face
 # rather than skipping on fontconfig's aliases.
 ttf-dejavu

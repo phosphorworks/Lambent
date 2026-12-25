@@ -56,13 +56,17 @@ int OsdController::hostCount() const
     return count;
 }
 
-bool OsdController::show(const QString& kind, int value, const QString& targetScreen)
+bool OsdController::show(const QString& kind, int value, bool muted, const QString& targetScreen)
 {
     if (!kinds().contains(kind)) {
         qWarning() << "OsdController: unknown OSD kind" << kind;
         return false;
     }
 
+    // The panel shows a volume of 0 as muted.
+    if (muted && (kind == QLatin1String("volume") || kind == QLatin1String("mic"))) {
+        value = 0;
+    }
     // The stateful OSDs read the value as a toggle, the value-based ones
     // get `undefined` for active, which an invalid QVariant becomes on the
     // QML side.
