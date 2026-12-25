@@ -9,7 +9,7 @@ class IScreenProvider;
 }
 namespace PhosphorShellApp {
 // Appearance's navigation and modal state survive a QML geometry reload.
-// Both appearance and the existing picker IPC commands open this workspace.
+// The `panels` and `appearance` IPC targets open and close this workspace.
 class PickerController : public QObject
 {
     Q_OBJECT
@@ -37,6 +37,9 @@ public:
     Q_INVOKABLE bool show(const QString& screenName = QString());
     Q_INVOKABLE bool toggle(const QString& screenName = QString());
     Q_INVOKABLE void hide();
+    /// hide() for a command: it also ends the preview on the desktop, where
+    /// hide() only goes back to the window.
+    void requestClose();
     Q_INVOKABLE void discard();
     Q_INVOKABLE bool apply(bool close = false);
     Q_INVOKABLE void keepEditing();

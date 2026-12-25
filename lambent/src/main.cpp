@@ -25,6 +25,7 @@
 #include "PickerController.h"
 #include "FileChooserPortal.h"
 #include "GlobalShortcutsPortal.h"
+#include "FocusedScreenProvider.h"
 #include "IdleController.h"
 #include "InhibitPortal.h"
 #include "PhosphorLiveController.h"
@@ -45,6 +46,7 @@
 #include "NotificationController.h"
 #include "ToastController.h"
 #include "WhatsNewController.h"
+#include "WindowEntries.h"
 #include "WindowGapController.h"
 
 #include <PhosphorShellLauncher/AppStripModel.h>
@@ -56,6 +58,7 @@
 #include <PhosphorSurface/SurfacePackLocation.h>
 #include <PhosphorTheme/AppearanceStore.h>
 #include <PhosphorShell/ShellGlobal.h>
+#include <PhosphorShell/Toplevels.h>
 #include <PhosphorTheme/PaletteStore.h>
 
 #include <PhosphorPopout/PopoutController.h>
@@ -102,6 +105,7 @@
 #include <QQmlContext>
 #include <QQmlEngine>
 #include <QQuickStyle>
+#include <QScopeGuard>
 #include <QTimer>
 #include <QUrl>
 
@@ -272,7 +276,7 @@ int main(int argc, char* argv[])
     PhosphorServiceSession::registerQmlTypes();
     PhosphorShellFilePicker::registerQmlTypes();
 
-    auto screenProvider = std::make_unique<PhosphorLayer::DefaultScreenProvider>();
+    auto screenProvider = std::make_unique<PhosphorShellApp::FocusedScreenProvider>();
     auto transport = std::make_unique<PhosphorLayer::PhosphorWaylandTransport>();
 
     PhosphorLayer::SurfaceFactory::Deps factoryDeps{
@@ -349,6 +353,41 @@ int main(int argc, char* argv[])
     // launcherController cleanly before phosphorLive is torn down.
     PhosphorShellApp::PhosphorLiveController phosphorLive;
 
+    // A surface that a command or a key opens goes to the focused monitor. The
+    // focused window tells it, and on an empty workspace the last one does.
+    PhosphorShell::Toplevels toplevels;
+    screenProvider->setFocusedOutput([&phosphorLive, &toplevels] {
+        using namespace PhosphorShellApp;
+        QString output = WindowEntries::focusedOutput(phosphorLive.windows());
+        if (output.isEmpty()) {
+            if (auto* active = toplevels.activeToplevel()) {
+                output =
+                    WindowEntries::focusedOutput(WindowEntries::normalized({QVariant::fromValue<QObject*>(active)}));
+            }
+        }
+        return output;
+    });
+    QObject::connect(&phosphorLive, &PhosphorShellApp::PhosphorLiveController::windowsChanged, screenProvider.get(),
+                     &PhosphorShellApp::FocusedScreenProvider::remember);
+    const auto followActive = [&toplevels, provider = screenProvider.get()] {
+        provider->remember();
+        if (auto* active = toplevels.activeToplevel()) {
+            // The window can move to another output while it has the focus.
+            QObject::connect(active, &PhosphorWayland::ForeignToplevel::outputsChanged, provider,
+                             &PhosphorShellApp::FocusedScreenProvider::remember, Qt::UniqueConnection);
+        }
+    };
+    QObject::connect(&toplevels, &PhosphorShell::Toplevels::activeToplevelChanged, screenProvider.get(), followActive);
+    // The provider lives longer than the two objects above.
+    const auto forgetFocusedOutput = qScopeGuard([&screenProvider] {
+        screenProvider->setFocusedOutput({});
+    });
+    const auto focusedScreen = [provider = screenProvider.get()] {
+        return provider->focused();
+    };
+    barController.setFallbackScreen(focusedScreen);
+    controlCenterController.setFallbackScreen(focusedScreen);
+
     // The launcher's registry owner, process-global for the same reason
     // as the two controllers above: the apps scan, clipboard history and
     // window list it holds must survive every hot-reload engine rebuild.
@@ -359,7 +398,7 @@ int main(int argc, char* argv[])
     // The OSD broker and the toast broker, process-global like the
     // controllers above and declared before the engine for the same
     // reverse-destruction reason. The shell QML attaches its drawer
-    // bridges to these, and the `osd` / `notify` IPC targets fan
+    // bridges to these, and the `osd` and `notifications` IPC targets fan
     // out through them; the hosts are held by QPointer so a reload that
     // destroys them leaves nothing dangling.
     PhosphorShellApp::OsdController osdController;
@@ -690,6 +729,7 @@ int main(int argc, char* argv[])
         &ipcRouter,
         PhosphorShellApp::ShellIpcContext{
             .scene = &shellScene,
+            .screens = screenProvider.get(),
             .popouts = &popouts,
             .bar = &barController,
             .osd = &osdController,

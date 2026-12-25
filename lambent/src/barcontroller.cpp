@@ -18,6 +18,7 @@
 
 #include <algorithm>
 #include <memory>
+#include <utility>
 
 using namespace PhosphorRegistry;
 
@@ -255,6 +256,11 @@ void BarController::relayWidgetActivation()
     Q_EMIT widgetActivated(id, widget);
 }
 
+void BarController::setFallbackScreen(std::move_only_function<QScreen*() const> fallback)
+{
+    m_fallbackScreen = std::move(fallback);
+}
+
 QScreen* BarController::screenOf(QQuickItem* item) const
 {
     QScreen* screen = nullptr;
@@ -266,6 +272,9 @@ QScreen* BarController::screenOf(QQuickItem* item) const
     // An unresolved source should open the panel somewhere sensible rather
     // than nowhere: a null targetScreen leaves the transport with no bar to
     // hang from.
+    if (!screen && m_fallbackScreen) {
+        screen = m_fallbackScreen();
+    }
     if (!screen) {
         screen = QGuiApplication::primaryScreen();
     }

@@ -7,7 +7,6 @@
 #include "BarController.h"
 #include "ColorModeController.h"
 #include "PickerController.h"
-#include "ipc/SurfaceIpcTargets.h"
 
 #include <PhosphorIpc/IpcProtocol.h>
 #include <PhosphorIpc/IpcRouter.h>
@@ -16,6 +15,9 @@
 
 #include <QDir>
 #include <QJsonArray>
+
+#include <algorithm>
+#include <array>
 
 namespace PhosphorShellApp {
 
@@ -27,6 +29,28 @@ using PhosphorIpc::IpcLockClass;
 
 namespace {
 
+/// A key that set() refuses, and the function that has its steps. Without a
+/// function, the shell computes the value.
+struct ManagedKey
+{
+    QLatin1StringView key;
+    QLatin1StringView function;
+};
+
+constexpr std::array kManagedKeys{
+    ManagedKey{QLatin1StringView("palette"), QLatin1StringView("setPalette")},
+    ManagedKey{QLatin1StringView("includedPalette"), QLatin1StringView("setPalette")},
+    ManagedKey{QLatin1StringView("colorMode"), QLatin1StringView("setColorMode")},
+    ManagedKey{QLatin1StringView("followSystemColorScheme"), QLatin1StringView("setColorMode")},
+    ManagedKey{QLatin1StringView("wallpapers"), QLatin1StringView("setWallpaper")},
+    ManagedKey{QLatin1StringView("paletteScreen"), {}},
+    ManagedKey{QLatin1StringView("paletteBeforeWallpaper"), {}},
+    ManagedKey{QLatin1StringView("libraryPaletteFormat"), {}},
+    ManagedKey{QLatin1StringView("wallpaperColors"), {}},
+    ManagedKey{QLatin1StringView("wallpaperPalette"), {}},
+    ManagedKey{QLatin1StringView("wallpaperTraits"), {}},
+};
+
 IpcFunctionInfo setter(const QString& name, const QString& description, const QList<IpcArgumentInfo>& arguments,
                        const QList<IpcErrorInfo>& errors = {})
 {
@@ -35,7 +59,9 @@ IpcFunctionInfo setter(const QString& name, const QString& description, const QL
             .description = description,
             .arguments = arguments,
             .errors = QList<IpcErrorInfo>{{.code = QString::fromLatin1(PhosphorIpc::ErrorCode::WriteFailed),
-                                           .description = QStringLiteral("The settings were not saved.")}}
+                                           .description = QStringLiteral("The settings were not saved.")},
+                                          {.code = QString::fromLatin1(PhosphorIpc::ErrorCode::Busy),
+                                           .description = QStringLiteral("Appearance is open.")}}
                 + errors,
             .effect = IpcEffect::Saved};
 }
@@ -43,7 +69,7 @@ IpcFunctionInfo setter(const QString& name, const QString& description, const QL
 QList<IpcFunctionInfo> functionTable()
 {
     IpcFunctionInfo colorMode =
-        setter(QStringLiteral("colorMode"), QStringLiteral("Sets the color mode."),
+        setter(QStringLiteral("setColorMode"), QStringLiteral("Sets the color mode."),
                {{.name = QStringLiteral("mode"),
                  .description = QStringLiteral("The mode. With system, it follows the color preference of the system."),
                  .allowedValues = {QStringLiteral("dark"), QStringLiteral("light"), QStringLiteral("system")}}},
@@ -54,23 +80,18 @@ QList<IpcFunctionInfo> functionTable()
     colorMode.lockClass = IpcLockClass::Allowed;
     return {
         AppearanceIpcTarget::functionInfo(),
-        {.name = QStringLiteral("show"),
-         .lockClass = IpcLockClass::Refused,
-         .description = QStringLiteral("Opens Appearance and starts its preview."),
-         .errors = {{.code = QString::fromLatin1(PhosphorIpc::ErrorCode::Unavailable),
-                     .description = QStringLiteral("Appearance cannot open.")}}},
-        setter(QStringLiteral("edge"), QStringLiteral("Moves the bar to an edge of the screen."),
-               {{.name = QStringLiteral("name"),
-                 .description = QStringLiteral("The edge."),
-                 .allowedValues = {QStringLiteral("top"), QStringLiteral("bottom")}}}),
-        setter(QStringLiteral("drawerFused"), QStringLiteral("Sets if the panels join the bar."),
-               {{.name = QStringLiteral("enabled"), .description = QStringLiteral("The panels join the bar.")}}),
-        setter(QStringLiteral("preset"), QStringLiteral("Sets the appearance to a preset."),
-               {{.name = QStringLiteral("name"),
+        setter(QStringLiteral("set"), QStringLiteral("Changes one setting."),
+               {{.name = QStringLiteral("key"),
+                 .description = QStringLiteral("The setting."),
+                 .allowedValues = QJsonArray::fromStringList(AppearanceControlTarget::plainKeys())},
+                {.name = QStringLiteral("value"),
+                 .description = QStringLiteral("The value. The error of a wrong one names those that are possible.")}}),
+        setter(QStringLiteral("applyPreset"), QStringLiteral("Sets the appearance to a preset."),
+               {{.name = QStringLiteral("id"),
                  .description = QStringLiteral("The preset."),
                  .allowedValues = {QStringLiteral("phosphor"), QStringLiteral("paper"), QStringLiteral("ember")}}}),
         colorMode,
-        setter(QStringLiteral("palette"),
+        setter(QStringLiteral("setPalette"),
                QStringLiteral("Sets the palette. An included palette also sets its color mode."),
                {{.name = QStringLiteral("name"),
                  .description = QStringLiteral("The palette. With wallpaper, the colors come from the wallpaper, and "
@@ -81,8 +102,9 @@ QList<IpcFunctionInfo> functionTable()
                {{.code = QString::fromLatin1(ShellErrorCode::NoPalette),
                  .description = QStringLiteral("There is no saved palette.")}}),
         setter(
-            QStringLiteral("wallpaper"),
-            QStringLiteral("Sets the wallpaper of every screen, shortly after the answer."),
+            QStringLiteral("setWallpaper"),
+            QStringLiteral("Sets the wallpaper of every screen, shortly after the answer. When Appearance "
+                           "opens before that, the wallpaper is a part of its preview."),
             {{.name = QStringLiteral("path"), .description = QStringLiteral("The absolute path of an image file.")}}),
         {.name = QStringLiteral("apply"),
          .lockClass = IpcLockClass::Refused,
@@ -97,13 +119,8 @@ QList<IpcFunctionInfo> functionTable()
         {.name = QStringLiteral("discard"),
          .lockClass = IpcLockClass::Refused,
          .description = QStringLiteral("Closes Appearance and drops the preview.")},
-        setter(QStringLiteral("font"), QStringLiteral("Sets a font."),
-               {{.name = QStringLiteral("kind"),
-                 .description = QStringLiteral("The font of the interface, or the one with a fixed width."),
-                 .allowedValues = {QStringLiteral("uiFont"), QStringLiteral("monoFont")}},
-                {.name = QStringLiteral("family"), .description = QStringLiteral("The name of the font family.")}}),
         setter(
-            QStringLiteral("widget"), QStringLiteral("Moves a widget of the bar, or removes it."),
+            QStringLiteral("moveWidget"), QStringLiteral("Moves a widget of the bar, or removes it."),
             {{.name = QStringLiteral("id"), .description = QStringLiteral("The ID of the widget, such as clock.")},
              {.name = QStringLiteral("region"),
               .description = QStringLiteral("The part of the bar. An empty text removes the widget."),
@@ -113,13 +130,6 @@ QList<IpcFunctionInfo> functionTable()
                                             "end.")}},
             {{.code = QString::fromLatin1(ShellErrorCode::NoWidget),
               .description = QStringLiteral("No widget has the ID.")}}),
-        setter(QStringLiteral("visualizer"), QStringLiteral("Sets how the bar shows music."),
-               {{.name = QStringLiteral("name"),
-                 .description = QStringLiteral("The look."),
-                 .allowedValues = {QStringLiteral("ribbon"), QStringLiteral("bars"), QStringLiteral("halo"),
-                                   QStringLiteral("off")}}}),
-        setter(QStringLiteral("motion"), QStringLiteral("Turns the animations of the shell on or off."),
-               {{.name = QStringLiteral("enabled"), .description = QStringLiteral("The animations are on.")}}),
     };
 }
 
@@ -142,33 +152,46 @@ QJsonObject AppearanceControlTarget::get() const
     return context().publishedAppearance->get();
 }
 
-void AppearanceControlTarget::show()
+QStringList AppearanceControlTarget::plainKeys()
 {
-    if (!sceneMissing() && !context().picker->show()) {
-        fail(PhosphorIpc::ErrorCode::Unavailable, pickerError(context()));
+    QStringList keys = PhosphorTheme::AppearanceStore::defaults().keys();
+    keys.removeIf([](const QString& key) {
+        return std::ranges::contains(kManagedKeys, key, &ManagedKey::key);
+    });
+    return keys;
+}
+
+void AppearanceControlTarget::set(const QString& key, const QVariant& value)
+{
+    if (appearanceBlocks()) {
+        return;
+    }
+    const QString keyArgument = QStringLiteral("key");
+    if (const auto* managed = std::ranges::find(kManagedKeys, key, &ManagedKey::key); managed != kManagedKeys.end()) {
+        refuseArgument(keyArgument,
+                       managed->function.isEmpty()
+                           ? QStringLiteral("The shell computes %1, so no function sets it.").arg(key)
+                           : QStringLiteral("Use appearance.%1 to change %2.").arg(managed->function, key));
+        return;
+    }
+    if (const auto valid = PhosphorTheme::AppearanceStore::checkSetting(key, value); !valid) {
+        const bool known = PhosphorTheme::AppearanceStore::defaults().contains(key);
+        refuseArgument(known ? QStringLiteral("value") : keyArgument, valid.error());
+        return;
+    }
+    expectSaved(context().appearance->setValue(key, value));
+}
+
+void AppearanceControlTarget::applyPreset(const QString& id)
+{
+    if (!appearanceBlocks() && acceptArgument(QLatin1StringView("applyPreset"), QLatin1StringView("id"), id)) {
+        expectSaved(context().appearance->applyPreset(id));
     }
 }
 
-void AppearanceControlTarget::edge(const QString& name)
+void AppearanceControlTarget::setColorMode(const QString& mode)
 {
-    saveSetting(QLatin1StringView("edge"), QLatin1StringView("name"), QStringLiteral("edge"), name);
-}
-
-void AppearanceControlTarget::drawerFused(bool enabled)
-{
-    saveSetting(QLatin1StringView("drawerFused"), QLatin1StringView("enabled"), QStringLiteral("drawerFused"), enabled);
-}
-
-void AppearanceControlTarget::preset(const QString& name)
-{
-    if (acceptArgument(QLatin1StringView("preset"), QLatin1StringView("name"), name)) {
-        expectSaved(context().appearance->applyPreset(name));
-    }
-}
-
-void AppearanceControlTarget::colorMode(const QString& mode)
-{
-    if (!acceptArgument(QLatin1StringView("colorMode"), QLatin1StringView("mode"), mode)) {
+    if (appearanceBlocks() || !acceptArgument(QLatin1StringView("setColorMode"), QLatin1StringView("mode"), mode)) {
         return;
     }
     auto* controller = context().colorMode;
@@ -181,9 +204,9 @@ void AppearanceControlTarget::colorMode(const QString& mode)
     expectSaved(controller->setMode(mode));
 }
 
-void AppearanceControlTarget::palette(const QString& name)
+void AppearanceControlTarget::setPalette(const QString& name)
 {
-    if (!acceptArgument(QLatin1StringView("palette"), QLatin1StringView("name"), name)) {
+    if (appearanceBlocks() || !acceptArgument(QLatin1StringView("setPalette"), QLatin1StringView("name"), name)) {
         return;
     }
     auto* store = context().appearance;
@@ -197,8 +220,11 @@ void AppearanceControlTarget::palette(const QString& name)
                                                                 : store->choosePalette(name));
 }
 
-void AppearanceControlTarget::wallpaper(const QString& path)
+void AppearanceControlTarget::setWallpaper(const QString& path)
 {
+    if (appearanceBlocks()) {
+        return;
+    }
     // The shell does not know the working directory of the caller.
     if (!QDir::isAbsolutePath(path)) {
         refuseArgument(QStringLiteral("path"), QStringLiteral("The path of the wallpaper must be absolute."));
@@ -231,32 +257,18 @@ void AppearanceControlTarget::discard()
     context().picker->discard();
 }
 
-void AppearanceControlTarget::font(const QString& kind, const QString& family)
+void AppearanceControlTarget::moveWidget(const QString& id, const QString& region, int index)
 {
-    if (acceptArgument(QLatin1StringView("font"), QLatin1StringView("kind"), kind)) {
-        saveSetting(QLatin1StringView("font"), QLatin1StringView("family"), kind, family);
+    if (appearanceBlocks()) {
+        return;
     }
-}
-
-void AppearanceControlTarget::widget(const QString& id, const QString& region, int index)
-{
     if (!context().bar->factoryIds().contains(id)) {
         fail(ShellErrorCode::NoWidget, QStringLiteral("The bar has no widget \"%1\".").arg(id));
         return;
     }
-    if (acceptArgument(QLatin1StringView("widget"), QLatin1StringView("region"), region)) {
+    if (acceptArgument(QLatin1StringView("moveWidget"), QLatin1StringView("region"), region)) {
         expectSaved(context().appearance->moveWidget(id, region, index));
     }
-}
-
-void AppearanceControlTarget::visualizer(const QString& name)
-{
-    saveSetting(QLatin1StringView("visualizer"), QLatin1StringView("name"), QStringLiteral("visualizer"), name);
-}
-
-void AppearanceControlTarget::motion(bool enabled)
-{
-    saveSetting(QLatin1StringView("motion"), QLatin1StringView("enabled"), QStringLiteral("motion"), enabled);
 }
 
 } // namespace PhosphorShellApp

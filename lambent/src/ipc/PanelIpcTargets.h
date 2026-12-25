@@ -4,6 +4,8 @@
 
 #include "ipc/ShellIpcTarget.h"
 
+#include <QVariantMap>
+
 namespace PhosphorShellApp {
 
 // The targets that open and close the drawer panels of the bar. The scene owns
@@ -15,68 +17,43 @@ class LauncherIpcTarget final : public ShellIpcTarget
     Q_OBJECT
 public:
     explicit LauncherIpcTarget(const ShellIpcContext& context);
-    Q_INVOKABLE void show();
-    Q_INVOKABLE void showEmoji();
-    Q_INVOKABLE void open(const QString& query, const QString& filter, const QString& category);
-    Q_INVOKABLE void toggle();
-    Q_INVOKABLE void toggleEmoji();
+    Q_INVOKABLE void show(const QString& output = {});
+    Q_INVOKABLE void open(const QString& query = {}, const QString& filter = {}, const QString& category = {},
+                          const QString& output = {});
+    Q_INVOKABLE void toggle(const QString& output = {});
     Q_INVOKABLE void hide();
 };
 
-/// `power`: the power menu.
-class PowerIpcTarget final : public ShellIpcTarget
+/// `panels`: every other panel that the user opens, by its ID. Appearance is a
+/// window of its own, and PickerController opens it.
+class PanelsIpcTarget final : public ShellIpcTarget
 {
     Q_OBJECT
 public:
-    explicit PowerIpcTarget(const ShellIpcContext& context);
-    Q_INVOKABLE void show();
-    Q_INVOKABLE void toggle();
-    Q_INVOKABLE void hide();
+    explicit PanelsIpcTarget(const ShellIpcContext& context);
+    Q_INVOKABLE void show(const QString& id, const QString& page = {}, const QString& output = {});
+    Q_INVOKABLE void toggle(const QString& id, const QString& page = {}, const QString& output = {});
+    Q_INVOKABLE void hide(const QString& id = {});
+
+    /// The pages of quick settings, as QuickSettingsSurface.qml has them.
+    [[nodiscard]] static const QStringList& quickSettingsPages();
+
+private:
+    enum class Action {
+        Show,
+        Toggle,
+    };
+    void open(Action action, const QString& id, const QString& page, const QString& output);
+    void openAppearance(Action action, const QString& output);
 };
 
-/// `control-center`: quick settings.
-class ControlCenterIpcTarget final : public ShellIpcTarget
+/// `notifications`: sends a notification.
+class NotificationsIpcTarget final : public ShellIpcTarget
 {
     Q_OBJECT
 public:
-    explicit ControlCenterIpcTarget(const ShellIpcContext& context);
-    Q_INVOKABLE void show();
-    Q_INVOKABLE void toggle();
-    Q_INVOKABLE void hide();
-};
-
-/// `whats-new`: the release notes.
-class WhatsNewIpcTarget final : public ShellIpcTarget
-{
-    Q_OBJECT
-public:
-    explicit WhatsNewIpcTarget(const ShellIpcContext& context);
-    Q_INVOKABLE void show();
-    Q_INVOKABLE void open();
-    Q_INVOKABLE void toggle();
-    Q_INVOKABLE void hide();
-    Q_INVOKABLE void close();
-};
-
-/// `status-icons`: the panel of the status icons.
-class StatusIconsIpcTarget final : public ShellIpcTarget
-{
-    Q_OBJECT
-public:
-    explicit StatusIconsIpcTarget(const ShellIpcContext& context);
-    Q_INVOKABLE void show(const QString& page);
-    Q_INVOKABLE void hide();
-};
-
-/// `notify`: sends a notification, and opens the notification center.
-class NotifyIpcTarget final : public ShellIpcTarget
-{
-    Q_OBJECT
-public:
-    explicit NotifyIpcTarget(const ShellIpcContext& context);
-    Q_INVOKABLE uint send(const QString& summary, const QString& body);
-    Q_INVOKABLE void toggle();
-    Q_INVOKABLE void hide();
+    explicit NotificationsIpcTarget(const ShellIpcContext& context);
+    Q_INVOKABLE QJsonObject send(const QString& summary, const QString& body, const QVariantMap& options = {});
 };
 
 } // namespace PhosphorShellApp

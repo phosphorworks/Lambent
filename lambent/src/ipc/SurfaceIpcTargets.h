@@ -21,8 +21,8 @@ class CheatsheetIpcTarget final : public ShellIpcTarget
     Q_OBJECT
 public:
     explicit CheatsheetIpcTarget(const ShellIpcContext& context);
-    Q_INVOKABLE void show();
-    Q_INVOKABLE void toggle();
+    Q_INVOKABLE void show(const QString& output = {});
+    Q_INVOKABLE void toggle(const QString& output = {});
     Q_INVOKABLE void hide();
     /// Released versions of PlasmaZones call this one, and open a sheet of
     /// their own when the answer is not true. So it answers true, and shows
@@ -36,8 +36,8 @@ class DashboardIpcTarget final : public ShellIpcTarget
     Q_OBJECT
 public:
     explicit DashboardIpcTarget(const ShellIpcContext& context);
-    Q_INVOKABLE void show();
-    Q_INVOKABLE void toggle();
+    Q_INVOKABLE void show(const QString& output = {});
+    Q_INVOKABLE void toggle(const QString& output = {});
     Q_INVOKABLE void hide();
 };
 
@@ -49,19 +49,5 @@ public:
     explicit OsdIpcTarget(const ShellIpcContext& context);
     Q_INVOKABLE void show(const QString& kind, int value);
 };
-
-/// `picker`: the Appearance window.
-class PickerIpcTarget final : public ShellIpcTarget
-{
-    Q_OBJECT
-public:
-    explicit PickerIpcTarget(const ShellIpcContext& context);
-    Q_INVOKABLE void show();
-    Q_INVOKABLE void toggle();
-    Q_INVOKABLE void hide();
-};
-
-/// Why PickerController did not open Appearance.
-[[nodiscard]] QString pickerError(const ShellIpcContext& context);
 
 } // namespace PhosphorShellApp

@@ -13,6 +13,9 @@ Item {
     property Item sourceAnchor: null
     property string openPage: ""
     property string screenName: ""
+    // What opens when Appearance has closed for it.
+    property string pendingPage: ""
+    property string pendingOutput: ""
 
     signal detailRequested(string panelId, Item source, string screenName)
     signal drawerRequested(Component content, var props, Item source, string screenName)
@@ -27,23 +30,39 @@ Item {
         root.drawerCloseRequested();
     }
 
+    function _forgetPending(): void {
+        root.pendingPage = "";
+        root.pendingOutput = "";
+    }
+
+    function _targetFor(source: Item, output: string): var {
+        return output ? BarRegistry.screenNamed(output) : BarRegistry.screenOf(source?.requestAnchor || source);
+    }
+
+    // A second press on the icon that opened the page closes it.
+    function toggle(page: string, source: Item, output: string): bool {
+        const target = root._targetFor(source, output);
+        if (!root.locked && root.drawerOpen && root.openPage === page && root.sourceWidget === source && root.screenName === (target?.name || "")) {
+            root.close();
+            return true;
+        }
+        return root.show(page, source, output);
+    }
+
     function show(page: string, source: Item, output: string): bool {
         if (root.locked || Popouts.modalActive)
             return false;
         if (page !== "settings" && page !== "overflow" && !StatusIcons.icons.some(icon => icon.id === page))
             return false;
         if (PickerRegistry.openScreen !== "") {
+            root.pendingPage = page;
+            root.pendingOutput = output;
             PickerRegistry.requestPanel("status-icons");
             return true;
         }
         const anchor = source?.requestAnchor || source;
-        const target = output ? BarRegistry.screenNamed(output) : BarRegistry.screenOf(anchor);
+        const target = root._targetFor(source, output);
         const targetName = target?.name || "";
-        const repeated = root.drawerOpen && root.openPage === page && root.sourceWidget === source && root.screenName === targetName;
-        if (repeated) {
-            root.close();
-            return true;
-        }
         root.sourceWidget = source;
         root.sourceAnchor = anchor;
         root.openPage = page;
@@ -99,7 +118,14 @@ Item {
         target: PickerRegistry
         function onPanelRequested(panelId: string, output: string): void {
             if (panelId === "status-icons")
-                root.show("settings", null, output);
+                root.show(root.pendingPage || "settings", null, root.pendingOutput || output);
+            root._forgetPending();
+        }
+        // The user keeps Appearance open. A discard also comes here, just
+        // before it asks for the panel.
+        function onClosePendingChanged(): void {
+            if (!PickerRegistry.closePending)
+                Qt.callLater(root._forgetPending);
         }
     }
 

@@ -714,6 +714,15 @@ void TestShellQmlCompiles::quickSettingsForwardsAppearanceFromForeignContext()
     QVERIFY2(direct, qPrintable(popup->errorString()));
     QCOMPARE(direct->property("detailPanelId").toString(), QStringLiteral("power"));
 
+    // The drawer can open again with the same item. It then shows the page of
+    // the new call, also when that is the page that the user has left.
+    QVERIFY(QMetaObject::invokeMethod(direct.get(), "closeDetail", Q_ARG(QVariant, QVariant())));
+    QCOMPARE(direct->property("detailPanelId").toString(), QString());
+    QVERIFY(direct->setProperty("openRevision", 1));
+    QCOMPARE(direct->property("detailPanelId").toString(), QStringLiteral("power"));
+    QVERIFY(direct->setProperty("initialPanel", QString()));
+    QCOMPARE(direct->property("detailPanelId").toString(), QString());
+
     // The surface says which services are there.
     QVERIFY(direct->property("airplaneAvailable").toBool());
     QVERIFY(direct->property("powerAvailable").toBool());
@@ -1504,11 +1513,10 @@ void TestShellQmlCompiles::aToastUnderAnOsdKeepsItsNotification()
           QByteArray("root._showTransient(spec, durationMs);\n            if (root.drawerId "
                      "=== \"osd\")\n                root.closeDrawer();"),
           QByteArray("onToastDismissRequested: {\n            transientDrawer.dropToast();"),
-          QByteArray("function hideNotifications(): bool {\n            // Before the end of the toast, or the next "
-                     "critical one "
-                     "shows.\n            notificationSurfaces.handleAllCritical();\n            // A hide also takes "
-                     "the toast "
-                     "that an OSD covers.\n            transientDrawer.dropToast();")})
+          QByteArray(
+              "if (id === \"notification\") {\n                // Before the end of the toast, or the next critical "
+              "one shows.\n                notificationSurfaces.handleAllCritical();\n                // A hide "
+              "also takes the toast that an OSD covers.\n                transientDrawer.dropToast();")})
         QVERIFY2(shellSource.count(needle) == 1, needle.constData());
 
     QStringList messages;
@@ -2267,7 +2275,7 @@ void TestShellQmlCompiles::cheatsheetSurfaceWiresShellBindings()
     QCOMPARE(extractKeycaps(lockKeys->property("bindings")),
              (QList<QStringList>{{QStringLiteral("Meta"), QStringLiteral("L")}}));
 
-    QQuickItem* powerKeys = namedItem(sheet, QStringLiteral("shortcutBindings:power.toggle"));
+    QQuickItem* powerKeys = namedItem(sheet, QStringLiteral("shortcutBindings:panels.power"));
     QVERIFY(powerKeys);
     QVERIFY(!powerKeys->isVisible());
     QVERIFY(extractKeycaps(powerKeys->property("bindings")).isEmpty());

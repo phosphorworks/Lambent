@@ -593,7 +593,7 @@ if(TARGET PhosphorShellBar::PhosphorShellBarQml AND TARGET PhosphorServiceNetwor
     add_test(NAME test_panel_open_cost COMMAND test_panel_open_cost)
 endif()
 
-# The toast broker behind the `notify` IPC target.
+# The toast broker behind the `notifications` IPC target.
 add_executable(test_toast_controller
     test_toast_controller.cpp
     ${LAMBENT_SOURCE_DIR}/src/ToastController.h
@@ -1068,6 +1068,32 @@ target_link_libraries(test_polkit_output_targeting
 )
 add_test(NAME test_polkit_output_targeting COMMAND test_polkit_output_targeting)
 
+# The focused monitor: the provider of the screens, and the lists that tell it.
+add_executable(test_focused_screen
+    test_focused_screen.cpp
+    ${LAMBENT_SOURCE_DIR}/src/BarController.h
+    ${LAMBENT_SOURCE_DIR}/src/FocusedScreenProvider.h
+    ${LAMBENT_SOURCE_DIR}/src/QmlComponentBarWidgetFactory.h
+    ${LAMBENT_SOURCE_DIR}/src/barcontroller.cpp
+    ${LAMBENT_SOURCE_DIR}/src/focusedscreenprovider.cpp
+    ${LAMBENT_SOURCE_DIR}/src/qmlcomponentbarwidgetfactory.cpp
+)
+target_include_directories(test_focused_screen PRIVATE ${LAMBENT_SOURCE_DIR}/src)
+target_link_libraries(test_focused_screen
+    PRIVATE
+        Qt6::Test
+        Qt6::Core
+        Qt6::Gui
+        Qt6::Qml
+        Qt6::Quick
+        PhosphorLayer::PhosphorLayer
+        PhosphorRegistry::PhosphorRegistry
+        PhosphorWayland::PhosphorWayland
+        phosphorshell_test_control_center
+        phosphorshell_test_tile_factory
+)
+add_test(NAME test_focused_screen COMMAND test_focused_screen)
+
 # SessionLockCoordinator.qml graceful session.quit logout and PrepareForSleep coordination.
 add_executable(test_session_lock_coordinator
     test_session_lock_coordinator.cpp
@@ -1374,6 +1400,9 @@ if(TARGET test_polkit_output_targeting)
     phosphor_append_test_environment(test_polkit_output_targeting
         "QT_QPA_PLATFORM=offscreen:configfile=${CMAKE_CURRENT_SOURCE_DIR}/two-screens.json")
 endif()
+
+phosphor_append_test_environment(test_focused_screen
+    "QT_QPA_PLATFORM=offscreen:configfile=${CMAKE_CURRENT_SOURCE_DIR}/two-screens.json")
 
 if(TARGET test_session_lock_coordinator)
     phosphor_append_test_environment(test_session_lock_coordinator

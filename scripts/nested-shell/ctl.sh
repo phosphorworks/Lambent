@@ -6,7 +6,7 @@
 # --socket is the point: a bare lambentctl resolves the host session's
 # $XDG_RUNTIME_DIR/lambent.sock, silently driving the wrong shell.
 #
-#   scripts/nested-shell/ctl.sh call power.toggle
+#   scripts/nested-shell/ctl.sh call panels.toggle power
 #   scripts/nested-shell/ctl.sh list
 set -eu
 

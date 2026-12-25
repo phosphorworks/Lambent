@@ -15,6 +15,8 @@
 #include "NotificationController.h"
 #include "OsdController.h"
 #include "PickerController.h"
+#include "ipc/AppearanceControlTarget.h"
+#include "ipc/PanelIpcTargets.h"
 #include "ipc/ShellIpc.h"
 #include "version.h"
 
@@ -39,11 +41,13 @@
 #include <QGuiApplication>
 #include <QImage>
 #include <QJsonArray>
+#include <QJsonDocument>
 #include <QJsonObject>
 #include <QQmlComponent>
 #include <QQmlContext>
 #include <QQmlEngine>
 #include <QQuickItem>
+#include <QQuickWindow>
 #include <QRegularExpression>
 #include <QScreen>
 #include <QSet>
@@ -54,6 +58,7 @@
 #include <algorithm>
 #include <memory>
 #include <optional>
+#include <vector>
 
 using namespace PhosphorShellApp;
 using PhosphorIpc::IpcReply;
@@ -87,6 +92,8 @@ class Screens : public PhosphorLayer::IScreenProvider
 public:
     mutable PhosphorLayer::ScreenProviderNotifier changes;
     bool none = false;
+    /// The name of the focused screen. Empty: the primary one.
+    QString focusedName;
     QList<QScreen*> screens() const override
     {
         return none ? QList<QScreen*>{} : QGuiApplication::screens();
@@ -97,7 +104,9 @@ public:
     }
     QScreen* focused() const override
     {
-        return primary();
+        const QList<QScreen*> all = screens();
+        const auto found = std::ranges::find(all, focusedName, &QScreen::name);
+        return found == all.cend() ? primary() : *found;
     }
     PhosphorLayer::ScreenProviderNotifier* notifier() const override
     {
@@ -120,45 +129,30 @@ public:
     QStringList calls;
     bool lockSupported = true;
 
-    Q_INVOKABLE bool showPanel(const QString& id)
+    Q_INVOKABLE bool showPanel(const QString& id, const QString& page, const QString& output)
     {
-        return opens(QStringLiteral("show ") + id);
+        return opens(QStringLiteral("show %1/%2/%3").arg(id, page, output)) && page != QLatin1String("none-such");
     }
-    Q_INVOKABLE bool togglePanel(const QString& id)
+    Q_INVOKABLE bool togglePanel(const QString& id, const QString& page, const QString& output)
     {
-        return opens(QStringLiteral("toggle ") + id);
+        return opens(QStringLiteral("toggle %1/%2/%3").arg(id, page, output)) && page != QLatin1String("none-such");
     }
     Q_INVOKABLE bool hidePanel(const QString& id)
     {
         return notes(QStringLiteral("hide ") + id);
     }
-    Q_INVOKABLE bool openLauncher(const QString& query, const QString& filter, const QString& category)
+    Q_INVOKABLE bool openLauncher(const QString& query, const QString& filter, const QString& category,
+                                  const QString& output)
     {
-        return opens(QStringLiteral("launcher %1/%2/%3").arg(query, filter, category));
-    }
-    Q_INVOKABLE bool toggleEmoji()
-    {
-        return opens(QStringLiteral("toggle emoji"));
+        return opens(QStringLiteral("launcher %1/%2/%3/%4").arg(query, filter, category, output));
     }
     Q_INVOKABLE bool openAppWindows(const QString& appId)
     {
         return opens(QStringLiteral("app ") + appId);
     }
-    Q_INVOKABLE bool showStatusPage(const QString& page)
+    Q_INVOKABLE bool showCheatsheet(const QString& output)
     {
-        return opens(QStringLiteral("status ") + page) && page != QLatin1String("none-such");
-    }
-    Q_INVOKABLE bool hideStatusPage()
-    {
-        return notes(QStringLiteral("hide status"));
-    }
-    Q_INVOKABLE bool hideNotifications()
-    {
-        return notes(QStringLiteral("hide notifications"));
-    }
-    Q_INVOKABLE bool showCheatsheet()
-    {
-        return notes(QStringLiteral("show cheatsheet"));
+        return notes(QStringLiteral("show cheatsheet ") + output);
     }
     Q_INVOKABLE bool toggleCheatsheet(const QString& screenName)
     {
@@ -168,13 +162,13 @@ public:
     {
         return notes(QStringLiteral("hide cheatsheet"));
     }
-    Q_INVOKABLE bool showOverview()
+    Q_INVOKABLE bool showOverview(const QString& output)
     {
-        return opens(QStringLiteral("show overview"));
+        return opens(QStringLiteral("show overview ") + output);
     }
-    Q_INVOKABLE bool toggleOverview()
+    Q_INVOKABLE bool toggleOverview(const QString& output)
     {
-        return opens(QStringLiteral("toggle overview"));
+        return opens(QStringLiteral("toggle overview ") + output);
     }
     Q_INVOKABLE bool hideOverview()
     {
@@ -218,7 +212,6 @@ public:
     }
 };
 
-/// The objects that main() makes, in its order, and a client.
 /// A widget of the bar that a click activates, in place of a shipped one.
 class FakeWidgetFactory final : public PhosphorRegistry::IBarWidgetFactory
 {
@@ -250,6 +243,7 @@ private:
     QString m_id;
 };
 
+/// The objects that main() makes, in its order, and a client.
 struct Shell
 {
     explicit Shell(bool testMode = false)
@@ -273,6 +267,7 @@ struct Shell
         targets = registerShellIpcTargets(
             &router,
             ShellIpcContext{.scene = &shellScene,
+                            .screens = &screens,
                             .popouts = &popouts,
                             .bar = &bar,
                             .osd = &osd,
@@ -370,7 +365,8 @@ enum class Lock {
     Allowed,
 };
 
-/// A call with arguments that are valid, in the order of a session that works.
+/// A call with arguments that are valid, in the order of a session that works. A
+/// function can have more than one row.
 struct Row
 {
     QString name;
@@ -389,39 +385,31 @@ QList<Row> rows(const QString& image)
 {
     const Lock allowed = Lock::Allowed;
     const Lock refused = Lock::Refused;
+    const QString output = QGuiApplication::screens().constLast()->name();
     return {
         {QStringLiteral("appearance.get"), {}, allowed},
-        {QStringLiteral("appearance.edge"), {QStringLiteral("top")}},
-        {QStringLiteral("appearance.drawerFused"), {true}},
-        {QStringLiteral("appearance.preset"), {QStringLiteral("paper")}},
-        {QStringLiteral("appearance.colorMode"), {QStringLiteral("dark")}, allowed},
-        {QStringLiteral("appearance.palette"), {QStringLiteral("fjord")}},
-        {QStringLiteral("appearance.wallpaper"), {image}},
-        {QStringLiteral("appearance.font"), {QStringLiteral("uiFont"), QStringLiteral("Inter")}},
-        {QStringLiteral("appearance.widget"), {QStringLiteral("clock"), QStringLiteral("left"), -1}},
-        {QStringLiteral("appearance.visualizer"), {QStringLiteral("bars")}},
-        {QStringLiteral("appearance.motion"), {true}},
-        {QStringLiteral("appearance.show"), {}},
+        {QStringLiteral("appearance.set"), {QStringLiteral("edge"), QStringLiteral("top")}},
+        {QStringLiteral("appearance.applyPreset"), {QStringLiteral("paper")}},
+        {QStringLiteral("appearance.setColorMode"), {QStringLiteral("dark")}, allowed},
+        {QStringLiteral("appearance.setPalette"), {QStringLiteral("fjord")}},
+        {QStringLiteral("appearance.setWallpaper"), {image}},
+        {QStringLiteral("appearance.moveWidget"), {QStringLiteral("clock"), QStringLiteral("left"), -1}},
+        // The setters fail while Appearance is open, so it opens after them.
+        {QStringLiteral("panels.show"), {QStringLiteral("appearance")}},
         {QStringLiteral("appearance.apply"), {}},
         {QStringLiteral("appearance.discard"), {}},
         {QStringLiteral("bar.activate"), {QStringLiteral("clock")}, refused, {}, true},
         {QStringLiteral("cheatsheet.show"), {}, refused, {}, true},
+        {QStringLiteral("cheatsheet.show"), {output}, refused, {}, true},
         {QStringLiteral("cheatsheet.toggle"), {}, refused, {}, true},
+        {QStringLiteral("cheatsheet.toggle"), {output}, refused, {}, true},
         {QStringLiteral("cheatsheet.toggleForScreen"), {QStringLiteral("DP-1")}, Lock::Reduced},
         {QStringLiteral("cheatsheet.hide"), {}, allowed},
-        {QStringLiteral("control-center.show"), {}, refused, {}, true},
-        {QStringLiteral("control-center.toggle"), {}, refused, {}, true},
-        {QStringLiteral("control-center.hide"), {}, allowed},
         {QStringLiteral("dashboard.show"), {}, refused, {}, true},
+        {QStringLiteral("dashboard.show"), {output}, refused, {}, true},
         {QStringLiteral("dashboard.toggle"), {}, refused, {}, true},
+        {QStringLiteral("dashboard.toggle"), {output}, refused, {}, true},
         {QStringLiteral("dashboard.hide"), {}, allowed},
-        {QStringLiteral("dock.enable"), {true}},
-        {QStringLiteral("dock.edge"), {QStringLiteral("left")}},
-        {QStringLiteral("dock.autoHide"), {QStringLiteral("dodge")}},
-        {QStringLiteral("dock.iconSize"), {40}},
-        {QStringLiteral("dock.magnify"), {150}},
-        {QStringLiteral("dock.scope"), {QStringLiteral("workspace")}},
-        {QStringLiteral("dock.grouping"), {QStringLiteral("window")}},
         {QStringLiteral("dock.pin"), {kApp}},
         {QStringLiteral("dock.openApp"), {kApp}, refused, {}, true},
         {QStringLiteral("dock.unpin"), {kApp}},
@@ -444,34 +432,37 @@ QList<Row> rows(const QString& image)
          true},
         {QStringLiteral("globalshortcuts.save"), {}, refused, QStringLiteral("CALL_FAILED"), false, true},
         {QStringLiteral("launcher.show"), {}, refused, {}, true},
-        {QStringLiteral("launcher.showEmoji"), {}, refused, {}, true},
+        {QStringLiteral("launcher.show"), {output}, refused, {}, true},
+        {QStringLiteral("launcher.open"), {}, refused, {}, true},
         {QStringLiteral("launcher.open"),
-         {QStringLiteral("fire"), QStringLiteral("emoji"), QString()},
+         {QStringLiteral("fire"), QStringLiteral("emoji"), QString(), output},
          refused,
          {},
          true},
         {QStringLiteral("launcher.toggle"), {}, refused, {}, true},
-        {QStringLiteral("launcher.toggleEmoji"), {}, refused, {}, true},
+        {QStringLiteral("launcher.toggle"), {output}, refused, {}, true},
         {QStringLiteral("launcher.hide"), {}, allowed},
         {QStringLiteral("lock.lock"), {}, allowed},
-        {QStringLiteral("notify.send"), {QStringLiteral("Build"), QStringLiteral("done")}, allowed},
-        {QStringLiteral("notify.toggle"), {}, refused, {}, true},
-        {QStringLiteral("notify.hide"), {}, allowed},
+        {QStringLiteral("notifications.send"), {QStringLiteral("Build"), QStringLiteral("done")}, allowed},
+        {QStringLiteral("notifications.send"),
+         {QStringLiteral("Build"), QStringLiteral("done"),
+          QJsonObject{{QStringLiteral("urgency"), QStringLiteral("low")}}},
+         allowed},
         {QStringLiteral("osd.show"), {QStringLiteral("volume"), 40}, refused},
-        // Appearance opens over another surface, as before.
-        {QStringLiteral("picker.show"), {}},
-        {QStringLiteral("picker.toggle"), {}},
-        {QStringLiteral("picker.hide"), {}, allowed},
-        {QStringLiteral("power.show"), {}, refused, {}, true},
-        {QStringLiteral("power.toggle"), {}, refused, {}, true},
-        {QStringLiteral("power.hide"), {}, allowed},
-        {QStringLiteral("status-icons.show"), {QStringLiteral("settings")}, refused, {}, true},
-        {QStringLiteral("status-icons.hide"), {}, allowed},
-        {QStringLiteral("whats-new.show"), {}, refused, {}, true},
-        {QStringLiteral("whats-new.open"), {}, refused, {}, true},
-        {QStringLiteral("whats-new.toggle"), {}, refused, {}, true},
-        {QStringLiteral("whats-new.hide"), {}, allowed},
-        {QStringLiteral("whats-new.close"), {}, allowed},
+        {QStringLiteral("panels.show"), {QStringLiteral("power")}, refused, {}, true},
+        {QStringLiteral("panels.show"), {QStringLiteral("status"), QStringLiteral("wifi")}, refused, {}, true},
+        {QStringLiteral("panels.show"),
+         {QStringLiteral("quick-settings"), QStringLiteral("audio"), output},
+         refused,
+         {},
+         true},
+        {QStringLiteral("panels.toggle"), {QStringLiteral("notifications")}, refused, {}, true},
+        {QStringLiteral("panels.toggle"), {QStringLiteral("whats-new"), QString(), output}, refused, {}, true},
+        // Appearance opens over another surface.
+        {QStringLiteral("panels.show"), {QStringLiteral("appearance")}},
+        {QStringLiteral("panels.toggle"), {QStringLiteral("appearance")}},
+        {QStringLiteral("panels.hide"), {}, allowed},
+        {QStringLiteral("panels.hide"), {QStringLiteral("notifications")}, allowed},
     };
 }
 
@@ -545,6 +536,7 @@ private Q_SLOTS:
                 }
             }
             expected.sort();
+            expected.removeDuplicates();
             QCOMPARE(shell.functions(), expected);
             QVERIFY(shell.router.hasAccessCheck());
             QCOMPARE(shell.router.functionsWithoutClass(), QStringList{});
@@ -584,18 +576,17 @@ private Q_SLOTS:
         }
         QCOMPARE(setting("edge").toString(), QStringLiteral("top"));
         QCOMPARE(setting("palette").toString(), QStringLiteral("fjord"));
-        QCOMPARE(setting("uiFont").toString(), QStringLiteral("Inter"));
-        QCOMPARE(setting("visualizer").toString(), QStringLiteral("bars"));
-        QCOMPARE(setting("dockEdge").toString(), QStringLiteral("left"));
-        QCOMPARE(setting("dockIconSize").toInt(), 40);
-        QCOMPARE(setting("dockMagnify").toInt(), 150);
-        QCOMPARE(setting("appsScope").toString(), QStringLiteral("workspace"));
-        QCOMPARE(setting("appsGrouping").toString(), QStringLiteral("window"));
         QCOMPARE(shell.osdHost.kinds, QStringList{QStringLiteral("volume")});
-        for (const QString& call : {QStringLiteral("launcher /emoji/"), QStringLiteral("launcher fire/emoji/"),
-                                    QString(QStringLiteral("app ") + kApp), QStringLiteral("toggle cheatsheet DP-1"),
-                                    QStringLiteral("toggle notification"), QStringLiteral("lock"),
-                                    QStringLiteral("show controlcenter"), QStringLiteral("toggle whats-new")}) {
+        const QString output = QGuiApplication::screens().constLast()->name();
+        for (const QString& call :
+             {QStringLiteral("show launcher//"), QString(QStringLiteral("toggle launcher//") + output),
+              QStringLiteral("launcher ///"), QString(QStringLiteral("launcher fire/emoji//") + output),
+              QString(QStringLiteral("app ") + kApp), QStringLiteral("toggle cheatsheet DP-1"),
+              QString(QStringLiteral("show cheatsheet ") + output), QString(QStringLiteral("show overview ") + output),
+              QStringLiteral("toggle notification//"), QStringLiteral("lock"), QStringLiteral("show power//"),
+              QStringLiteral("show status-icons/wifi/"), QString(QStringLiteral("show controlcenter/audio/") + output),
+              QString(QStringLiteral("toggle whats-new//") + output), QStringLiteral("hide "),
+              QStringLiteral("hide notification")}) {
             QVERIFY2(shell.scene->calls.contains(call), qPrintable(call));
         }
     }
@@ -611,7 +602,7 @@ private Q_SLOTS:
         QFETCH(bool, compositor);
         Shell shell(true);
         QVERIFY(shell.start());
-        QVERIFY(shell.call(QStringLiteral("appearance.colorMode"), {QStringLiteral("light")}).errorCode.isEmpty());
+        QVERIFY(shell.call(QStringLiteral("appearance.setColorMode"), {QStringLiteral("light")}).errorCode.isEmpty());
         compositor ? shell.shellScene.setCompositorLocked(true) : shell.setLocked(true);
 
         QStringList scene;
@@ -624,7 +615,7 @@ private Q_SLOTS:
                 QVERIFY2(!reply.isError(), qPrintable(row.name + reply.errorCode));
             }
             // Of the settings, only the color mode changes.
-            QVERIFY2(settingsFile() == before || row.name == QLatin1String("appearance.colorMode"),
+            QVERIFY2(settingsFile() == before || row.name == QLatin1String("appearance.setColorMode"),
                      qPrintable(row.name));
         }
         QCOMPARE(setting("colorMode").toString(), QStringLiteral("dark"));
@@ -679,6 +670,34 @@ private Q_SLOTS:
         QCOMPARE(activated.constFirst().constFirst().toString(), QStringLiteral("clock"));
     }
 
+    // Each monitor has a bar with the widget.
+    void aWidgetOpensOnTheFocusedMonitor()
+    {
+        Shell shell;
+        QVERIFY(shell.start());
+        const QString id = QStringLiteral("tray-of-two");
+        shell.bar.registry().registerFactory(std::make_shared<FakeWidgetFactory>(id));
+        const QList<QScreen*> screens = QGuiApplication::screens();
+        QVERIFY(screens.size() >= 2);
+        std::vector<std::unique_ptr<QQuickWindow>> windows;
+        QHash<QString, QQuickItem*> widgets;
+        for (QScreen* screen : screens) {
+            auto& window = windows.emplace_back(std::make_unique<QQuickWindow>());
+            window->setScreen(screen);
+            QQmlEngine::setContextForObject(window->contentItem(), shell.engine.rootContext());
+            QQuickItem* widget = shell.bar.createWidgetFor(id, window->contentItem());
+            QVERIFY(widget);
+            widget->setParentItem(window->contentItem());
+            widgets.insert(screen->name(), widget);
+        }
+        QSignalSpy activated(&shell.bar, &BarController::widgetActivated);
+        for (QScreen* screen : screens) {
+            shell.screens.focusedName = screen->name();
+            QCOMPARE(shell.call(QStringLiteral("bar.activate"), {id}).errorCode, QString());
+            QCOMPARE(activated.takeLast().at(1).value<QQuickItem*>(), widgets.value(screen->name()));
+        }
+    }
+
     // After a reload that fails while this process holds the lock, no scene tells it.
     void theLockOfThisProcessCounts()
     {
@@ -706,12 +725,12 @@ private Q_SLOTS:
             import QtQml
             QtObject {
                 property string last: ""
-                function showPanel(id: string): bool {
+                function showPanel(id: string, page: string, output: string): bool {
                     last = id;
                     return id === "launcher";
                 }
-                function openLauncher(query: string, filter: string, category: string): bool {
-                    last = query + "/" + filter + "/" + category;
+                function openLauncher(query: string, filter: string, category: string, output: string): bool {
+                    last = query + "/" + filter + "/" + category + "/" + output;
                     return true;
                 }
             }
@@ -729,11 +748,11 @@ private Q_SLOTS:
         }
         ShellScene scene;
         scene.attach(object.get());
-        QCOMPARE(scene.ask("showPanel", QStringLiteral("launcher")), std::optional<bool>(true));
-        QCOMPARE(scene.ask("showPanel", QStringLiteral("power")), std::optional<bool>(false));
-        QCOMPARE(scene.ask("openLauncher", QStringLiteral("a"), QString(), QStringLiteral("c")),
+        QCOMPARE(scene.ask("showPanel", QStringLiteral("launcher"), QString(), QString()), std::optional<bool>(true));
+        QCOMPARE(scene.ask("showPanel", QStringLiteral("power"), QString(), QString()), std::optional<bool>(false));
+        QCOMPARE(scene.ask("openLauncher", QStringLiteral("a"), QString(), QStringLiteral("c"), QStringLiteral("d")),
                  std::optional<bool>(true));
-        QCOMPARE(object->property("last").toString(), QStringLiteral("a//c"));
+        QCOMPARE(object->property("last").toString(), QStringLiteral("a//c/d"));
     }
 
     // PlasmaZones calls it, and opens a sheet of its own when the answer is
@@ -807,7 +826,7 @@ private Q_SLOTS:
         shell.shellScene.setSceneLocked(&old, true);
         shell.shellScene.detach(&old);
         QVERIFY(!shell.call(QStringLiteral("launcher.show")).isError());
-        QCOMPARE(shell.scene->calls, QStringList{QStringLiteral("show launcher")});
+        QCOMPARE(shell.scene->calls, QStringList{QStringLiteral("show launcher//")});
 
         // The event gives what the appearance socket gives.
         AppearanceSnapshot snapshot;
@@ -829,12 +848,11 @@ private Q_SLOTS:
         QVERIFY(shell.start());
         QVERIFY(!shell.call(QStringLiteral("dock.pin"), {kApp}).isError());
         shell.scene.reset();
-        const QStringList others{QStringLiteral("appearance.show"),      QStringLiteral("lock.lock"),
-                                 QStringLiteral("picker.show"),          QStringLiteral("picker.toggle"),
-                                 QStringLiteral("filepicker.open"),      QStringLiteral("filepicker.save"),
-                                 QStringLiteral("filepicker.saveFiles"), QStringLiteral("filepicker.folder")};
+        const QStringList others{QStringLiteral("lock.lock"), QStringLiteral("filepicker.open"),
+                                 QStringLiteral("filepicker.save"), QStringLiteral("filepicker.saveFiles"),
+                                 QStringLiteral("filepicker.folder")};
         for (const Row& row : rows(m_image)) {
-            if (row.dialogBlocks || others.contains(row.name)) {
+            if (row.dialogBlocks || others.contains(row.name) || row.arguments.contains(QStringLiteral("appearance"))) {
                 const IpcReply reply = shell.call(row.name, row.arguments);
                 QVERIFY2(reply.errorCode == QLatin1String("UNAVAILABLE"), qPrintable(row.name + reply.errorCode));
             }
@@ -850,26 +868,41 @@ private Q_SLOTS:
         QTest::addColumn<QJsonArray>("arguments");
         QTest::addColumn<QString>("argument");
         const auto row = [](const char* name, const QJsonArray& arguments, const char* argument) {
-            QTest::newRow(name) << QString::fromLatin1(name) << arguments << QString::fromLatin1(argument);
+            QTest::addRow("%s %s", name, QJsonDocument(arguments).toJson(QJsonDocument::Compact).constData())
+                << QString::fromLatin1(name) << arguments << QString::fromLatin1(argument);
         };
         const QString bad = QStringLiteral("none-such");
-        row("appearance.edge", {bad}, "name");
-        row("appearance.preset", {bad}, "name");
-        row("appearance.colorMode", {bad}, "mode");
-        row("appearance.palette", {bad}, "name");
-        row("appearance.wallpaper", {QStringLiteral("red.png")}, "path");
-        row("appearance.font", {bad, QStringLiteral("Inter")}, "kind");
-        row("appearance.widget", {QStringLiteral("clock"), bad, 0}, "region");
-        row("appearance.visualizer", {bad}, "name");
-        row("dock.edge", {bad}, "name");
-        row("dock.autoHide", {bad}, "mode");
-        row("dock.iconSize", {400}, "size");
-        row("dock.magnify", {20}, "percent");
-        row("dock.scope", {bad}, "mode");
-        row("dock.grouping", {bad}, "mode");
+        row("appearance.set", {bad, 1}, "key");
+        row("appearance.set", {QStringLiteral("edge"), bad}, "value");
+        row("appearance.set", {QStringLiteral("dockIconSize"), 400}, "value");
+        row("appearance.set", {QStringLiteral("motion"), bad}, "value");
+        row("appearance.applyPreset", {bad}, "id");
+        row("appearance.setColorMode", {bad}, "mode");
+        row("appearance.setPalette", {bad}, "name");
+        row("appearance.setWallpaper", {QStringLiteral("red.png")}, "path");
+        row("appearance.moveWidget", {QStringLiteral("clock"), bad, 0}, "region");
+        const auto option = [&row](const char* name, const QJsonValue& value) {
+            row("notifications.send", {QStringLiteral("a"), QString(), QJsonObject{{QString::fromLatin1(name), value}}},
+                "options");
+        };
+        option("none-such", 1);
+        option("icon", 1);
+        option("urgency", QStringLiteral("high"));
+        option("urgency", 1);
+        option("timeout", -2);
+        option("timeout", 1.5);
+        option("timeout", QStringLiteral("10"));
+        option("replacesId", 4294967296.0);
+        row("panels.show", {bad}, "id");
+        row("panels.show", {QString()}, "id");
+        row("panels.toggle", {bad}, "id");
+        row("panels.hide", {bad}, "id");
+        row("panels.show", {QStringLiteral("power"), bad}, "page");
+        row("panels.show", {QStringLiteral("quick-settings"), bad}, "page");
+        row("panels.show", {QStringLiteral("status"), bad}, "page");
+        row("panels.toggle", {QStringLiteral("status"), bad}, "page");
         row("filepicker.saveFiles", {QString(), QJsonArray{QStringLiteral("../a")}, QString()}, "files");
         row("osd.show", {bad, 1}, "kind");
-        row("status-icons.show", {bad}, "page");
     }
     void anInvalidArgumentNamesTheArgument()
     {
@@ -885,29 +918,20 @@ private Q_SLOTS:
         QCOMPARE(settingsFile(), before);
     }
 
-    // The function table has the values and the ranges of the settings, and
-    // the store decides. A value that only one of them has fails here.
-    void theTablesHaveTheValuesOfTheStore_data()
-    {
-        QTest::addColumn<QString>("name");
-        QTest::addColumn<QString>("key");
-        QTest::newRow("bar edge") << QStringLiteral("appearance.edge") << QStringLiteral("edge");
-        QTest::newRow("palette") << QStringLiteral("appearance.palette") << QStringLiteral("palette");
-        QTest::newRow("visualizer") << QStringLiteral("appearance.visualizer") << QStringLiteral("visualizer");
-        QTest::newRow("dock edge") << QStringLiteral("dock.edge") << QStringLiteral("dockEdge");
-        QTest::newRow("auto hide") << QStringLiteral("dock.autoHide") << QStringLiteral("dockAutoHide");
-        QTest::newRow("scope") << QStringLiteral("dock.scope") << QStringLiteral("appsScope");
-        QTest::newRow("grouping") << QStringLiteral("dock.grouping") << QStringLiteral("appsGrouping");
-        QTest::newRow("icon size") << QStringLiteral("dock.iconSize") << QStringLiteral("dockIconSize");
-        QTest::newRow("magnify") << QStringLiteral("dock.magnify") << QStringLiteral("dockMagnify");
-    }
+    // The function table has the palettes and the color modes, and the store
+    // decides. A value that only one of them has fails here.
     void theTablesHaveTheValuesOfTheStore()
     {
-        QFETCH(QString, name);
-        QFETCH(QString, key);
         Shell shell;
-        const auto valid = [&key](const QVariant& value) {
-            QVariantMap values{{key, value}};
+        const auto infos = shell.router.functionInfo(QStringLiteral("appearance"));
+        const auto valuesOf = [&infos](QLatin1StringView function) {
+            const auto info = std::ranges::find(infos, function, &PhosphorIpc::IpcFunctionInfo::name);
+            return info == infos.cend() ? QJsonArray() : info->arguments.constFirst().allowedValues;
+        };
+        const QJsonArray palettes = valuesOf(QLatin1StringView("setPalette"));
+        QVERIFY(!palettes.isEmpty());
+        for (const auto& value : palettes) {
+            QVariantMap values{{QStringLiteral("palette"), value.toVariant()}};
             if (value == QLatin1String("library")) {
                 values.insert(QStringLiteral("libraryPaletteName"), QStringLiteral("Evening"));
                 values.insert(QStringLiteral("libraryPalette"),
@@ -915,23 +939,209 @@ private Q_SLOTS:
                                           {QStringLiteral("primary"), QStringLiteral("#e6a361")}});
             }
             QVariantMap result;
-            return AppearanceStore::validate(values, result);
+            QVERIFY2(AppearanceStore::validate(values, result), qPrintable(value.toString()));
+        }
+        const QJsonArray keys = valuesOf(QLatin1StringView("set"));
+        QCOMPARE(keys, QJsonArray::fromStringList(AppearanceControlTarget::plainKeys()));
+        QVERIFY(keys.contains(QStringLiteral("dockEdge")));
+        QVERIFY(!keys.contains(QStringLiteral("palette")));
+    }
+
+    // Each key goes over the socket with a value of its own, so the numbers and
+    // the maps survive the JSON.
+    void setWritesEachPlainSetting()
+    {
+        Shell shell;
+        QVERIFY(shell.start());
+        const QVariantMap defaults = AppearanceStore::defaults();
+        for (const QString& key : AppearanceControlTarget::plainKeys()) {
+            const IpcReply reply =
+                shell.call(QStringLiteral("appearance.set"), {key, QJsonValue::fromVariant(defaults.value(key))});
+            QVERIFY2(!reply.isError(), qPrintable(key + reply.errorMessage));
+        }
+        const QList<std::pair<const char*, QJsonValue>> changes{
+            {"edge", QStringLiteral("bottom")},
+            {"uiFont", QStringLiteral("Inter")},
+            {"motion", false},
+            {"dockIconSize", 48},
+            {"gap", 12},
+            {"dockEdge", QStringLiteral("left")},
         };
-        const auto infos = shell.router.functionInfo(name.section(u'.', 0, 0));
-        const auto info = std::ranges::find(infos, name.section(u'.', 1), &PhosphorIpc::IpcFunctionInfo::name);
-        QVERIFY(info != infos.cend());
-        const auto& argument = info->arguments.constFirst();
-        for (const auto& value : argument.allowedValues) {
-            QVERIFY2(valid(value.toVariant()), qPrintable(value.toString()));
+        for (const auto& [key, value] : changes) {
+            QVERIFY2(!shell.call(QStringLiteral("appearance.set"), {QString::fromLatin1(key), value}).isError(), key);
+            QCOMPARE(QJsonValue::fromVariant(setting(key)), value);
         }
-        if (argument.minimum) {
-            const int minimum = int(*argument.minimum);
-            const int maximum = int(*argument.maximum);
-            QVERIFY(valid(minimum) && valid(maximum));
-            QVERIFY(!valid(minimum - 1) && !valid(maximum + 1));
-        } else {
-            QVERIFY(!argument.allowedValues.isEmpty());
+        // The reason names the values that the setting takes.
+        const IpcReply wrong =
+            shell.call(QStringLiteral("appearance.set"), {QStringLiteral("edge"), QStringLiteral("left")});
+        QVERIFY2(wrong.errorMessage.contains(QStringLiteral("top, bottom")), qPrintable(wrong.errorMessage));
+    }
+
+    // A setting with more steps, or one that the shell computes.
+    void setRefusesTheSettingsWithMoreSteps()
+    {
+        Shell shell;
+        QVERIFY(shell.start());
+        const QList<std::pair<const char*, const char*>> keys{
+            {"palette", "setPalette"},
+            {"includedPalette", "setPalette"},
+            {"colorMode", "setColorMode"},
+            {"followSystemColorScheme", "setColorMode"},
+            {"wallpapers", "setWallpaper"},
+            {"paletteScreen", "computes"},
+            {"paletteBeforeWallpaper", "computes"},
+            {"libraryPaletteFormat", "computes"},
+            {"wallpaperColors", "computes"},
+            {"wallpaperPalette", "computes"},
+            {"wallpaperTraits", "computes"},
+        };
+        const QVariantMap defaults = AppearanceStore::defaults();
+        for (const auto& [name, hint] : keys) {
+            const QString key = QString::fromLatin1(name);
+            QVERIFY2(defaults.contains(key), name);
+            const IpcReply reply =
+                shell.call(QStringLiteral("appearance.set"), {key, QJsonValue::fromVariant(defaults.value(key))});
+            QCOMPARE(reply.errorCode, QStringLiteral("INVALID_ARG"));
+            QCOMPARE(reply.errorDetail.value(QStringLiteral("argument")).toString(), QStringLiteral("key"));
+            QVERIFY2(reply.errorMessage.contains(QLatin1StringView(hint)), qPrintable(reply.errorMessage));
         }
+        QCOMPARE(qsizetype(keys.size()) + AppearanceControlTarget::plainKeys().size(), defaults.size());
+    }
+
+    // A change would go into the preview of the user, and Discard would drop it.
+    void anOpenAppearanceRefusesEachSetter()
+    {
+        Shell shell;
+        QVERIFY(shell.start());
+        QVERIFY(!shell.call(QStringLiteral("dock.pin"), {kApp}).isError());
+        QVERIFY(!shell.call(QStringLiteral("panels.show"), {QStringLiteral("appearance")}).isError());
+        auto* store = AppearanceStore::create(nullptr, nullptr);
+        QVERIFY(store->editing());
+        const QByteArray before = settingsFile();
+        const QVariantMap preview = store->values();
+        int setters = 0;
+        for (const Row& row : rows(m_image)) {
+            if (!row.name.startsWith(QLatin1String("appearance.set"))
+                && row.name != QLatin1String("appearance.applyPreset")
+                && row.name != QLatin1String("appearance.moveWidget") && row.name != QLatin1String("dock.pin")
+                && row.name != QLatin1String("dock.unpin")) {
+                continue;
+            }
+            ++setters;
+            const IpcReply reply = shell.call(row.name, row.arguments);
+            QVERIFY2(reply.errorCode == QLatin1String("BUSY"), qPrintable(row.name + reply.errorCode));
+            QVERIFY2(reply.errorMessage.contains(QStringLiteral("Appearance is open")), qPrintable(reply.errorMessage));
+        }
+        QCOMPARE(setters, 8);
+        QCOMPARE(settingsFile(), before);
+        QCOMPARE(store->values(), preview);
+        QVERIFY(!shell.call(QStringLiteral("appearance.discard")).isError());
+        QVERIFY(!shell.call(QStringLiteral("appearance.set"), {QStringLiteral("glow"), false}).isError());
+    }
+
+    void anUnknownMonitorIsAnError()
+    {
+        Shell shell;
+        QVERIFY(shell.start());
+        const QString bad = QStringLiteral("NONE-1");
+        const QList<std::pair<const char*, QJsonArray>> calls{
+            {"launcher.show", {bad}},
+            {"launcher.toggle", {bad}},
+            {"launcher.open", {QString(), QString(), QString(), bad}},
+            {"cheatsheet.show", {bad}},
+            {"cheatsheet.toggle", {bad}},
+            {"dashboard.show", {bad}},
+            {"dashboard.toggle", {bad}},
+            {"panels.show", {QStringLiteral("power"), QString(), bad}},
+            {"panels.toggle", {QStringLiteral("appearance"), QString(), bad}},
+        };
+        for (const auto& [name, arguments] : calls) {
+            const IpcReply reply = shell.call(QString::fromLatin1(name), arguments);
+            QVERIFY2(reply.errorCode == QLatin1String("NO_OUTPUT"), name);
+            QCOMPARE(reply.errorDetail.value(QStringLiteral("argument")).toString(), QStringLiteral("output"));
+            QVERIFY(reply.errorMessage.contains(QGuiApplication::primaryScreen()->name()));
+        }
+        QCOMPARE(shell.scene->calls, QStringList{});
+    }
+
+    void appearanceOpensOnTheFocusedMonitor()
+    {
+        Shell shell;
+        QVERIFY(shell.start());
+        const QString first = QGuiApplication::screens().constFirst()->name();
+        const QString last = QGuiApplication::screens().constLast()->name();
+        const auto call = [&shell](const char* name, const QString& output = {}) {
+            return !shell.call(QString::fromLatin1(name), {QStringLiteral("appearance"), QString(), output}).isError();
+        };
+        shell.screens.focusedName = last;
+        QVERIFY(call("panels.show"));
+        QCOMPARE(shell.picker.openScreen(), last);
+        // The window can change the focus. It stays, and a toggle closes it.
+        shell.screens.focusedName = first;
+        QVERIFY(call("panels.show"));
+        QCOMPARE(shell.picker.openScreen(), last);
+        QVERIFY(call("panels.toggle"));
+        QCOMPARE(shell.picker.openScreen(), QString());
+        QVERIFY(call("panels.show"));
+        QCOMPARE(shell.picker.openScreen(), first);
+        QVERIFY(call("panels.toggle", last));
+        QCOMPARE(shell.picker.openScreen(), last);
+        QVERIFY(!shell.call(QStringLiteral("panels.hide"), {QStringLiteral("power")}).isError());
+        QCOMPARE(shell.picker.openScreen(), last);
+        QVERIFY(!shell.call(QStringLiteral("panels.hide")).isError());
+        QCOMPARE(shell.picker.openScreen(), QString());
+        // Also while the user looks at the desktop.
+        for (const char* command : {"panels.hide", "panels.toggle"}) {
+            QVERIFY(!shell.call(QStringLiteral("panels.show"), {QStringLiteral("appearance")}).isError());
+            QVERIFY(shell.picker.setProperty("desktopPreview", true));
+            QVERIFY(!shell.call(QString::fromLatin1(command), {QStringLiteral("appearance")}).isError());
+            QCOMPARE(shell.picker.openScreen(), QString());
+            QVERIFY(!shell.picker.property("desktopPreview").toBool());
+        }
+    }
+
+    void aNotificationTakesItsOptions()
+    {
+        Shell shell;
+        QVERIFY(shell.start());
+        const auto send = [&shell](const QString& summary, const QJsonObject& options) {
+            return shell.call(QStringLiteral("notifications.send"), {summary, QStringLiteral("text"), options});
+        };
+        const IpcReply first = send(QStringLiteral("one"),
+                                    {{QStringLiteral("urgency"), QStringLiteral("critical")},
+                                     {QStringLiteral("icon"), QStringLiteral("battery")},
+                                     {QStringLiteral("timeout"), 0}});
+        QVERIFY2(!first.isError(), qPrintable(first.errorMessage));
+        const int id = first.result.toObject().value(QStringLiteral("id")).toInt();
+        QVERIFY(id > 0);
+        const auto cell = [&shell](const char* role) {
+            const int key = shell.notifications.roleNames().key(role, -1);
+            return shell.notifications.data(shell.notifications.index(0), key);
+        };
+        QCOMPARE(shell.notifications.rowCount(), 1);
+        QCOMPARE(cell("urgency").toInt(), 2);
+        // The next one takes its place.
+        const IpcReply second = send(QStringLiteral("two"), {{QStringLiteral("replacesId"), id}});
+        QCOMPARE(second.result.toObject().value(QStringLiteral("id")).toInt(), id);
+        QCOMPARE(shell.notifications.rowCount(), 1);
+        QCOMPARE(cell("summary").toString(), QStringLiteral("two"));
+        QCOMPARE(cell("urgency").toInt(), 1);
+    }
+
+    // The page names are in the target and in the surface.
+    void quickSettingsHasEachPage()
+    {
+        QFile file(QFINDTESTDATA("../shell/QuickSettingsSurface.qml"));
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        const QString source = QString::fromUtf8(file.readAll());
+        const qsizetype from = source.indexOf(QStringLiteral("detailPanels: ({"));
+        const QString table = source.mid(from, source.indexOf(QStringLiteral("})"), from) - from);
+        QStringList pages;
+        static const QRegularExpression entry(QStringLiteral("\"(\\w+)\": \\w+"));
+        for (const auto& match : entry.globalMatch(table)) {
+            pages.append(match.captured(1));
+        }
+        QCOMPARE(pages, PanelsIpcTarget::quickSettingsPages());
     }
 
     void anUnknownObjectHasItsOwnError()
@@ -944,9 +1154,9 @@ private Q_SLOTS:
             QVERIFY2(shell.call(QString::fromLatin1(name), {QString()}).errorCode == QLatin1String("NO_APP"), name);
         }
         QVERIFY(setting("pinnedApps").toList().isEmpty() || !setting("pinnedApps").toList().contains(bad));
-        QCOMPARE(shell.call(QStringLiteral("appearance.widget"), {bad, QStringLiteral("left"), 0}).errorCode,
+        QCOMPARE(shell.call(QStringLiteral("appearance.moveWidget"), {bad, QStringLiteral("left"), 0}).errorCode,
                  QStringLiteral("NO_WIDGET"));
-        QCOMPARE(shell.call(QStringLiteral("appearance.palette"), {QStringLiteral("library")}).errorCode,
+        QCOMPARE(shell.call(QStringLiteral("appearance.setPalette"), {QStringLiteral("library")}).errorCode,
                  QStringLiteral("NO_PALETTE"));
         QCOMPARE(shell.call(QStringLiteral("appearance.apply")).errorCode, QStringLiteral("NO_PREVIEW"));
     }
@@ -984,7 +1194,7 @@ private Q_SLOTS:
         const auto path = [] {
             return setting("wallpapers").toMap().value(QString()).toMap().value(QStringLiteral("path")).toString();
         };
-        QVERIFY(!shell.call(QStringLiteral("appearance.wallpaper"), {m_image}).isError());
+        QVERIFY(!shell.call(QStringLiteral("appearance.setWallpaper"), {m_image}).isError());
         QTRY_COMPARE(path(), m_image);
         const auto colors = setting("wallpaperColors").toList();
         QVERIFY(!colors.isEmpty());
@@ -992,7 +1202,7 @@ private Q_SLOTS:
 
         // A file that is no image fails at once, and the wallpaper stays.
         const IpcReply missing =
-            shell.call(QStringLiteral("appearance.wallpaper"), {m_images.filePath(QStringLiteral("missing.png"))});
+            shell.call(QStringLiteral("appearance.setWallpaper"), {m_images.filePath(QStringLiteral("missing.png"))});
         QCOMPARE(missing.errorCode, QStringLiteral("INVALID_ARG"));
         QVERIFY(!missing.errorMessage.isEmpty());
         QCOMPARE(path(), m_image);
@@ -1003,11 +1213,11 @@ private Q_SLOTS:
         QImage blue(2048, 2048, QImage::Format_RGB32);
         blue.fill(QColor(0x30, 0x40, 0xc0));
         QVERIFY(blue.save(second));
-        QVERIFY(!shell.call(QStringLiteral("appearance.show")).isError());
+        QVERIFY(!shell.call(QStringLiteral("panels.show"), {QStringLiteral("appearance")}).isError());
         QVERIFY(store->editing());
-        // The library lands the image in the event loop, so the two calls go
-        // with no loop between them.
-        shell.router.invoke(QStringLiteral("appearance"), QStringLiteral("wallpaper"), {second});
+        // Appearance chooses the wallpaper itself. The library lands the image in
+        // the event loop, so the call goes with no loop between them.
+        QVERIFY(library()->chooseWallpaper(second, QString(), QStringLiteral("fill")));
         QVERIFY(library()->busy());
         shell.router.invoke(QStringLiteral("appearance"), QStringLiteral("apply"), {});
         QVERIFY(store->editing());
@@ -1031,8 +1241,9 @@ private Q_SLOTS:
             QFile::setPermissions(directory, permissions);
             QSKIP("This user can write to a directory that has no permission for it.");
         }
-        const IpcReply edge = shell.call(QStringLiteral("dock.edge"), {QStringLiteral("top")});
-        const IpcReply mode = shell.call(QStringLiteral("appearance.colorMode"), {QStringLiteral("light")});
+        const IpcReply edge =
+            shell.call(QStringLiteral("appearance.set"), {QStringLiteral("dockEdge"), QStringLiteral("top")});
+        const IpcReply mode = shell.call(QStringLiteral("appearance.setColorMode"), {QStringLiteral("light")});
         const IpcReply pin = shell.call(QStringLiteral("dock.pin"), {kApp});
         QVERIFY(QFile::setPermissions(directory, permissions));
         for (const IpcReply& reply : {edge, mode, pin}) {
@@ -1060,8 +1271,8 @@ private Q_SLOTS:
         Shell shell;
         QVERIFY(shell.start());
         shell.screens.none = true;
-        for (const char* name : {"appearance.show", "picker.show", "picker.toggle"}) {
-            const IpcReply reply = shell.call(QString::fromLatin1(name));
+        for (const char* name : {"panels.show", "panels.toggle"}) {
+            const IpcReply reply = shell.call(QString::fromLatin1(name), {QStringLiteral("appearance")});
             QVERIFY2(reply.errorCode == QLatin1String("UNAVAILABLE"), name);
             QVERIFY(!reply.errorMessage.isEmpty());
         }
@@ -1073,7 +1284,7 @@ private Q_SLOTS:
         Shell shell;
         QVERIFY(shell.start());
         QVERIFY(!shell.colorMode.systemAvailable());
-        QCOMPARE(shell.call(QStringLiteral("appearance.colorMode"), {QStringLiteral("system")}).errorCode,
+        QCOMPARE(shell.call(QStringLiteral("appearance.setColorMode"), {QStringLiteral("system")}).errorCode,
                  QStringLiteral("UNAVAILABLE"));
         QVERIFY(!setting("followSystemColorScheme").toBool());
     }
@@ -1147,6 +1358,196 @@ private Q_SLOTS:
         QCOMPARE(keys(), all);
         shell.setLocked(true);
         QCOMPARE(keys(), all - secret);
+    }
+
+    // The functions of the drawer are the text of shell.qml itself.
+    void thePanelsOfTheScene()
+    {
+        QFile file(QFINDTESTDATA("../shell/shell.qml"));
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        const QString source = QString::fromUtf8(file.readAll());
+        QString functions;
+        const auto take = [&](const QString& name, int indent) {
+            const QString space(indent, u' ');
+            const QString close = u'\n' + space + QStringLiteral("}\n");
+            const qsizetype from = source.indexOf(u'\n' + space + QStringLiteral("function ") + name + u'(');
+            const qsizetype to = from < 0 ? -1 : source.indexOf(close, from);
+            if (to >= 0) {
+                functions += source.mid(from, to + close.size() - from);
+            }
+            return to >= 0;
+        };
+        for (const char* name : {"openDrawer", "toggleDrawer", "togglePowerMenu", "toggleControlCenter",
+                                 "openLauncherWith", "toggleLauncher", "closeDrawer"}) {
+            QVERIFY2(take(QString::fromLatin1(name), 4), name);
+        }
+        for (const char* name :
+             {"showPanel", "togglePanel", "outputFor", "drawerHasScreen", "shows", "hidePanel", "openLauncher"}) {
+            QVERIFY2(take(QString::fromLatin1(name), 8), name);
+        }
+        functions.replace(QStringLiteral("ipcScene."), QStringLiteral("root."));
+        QQmlEngine engine;
+        QQmlComponent component(&engine);
+        component.setData(QStringLiteral(R"(
+import QtQuick
+Item {
+    id: root
+    property bool sessionLocked: false
+    property bool modal: false
+    property int _drawerRevision: 0
+    property Item _lastPanelSource: null
+    property var drawerSpec: null
+    property string focused: "A"
+    property string gone: ""
+    property int popupsClosed: 0
+    readonly property string drawerId: root.drawerSpec ? String(root.drawerSpec.id || "") : ""
+    readonly property string drawerScreen: root.drawerSpec ? String(root.drawerSpec.screen || "") : ""
+    // The page on the screen. A click in the panel changes it.
+    property string page: ""
+    onDrawerSpecChanged: page = root.drawerSpec ? String(root.drawerSpec.props.initialPanel || "") : ""
+    property alias _quickSettingsPage: root.page
+    readonly property bool _transientDrawerOpen: root.drawerId === "osd" || root.drawerId === "toast"
+    readonly property var popouts: ({ "modalActive": root.modal })
+    function named(name) {
+        return { "name": name, "geometry": Qt.rect(0, 0, 100, 100) };
+    }
+    readonly property var bar: ({
+        "screenNamed": name => name === root.gone ? null : root.named(name),
+        "screenOf": source => root.named(root.focused),
+        "anchorCenterFor": source => -1,
+        "setOpenPanel": (id, source) => {}
+    })
+    readonly property var transientDrawer: ({ "stop": () => {}, "dropToast": () => {} })
+    readonly property var notificationSurfaces: ({ "handleAllCritical": () => root.popupsClosed += 1 })
+    readonly property var sessionCoordinator: ({ "session": null })
+    readonly property var statusSurfaces: ({
+        "openPage": root.page,
+        "show": (page, source, output) => page !== "none" && root.openDrawer("status-icons", "", null, { "initialPanel": page }, source, output, {})
+    })
+    property Component powerMenuComponent
+    property Component paneComponent
+    property Component launcherComponent
+    function openWhatsNew(source, output): bool {
+        return root.openDrawer("whats-new", "", null, {}, source, output, {});
+    }
+    function toggleWidgetPanel(id: string, source: Item, output: string): bool {
+        return root.toggleDrawer(id, "", null, {}, source, output, {});
+    }
+%1}
+)")
+                              .arg(functions.replace(QStringLiteral("Popouts."), QStringLiteral("root.popouts."))
+                                       .replace(QStringLiteral("ControlCenterRegistry."), QStringLiteral("root.bar."))
+                                       .replace(QStringLiteral("BarRegistry."), QStringLiteral("root.bar.")))
+                              .toUtf8(),
+                          QUrl(QStringLiteral("qrc:/panels-test.qml")));
+        const std::unique_ptr<QObject> scene(component.create());
+        QVERIFY2(scene, qPrintable(component.errorString()));
+        const auto call = [&scene](const char* function, const QString& id, const QString& page = {},
+                                   const QString& output = {}) {
+            bool done = false;
+            return QMetaObject::invokeMethod(scene.get(), function, qReturnArg(done), id, page, output) && done;
+        };
+        const auto hide = [&scene](const QString& id) {
+            bool done = false;
+            return QMetaObject::invokeMethod(scene.get(), "hidePanel", qReturnArg(done), id) && done;
+        };
+        const auto drawer = [&scene] {
+            return QStringList{scene->property("drawerId").toString(), scene->property("drawerScreen").toString(),
+                               scene->property("page").toString()}
+                .join(u'/');
+        };
+        const auto focus = [&scene](const char* output) {
+            return scene->setProperty("focused", QString::fromLatin1(output));
+        };
+        for (const char* name : {"launcher", "power", "controlcenter", "status-icons", "whats-new", "notification"}) {
+            const QString id = QString::fromLatin1(name);
+            const QString first = id == QLatin1String("status-icons") ? QStringLiteral("settings") : QString();
+            const QString onB = id + QStringLiteral("/B/") + first;
+            // Without a name, it opens on the focused monitor. A show never
+            // closes it, and moves it only when the call names a monitor.
+            QVERIFY(focus("B"));
+            QVERIFY(call("showPanel", id));
+            QCOMPARE(drawer(), onB);
+            const int revision = scene->property("_drawerRevision").toInt();
+            QVERIFY(focus("A"));
+            QVERIFY(call("showPanel", id));
+            QVERIFY(call("showPanel", id, {}, QStringLiteral("B")));
+            QCOMPARE(drawer(), onB);
+            QCOMPARE(scene->property("_drawerRevision").toInt(), revision);
+            // A toggle without a name closes it on each monitor.
+            QVERIFY(call("togglePanel", id));
+            QCOMPARE(drawer(), QStringLiteral("//"));
+            QVERIFY(call("togglePanel", id));
+            QCOMPARE(drawer(), QString(id + QStringLiteral("/A/") + first));
+            QVERIFY(call("togglePanel", id, {}, QStringLiteral("B")));
+            QCOMPARE(drawer(), onB);
+            QVERIFY(call("togglePanel", id, {}, QStringLiteral("B")));
+            QCOMPARE(drawer(), QStringLiteral("//"));
+        }
+
+        // Another page changes the open panel, and its own page closes it.
+        const QString center = QStringLiteral("controlcenter");
+        const QString audio = QStringLiteral("audio");
+        QVERIFY(call("togglePanel", center));
+        QVERIFY(call("togglePanel", center, audio));
+        QCOMPARE(drawer(), QStringLiteral("controlcenter/A/audio"));
+        QVERIFY(call("showPanel", center, audio));
+        QCOMPARE(drawer(), QStringLiteral("controlcenter/A/audio"));
+        QVERIFY(call("togglePanel", center, audio));
+        QCOMPARE(drawer(), QStringLiteral("//"));
+
+        // It stays on its monitor, also when the panel took the focus. The page
+        // on the screen counts, not the one that the panel opened with.
+        QVERIFY(focus("B"));
+        QVERIFY(call("showPanel", center));
+        QVERIFY(focus("A"));
+        QVERIFY(call("showPanel", center, audio));
+        QCOMPARE(drawer(), QStringLiteral("controlcenter/B/audio"));
+        QVERIFY(scene->setProperty("page", QString()));
+        QVERIFY(call("showPanel", center, audio));
+        QCOMPARE(drawer(), QStringLiteral("controlcenter/B/audio"));
+        QVERIFY(scene->setProperty("page", QStringLiteral("network")));
+        QVERIFY(call("togglePanel", center, QStringLiteral("network")));
+        QCOMPARE(drawer(), QStringLiteral("//"));
+
+        // The monitor of the open panel goes. The panel opens on another one.
+        QVERIFY(focus("B"));
+        QVERIFY(call("showPanel", center, audio));
+        QVERIFY(scene->setProperty("gone", QStringLiteral("B")));
+        QVERIFY(focus("A"));
+        QVERIFY(call("showPanel", center, audio));
+        QCOMPARE(drawer(), QStringLiteral("controlcenter/A/audio"));
+        QVERIFY(scene->setProperty("gone", QStringLiteral("A")));
+        QVERIFY(focus("B"));
+        QVERIFY(call("togglePanel", center, audio));
+        QCOMPARE(drawer(), QStringLiteral("controlcenter/B/audio"));
+        QVERIFY(scene->setProperty("gone", QString()));
+        QVERIFY(call("togglePanel", center, audio));
+        QCOMPARE(drawer(), QStringLiteral("//"));
+
+        // A hide takes only its own panel, and an empty ID each one.
+        QVERIFY(focus("A"));
+        QVERIFY(call("showPanel", QStringLiteral("power")));
+        QVERIFY(hide(center));
+        QCOMPARE(drawer(), QStringLiteral("power/A/"));
+        QVERIFY(hide(QString()));
+        QCOMPARE(drawer(), QStringLiteral("//"));
+        const auto toast = [&scene] {
+            return scene->setProperty(
+                "drawerSpec",
+                QVariantMap{{QStringLiteral("id"), QStringLiteral("toast")}, {QStringLiteral("props"), QVariantMap()}});
+        };
+        QVERIFY(toast());
+        QVERIFY(hide(QString()));
+        QCOMPARE(scene->property("drawerId").toString(), QStringLiteral("toast"));
+        QCOMPARE(scene->property("popupsClosed").toInt(), 0);
+        QVERIFY(hide(QStringLiteral("notification")));
+        QCOMPARE(scene->property("drawerId").toString(), QString());
+        QCOMPARE(scene->property("popupsClosed").toInt(), 1);
+
+        QVERIFY(scene->setProperty("modal", true));
+        QVERIFY(!call("showPanel", QStringLiteral("power")));
+        QVERIFY(!call("togglePanel", QStringLiteral("launcher")));
     }
 
     // The file of the shell and the list of ShellScene are two places.

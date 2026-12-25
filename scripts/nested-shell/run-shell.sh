@@ -27,7 +27,7 @@
 #      (shell log: $NEST/shell.log, IPC socket: $NEST/lambent.sock).
 #
 # Follow-ups (each sources env.sh itself):
-#   scripts/nested-shell/ctl.sh call power.toggle       # drive the shell
+#   scripts/nested-shell/ctl.sh call panels.toggle power # drive the shell
 #   scripts/nested-shell/capture.sh HEADLESS-1 out.png  # look at it
 #   scripts/nested-shell/shell.sh                       # restart after a rebuild
 #   kill "$(cat "$LAMBENT_NESTED_DIR/compositor.pid")"  # end the session

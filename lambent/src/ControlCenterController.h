@@ -18,6 +18,8 @@
 #include <QString>
 #include <QStringList>
 
+#include <functional>
+
 QT_BEGIN_NAMESPACE
 class QQuickItem;
 QT_END_NAMESPACE
@@ -96,7 +98,11 @@ public:
     /// bypass all of that again.
     void setOpenScreen(const QString& screenName);
 
-    /// The output `item` is displayed on, or the primary screen when it
+    /// Gives the screen for an item that has none. Without it, screenOf() uses
+    /// the primary screen.
+    void setFallbackScreen(std::move_only_function<QScreen*() const> fallback);
+
+    /// The output `item` is displayed on, or the fallback screen when it
     /// cannot be resolved (no window yet, or a null item). Never null while
     /// a screen exists at all.
     ///
@@ -114,6 +120,7 @@ Q_SIGNALS:
     void openScreenChanged();
 
 private:
+    std::move_only_function<QScreen*() const> m_fallbackScreen;
     PhosphorRegistry::Registry<PhosphorRegistry::IControlCenterTileFactory> m_registry;
     QStringList m_tileIds;
     QString m_openScreen;

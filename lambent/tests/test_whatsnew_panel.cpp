@@ -282,7 +282,7 @@ WhatsNewPanel {
         }
 
         // Exercise the exact startup toast deferral, atomic transition, IPC router
-        // invocation for all 5 verbs, already-open snapshot preservation, and close reload.
+        // invocation of show, toggle and hide, already-open snapshot preservation, and close reload.
         QTemporaryDir dir;
         QVERIFY(dir.isValid());
         const QString releasePath = dir.filePath(QStringLiteral("releases.json"));
@@ -420,12 +420,10 @@ Item {
     }
 
     IpcTarget {
-        target: "whats-new"
-        function show(): void { root.openWhatsNew(); }
-        function open(): void { root.openWhatsNew(); }
-        function toggle(): void { root.toggleWhatsNew(); }
-        function hide(): void { root.closeWhatsNew(); }
-        function close(): void { root.closeWhatsNew(); }
+        target: "panels"
+        function show(id: string): void { if (id === "whats-new") root.openWhatsNew(); }
+        function toggle(id: string): void { if (id === "whats-new") root.toggleWhatsNew(); }
+        function hide(id: string): void { if (id === "whats-new") root.closeWhatsNew(); }
     }
 }
 )qml",
@@ -469,17 +467,17 @@ Item {
         QVERIFY(!openedReleases.isEmpty());
         QCOMPARE(openedReleases.first().toMap().value(QStringLiteral("unseen")).toBool(), true);
 
-        // Calling open/show while already open does NOT overwrite the snapshotted unseen markers.
-        QVERIFY(router.listTargets().contains(QStringLiteral("whats-new")));
+        // Calling show while already open does NOT overwrite the snapshotted unseen markers.
+        QVERIFY(router.listTargets().contains(QStringLiteral("panels")));
         const auto invokeVerb = [&router](const QString& verb) -> QString {
             PhosphorIpc::IpcRouter::InvokeOutcome outcome = PhosphorIpc::IpcRouter::InvokeOutcome::InvokeFailed;
             QString err;
-            router.invoke(QStringLiteral("whats-new"), verb, {}, &outcome, &err);
+            router.invoke(QStringLiteral("panels"), verb, {QStringLiteral("whats-new")}, &outcome, &err);
             return outcome == PhosphorIpc::IpcRouter::InvokeOutcome::Ok
                 ? QString()
                 : QStringLiteral("%1 failed: %2").arg(verb, err);
         };
-        QString invokeErr = invokeVerb(QStringLiteral("open"));
+        QString invokeErr = invokeVerb(QStringLiteral("show"));
         QVERIFY2(invokeErr.isEmpty(), qPrintable(invokeErr));
         QCOMPARE(rootObj->property("panelOpen").toBool(), true);
         const QVariantList afterOpen = controller.releases();
@@ -500,7 +498,7 @@ Item {
         QVERIFY(!frozenPanelReleases.isEmpty());
         QCOMPARE(frozenPanelReleases.first().toMap().value(QStringLiteral("unseen")).toBool(), true);
 
-        // Reset unseen state on disk and verify IPC `show`, `close`, and `toggle`.
+        // Reset unseen state on disk and verify IPC `show`, `hide`, and `toggle`.
         QVERIFY(writeFile(statePath, R"json({"lastSeenVersion":"0.1.0","lastNotifiedVersion":"0.2.0"})json"));
         controller.reloadState();
         QVERIFY(controller.hasUnseen());
@@ -513,7 +511,7 @@ Item {
         QVERIFY(!afterShow.isEmpty());
         QCOMPARE(afterShow.first().toMap().value(QStringLiteral("unseen")).toBool(), true);
 
-        invokeErr = invokeVerb(QStringLiteral("close"));
+        invokeErr = invokeVerb(QStringLiteral("hide"));
         QVERIFY2(invokeErr.isEmpty(), qPrintable(invokeErr));
         QCOMPARE(rootObj->property("panelOpen").toBool(), false);
 

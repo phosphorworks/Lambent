@@ -15,6 +15,7 @@
 #include <QVariantMap>
 
 #include <memory>
+#include <utility>
 
 namespace {
 // Categorized so the control center's diagnostics can be filtered through
@@ -128,6 +129,11 @@ void ControlCenterController::setOpenScreen(const QString& screenName)
     Q_EMIT openScreenChanged();
 }
 
+void ControlCenterController::setFallbackScreen(std::move_only_function<QScreen*() const> fallback)
+{
+    m_fallbackScreen = std::move(fallback);
+}
+
 QScreen* ControlCenterController::screenOf(QQuickItem* item) const
 {
     QScreen* screen = nullptr;
@@ -139,6 +145,9 @@ QScreen* ControlCenterController::screenOf(QQuickItem* item) const
     // An unresolved source should open the panel somewhere sensible rather
     // than nowhere: a null targetScreen would leave the socket transport
     // with no bar to name.
+    if (!screen && m_fallbackScreen) {
+        screen = m_fallbackScreen();
+    }
     if (!screen) {
         screen = QGuiApplication::primaryScreen();
     }

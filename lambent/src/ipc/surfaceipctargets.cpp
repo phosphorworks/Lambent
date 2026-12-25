@@ -5,17 +5,18 @@
 
 #include "BarController.h"
 #include "OsdController.h"
-#include "PickerController.h"
 
 #include <PhosphorIpc/IpcProtocol.h>
+#include <PhosphorLayer/IScreenProvider.h>
 #include <PhosphorPopout/PopoutController.h>
-#include <PhosphorTheme/AppearanceStore.h>
 
 #include <QJsonArray>
+#include <QScreen>
 
 namespace PhosphorShellApp {
 
 using PhosphorIpc::IpcErrorInfo;
+using PhosphorIpc::IpcFunctionInfo;
 using PhosphorIpc::IpcLockClass;
 
 namespace {
@@ -30,6 +31,27 @@ IpcErrorInfo unavailableError()
 {
     return {.code = QString::fromLatin1(PhosphorIpc::ErrorCode::Unavailable),
             .description = QStringLiteral("The shell shows no surfaces now.")};
+}
+
+/// A function that opens a surface over a whole monitor.
+IpcFunctionInfo opens(const QString& name, const QString& description, const QString& outputDescription)
+{
+    return {
+        .name = name,
+        .lockClass = IpcLockClass::Refused,
+        .description = description,
+        .arguments = {{.name = QStringLiteral("output"), .description = outputDescription, .defaultValue = QString()}},
+        .errors = {dialogOpenError(),
+                   {.code = QString::fromLatin1(PhosphorIpc::ErrorCode::NoOutput),
+                    .description = QStringLiteral("No monitor has the name.")},
+                   unavailableError()}};
+}
+
+QString overviewOutput()
+{
+    return QStringLiteral(
+        "The name of the monitor. An empty text is the focused one. Phosphor shows its own overview on "
+        "every monitor.");
 }
 
 } // namespace
@@ -65,21 +87,22 @@ void BarIpcTarget::activate(const QString& id)
         popouts->close(popouts->handleFor(QStringLiteral("dashboard")));
     }
     if (!dialogBlocks()) {
-        context().bar->activateWidget(id);
+        // Every bar has the widget, so take the one on the focused monitor.
+        const QScreen* focused = context().screens->focused();
+        if (!focused || !context().bar->activateWidgetForScreen(id, focused->name())) {
+            context().bar->activateWidget(id);
+        }
     }
 }
 
 CheatsheetIpcTarget::CheatsheetIpcTarget(const ShellIpcContext& context)
     : ShellIpcTarget(
           context, QStringLiteral("cheatsheet"),
-          {{.name = QStringLiteral("show"),
-            .lockClass = IpcLockClass::Refused,
-            .description = QStringLiteral("Opens the sheet of the shortcuts."),
-            .errors = {dialogOpenError(), unavailableError()}},
-           {.name = QStringLiteral("toggle"),
-            .lockClass = IpcLockClass::Refused,
-            .description = QStringLiteral("Opens the sheet of the shortcuts, or closes it when it is open."),
-            .errors = {dialogOpenError(), unavailableError()}},
+          {opens(QStringLiteral("show"), QStringLiteral("Opens the sheet of the shortcuts."),
+                 QStringLiteral("The name of the monitor. An empty text is the focused one.")),
+           opens(QStringLiteral("toggle"),
+                 QStringLiteral("Opens the sheet of the shortcuts, or closes it when it is open."),
+                 QStringLiteral("The name of the monitor. An empty text is the focused one.")),
            {.name = QStringLiteral("hide"),
             .lockClass = IpcLockClass::Allowed,
             .description = QStringLiteral("Closes the sheet of the shortcuts.")},
@@ -89,23 +112,23 @@ CheatsheetIpcTarget::CheatsheetIpcTarget(const ShellIpcContext& context)
                 QStringLiteral("Opens the sheet of the shortcuts on a monitor, or closes it when it is open."),
             .arguments = {{.name = QStringLiteral("screenName"),
                            .description =
-                               QStringLiteral("The name of the monitor, or an empty text for the primary one.")}},
+                               QStringLiteral("The name of the monitor, or an empty text for the focused one.")}},
             .result = {.description = QStringLiteral("True when the shell took the request, also when the session is "
                                                      "locked or a dialog is open and no sheet shows.")}}})
 {
 }
 
-void CheatsheetIpcTarget::show()
+void CheatsheetIpcTarget::show(const QString& output)
 {
-    if (!dialogBlocks(QStringLiteral("cheatsheet"))) {
-        expectDone(context().scene->ask("showCheatsheet"));
+    if (acceptOutput(output) && !dialogBlocks(QStringLiteral("cheatsheet"))) {
+        expectDone(context().scene->ask("showCheatsheet", output));
     }
 }
 
-void CheatsheetIpcTarget::toggle()
+void CheatsheetIpcTarget::toggle(const QString& output)
 {
-    if (!dialogBlocks(QStringLiteral("cheatsheet"))) {
-        expectDone(context().scene->ask("toggleCheatsheet", QString()));
+    if (acceptOutput(output) && !dialogBlocks(QStringLiteral("cheatsheet"))) {
+        expectDone(context().scene->ask("toggleCheatsheet", output));
     }
 }
 
@@ -124,28 +147,27 @@ bool CheatsheetIpcTarget::toggleForScreen(const QString& screenName)
 
 DashboardIpcTarget::DashboardIpcTarget(const ShellIpcContext& context)
     : ShellIpcTarget(context, QStringLiteral("dashboard"),
-                     {{.name = QStringLiteral("show"),
-                       .lockClass = IpcLockClass::Refused,
-                       .description = QStringLiteral("Opens the overview."),
-                       .errors = {dialogOpenError(), unavailableError()}},
-                      {.name = QStringLiteral("toggle"),
-                       .lockClass = IpcLockClass::Refused,
-                       .description = QStringLiteral("Opens the overview, or closes it when it is open."),
-                       .errors = {dialogOpenError(), unavailableError()}},
+                     {opens(QStringLiteral("show"), QStringLiteral("Opens the overview."), overviewOutput()),
+                      opens(QStringLiteral("toggle"),
+                            QStringLiteral("Opens the overview, or closes it when it is open."), overviewOutput()),
                       {.name = QStringLiteral("hide"),
                        .lockClass = IpcLockClass::Allowed,
                        .description = QStringLiteral("Closes the overview.")}})
 {
 }
 
-void DashboardIpcTarget::show()
+void DashboardIpcTarget::show(const QString& output)
 {
-    expectDone(context().scene->ask("showOverview"));
+    if (acceptOutput(output)) {
+        expectDone(context().scene->ask("showOverview", output));
+    }
 }
 
-void DashboardIpcTarget::toggle()
+void DashboardIpcTarget::toggle(const QString& output)
 {
-    expectDone(context().scene->ask("toggleOverview"));
+    if (acceptOutput(output)) {
+        expectDone(context().scene->ask("toggleOverview", output));
+    }
 }
 
 void DashboardIpcTarget::hide()
@@ -184,59 +206,6 @@ void OsdIpcTarget::show(const QString& kind, int value)
     if (!context().osd->show(kind, value) && !dialogBlocks()) {
         fail(ShellErrorCode::PanelOpen, QStringLiteral("A panel of the bar is open, so the display does not show."));
     }
-}
-
-PickerIpcTarget::PickerIpcTarget(const ShellIpcContext& context)
-    : ShellIpcTarget(
-          context, QStringLiteral("picker"),
-          {{.name = QStringLiteral("show"),
-            .lockClass = IpcLockClass::Refused,
-            .description = QStringLiteral("Closes the open panel and opens Appearance."),
-            .errors = {unavailableError()}},
-           {.name = QStringLiteral("toggle"),
-            .lockClass = IpcLockClass::Refused,
-            .description = QStringLiteral("Closes the open panel, and opens Appearance or closes it when it is open."),
-            .errors = {unavailableError()}},
-           {.name = QStringLiteral("hide"),
-            .lockClass = IpcLockClass::Allowed,
-            .description =
-                QStringLiteral("Closes Appearance. With changes that are not saved, it asks the user first.")}})
-{
-}
-
-void PickerIpcTarget::show()
-{
-    if (sceneMissing()) {
-        return;
-    }
-    context().scene->ask("closeDrawer");
-    if (!context().picker->show()) {
-        fail(PhosphorIpc::ErrorCode::Unavailable, pickerError(context()));
-    }
-}
-
-void PickerIpcTarget::toggle()
-{
-    if (sceneMissing()) {
-        return;
-    }
-    context().scene->ask("closeDrawer");
-    if (!context().picker->toggle()) {
-        fail(PhosphorIpc::ErrorCode::Unavailable, pickerError(context()));
-    }
-}
-
-void PickerIpcTarget::hide()
-{
-    context().picker->hide();
-}
-
-QString pickerError(const ShellIpcContext& context)
-{
-    const QString error = context.appearance->error();
-    return context.picker->screens().isEmpty() || error.isEmpty()
-        ? QStringLiteral("No display is available for Appearance.")
-        : error;
 }
 
 } // namespace PhosphorShellApp

@@ -10,13 +10,17 @@ import Phosphor.Service.UPower
 ControlCenter {
     id: root
     property string initialPanel: ""
-    onInitialPanelChanged: {
-        if (initialPanel)
-            root.openPanel(initialPanel);
-    }
-    Component.onCompleted: {
-        if (initialPanel)
-            root.openPanel(initialPanel);
+    // The drawer keeps this item when it opens again before it is closed. A new
+    // number shows the first page again, also the one that the user has left.
+    property int openRevision: 0
+    onInitialPanelChanged: root._showInitialPanel()
+    onOpenRevisionChanged: root._showInitialPanel()
+    Component.onCompleted: root._showInitialPanel()
+    function _showInitialPanel(): void {
+        if (root.initialPanel)
+            root.openPanel(root.initialPanel);
+        else
+            root.closeDetail();
     }
     readonly property string outputName: root.Window.window && root.Window.window.screen ? root.Window.window.screen.name : ""
     readonly property var wallpaper: AppearanceStore.values.wallpapers[outputName] || AppearanceStore.values.wallpapers[""] || ({})

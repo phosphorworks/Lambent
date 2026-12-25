@@ -13,6 +13,13 @@ All notable changes to Lambent are documented in this file. The format is based 
 
 - `lambentctl schema` describes each function of the shell: its arguments with their values, its errors, and what it
   does while the session is locked. (phosphorworks/workspace#204)
+- `lambentctl call panels.show`, `panels.toggle` and `panels.hide` open and close each panel by its ID, also on a page.
+  `show` never closes a panel. (phosphorworks/workspace#204)
+- The functions that open a surface take the monitor in `output`. (phosphorworks/workspace#204)
+- `lambentctl call appearance.set KEY VALUE` changes each plain setting of the appearance. The error of a wrong value
+  names the values that are possible. (phosphorworks/workspace#204)
+- `lambentctl call notifications.send` takes an icon, an urgency, a timeout and the ID of a notification to replace.
+  (phosphorworks/workspace#204)
 - `lambent --test-mode` adds the functions that only a test needs. (phosphorworks/workspace#204)
 - The shell also publishes its interface font on the IPC target `appearance` (`uiFont`). The text scale, the corner
   radius, the density and the animations are there too. Afterglow draws its window chrome with that font. The D-Bus
@@ -23,7 +30,7 @@ All notable changes to Lambent are documented in this file. The format is based 
   (phosphorworks/workspace#211)
 - `WhatsNewController`, `WhatsNewPanel`, and `lambent/data/whatsnew.json` add release notes to the shell. After an
   upgrade, the shell shows a non-modal update toast with a "What is new" action. The narrow panel opens from the
-  toast, the launcher actions list, or the `whats-new` IPC target. (phosphorworks/workspace#60)
+  toast, the launcher actions list, or `lambentctl call panels.show whats-new`. (phosphorworks/workspace#60)
 - `AppearanceTemplateFanout` and `AppearanceDBusService` publish committed appearance palettes to third-party apps and
   scripts without blocking the shell UI thread. `AppearanceTemplateFanout` renders templates from
   `~/.config/phosphor-works/templates.json` atomically through `PhosphorTheme::TemplateFanout`. `AppearanceDBusService`
@@ -73,10 +80,9 @@ All notable changes to Lambent are documented in this file. The format is based 
 - Lambent implements `org.freedesktop.impl.portal.Settings` with `color-scheme` and `accent-color`. GTK and Qt apps
   and browsers follow the mode, and an app that reads the accent follows the accent, where `portals.conf` lists `lambent` for
   `org.freedesktop.impl.portal.Settings`, as the Phosphor session does.
-- The IPC target `appearance` has `colorMode`, `palette`, `wallpaper`, `apply` and `discard`. `lambentctl call
-  appearance.wallpaper --arg path=FILE` sets the wallpaper from an absolute path, and `appearance.colorMode --arg
-  mode=dark` (or `light`, `system`) sets the color mode, for a compositor bind. While Appearance is open, each command
-  is a step of its preview, `apply` saves it and `discard` drops it.
+- `lambentctl call appearance.setWallpaper FILE` sets the wallpaper from an absolute path, and `appearance.setColorMode
+  dark` (or `light`, `system`) sets the color mode, for a compositor bind. While Appearance is open, `appearance.apply`
+  saves its preview and `appearance.discard` drops it.
 - Lambent is its own repository. It was split out of PlasmaZones with its history, where it was the `phosphor-shell`
   tier, and builds against pinned commits of phosphor-libs and phosphor-shell-libs rather than in-tree copies.
 - A Nix flake that builds Lambent and runs its tests, and CI on Arch, Fedora and Nix.
@@ -90,8 +96,8 @@ All notable changes to Lambent are documented in this file. The format is based 
   conflict warnings, and exposes `filepicker` IPC commands.
 - `LauncherController` registers `EmojiProvider` with the Unicode CLDR RGI catalog, category grid, fuzzy search and
   Fitzpatrick skin-tone cycling (`Alt+T`). It copies emoji through `ClipboardService` and saves recent picks and tone
-  state in `~/.config/phosphor-works/lambent/emoji-state.json`. The launcher IPC target adds `launcher.showEmoji`,
-  `launcher.toggleEmoji` and `launcher.open`.
+  state in `~/.config/phosphor-works/lambent/emoji-state.json`. The launcher IPC target adds `launcher.open`,
+  which opens them with the filter `emoji`.
 - Notification rules editor in the Notification Center (`NotificationRulesRegistry`, persisted to
   `~/.config/phosphor-works/lambent/notification-rules.json`) lets each app suppress popups while keeping history
   or override popup duration.
@@ -120,6 +126,20 @@ All notable changes to Lambent are documented in this file. The format is based 
 
 ### Changed
 
+- **Breaking:** the IPC targets `control-center`, `power`, `status-icons`, `whats-new` and `picker` are now `panels`
+  with the IDs `quick-settings`, `power`, `status`, `whats-new` and `appearance`. `notify.toggle` and `notify.hide`
+  are `panels` with the ID `notifications`, and `appearance.show` is `panels.show appearance`. Change the binds that
+  call them. (phosphorworks/workspace#204)
+- **Breaking:** `notify.send` is now `notifications.send`, and it returns `{id}`. (phosphorworks/workspace#204)
+- **Breaking:** `appearance.set` replaces the functions of `appearance` and `dock` that set one setting, such as
+  `appearance.edge` and `dock.iconSize`. `colorMode`, `palette`, `wallpaper`, `preset` and `widget` are now
+  `setColorMode`, `setPalette`, `setWallpaper`, `applyPreset` and `moveWidget`. (phosphorworks/workspace#204)
+- **Breaking:** `launcher.open` with the filter `emoji` replaces `launcher.showEmoji` and `launcher.toggleEmoji`.
+  (phosphorworks/workspace#204)
+- **Breaking:** while Appearance is open, each function that changes the appearance or a pin fails with `BUSY`. Before,
+  it changed the preview. (phosphorworks/workspace#204)
+- A surface that a key or a command opens goes to the focused monitor, not to the primary one. A toggle closes it on
+  each monitor. (phosphorworks/workspace#204)
 - A function of `lambentctl` that does not do its work now fails with a code and a reason, and `lambentctl` exits with
   1. Before, many functions returned `false` or nothing, and the exit code was 0. A setter returns nothing when it
   works. `docs/RUN.md` lists the codes. (phosphorworks/workspace#204)

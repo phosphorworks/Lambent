@@ -51,39 +51,68 @@ Item {
         }
         Component.onDestruction: ShellScene.detach(ipcScene)
 
-        function showPanel(id: string): bool {
-            if (id === "whats-new")
-                return root.openWhatsNew(null);
-            return root.drawerId === id || ipcScene.togglePanel(id);
-        }
-        function togglePanel(id: string): bool {
+        // Opens the drawer @p id. One that is open already stays as it is,
+        // unless the call names another page or another output.
+        function showPanel(id: string, page: string, output: string): bool {
+            if (ipcScene.shows(id, page, output))
+                return true;
+            const screenName = ipcScene.outputFor(id, output);
             switch (id) {
             case "launcher":
-                return root.toggleLauncher(null);
+                return root.toggleLauncher(null, screenName);
             case "power":
-                return root.togglePowerMenu(null);
+                return root.togglePowerMenu(null, screenName);
             case "controlcenter":
-                return root.toggleControlCenter(null);
+                return root.toggleControlCenter(null, page, screenName);
+            case "status-icons":
+                return statusSurfaces.show(page || "settings", null, screenName);
             case "whats-new":
-                return root.toggleWhatsNew(null);
+                return root.openWhatsNew(null, screenName);
             default:
-                return root.toggleWidgetPanel(id, null);
+                return root.toggleWidgetPanel(id, null, screenName);
             }
         }
+        function togglePanel(id: string, page: string, output: string): bool {
+            if (!ipcScene.shows(id, page, output))
+                return ipcScene.showPanel(id, page, output);
+            root.closeDrawer();
+            return true;
+        }
+        // An open drawer can take the focus from the window that tells the
+        // focused output. So without a name, the drawer stays on its output.
+        function outputFor(id: string, output: string): string {
+            return output || (root.drawerId === id && ipcScene.drawerHasScreen() ? root.drawerScreen : "");
+        }
+        // The monitor of an open drawer can be gone.
+        function drawerHasScreen(): bool {
+            return root.drawerScreen === "" || BarRegistry.screenNamed(root.drawerScreen) !== null;
+        }
+        // Without a name, each output counts.
+        function shows(id: string, page: string, output: string): bool {
+            if (root.drawerId !== id || !ipcScene.drawerHasScreen() || (output !== "" && root.drawerScreen !== output))
+                return false;
+            const openPage = id === "status-icons" ? statusSurfaces.openPage : id === "controlcenter" ? root._quickSettingsPage : "";
+            return page === "" || page === openPage;
+        }
+        // An empty id is the drawer that the user opened.
         function hidePanel(id: string): bool {
-            if (root.drawerId === id)
+            if (id === "notification") {
+                // Before the end of the toast, or the next critical one shows.
+                notificationSurfaces.handleAllCritical();
+                // A hide also takes the toast that an OSD covers.
+                transientDrawer.dropToast();
+            }
+            const isOpen = id === "" ? root.drawerId !== "" && !root._transientDrawerOpen : root.drawerId === id || (id === "notification" && root.drawerId === "toast");
+            if (isOpen)
                 root.closeDrawer();
             return true;
         }
-        function openLauncher(query: string, filter: string, category: string): bool {
+        function openLauncher(query: string, filter: string, category: string, output: string): bool {
             return root.openLauncherWith({
                 "initialQuery": query,
                 "initialFilter": filter,
                 "initialCategory": category || "recent"
-            }, null);
-        }
-        function toggleEmoji(): bool {
-            return root.drawerId === "launcher" ? ipcScene.hidePanel("launcher") : ipcScene.openLauncher("", "emoji", "");
+            }, null, ipcScene.outputFor("launcher", output));
         }
         function openAppWindows(appId: string): bool {
             return root.openDrawer("appstrip-windows", "appstrip", appWindowsPanelComponent, {
@@ -94,45 +123,29 @@ Item {
                 "dismissOnOutsideClick": true
             });
         }
-        function showStatusPage(page: string): bool {
-            return statusSurfaces.show(page, null, "");
+        function showCheatsheet(output: string): bool {
+            return cheatsheet.show(output);
         }
-        function hideStatusPage(): bool {
-            statusSurfaces.close();
-            return true;
-        }
-        function hideNotifications(): bool {
-            // Before the end of the toast, or the next critical one shows.
-            notificationSurfaces.handleAllCritical();
-            // A hide also takes the toast that an OSD covers.
-            transientDrawer.dropToast();
-            if (root.drawerId === "notification" || root.drawerId === "toast")
-                root.closeDrawer();
-            return true;
-        }
-        function showCheatsheet(): bool {
-            return cheatsheet.show();
-        }
-        function toggleCheatsheet(screenName: string): bool {
-            return cheatsheet.toggle(screenName);
+        function toggleCheatsheet(output: string): bool {
+            return cheatsheet.toggle(output);
         }
         function hideCheatsheet(): bool {
             cheatsheet.hide();
             return true;
         }
-        function showOverview(): bool {
+        function showOverview(output: string): bool {
             if (Popouts.isOpen("dashboard"))
                 return true;
             if (root.sessionLocked || Popouts.modalActive)
                 return false;
             if (!root.nativeOverviewAvailable)
-                return root.toggleDashboard();
+                return root.toggleDashboard(output ? BarRegistry.screenNamed(output) : null);
             root.closeDrawer();
             CompositorLive.setOverview(true);
             return true;
         }
-        function toggleOverview(): bool {
-            return root.toggleDashboard();
+        function toggleOverview(output: string): bool {
+            return root.toggleDashboard(output ? BarRegistry.screenNamed(output) : null);
         }
         function hideOverview(): bool {
             if (root.nativeOverviewAvailable)
@@ -170,6 +183,10 @@ Item {
     property bool _openingWhatsNew: false
     property int _drawerRevision: 0
     property Item _lastPanelSource: null
+    // The quick settings that opened last. The ones of another output can
+    // still close. Their page is the one on the screen, also after a click.
+    property QuickSettingsSurface _quickSettings: null
+    readonly property string _quickSettingsPage: root._quickSettings ? root._quickSettings.detailPanelId : ""
 
     onDrawerIdChanged: {
         const previous = root._previousDrawerId;
@@ -630,6 +647,10 @@ Item {
         id: paneComponent
 
         QuickSettingsSurface {
+            id: quickSettings
+            // A drawer that opens again before it is closed keeps its item.
+            onOpenRevisionChanged: root._quickSettings = quickSettings
+            Component.onCompleted: root._quickSettings = quickSettings
             decoration: ShellChrome.decorationComponent
             onCloseRequested: root.closeDrawer()
         }
@@ -688,7 +709,8 @@ Item {
         const railT = anchored && target && target.geometry.width > 0 ? Math.max(0, Math.min(1, centre / target.geometry.width)) : 0.5;
         const props = {
             "railT": railT,
-            "initialPanel": initialPanel
+            "initialPanel": initialPanel,
+            "openRevision": root._drawerRevision + 1
         };
         if (initialPanel !== "")
             return root.openDrawer("controlcenter", "controlcenter", paneComponent, props, source, target ? target.name : screenName, {
@@ -705,12 +727,12 @@ Item {
     }
 
     // Power menu opens in the unified bar drawer anchored to the power chip.
-    function togglePowerMenu(source: Item): bool {
+    function togglePowerMenu(source: Item, screenName = ""): bool {
         return root.toggleDrawer("power", "power", powerMenuComponent, {
             "session": sessionCoordinator.session,
             // A key on the chip, a shortcut and a command light the first row. A pointer does not.
             "keyboard": !source || source["pointerPress"] !== true
-        }, source, "", {
+        }, source, screenName, {
             "interactive": true,
             "keyboard": true,
             "dismissOnOutsideClick": true
@@ -1043,7 +1065,7 @@ Item {
                     source.requestedAppId = "";
                 }
             } else if (id === "controlcenter" && source?.requestedStatusPage) {
-                statusSurfaces.show(source.requestedStatusPage, source, "");
+                statusSurfaces.toggle(source.requestedStatusPage, source, "");
                 source.requestedStatusPage = "";
                 source.requestAnchor = null;
             } else if (id === "controlcenter")
@@ -1103,28 +1125,28 @@ Item {
         }
     }
 
-    function openLauncherWith(props: var, source = null): bool {
+    function openLauncherWith(props: var, source = null, screenName = ""): bool {
         const merged = {
             "initialQuery": props && props.initialQuery !== undefined ? props.initialQuery : "",
             "initialFilter": props && props.initialFilter !== undefined ? props.initialFilter : "",
             "initialCategory": props && props.initialCategory !== undefined ? props.initialCategory : "recent",
             "openRevision": root._drawerRevision + 1
         };
-        return root.openDrawer("launcher", "launcher", launcherComponent, merged, source, "", {
+        return root.openDrawer("launcher", "launcher", launcherComponent, merged, source, screenName, {
             "interactive": true,
             "keyboard": true,
             "dismissOnOutsideClick": true
         });
     }
 
-    function toggleLauncher(source = null): bool {
+    function toggleLauncher(source = null, screenName = ""): bool {
         const defaults = {
             "initialQuery": "",
             "initialFilter": "",
             "initialCategory": "recent",
             "openRevision": root._drawerRevision + 1
         };
-        return root.toggleDrawer("launcher", "launcher", launcherComponent, defaults, source, "", {
+        return root.toggleDrawer("launcher", "launcher", launcherComponent, defaults, source, screenName, {
             "interactive": true,
             "keyboard": true,
             "dismissOnOutsideClick": true
@@ -1247,16 +1269,6 @@ Item {
             "keyboard": true,
             "dismissOnOutsideClick": true
         });
-    }
-
-    function toggleWhatsNew(source = null, screenName = ""): bool {
-        const target = screenName ? BarRegistry.screenNamed(screenName) : BarRegistry.screenOf(source);
-        const resolvedScreen = target ? target.name : (screenName || "");
-        if (root.drawerId === "whats-new" && (resolvedScreen === "" || root.drawerScreen === resolvedScreen)) {
-            root.closeDrawer();
-            return true;
-        }
-        return root.openWhatsNew(source, resolvedScreen);
     }
 
     Connections {

@@ -93,7 +93,7 @@ window.PhosphorShortcutCatalog = (() => {
     ['minimize_window_height','Minimize window height','Meta+Ctrl+Alt+Shift+E','Window size'],
     ['equalize_window_heights','Equalize window heights','Meta+Ctrl+Alt+T','Window size']
   ]) add(`scroll_${id}`,label,chord,group,'scrolling',{description});
-  for(const [id,label] of [['launcher.toggle','Launcher'],['dashboard.toggle','Workspace overview'],['control-center.toggle','Quick settings'],['notify.toggle','Notification center'],['power.toggle','Session menu'],['picker.toggle','Appearance'],['lock.lock','Lock session'],['cheatsheet.toggle','Shell shortcut reference']]) {
+  for(const [id,label] of [['launcher.toggle','Launcher'],['dashboard.toggle','Workspace overview'],['panels.quick-settings','Quick settings'],['panels.notifications','Notification center'],['panels.power','Session menu'],['panels.appearance','Appearance'],['lock.lock','Lock session'],['cheatsheet.toggle','Shell shortcut reference']]) {
     add(id,label,'','Shell','shell',{external:true,description:'This shell action uses a compositor binding. It is not part of the registered shortcut catalog.'});
   }
   return rows;
