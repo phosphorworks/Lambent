@@ -1,0 +1,74 @@
+// SPDX-FileCopyrightText: 2026 Phosphor Works Team
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#include "ipc/ShellIpc.h"
+
+#include "ipc/AppearanceControlTarget.h"
+#include "ipc/DockIpcTarget.h"
+#include "ipc/PanelIpcTargets.h"
+#include "ipc/PortalIpcTargets.h"
+#include "ipc/SessionIpcTargets.h"
+#include "ipc/SurfaceIpcTargets.h"
+
+#include <PhosphorIpc/IpcProtocol.h>
+#include <PhosphorIpc/IpcRouter.h>
+
+#include <QPointer>
+
+namespace PhosphorShellApp {
+
+std::vector<std::unique_ptr<ShellIpcTarget>> registerShellIpcTargets(PhosphorIpc::IpcRouter* router,
+                                                                     const ShellIpcContext& context)
+{
+    std::vector<std::unique_ptr<ShellIpcTarget>> targets;
+    targets.push_back(std::make_unique<AppearanceControlTarget>(context));
+    targets.push_back(std::make_unique<BarIpcTarget>(context));
+    targets.push_back(std::make_unique<CheatsheetIpcTarget>(context));
+    targets.push_back(std::make_unique<ControlCenterIpcTarget>(context));
+    targets.push_back(std::make_unique<DashboardIpcTarget>(context));
+    targets.push_back(std::make_unique<DockIpcTarget>(context));
+    targets.push_back(std::make_unique<FilePickerIpcTarget>(context));
+    if (context.testMode) {
+        targets.push_back(std::make_unique<GlobalShortcutsTestIpcTarget>(context));
+    } else {
+        targets.push_back(std::make_unique<GlobalShortcutsIpcTarget>(context));
+    }
+    targets.push_back(std::make_unique<LauncherIpcTarget>(context));
+    targets.push_back(std::make_unique<LockIpcTarget>(context));
+    targets.push_back(std::make_unique<NotifyIpcTarget>(context));
+    targets.push_back(std::make_unique<OsdIpcTarget>(context));
+    targets.push_back(std::make_unique<PickerIpcTarget>(context));
+    targets.push_back(std::make_unique<PowerIpcTarget>(context));
+    targets.push_back(std::make_unique<StatusIconsIpcTarget>(context));
+    targets.push_back(std::make_unique<WhatsNewIpcTarget>(context));
+    for (const auto& target : targets) {
+        if (!target->attach(router)) {
+            qCCritical(lcShellIpc) << "the IPC target" << target->name() << "did not register";
+        }
+    }
+    return targets;
+}
+
+PhosphorIpc::IpcAccessCheck shellAccessCheck(const ShellScene* scene)
+{
+    return [scene = QPointer<const ShellScene>(scene)](const PhosphorIpc::IpcCallInfo& call) {
+        using PhosphorIpc::IpcAccess;
+        using PhosphorIpc::IpcLockClass;
+        if (scene && !scene->isLocked()) {
+            return IpcAccess{};
+        }
+        switch (call.lockClass.value_or(IpcLockClass::Refused)) {
+        case IpcLockClass::Allowed:
+            return IpcAccess{};
+        case IpcLockClass::Reduced:
+            return IpcAccess{.kind = IpcAccess::Kind::Reduce};
+        case IpcLockClass::Refused:
+            break;
+        }
+        return IpcAccess{.kind = IpcAccess::Kind::Deny,
+                         .code = QString::fromLatin1(PhosphorIpc::ErrorCode::SessionLocked),
+                         .message = QStringLiteral("The session is locked.")};
+    };
+}
+
+} // namespace PhosphorShellApp

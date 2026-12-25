@@ -190,6 +190,13 @@ public:
     {
         return m_sessionSleepInhibitorHeld;
     }
+    /// The compositor holds the lock of the session. False until it tells. When
+    /// the connection ends, the last state stays until the next one tells, so a
+    /// lost connection does not read as an unlocked session.
+    [[nodiscard]] bool sessionLocked() const noexcept
+    {
+        return m_sessionLocked;
+    }
     [[nodiscard]] bool compositorOwnsSleepLock() const noexcept
     {
         return m_connected && m_sessionStatusKnown && m_sessionLockBeforeSleep && m_sessionSleepInhibitorHeld;
@@ -269,6 +276,7 @@ Q_SIGNALS:
     void snapshotChanged();
     void overviewActiveChanged();
     void sessionStatusChanged();
+    void sessionLockedChanged();
     void bindsChanged();
     void logoutFailed(const QString& error);
     void systemBellRequested(const QVariantMap& event);
@@ -286,6 +294,7 @@ private:
     void applyLiveSnapshot(const QVariantMap& snapshot);
     void applyOverviewState(const QVariantMap& state);
     void applySessionStatus(const QVariantMap& status);
+    void setSessionLocked(bool locked);
     void applyBinds(const QVariantList& binds);
     bool applyWindowUpsert(const QVariantMap& window, bool allowPureGeometryFastPath = false,
                            bool* outPureGeometryUpdate = nullptr);
@@ -330,6 +339,7 @@ private:
     std::optional<QStringList> m_fullscreenOutputs;
     bool m_overviewActive = false;
     bool m_sessionStatusKnown = false;
+    bool m_sessionLocked = false;
     bool m_sessionLockBeforeSleep = false;
     bool m_sessionSleepInhibitorHeld = false;
     int m_compositorIdleLockTimeoutSec = 0;

@@ -11,7 +11,7 @@
 
 namespace Lambent {
 
-void answerCommandLine(int& argc, char** argv)
+CommandLineOptions answerCommandLine(int& argc, char** argv)
 {
     QStringList arguments;
     for (int i = 0; i < argc; ++i) {
@@ -34,10 +34,14 @@ void answerCommandLine(int& argc, char** argv)
     parser.setApplicationDescription(QStringLiteral("Lambent, a desktop shell"));
     parser.addHelpOption();
     parser.addVersionOption();
+    const QCommandLineOption testMode(
+        QStringLiteral("test-mode"),
+        QStringLiteral("Let lambentctl set and save the shortcuts in the dialog of an app. For tests only."));
+    parser.addOption(testMode);
     parser.parse(arguments);
     const bool help = parser.isSet(QStringLiteral("help")) || parser.isSet(QStringLiteral("help-all"));
     if (!help && !parser.isSet(QStringLiteral("version"))) {
-        return;
+        return {.testMode = parser.isSet(testMode)};
     }
 
     // The texts take the name and the version from the application object.
@@ -48,6 +52,7 @@ void answerCommandLine(int& argc, char** argv)
         parser.showHelp(0);
     }
     parser.showVersion();
+    Q_UNREACHABLE_RETURN({});
 }
 
 } // namespace Lambent

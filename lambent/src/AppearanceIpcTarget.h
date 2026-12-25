@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <PhosphorIpc/IpcAccess.h>
+
 #include <QJsonObject>
 #include <QList>
 #include <QObject>
@@ -26,10 +28,9 @@ class AppearancePublisher;
 /// The appearance socket, `IpcRouter::socketPathForApp("phosphor-appearance")`,
 /// has only this target: an app of the suite reads its colors there, and the
 /// shell API stays off the socket that every app opens. On the shell's own
-/// socket the QML target of the same name (AppearanceIpc.qml) has the
+/// socket the target of the same name (ipc/AppearanceControlTarget.h) has the
 /// commands that change the appearance, and gives `get()` and `changed` of
-/// this object, the `PublishedAppearance` context property, beside them
-/// (`lambentctl call appearance.get`).
+/// this object beside them (`lambentctl call appearance.get`).
 class AppearanceIpcTarget : public QObject
 {
     Q_OBJECT
@@ -47,6 +48,12 @@ public:
     /// none, and for a relative name: a reader takes only an absolute path,
     /// so a socket at a relative name has no reader.
     static QString socketPath();
+
+    /// What the schema tells about `get` and `changed`, and the lock class of
+    /// `get`: it has nothing private, so it answers while the session is
+    /// locked.
+    static PhosphorIpc::IpcFunctionInfo functionInfo();
+    static PhosphorIpc::IpcEventInfo eventInfo();
 
     /// Registers the target on `router` and sends the events there too.
     bool attach(PhosphorIpc::IpcRouter* router);

@@ -111,6 +111,8 @@ public:
     /// bar.activate`, and for a harness that cannot inject pointer input.
     /// False when no live widget carries the id or the id is not a trigger.
     Q_INVOKABLE bool activateWidget(const QString& id);
+    /// True when activateWidget() has a widget to press.
+    [[nodiscard]] bool hasTrigger(const QString& id) const;
     bool activateWidgetForScreen(const QString& id, const QString& screenName);
 
     /// The output `item` is displayed on, or the primary screen when it

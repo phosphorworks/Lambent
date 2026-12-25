@@ -87,6 +87,7 @@
 #include <PhosphorLayer/defaults/DefaultScreenProvider.h>
 #include <PhosphorLayer/defaults/PhosphorWaylandTransport.h>
 
+#include "ipc/ShellIpc.h"
 #include "version.h"
 
 #include <QCoreApplication>
@@ -128,7 +129,7 @@ int main(int argc, char* argv[])
     // Answer --help / --help-all / --version headlessly, before any
     // Wayland-touching work. Make no application object of its own here: see
     // CommandLine.h.
-    Lambent::answerCommandLine(argc, argv);
+    const Lambent::CommandLineOptions options = Lambent::answerCommandLine(argc, argv);
 
     // MUST run before QGuiApplication is constructed: selects the
     // phosphorwayland Wayland shell-integration plugin (via the
@@ -358,7 +359,7 @@ int main(int argc, char* argv[])
     // The OSD broker and the toast broker, process-global like the
     // controllers above and declared before the engine for the same
     // reverse-destruction reason. The shell QML attaches its drawer
-    // bridges to these, and the `osd` / `notify` IpcTargets fan
+    // bridges to these, and the `osd` / `notify` IPC targets fan
     // out through them; the hosts are held by QPointer so a reload that
     // destroys them leaves nothing dangling.
     PhosphorShellApp::OsdController osdController;
@@ -409,7 +410,8 @@ int main(int argc, char* argv[])
     polkitController.registerAgent();
     PhosphorShellApp::PickerController pickerController(screenProvider.get());
 
-    // The IPC router every IpcTarget in the shell's QML registers with.
+    // The IPC router of `lambentctl`, for the targets of the shell and for
+    // each IpcTarget of a QML scene.
     // Declared before the engine for the same reverse-destruction reason as
     // the others: targets unregister themselves on destruction and must find
     // a live router when they do.
@@ -423,7 +425,14 @@ int main(int argc, char* argv[])
     // host session. Non-fatal on failure: a shell without its control socket
     // still draws bars and popouts, so warn and continue rather than
     // refusing to start.
+    //
+    // The targets of the shell are in src/ipc/ and live as long as the
+    // process. They reach the QML scene through shellScene, which outlives the
+    // engine too. The access check decides what a call can do while the
+    // session is locked, and it is there before the first client.
+    PhosphorShellApp::ShellScene shellScene;
     PhosphorIpc::IpcRouter ipcRouter;
+    ipcRouter.setAccessCheck(PhosphorShellApp::shellAccessCheck(&shellScene));
     // Each connection holds a descriptor; binds and scripts open a few at
     // most.
     ipcRouter.setMaxConnections(64);
@@ -441,11 +450,11 @@ int main(int argc, char* argv[])
     // $XDG_RUNTIME_DIR/phosphor-appearance.sock. Every app of the suite that
     // follows the desktop opens it (Phosphor.Design's Theme), so its router
     // has the read-only `appearance` target and nothing else: the shell API
-    // stays on the shell's own socket. There, the QML target `appearance`
-    // (AppearanceIpc.qml) gives the same call and event beside its commands,
-    // through the PublishedAppearance context property below, for
-    // `lambentctl call appearance.get`.
+    // stays on the shell's own socket. There, the target `appearance`
+    // (AppearanceControlTarget) gives the same call and event beside its
+    // commands, for `lambentctl call appearance.get`.
     PhosphorIpc::IpcRouter appearanceRouter;
+    appearanceRouter.setAccessCheck(PhosphorShellApp::shellAccessCheck(&shellScene));
     appearanceRouter.setMaxConnections(AppearanceSocketMaxConnections);
     PhosphorShellApp::AppearanceIpcTarget appearanceTarget(&appearancePublisher);
     const QString appearanceSocketPath = PhosphorShellApp::AppearanceIpcTarget::socketPath();
@@ -668,6 +677,34 @@ int main(int argc, char* argv[])
     // reverse destruction tears down QML bindings first.
     PhosphorShellApp::WhatsNewController whatsNew;
 
+    // The targets of `lambentctl`. They are declared after every controller
+    // that they drive, and before the engine: they stay when it reloads the
+    // scene, and so do the subscriptions of their clients.
+    const auto syncCompositorLock = [&phosphorLive, &shellScene] {
+        shellScene.setCompositorLocked(phosphorLive.sessionLocked());
+    };
+    syncCompositorLock();
+    QObject::connect(&phosphorLive, &PhosphorShellApp::PhosphorLiveController::sessionLockedChanged, &shellScene,
+                     syncCompositorLock);
+    const auto ipcTargets = PhosphorShellApp::registerShellIpcTargets(
+        &ipcRouter,
+        PhosphorShellApp::ShellIpcContext{
+            .scene = &shellScene,
+            .popouts = &popouts,
+            .bar = &barController,
+            .osd = &osdController,
+            .picker = &pickerController,
+            .launcher = &launcherController,
+            .notifications = &notificationController,
+            .colorMode = &colorMode,
+            .fileChooser = &fileChooserPortal,
+            .globalShortcuts = &globalShortcutsPortal,
+            .publishedAppearance = &appearanceTarget,
+            .appearance = PhosphorTheme::AppearanceStore::create(nullptr, nullptr),
+            .library = PhosphorShellPicker::AppearanceLibrary::create(nullptr, nullptr),
+            .testMode = options.testMode,
+        });
+
     PhosphorShell::ShellEngine engine(
         PhosphorShell::ShellEngine::Deps{
             .surfaceFactory = &factory,
@@ -725,10 +762,11 @@ int main(int argc, char* argv[])
 
     // IpcTarget resolves its router from a property stashed on the engine,
     // so this has to run for every fresh engine, not once at startup.
-    // Without it each target warns and stays inert, and `lambentctl call`
-    // finds nothing.
-    engine.addEngineHook([&ipcRouter](QQmlEngine* qmlEngine) {
+    // Without it a target of a QML scene warns and stays inert. ShellScene
+    // is how the scene gives its functions to the targets of the process.
+    engine.addEngineHook([&ipcRouter, &shellScene](QQmlEngine* qmlEngine) {
         PhosphorIpc::IpcEngine::install(qmlEngine, &ipcRouter);
+        qmlEngine->rootContext()->setContextProperty(QStringLiteral("ShellScene"), &shellScene);
     });
 
     // A hot reload destroys the QQmlEngine and every delegate built from it.
@@ -857,20 +895,18 @@ int main(int argc, char* argv[])
     // controller IS the model, so the panel binds it directly as
     // `model: NotificationRegistry` and reads serverActive / unreadCount
     // off the same object.
-    engine.addEngineHook(
-        [&quickSettings, &airplane, &colorMode, &windowGap, &statusIcons, &appearanceTarget](QQmlEngine* qmlEngine) {
-            auto* localized = new PhosphorControl::LocalizedContext(qmlEngine);
-            localized->setTranslationContext(QStringLiteral("phosphorshell"));
-            qmlEngine->rootContext()->setContextObject(localized);
-            qmlEngine->rootContext()->setContextProperty(QStringLiteral("Airplane"), &airplane);
-            qmlEngine->rootContext()->setContextProperty(QStringLiteral("ColorMode"), &colorMode);
-            qmlEngine->rootContext()->setContextProperty(QStringLiteral("WindowGap"), &windowGap);
-            qmlEngine->rootContext()->setContextProperty(QStringLiteral("PublishedAppearance"), &appearanceTarget);
-            qmlEngine->rootContext()->setContextProperty(QStringLiteral("QuickSettings"), &quickSettings);
-            qmlEngine->rootContext()->setContextProperty(QStringLiteral("StatusIcons"), &statusIcons);
-            statusIcons.setAudioHost(qmlEngine->singletonInstance<PhosphorServicePipeWire::PipeWireHost*>(
-                "Phosphor.Service.PipeWire", "PipeWireHost"));
-        });
+    engine.addEngineHook([&quickSettings, &airplane, &colorMode, &windowGap, &statusIcons](QQmlEngine* qmlEngine) {
+        auto* localized = new PhosphorControl::LocalizedContext(qmlEngine);
+        localized->setTranslationContext(QStringLiteral("phosphorshell"));
+        qmlEngine->rootContext()->setContextObject(localized);
+        qmlEngine->rootContext()->setContextProperty(QStringLiteral("Airplane"), &airplane);
+        qmlEngine->rootContext()->setContextProperty(QStringLiteral("ColorMode"), &colorMode);
+        qmlEngine->rootContext()->setContextProperty(QStringLiteral("WindowGap"), &windowGap);
+        qmlEngine->rootContext()->setContextProperty(QStringLiteral("QuickSettings"), &quickSettings);
+        qmlEngine->rootContext()->setContextProperty(QStringLiteral("StatusIcons"), &statusIcons);
+        statusIcons.setAudioHost(qmlEngine->singletonInstance<PhosphorServicePipeWire::PipeWireHost*>(
+            "Phosphor.Service.PipeWire", "PipeWireHost"));
+    });
     engine.addEngineHook([&notificationController, &notificationRules](QQmlEngine* qmlEngine) {
         qmlEngine->rootContext()->setContextProperty(QStringLiteral("NotificationRegistry"), &notificationController);
         qmlEngine->rootContext()->setContextProperty(QStringLiteral("NotificationRulesRegistry"), &notificationRules);

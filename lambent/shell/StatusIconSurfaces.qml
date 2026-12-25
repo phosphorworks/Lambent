@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import QtQuick
 import Phosphor.Bar
-import Phosphor.Ipc
 import Phosphor.Theme
 
 Item {
@@ -107,15 +106,5 @@ Item {
     onLockedChanged: {
         if (locked)
             root.close();
-    }
-
-    IpcTarget {
-        target: "status-icons"
-        function show(page: string): bool {
-            return root.show(page || "settings", null, "");
-        }
-        function hide(): void {
-            root.close();
-        }
     }
 }

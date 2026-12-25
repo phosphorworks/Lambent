@@ -36,7 +36,7 @@ The libraries are LGPL and own no policy. The shell process and its composition 
 | `phosphor-popout` | `PopoutController` and the `IPopoutTransport` interface, and `Phosphor.Popout`: `PopoutHost` |
 | `phosphor-shell-patterns` | The layer roles: `Wallpaper`, `Hud`, `Modal`, `Floating`, `Panel(edge)` and `Toast(corner)` |
 | `phosphor-layer`, `phosphor-surfaces`, `phosphor-wayland` | The layer-shell and session-lock surfaces, and the QPA plugin |
-| `phosphor-ipc`, `phosphor-registry` | `IpcTarget` and `lambentctl`, and the typed factory registries |
+| `phosphor-ipc`, `phosphor-registry` | The IPC targets and `lambentctl`, and the typed factory registries |
 | `phosphor-service-*` | `sni`, `upower`, `mpris`, `pipewire`, `network`, `bluetooth`, `brightness`, `notifications`, `polkit`, `idle`, `clipboard`, `lock`, `session`, `icontheme`, `nightlight` |
 
 ## Shell process
@@ -50,7 +50,8 @@ The libraries are LGPL and own no policy. The shell process and its composition 
 | `ColorModeController` | Dark mode: the color preference of the settings portal and the setting `colorMode` of `AppearanceStore` |
 | `WindowGapController` | Keeps the setting `gap` of `AppearanceStore` and the gap between windows of the compositor (`innerGap` of `org.phosphor_works.Placement.Settings`) the same |
 | `AppearancePublisher`, `AppearanceFeed` | Own the appearance that other programs follow: one `AppearanceSnapshot` of what `AppearanceStore` has saved |
-| `AppearanceIpcTarget` | The IPC target `appearance` on the shell socket and on the appearance socket |
+| `AppearanceIpcTarget` | The IPC target `appearance` on the appearance socket |
+| `ShellIpcTarget` and its subclasses, `ShellScene` (`src/ipc/`) | The IPC targets of `lambentctl`, and their connection to the QML scene. See [IPC targets](#ipc-targets) |
 | `AppearanceTemplateFanout` | Renders external application templates from `~/.config/phosphor-works/templates.json` off the UI thread when the published appearance changes |
 | `AppearanceDBusService` | Publishes the committed appearance on session D-Bus (`org.phosphor_works.Appearance` at `/org/phosphor_works/Appearance`) |
 | `PortalDesktopHost` | Owns the bus name and the object of the portal backend, and gives each call to the backend of its interface |
@@ -207,6 +208,24 @@ saves of other settings files.
 
 `PaletteStore`, `RetintController`, `PaletteGenerator`, `TemplateEngine` and `TemplateFanout` stay as library services.
 
+## IPC targets
+
+The targets of the shell socket are C++ objects in `lambent/src/ipc/`. `registerShellIpcTargets()` makes all of them
+before the QML engine. So a target, and each subscription to it, stays when the shell reloads its scene. A new target
+is a file in this directory and a line in that function.
+
+- **Function table**: each target gives its router one table (`PhosphorIpc::IpcFunctionInfo`) with the description, the
+  arguments, the errors and the lock class of each function. The target checks its arguments against the same table.
+- **Lock classes**: `shellAccessCheck()` reads the lock class before each call. A function is allowed, reduced or
+  refused while the session is locked. A function without a class is refused, and a test fails for it. No target
+  checks the lock itself.
+- **The scene**: `shell.qml` owns the drawer, the dialogs and the lock screen. It gives `ShellScene` one object with the
+  functions that the targets call, and the lock state. `ShellScene::functions()` lists them. Each returns `false` when
+  the scene refused, and the target makes an error of it.
+- **Lock state**: the session is locked when the lock service of the scene or `session.status` of Phosphor says so.
+
+A QML scene can still have an `IpcTarget`. It has no lock class, so it is refused while the session is locked.
+
 ## Published appearance
 
 Other programs follow the look of the shell. `AppearanceFeed` turns `AppearanceStore` into one `AppearanceSnapshot`
@@ -226,9 +245,8 @@ only this target: `$PHOSPHOR_APPEARANCE_SOCKET`, else `$XDG_RUNTIME_DIR/phosphor
 | `get()` | The appearance, as the object below. An empty object when the shell publishes nothing. |
 | event `changed` | The same object, when it changed. An empty object when the shell shuts down. |
 
-On the shell socket the target is the QML target `appearance` (`AppearanceIpc.qml`), which also has the commands
-that change the appearance. A subscription there ends when the shell reloads its scene. The appearance socket has a
-C++ target that lives as long as the process.
+On the shell socket the target is `AppearanceControlTarget`, which also has the commands that change the appearance.
+On the appearance socket it is `AppearanceIpcTarget`. Both live as long as the process.
 
 ```json
 {"version": 1, "mode": "dark", "roles": {"primary": "#ff8ab4f8", "background": "#ff101418"}, "focusStop": -1,

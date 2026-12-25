@@ -130,8 +130,9 @@ public:
     /// Abort all queued requests and the active request (`response = 2`), e.g. on lock, reload, or quit.
     Q_INVOKABLE void abortAll();
 
-    /// Snapshot of current picker state for `lambentctl call filepicker.status`.
-    [[nodiscard]] Q_INVOKABLE QVariantMap status() const;
+    /// Snapshot of current picker state, for tests. It has the names of files,
+    /// so `lambentctl call filepicker.status` gives only a part of it.
+    [[nodiscard]] QVariantMap status() const;
 
     /// Register the custom `aay`, `(us)`/`(sa(us))`, `(ss)`/`a(ss)`, and `(ssa(ss)s)`/`a(ssa(ss)s)` D-Bus metatypes.
     static void registerDBusTypes();

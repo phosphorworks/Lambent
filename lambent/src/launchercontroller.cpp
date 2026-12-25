@@ -396,6 +396,32 @@ void LauncherController::persistPinnedIds()
     }
 }
 
+bool LauncherController::knowsApp(const QString& id) const
+{
+    // The same match as AppStripModel, which keeps its own to itself.
+    static const QString suffix = QStringLiteral(".desktop");
+    QString wanted = id.trimmed();
+    if (wanted.endsWith(suffix, Qt::CaseInsensitive)) {
+        wanted.chop(suffix.size());
+    }
+    if (wanted.isEmpty()) {
+        return false;
+    }
+    const auto lastPart = [](const QString& name) {
+        return name.sliced(name.lastIndexOf(u'.') + 1);
+    };
+    const auto entries = m_apps->entries();
+    for (const auto& entry : entries) {
+        if (entry.id.compare(wanted, Qt::CaseInsensitive) == 0
+            || entry.startupWMClass.compare(wanted, Qt::CaseInsensitive) == 0
+            || lastPart(entry.id).compare(lastPart(wanted), Qt::CaseInsensitive) == 0) {
+            return true;
+        }
+    }
+    // An app with no desktop file that has a window.
+    return m_appStrip->appById(wanted).value(QStringLiteral("running")).toBool();
+}
+
 QVariantList LauncherController::pinnedApplications() const
 {
     QVariantList result;

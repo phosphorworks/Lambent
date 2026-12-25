@@ -3,7 +3,6 @@
 
 import QtQuick
 import Phosphor.Design as Design
-import Phosphor.Ipc
 import Phosphor.Popout
 
 // Modal file picker host for org.freedesktop.impl.portal.FileChooser requests
@@ -125,47 +124,6 @@ Item {
             onEjectRequested: id => FileChooserRegistry.model.ejectDevice(id)
             onFileNameChanged: FileChooserRegistry.model.fileName = fileName
             onCancelled: FileChooserRegistry.cancel()
-        }
-    }
-
-    IpcTarget {
-        target: "filepicker"
-
-        function open(path: string, title: string, multiple: bool): bool {
-            if (root.locked)
-                return false;
-            return FileChooserRegistry.openInteractive("open", path || "", title || "", multiple === true, "");
-        }
-
-        function save(path: string, fileName: string, title: string): bool {
-            if (root.locked)
-                return false;
-            return FileChooserRegistry.openInteractive("save", path || "", title || "", false, fileName || "");
-        }
-
-        function saveFiles(path: string, files: var, title: string): bool {
-            if (root.locked)
-                return false;
-            const list = [];
-            if (files && typeof files !== "string" && typeof files.length === "number") {
-                for (let i = 0; i < files.length; ++i)
-                    list.push(String(files[i]));
-            }
-            return FileChooserRegistry.openInteractiveSaveFiles(list, path || "", title || "");
-        }
-
-        function folder(path: string, title: string): bool {
-            if (root.locked)
-                return false;
-            return FileChooserRegistry.openInteractive("folder", path || "", title || "", false, "");
-        }
-
-        function close(): void {
-            FileChooserRegistry.cancel();
-        }
-
-        function status(): var {
-            return FileChooserRegistry.status();
         }
     }
 }

@@ -265,26 +265,15 @@ WhatsNewPanel {
         QVERIFY2(qmlWarnings.isEmpty(), qPrintable(qmlWarnings.join(QLatin1Char('\n'))));
     }
 
-    void shellWiringSupportsIpcAndNonModalStartupToast()
+    void shellWiringSupportsANonModalStartupToast()
     {
-        // Confirm shell.qml declares all 5 verbs inside the `whats-new` IpcTarget block
-        // and wires the startup toast, guard, and drawer.
+        // Confirm shell.qml wires the startup toast, guard, and drawer.
         const QString shellPath = QFINDTESTDATA("../shell/shell.qml");
         QVERIFY(!shellPath.isEmpty());
         QFile shellFile(shellPath);
         QVERIFY(shellFile.open(QIODevice::ReadOnly | QIODevice::Text));
         const QByteArray shellSource = shellFile.readAll();
 
-        const qsizetype ipcStart = shellSource.indexOf("IpcTarget {\n        target: \"whats-new\"");
-        QVERIFY2(ipcStart >= 0, "Missing whats-new IpcTarget in shell.qml");
-        const qsizetype ipcEnd = shellSource.indexOf("\n    }\n", ipcStart);
-        QVERIFY2(ipcEnd > ipcStart, "Unterminated whats-new IpcTarget block in shell.qml");
-        const QByteArray ipcBlock = shellSource.mid(ipcStart, ipcEnd - ipcStart);
-        for (const QByteArray& verb : {QByteArray("function show(): void"), QByteArray("function open(): void"),
-                                       QByteArray("function toggle(): void"), QByteArray("function hide(): void"),
-                                       QByteArray("function close(): void")}) {
-            QVERIFY2(ipcBlock.contains(verb), verb.constData());
-        }
         for (const QByteArray& needle :
              {QByteArray("WhatsNewPanel {"), QByteArray("root._whatsNew.prepareForOpen()"),
               QByteArray("root._whatsNew.takeStartupToast()"), QByteArray("\"Updated to \" + toastRoot.version"),

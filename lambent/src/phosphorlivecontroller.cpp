@@ -483,6 +483,7 @@ void PhosphorLiveController::stop()
         Q_EMIT connectedChanged();
     }
     resetSnapshotState();
+    setSessionLocked(false);
 }
 
 void PhosphorLiveController::attachPlacementMap(PhosphorShell::PlacementMap* map)
@@ -845,8 +846,18 @@ void PhosphorLiveController::applyOverviewState(const QVariantMap& state)
     Q_EMIT overviewActiveChanged();
 }
 
+void PhosphorLiveController::setSessionLocked(bool locked)
+{
+    if (m_sessionLocked != locked) {
+        m_sessionLocked = locked;
+        Q_EMIT sessionLockedChanged();
+    }
+}
+
 void PhosphorLiveController::applySessionStatus(const QVariantMap& status)
 {
+    setSessionLocked(status.value(QStringLiteral("locked")).toBool());
+
     const bool hasRequiredKeys =
         status.contains(QLatin1String("lockBeforeSleep")) && status.contains(QLatin1String("sleepInhibitorHeld"));
     const bool nextKnown = hasRequiredKeys;
@@ -927,6 +938,9 @@ void PhosphorLiveController::handleEvent(qint64 /*subscriptionId*/, const QStrin
     }
 
     if (target == QLatin1String("session") && signalName == QLatin1String("lockedChanged")) {
+        if (!args.isEmpty()) {
+            setSessionLocked(args.first().toBool());
+        }
         refreshSessionStatus();
         return;
     }

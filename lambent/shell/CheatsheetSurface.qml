@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import QtQuick
 import Phosphor.Dashboard
-import Phosphor.Ipc
 import Phosphor.Popout
 import Phosphor.Shell
 
@@ -94,20 +93,5 @@ Item {
     }
     function hide(): void {
         Popouts.close(Popouts.handleFor("cheatsheet"));
-    }
-    IpcTarget {
-        target: "cheatsheet"
-        function show(): bool {
-            return root.show();
-        }
-        function toggle(): bool {
-            return root.toggle();
-        }
-        function hide(): void {
-            root.hide();
-        }
-        function toggleForScreen(screenName: string): bool {
-            return root.toggle(screenName);
-        }
     }
 }

@@ -11,7 +11,7 @@
 namespace PhosphorShellApp {
 
 // The broker for the on-screen displays, installed as the `OsdRegistry`
-// context property by src/main.cpp. The `osd` IpcTarget calls show(), which
+// context property by src/main.cpp. The `osd` IPC target calls show(), which
 // checks the kind and forwards the request to every attached host. The host
 // draws: shell.qml attaches a bridge that opens OsdDrawerPanel in the drawer
 // of the bar. Hosts are held through QPointer so a hot reload that destroys
