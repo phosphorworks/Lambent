@@ -24,6 +24,7 @@
 
 #include <PhosphorIpc/IpcClient.h>
 #include <PhosphorIpc/IpcRouter.h>
+#include <PhosphorIpc/IpcSchemaFile.h>
 #include <PhosphorLayer/IScreenProvider.h>
 #include <PhosphorPaths/SuiteDirectories.h>
 #include <PhosphorPopout/IPopoutTransport.h>
@@ -49,6 +50,9 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QLocalServer>
+#include <QProcess>
+#include <QProcessEnvironment>
 #include <QQmlComponent>
 #include <QQmlContext>
 #include <QQmlEngine>
@@ -458,6 +462,51 @@ struct Shell
     PhosphorIpc::IpcClient client;
 };
 
+/// lambentctl as a child process. The event loop runs while the test waits,
+/// because the shell is in this process.
+class Ctl
+{
+public:
+    Ctl(const QString& socket, const QStringList& arguments)
+    {
+        QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
+        environment.insert(QStringLiteral("LAMBENT_SOCKET"), socket);
+        m_process.setProcessEnvironment(environment);
+        QObject::connect(&m_process, &QProcess::readyReadStandardOutput, &m_process, [this] {
+            output += m_process.readAllStandardOutput();
+        });
+        QObject::connect(&m_process, &QProcess::readyReadStandardError, &m_process, [this] {
+            errors += m_process.readAllStandardError();
+        });
+        m_process.start(QStringLiteral(LAMBENTCTL_PROGRAM), arguments);
+        m_process.closeWriteChannel();
+    }
+
+    /// The exit code, or -1 for a program that did not start or did not end
+    /// by itself.
+    int wait()
+    {
+        const bool ended = QTest::qWaitFor(
+            [this] {
+                return m_process.state() == QProcess::NotRunning;
+            },
+            10000);
+        if (!ended) {
+            m_process.kill();
+            m_process.waitForFinished();
+            return -1;
+        }
+        const bool started = m_process.error() != QProcess::FailedToStart;
+        return started && m_process.exitStatus() == QProcess::NormalExit ? m_process.exitCode() : -1;
+    }
+
+    QByteArray output;
+    QByteArray errors;
+
+private:
+    QProcess m_process;
+};
+
 enum class Lock {
     Refused,
     Reduced,
@@ -676,6 +725,25 @@ private Q_SLOTS:
             QCOMPARE(shell.router.functionsWithoutClass(), QStringList{});
             QCOMPARE(shell.router.withoutDescription(), QStringList{});
         }
+    }
+
+    // docs/lambentctl.md and the man page come from this file. After a change of
+    // a function, build this test, run it with LAMBENT_WRITE_SCHEMAS=1 and
+    // build the target lambentctl_page.
+    void theSchemaFileHasEachTarget()
+    {
+        Shell shell;
+        QList<QJsonObject> schemas;
+        for (const QString& target : shell.router.listTargets()) {
+            schemas.append(shell.router.schemaFor(target));
+        }
+        const QString path = QStringLiteral(LAMBENT_SCHEMAS_FILE);
+        if (qEnvironmentVariableIsSet("LAMBENT_WRITE_SCHEMAS")) {
+            const auto written = PhosphorIpc::IpcSchemaFile::write(path, schemas);
+            QVERIFY2(written, qPrintable(written.error_or(QString())));
+        }
+        const auto same = PhosphorIpc::IpcSchemaFile::check(path, schemas);
+        QVERIFY2(same, qPrintable(same.error_or(QString())));
     }
 
     void theAppearanceSocketHasATableToo()
@@ -1312,6 +1380,81 @@ private Q_SLOTS:
         QCOMPARE(next(), QStringLiteral("media stopped  5"));
         QTest::qWait(100);
         QCOMPARE(events, QStringList());
+    }
+
+    void lambentctlReadsAndCallsTheShell()
+    {
+        Shell shell;
+        QVERIFY(shell.start());
+        const QString socket = shell.router.socketPath();
+
+        Ctl list(socket, {QStringLiteral("list"), QStringLiteral("--all")});
+        QCOMPARE(list.wait(), 0);
+        const QList<QByteArray> lines = list.output.trimmed().split('\n');
+        QCOMPARE(lines.size(), shell.functions().size());
+        QVERIFY2(list.output.contains("audio.setVolume <percent> [showOsd]\n"), list.output.constData());
+
+        Ctl help(socket, {QStringLiteral("help"), QStringLiteral("audio.setVolume")});
+        QCOMPARE(help.wait(), 0);
+        QVERIFY2(help.output.contains("Sets the volume of the default output."), help.output.constData());
+
+        Ctl call(socket, {QStringLiteral("call"), QStringLiteral("audio.setVolume"), QStringLiteral("55")});
+        QCOMPARE(call.wait(), 0);
+        QCOMPARE(QJsonDocument::fromJson(call.output).object().value(QStringLiteral("volume")).toInt(), 55);
+        QCOMPARE(shell.audio.now.outputs.constFirst().volume, 55);
+        QCOMPARE(call.errors, QByteArray());
+    }
+
+    // The first line is the state, so the subscription is there when it comes.
+    void lambentctlPrintsTheChanges()
+    {
+        Shell shell;
+        QVERIFY(shell.start());
+        Ctl subscribe(shell.router.socketPath(),
+                      {QStringLiteral("subscribe"), QStringLiteral("audio.changed"), QStringLiteral("--initial"),
+                       QStringLiteral("--count"), QStringLiteral("1")});
+        QTRY_COMPARE(subscribe.output.count('\n'), 1);
+        shell.audio.setVolume(AudioControl::Kind::Output, QStringLiteral("speaker"), 33);
+        QCOMPARE(subscribe.wait(), 0);
+        const QJsonObject event = QJsonDocument::fromJson(subscribe.output.split('\n').at(1)).object();
+        QCOMPARE(event.value(QStringLiteral("event")).toString(), QStringLiteral("changed"));
+        const QJsonObject state = event.value(QStringLiteral("args")).toArray().at(0).toObject();
+        QCOMPARE(state.value(QStringLiteral("output")).toObject().value(QStringLiteral("volume")).toInt(), 33);
+    }
+
+    // The exit codes that docs/RUN.md and the reference page have.
+    void lambentctlTellsEachFailure()
+    {
+        Shell shell;
+        QVERIFY(shell.start());
+        const QString socket = shell.router.socketPath();
+        const QStringList setVolume{QStringLiteral("call"), QStringLiteral("audio.setVolume")};
+
+        Ctl refused(socket, setVolume + QStringList{QStringLiteral("101")});
+        QCOMPARE(refused.wait(), 1);
+        QVERIFY2(refused.errors.contains("INVALID_ARG"), refused.errors.constData());
+        shell.setLocked(true);
+        Ctl locked(socket, {QStringLiteral("launcher"), QStringLiteral("toggle")});
+        QCOMPARE(locked.wait(), 1);
+        QVERIFY2(locked.errors.contains("SESSION_LOCKED"), locked.errors.constData());
+
+        Ctl usage(socket, {QStringLiteral("call")});
+        QCOMPARE(usage.wait(), 2);
+
+        Ctl nobody(shell.dir.filePath(QStringLiteral("none.sock")), setVolume + QStringList{QStringLiteral("5")});
+        QCOMPARE(nobody.wait(), 3);
+
+        // It takes the connection and never answers.
+        QLocalServer silent;
+        QVERIFY(silent.listen(shell.dir.filePath(QStringLiteral("silent.sock"))));
+        Ctl late(silent.fullServerName(),
+                 setVolume + QStringList{QStringLiteral("5"), QStringLiteral("--timeout"), QStringLiteral("0.2")});
+        QCOMPARE(late.wait(), 4);
+        for (const Ctl* const failed : {&refused, &locked, &usage, &nobody, &late}) {
+            QCOMPARE(failed->output, QByteArray());
+            QVERIFY(!failed->errors.isEmpty());
+        }
+        QCOMPARE(shell.audio.writes, 0);
     }
 
     // Each monitor has a bar with the widget.

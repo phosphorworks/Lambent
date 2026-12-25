@@ -21,6 +21,10 @@ All notable changes to Lambent are documented in this file. The format is based 
   built-in display and the keyboard. `brightness.changed` tells each change. (phosphorworks/workspace#205)
 - The bar, Quick Settings and the lock screen show the player that you select in the media panel.
   (phosphorworks/workspace#205)
+- `man lambentctl` and [docs/lambentctl.md](docs/lambentctl.md) list each command, function and event of the shell, with
+  the arguments, the errors and the exit codes. (phosphorworks/workspace#208)
+- The Tab key completes the functions, arguments and values of `lambentctl` in bash, zsh and fish 4 or later. The CMake
+  option `LAMBENT_ZSH_COMPLETION_DIR` sets the folder of the zsh script. (phosphorworks/workspace#208)
 - `osd.show` takes `muted` and `output`. (phosphorworks/workspace#205)
 - `lambentctl schema` describes each function of the shell: its arguments with their values, its errors, and what it
   does while the session is locked. (phosphorworks/workspace#204)

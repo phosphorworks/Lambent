@@ -56,6 +56,15 @@ set(CMAKE_MODULE_PATH ${ECM_MODULE_PATH})
 option(BUILD_TESTING "Build the test suite" OFF)
 
 include(KDEInstallDirs)
+# With the prefix /usr, Debian and Ubuntu read share/zsh/vendor-completions,
+# not share/zsh/site-functions. The default is empty so that it follows
+# KDE_INSTALL_DATADIR at each configure.
+set(LAMBENT_ZSH_COMPLETION_DIR "" CACHE STRING
+    "Directory for the zsh completions, relative to the prefix or absolute (empty: DATADIR/zsh/site-functions)")
+set(LAMBENT_ZSH_COMPLETION_INSTALL_DIR "${LAMBENT_ZSH_COMPLETION_DIR}")
+if(LAMBENT_ZSH_COMPLETION_INSTALL_DIR STREQUAL "")
+    set(LAMBENT_ZSH_COMPLETION_INSTALL_DIR "${KDE_INSTALL_DATADIR}/zsh/site-functions")
+endif()
 include(KDECMakeSettings)
 include(KDECompilerSettings NO_POLICY_SCOPE)
 include(FeatureSummary)

@@ -1,0 +1,1737 @@
+<!-- SPDX-FileCopyrightText: 2026 Phosphor Works Team -->
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+
+# lambentctl reference
+
+This page lists the commands of `lambentctl` and each function and event of the shell. It is for the writers of scripts and of compositor binds.
+
+<!-- phosphor-ipc-reference makes this page. Do not edit it. -->
+
+## Synopsis
+
+```text
+lambentctl [--socket PATH] TARGET FUNCTION [VALUE...] [options]
+lambentctl [--socket PATH] COMMAND [args]
+```
+
+## Description
+
+`lambentctl` controls a running Lambent shell through its IPC socket. A compositor bind can run it, and so can a script.
+
+Lambent has the functions in groups, which are the targets. `lambentctl list` prints them, and `lambentctl help TARGET` describes one.
+
+Most functions fail with `SESSION_LOCKED` while the session is locked. The text of a function tells when it still works. No function unlocks the session.
+
+TARGET FUNCTION invokes a function on a target and prints its return value. Events the target sends to the call go to stderr.
+
+## Commands
+
+| Command | Meaning |
+| --- | --- |
+| `call <target>.<fn> [VALUE...] [options]` | The same as TARGET FUNCTION. |
+| `list [--all]` | Print every registered target id, one per line. With --all, print each function with its arguments. |
+| `schema <target>` | Pretty-print the target's JSON Schema. |
+| `subscribe <target>.<event>... [options]` | Print each event as one line of JSON until Ctrl+C. '\<target\>.\*' is each event of the target. |
+| `batch [--keep-going]` | Read one call from each line of stdin, as TARGET FUNCTION \[VALUE...\]. Stop at the first error, or go on with --keep-going. |
+| `help [<target>[.<name>]]` | Describe a target, a function or an event. Without one, print the usage text. |
+| `completion bash\|zsh\|fish` | Print the script that completes this program in the shell. |
+
+## Options
+
+### Options of a call
+
+| Option | Meaning |
+| --- | --- |
+| `--arg NAME=VALUE, -a NAME=VALUE` | Give an argument by its name. |
+| `--string NAME=VALUE` | The same, and VALUE is text. |
+| `--timeout SECONDS` | Wait that long, 0 without a limit. The default is the time of the function, else 2 seconds. |
+| `--` | The words after it are values. |
+| `--help, -h` | Describe the function. It does not run. |
+
+### Options of subscribe
+
+| Option | Meaning |
+| --- | --- |
+| `--count N` | End after N events. |
+| `--timeout SECONDS` | End after that time. It is an error when the N events did not come. |
+| `--initial` | Print the state first, for events whose schema has a query. |
+| `--reconnect` | Wait for the server, and subscribe again after an end. |
+
+### Options of the output
+
+| Option | Meaning |
+| --- | --- |
+| `--compact` | Print JSON on one line. |
+| `--field PATH` | Print a part of the result, such as items.0.name. |
+| `--quiet` | Print only errors. |
+
+### Other options
+
+| Option | Meaning |
+| --- | --- |
+| `--socket PATH, -s PATH` | Talk to the socket at PATH. |
+
+## Functions and events
+
+### appearance
+
+#### appearance.get
+
+```text
+lambentctl appearance get
+```
+
+Gives the saved appearance that other programs follow.
+
+Result: object. The appearance, or an empty object when the shell publishes none.
+
+| Field | Value | Description |
+| --- | --- | --- |
+| `version` | integer | The version of the format, 1. |
+| `mode` | string | dark or light. |
+| `roles` | object | The colors by name, as \#aarrggbb. |
+| `focusStop` | integer | The brand color of the focus, from 0 to 3, or -1 for the primary one. |
+| `uiFont` | string | The font family of the interface. |
+| `textScale` | integer in % | The size of the text. |
+| `cornerRadius` | integer in px | The radius of the corners. |
+| `density` | string | comfortable or compact. |
+| `animations` | boolean | The animations are on. |
+
+The function also works while the session is locked.
+
+#### appearance.set
+
+```text
+lambentctl appearance set <key> <value>
+```
+
+Changes one setting.
+
+| Argument | Value | Description |
+| --- | --- | --- |
+| `key` | string; one of: accent, appsBadges, appsCounts, appsFocusPill, appsGrouping, appsIndicators, appsLines, appsLively, appsNames, appsScope, barInset, barLayout, density, dockAutoHide, dockDownloads, dockEdge, dockEnabled, dockIconSize, dockMagnify, dockTrash, drawerFused, edge, focusStop, gap, glow, libraryPalette, libraryPaletteName, lockLayout, lockMedia, lockNotifications, material, media, monoFont, motion, notificationGrouping, notificationPreviews, pinnedApps, radius, statsGpuId, statsInterval, statsMemoryUnit, statsMetrics, statsStyle, statusBatteryPercent, statusLimit, statusOrder, statusVisibility, surfaceTint, textScale, trayAttention, trayIcons, trayLimit, trayOrder, trayVisibility, uiFont, visualizer, wallpaperScheme | The setting. |
+| `value` | any value | The value. The error of a wrong one names those that are possible. |
+
+| Error | Meaning |
+| --- | --- |
+| `WRITE_FAILED` | The settings were not saved. |
+| `BUSY` | Appearance is open. |
+
+The value is saved. While the session is locked, the call fails.
+
+#### appearance.setPalette
+
+```text
+lambentctl appearance setPalette <name>
+```
+
+Sets the palette. An included palette also sets its color mode.
+
+| Argument | Value | Description |
+| --- | --- | --- |
+| `name` | string; one of: spectrum, midnight, ember-bright, paper, fjord, ember, wallpaper, library | The palette. With wallpaper, the colors come from the wallpaper, and library is the saved palette. |
+
+| Error | Meaning |
+| --- | --- |
+| `WRITE_FAILED` | The settings were not saved. |
+| `BUSY` | Appearance is open. |
+| `NO_PALETTE` | There is no saved palette. |
+
+The value is saved. While the session is locked, the call fails.
+
+#### appearance.setColorMode
+
+```text
+lambentctl appearance setColorMode <mode>
+```
+
+Sets the color mode.
+
+| Argument | Value | Description |
+| --- | --- | --- |
+| `mode` | string; one of: dark, light, system | The mode. With system, it follows the color preference of the system. |
+
+| Error | Meaning |
+| --- | --- |
+| `WRITE_FAILED` | The settings were not saved. |
+| `BUSY` | Appearance is open. |
+| `UNAVAILABLE` | The system gives no color preference. |
+
+The value is saved. The function also works while the session is locked.
+
+#### appearance.setWallpaper
+
+```text
+lambentctl appearance setWallpaper <path>
+```
+
+Sets the wallpaper of every screen, shortly after the answer. When Appearance opens before that, the wallpaper is a part of its preview.
+
+| Argument | Value | Description |
+| --- | --- | --- |
+| `path` | string | The absolute path of an image file. |
+
+| Error | Meaning |
+| --- | --- |
+| `WRITE_FAILED` | The settings were not saved. |
+| `BUSY` | Appearance is open. |
+
+The value is saved. While the session is locked, the call fails.
+
+#### appearance.applyPreset
+
+```text
+lambentctl appearance applyPreset <id>
+```
+
+Sets the appearance to a preset.
+
+| Argument | Value | Description |
+| --- | --- | --- |
+| `id` | string; one of: phosphor, paper, ember | The preset. |
+
+| Error | Meaning |
+| --- | --- |
+| `WRITE_FAILED` | The settings were not saved. |
+| `BUSY` | Appearance is open. |
+
+The value is saved. While the session is locked, the call fails.
+
+#### appearance.moveWidget
+
+```text
+lambentctl appearance moveWidget <id> <region> <index>
+```
+
+Moves a widget of the bar, or removes it.
+
+| Argument | Value | Description |
+| --- | --- | --- |
+| `id` | string | The ID of the widget, such as clock. |
+| `region` | string; one of: left, center, right,  | The part of the bar. An empty text removes the widget. |
+| `index` | integer | The place in the region from 0. With -1, the widget goes to the end. |
+
+| Error | Meaning |
+| --- | --- |
+| `WRITE_FAILED` | The settings were not saved. |
+| `BUSY` | Appearance is open. |
+| `NO_WIDGET` | No widget has the ID. |
+
+The value is saved. While the session is locked, the call fails.
+
+#### appearance.apply
+
+```text
+lambentctl appearance apply
+```
+
+Saves the preview and closes Appearance.
+
+| Error | Meaning |
+| --- | --- |
+| `BUSY` | The library still reads an image. |
+| `NO_PREVIEW` | Appearance is not open. |
+| `WRITE_FAILED` | The settings were not saved. |
+
+The value is saved. While the session is locked, the call fails.
+
+#### appearance.discard
+
+```text
+lambentctl appearance discard
+```
+
+Closes Appearance and drops the preview.
+
+While the session is locked, the call fails.
+
+#### appearance.changed
+
+```text
+lambentctl subscribe appearance.changed
+```
+
+The appearance that other programs follow changed.
+
+| Argument | Value | Description |
+| --- | --- | --- |
+| `appearance` | object | The new appearance, as get gives it. |
+
+This is an event. With `--initial`, the state comes from `appearance.get`.
+
+### audio
+
+#### audio.status
+
+```text
+lambentctl audio status
+```
+
+The default output and the default input.
+
+Result: object.
+
+| Field | Value | Description |
+| --- | --- | --- |
+| `available` | boolean | The audio service answers. |
+| `output` | object | id, name, volume and muted. null: there is none, or it is not known yet. |
+| `input` | object | As output, for the microphone. |
+
+The function also works while the session is locked.
+
+#### audio.outputs
+
+```text
+lambentctl audio outputs
+```
+
+Every output.
+
+Result: array.
+
+| Field | Value | Description |
+| --- | --- | --- |
+| `id` | string |  |
+| `name` | string |  |
+| `default` | boolean |  |
+
+| Error | Meaning |
+| --- | --- |
+| `UNAVAILABLE` | The audio service does not answer. |
+
+The function also works while the session is locked.
+
+#### audio.inputs
+
+```text
+lambentctl audio inputs
+```
+
+Every input.
+
+Result: array.
+
+| Field | Value | Description |
+| --- | --- | --- |
+| `id` | string |  |
+| `name` | string |  |
+| `default` | boolean |  |
+
+| Error | Meaning |
+| --- | --- |
+| `UNAVAILABLE` | The audio service does not answer. |
+
+The function also works while the session is locked.
+
+#### audio.streams
+
+```text
+lambentctl audio streams
+```
+
+The sound of each app.
+
+Result: array.
+
+| Field | Value | Description |
+| --- | --- | --- |
+| `id` | string |  |
+| `app` | string |  |
+| `title` | string |  |
+| `volume` | integer in % | null: it is not known yet. |
+| `muted` | boolean |  |
+| `outputId` | string | Empty when the stream goes to the default output. |
+
+| Error | Meaning |
+| --- | --- |
+| `UNAVAILABLE` | The audio service does not answer. |
+
+While the session is locked, the call fails.
+
+#### audio.setVolume
+
+```text
+lambentctl audio setVolume <percent> [showOsd]
+```
+
+Sets the volume of the default output.
+
+| Argument | Value | Description |
+| --- | --- | --- |
+| `percent` | integer in %; from 0 to 100 | The volume. |
+| `showOsd` | boolean; default true | Also shows the new state for a short time, when no panel is open. |
+
+Result: object. The new state of the device.
+
+| Field | Value | Description |
+| --- | --- | --- |
+| `id` | string |  |
+| `name` | string |  |
+| `volume` | integer in % | null: it is not known yet. |
+| `muted` | boolean |  |
+
+| Error | Meaning |
+| --- | --- |
+| `UNAVAILABLE` | The audio service does not answer, has not told the volume yet, or cannot make the change now. |
+| `NO_DEVICE` | There is no such device, or no default one. |
+
+The function also works while the session is locked.
+
+#### audio.changeVolume
+
+```text
+lambentctl audio changeVolume <delta> [showOsd]
+```
+
+Changes the volume of the default output.
+
+| Argument | Value | Description |
+| --- | --- | --- |
+| `delta` | integer in %; from -100 to 100 | The step. The volume stops at 0 and 100. |
+| `showOsd` | boolean; default true | Also shows the new state for a short time, when no panel is open. |
+
+Result: object. The new state of the device.
+
+| Field | Value | Description |
+| --- | --- | --- |
+| `id` | string |  |
+| `name` | string |  |
+| `volume` | integer in % | null: it is not known yet. |
+| `muted` | boolean |  |
+
+| Error | Meaning |
+| --- | --- |
+| `UNAVAILABLE` | The audio service does not answer, has not told the volume yet, or cannot make the change now. |
+| `NO_DEVICE` | There is no such device, or no default one. |
+
+The function also works while the session is locked.
+
+#### audio.setMuted
+
+```text
+lambentctl audio setMuted <muted> [showOsd]
+```
+
+Turns the default output off or on.
+
+| Argument | Value | Description |
+| --- | --- | --- |
+| `muted` | boolean | True turns the sound off. |
+| `showOsd` | boolean; default true | Also shows the new state for a short time, when no panel is open. |
+
+Result: object. The new state of the device.
+
+| Field | Value | Description |
+| --- | --- | --- |
+| `id` | string |  |
+| `name` | string |  |
+| `volume` | integer in % | null: it is not known yet. |
+| `muted` | boolean |  |
+
+| Error | Meaning |
+| --- | --- |
+| `UNAVAILABLE` | The audio service does not answer, has not told the volume yet, or cannot make the change now. |
+| `NO_DEVICE` | There is no such device, or no default one. |
+
+The function also works while the session is locked.
+
+#### audio.toggleMuted
+
+```text
+lambentctl audio toggleMuted [showOsd]
+```
+
+Turns the default output off, or on again.
+
+| Argument | Value | Description |
+| --- | --- | --- |
+| `showOsd` | boolean; default true | Also shows the new state for a short time, when no panel is open. |
+
+Result: object. The new state of the device.
+
+| Field | Value | Description |
+| --- | --- | --- |
+| `id` | string |  |
+| `name` | string |  |
+| `volume` | integer in % | null: it is not known yet. |
+| `muted` | boolean |  |
+
+| Error | Meaning |
+| --- | --- |
+| `UNAVAILABLE` | The audio service does not answer, has not told the volume yet, or cannot make the change now. |
+| `NO_DEVICE` | There is no such device, or no default one. |
+
+The function also works while the session is locked.
+
+#### audio.setInputVolume
+
+```text
+lambentctl audio setInputVolume <percent> [showOsd]
+```
+
+Sets the volume of the default input.
+
+| Argument | Value | Description |
+| --- | --- | --- |
+| `percent` | integer in %; from 0 to 100 | The volume. |
+| `showOsd` | boolean; default true | Also shows the new state for a short time, when no panel is open. |
+
+Result: object. The new state of the device.
+
+| Field | Value | Description |
+| --- | --- | --- |
+| `id` | string |  |
+| `name` | string |  |
+| `volume` | integer in % | null: it is not known yet. |
+| `muted` | boolean |  |
+
+| Error | Meaning |
+| --- | --- |
+| `UNAVAILABLE` | The audio service does not answer, has not told the volume yet, or cannot make the change now. |
+| `NO_DEVICE` | There is no such device, or no default one. |
+
+The function also works while the session is locked.
+
+#### audio.changeInputVolume
+
+```text
+lambentctl audio changeInputVolume <delta> [showOsd]
+```
+
+Changes the volume of the default input.
+
+| Argument | Value | Description |
+| --- | --- | --- |
+| `delta` | integer in %; from -100 to 100 | The step. The volume stops at 0 and 100. |
+| `showOsd` | boolean; default true | Also shows the new state for a short time, when no panel is open. |
+
+Result: object. The new state of the device.
+
+| Field | Value | Description |
+| --- | --- | --- |
+| `id` | string |  |
+| `name` | string |  |
+| `volume` | integer in % | null: it is not known yet. |
+| `muted` | boolean |  |
+
+| Error | Meaning |
+| --- | --- |
+| `UNAVAILABLE` | The audio service does not answer, has not told the volume yet, or cannot make the change now. |
+| `NO_DEVICE` | There is no such device, or no default one. |
+
+The function also works while the session is locked.
+
+#### audio.setInputMuted
+
+```text
+lambentctl audio setInputMuted <muted> [showOsd]
+```
+
+Turns the default input off or on.
+
+| Argument | Value | Description |
+| --- | --- | --- |
+| `muted` | boolean | True turns the sound off. |
+| `showOsd` | boolean; default true | Also shows the new state for a short time, when no panel is open. |
+
+Result: object. The new state of the device.
+
+| Field | Value | Description |
+| --- | --- | --- |
+| `id` | string |  |
+| `name` | string |  |
+| `volume` | integer in % | null: it is not known yet. |
+| `muted` | boolean |  |
+
+| Error | Meaning |
+| --- | --- |
+| `UNAVAILABLE` | The audio service does not answer, has not told the volume yet, or cannot make the change now. |
+| `NO_DEVICE` | There is no such device, or no default one. |
+
+The function also works while the session is locked.
+
+#### audio.toggleInputMuted
+
+```text
+lambentctl audio toggleInputMuted [showOsd]
+```
+
+Turns the default input off, or on again.
+
+| Argument | Value | Description |
+| --- | --- | --- |
+| `showOsd` | boolean; default true | Also shows the new state for a short time, when no panel is open. |
+
+Result: object. The new state of the device.
+
+| Field | Value | Description |
+| --- | --- | --- |
+| `id` | string |  |
+| `name` | string |  |
+| `volume` | integer in % | null: it is not known yet. |
+| `muted` | boolean |  |
+
+| Error | Meaning |
+| --- | --- |
+| `UNAVAILABLE` | The audio service does not answer, has not told the volume yet, or cannot make the change now. |
+| `NO_DEVICE` | There is no such device, or no default one. |
+
+The function also works while the session is locked.
+
+#### audio.setOutput
+
+```text
+lambentctl audio setOutput <id>
+```
+
+Makes an output the default one.
+
+| Argument | Value | Description |
+| --- | --- | --- |
+| `id` | string | The ID of the device. |
+
+Result: object. The new state of the device.
+
+| Field | Value | Description |
+| --- | --- | --- |
+| `id` | string |  |
+| `name` | string |  |
+| `volume` | integer in % | null: it is not known yet. |
+| `muted` | boolean |  |
+
+| Error | Meaning |
+| --- | --- |
+| `UNAVAILABLE` | The audio service does not answer, has not told the volume yet, or cannot make the change now. |
+| `NO_DEVICE` | There is no such device, or no default one. |
+
+The function also works while the session is locked.
+
+#### audio.setInput
+
+```text
+lambentctl audio setInput <id>
+```
+
+Makes an input the default one.
+
+| Argument | Value | Description |
+| --- | --- | --- |
+| `id` | string | The ID of the device. |
+
+Result: object. The new state of the device.
+
+| Field | Value | Description |
+| --- | --- | --- |
+| `id` | string |  |
+| `name` | string |  |
+| `volume` | integer in % | null: it is not known yet. |
+| `muted` | boolean |  |
+
+| Error | Meaning |
+| --- | --- |
+| `UNAVAILABLE` | The audio service does not answer, has not told the volume yet, or cannot make the change now. |
+| `NO_DEVICE` | There is no such device, or no default one. |
+
+The function also works while the session is locked.
+
+#### audio.setStreamVolume
+
+```text
+lambentctl audio setStreamVolume <streamId> <percent>
+```
+
+Sets the volume of an app.
+
+| Argument | Value | Description |
+| --- | --- | --- |
+| `streamId` | string | The ID of a stream. |
+| `percent` | integer in %; from 0 to 100 | The volume. |
+
+Result: object. The new state of the stream.
+
+| Field | Value | Description |
+| --- | --- | --- |
+| `id` | string |  |
+| `app` | string |  |
+| `title` | string |  |
+| `volume` | integer in % | null: it is not known yet. |
+| `muted` | boolean |  |
+| `outputId` | string | Empty when the stream goes to the default output. |
+
+| Error | Meaning |
+| --- | --- |
+| `UNAVAILABLE` | The audio service does not answer, has not told the volume yet, or cannot make the change now. |
+| `NO_STREAM` | No stream has the ID. |
+
+While the session is locked, the call fails.
+
+#### audio.setStreamMuted
+
+```text
+lambentctl audio setStreamMuted <streamId> <muted>
+```
+
+Turns the sound of an app off or on.
+
+| Argument | Value | Description |
+| --- | --- | --- |
+| `streamId` | string | The ID of a stream. |
+| `muted` | boolean | True turns the sound off. |
+
+Result: object. The new state of the stream.
+
+| Field | Value | Description |
+| --- | --- | --- |
+| `id` | string |  |
+| `app` | string |  |
+| `title` | string |  |
+| `volume` | integer in % | null: it is not known yet. |
+| `muted` | boolean |  |
+| `outputId` | string | Empty when the stream goes to the default output. |
+
+| Error | Meaning |
+| --- | --- |
+| `UNAVAILABLE` | The audio service does not answer, has not told the volume yet, or cannot make the change now. |
+| `NO_STREAM` | No stream has the ID. |
+
+While the session is locked, the call fails.
+
+#### audio.setStreamOutput
+
+```text
+lambentctl audio setStreamOutput <streamId> [outputId]
+```
+
+Moves the sound of an app to an output.
+
+| Argument | Value | Description |
+| --- | --- | --- |
+| `streamId` | string | The ID of a stream. |
+| `outputId` | string; default "" | The ID of an output. An empty text is the default one. |
+
+Result: object. The new state of the stream.
+
+| Field | Value | Description |
+| --- | --- | --- |
+| `id` | string |  |
+| `app` | string |  |
+| `title` | string |  |
+| `volume` | integer in % | null: it is not known yet. |
+| `muted` | boolean |  |
+| `outputId` | string | Empty when the stream goes to the default output. |
+
+| Error | Meaning |
+| --- | --- |
+| `UNAVAILABLE` | The audio service does not answer, has not told the volume yet, or cannot make the change now. |
+| `NO_STREAM` | No stream has the ID. |
+| `NO_DEVICE` | There is no such device, or no default one. |
+| `NOT_SUPPORTED` | The app does not let its sound move. |
+
+While the session is locked, the call fails.
+
+#### audio.changed
+
+```text
+lambentctl subscribe audio.changed
+```
+
+The default output or input is another one, or has another volume.
+
+| Argument | Value | Description |
+| --- | --- | --- |
+| `state` | object | output and input, each with id, volume and muted. null: there is none, or it is not known yet. |
+
+This is an event. With `--initial`, the state comes from `audio.status`.
+
+### bar
+
+#### bar.activate
+
+```text
+lambentctl bar activate <id>
+```
+
+Activates a widget of the bar, as a click on it does.
+
+| Argument | Value | Description |
+| --- | --- | --- |
+| `id` | string | The ID of the widget, such as clock. |
+
+| Error | Meaning |
+| --- | --- |
+| `DIALOG_OPEN` | Another dialog is open. |
+| `UNAVAILABLE` | The shell shows no surfaces now. |
+| `NO_WIDGET` | The bar has no such widget that a click activates. |
+
+While the session is locked, the call fails.
+
+### brightness
+
+#### brightness.list
+
+```text
+lambentctl brightness list
+```
+
+Every built-in display and keyboard with a light.
+
+Result: array.
+
+| Field | Value | Description |
+| --- | --- | --- |
+| `device` | string |  |
+| `kind` | string | display or keyboard. |
+| `percent` | integer in % |  |
+
+The function also works while the session is locked.
+
+#### brightness.set
+
+```text
+lambentctl brightness set <percent> [device] [showOsd]
+```
+
+Sets the light. 0 makes a display dark.
+
+| Argument | Value | Description |
+| --- | --- | --- |
+| `percent` | integer in %; from 0 to 100 | The brightness. |
+| `device` | string; default "" | The ID of a device. An empty text is the first built-in display. |
+| `showOsd` | boolean; default true | Also shows the new state for a short time, when no panel is open. |
+
+Result: object. The new state of the device.
+
+| Field | Value | Description |
+| --- | --- | --- |
+| `device` | string |  |
+| `percent` | integer in % |  |
+
+| Error | Meaning |
+| --- | --- |
+| `NO_DEVICE` | No device has the ID, or there is no built-in display. |
+| `UNAVAILABLE` | The system does not let the shell change the light. |
+
+The function also works while the session is locked.
+
+#### brightness.change
+
+```text
+lambentctl brightness change <delta> [device] [showOsd]
+```
+
+Changes the light by a step.
+
+| Argument | Value | Description |
+| --- | --- | --- |
+| `delta` | integer in %; from -100 to 100 | The step. A display stops at 1 and 100, and a keyboard at 0 and 100. |
+| `device` | string; default "" | The ID of a device. An empty text is the first built-in display. |
+| `showOsd` | boolean; default true | Also shows the new state for a short time, when no panel is open. |
+
+Result: object. The new state of the device.
+
+| Field | Value | Description |
+| --- | --- | --- |
+| `device` | string |  |
+| `percent` | integer in % |  |
+
+| Error | Meaning |
+| --- | --- |
+| `NO_DEVICE` | No device has the ID, or there is no built-in display. |
+| `UNAVAILABLE` | The system does not let the shell change the light. |
+
+The function also works while the session is locked.
+
+#### brightness.changed
+
+```text
+lambentctl subscribe brightness.changed
+```
+
+The light of a device has another brightness.
+
+| Argument | Value | Description |
+| --- | --- | --- |
+| `state` | object | device and percent. |
+
+This is an event. With `--initial`, the state comes from `brightness.list`.
+
+### cheatsheet
+
+#### cheatsheet.show
+
+```text
+lambentctl cheatsheet show [output]
+```
+
+Opens the sheet of the shortcuts.
+
+| Argument | Value | Description |
+| --- | --- | --- |
+| `output` | string; default "" | The name of the monitor. An empty text is the focused one. |
+
+| Error | Meaning |
+| --- | --- |
+| `DIALOG_OPEN` | Another dialog is open. |
+| `NO_OUTPUT` | No monitor has the name. |
+| `UNAVAILABLE` | The shell shows no surfaces now. |
+
+While the session is locked, the call fails.
+
+#### cheatsheet.toggle
+
+```text
+lambentctl cheatsheet toggle [output]
+```
+
+Opens the sheet of the shortcuts, or closes it when it is open.
+
+| Argument | Value | Description |
+| --- | --- | --- |
+| `output` | string; default "" | The name of the monitor. An empty text is the focused one. |
+
+| Error | Meaning |
+| --- | --- |
+| `DIALOG_OPEN` | Another dialog is open. |
+| `NO_OUTPUT` | No monitor has the name. |
+| `UNAVAILABLE` | The shell shows no surfaces now. |
+
+While the session is locked, the call fails.
+
+#### cheatsheet.hide
+
+```text
+lambentctl cheatsheet hide
+```
+
+Closes the sheet of the shortcuts.
+
+The function also works while the session is locked.
+
+#### cheatsheet.toggleForScreen
+
+```text
+lambentctl cheatsheet toggleForScreen <screenName>
+```
+
+Opens the sheet of the shortcuts on a monitor, or closes it when it is open.
+
+| Argument | Value | Description |
+| --- | --- | --- |
+| `screenName` | string | The name of the monitor, or an empty text for the focused one. |
+
+Result: boolean. True when the shell took the request, also when the session is locked or a dialog is open and no sheet shows.
+
+While the session is locked, the function does less.
+
+### dashboard
+
+#### dashboard.show
+
+```text
+lambentctl dashboard show [output]
+```
+
+Opens the overview.
+
+| Argument | Value | Description |
+| --- | --- | --- |
+| `output` | string; default "" | The name of the monitor. An empty text is the focused one. Phosphor shows its own overview on every monitor. |
+
+| Error | Meaning |
+| --- | --- |
+| `DIALOG_OPEN` | Another dialog is open. |
+| `NO_OUTPUT` | No monitor has the name. |
+| `UNAVAILABLE` | The shell shows no surfaces now. |
+
+While the session is locked, the call fails.
+
+#### dashboard.toggle
+
+```text
+lambentctl dashboard toggle [output]
+```
+
+Opens the overview, or closes it when it is open.
+
+| Argument | Value | Description |
+| --- | --- | --- |
+| `output` | string; default "" | The name of the monitor. An empty text is the focused one. Phosphor shows its own overview on every monitor. |
+
+| Error | Meaning |
+| --- | --- |
+| `DIALOG_OPEN` | Another dialog is open. |
+| `NO_OUTPUT` | No monitor has the name. |
+| `UNAVAILABLE` | The shell shows no surfaces now. |
+
+While the session is locked, the call fails.
+
+#### dashboard.hide
+
+```text
+lambentctl dashboard hide
+```
+
+Closes the overview.
+
+The function also works while the session is locked.
+
+### dock
+
+#### dock.pin
+
+```text
+lambentctl dock pin <appId>
+```
+
+Pins an app.
+
+| Argument | Value | Description |
+| --- | --- | --- |
+| `appId` | string | The ID of the desktop file of the app. |
+
+| Error | Meaning |
+| --- | --- |
+| `NO_APP` | The shell does not know the app. |
+| `BUSY` | Appearance is open. |
+| `WRITE_FAILED` | The settings were not saved. |
+
+The value is saved. While the session is locked, the call fails.
+
+#### dock.unpin
+
+```text
+lambentctl dock unpin <appId>
+```
+
+Removes the pin of an app.
+
+| Argument | Value | Description |
+| --- | --- | --- |
+| `appId` | string | The ID of the desktop file of the app. |
+
+| Error | Meaning |
+| --- | --- |
+| `NO_APP` | The shell does not know the app. |
+| `BUSY` | Appearance is open. |
+| `WRITE_FAILED` | The settings were not saved. |
+
+The value is saved. While the session is locked, the call fails.
+
+#### dock.openApp
+
+```text
+lambentctl dock openApp <appId>
+```
+
+Opens the panel with the windows of an app.
+
+| Argument | Value | Description |
+| --- | --- | --- |
+| `appId` | string | The ID of the desktop file of the app. |
+
+| Error | Meaning |
+| --- | --- |
+| `NO_APP` | The app is not pinned and has no window. |
+| `DIALOG_OPEN` | A dialog is open. |
+| `UNAVAILABLE` | The shell shows no surfaces now. |
+
+While the session is locked, the call fails.
+
+### filepicker
+
+#### filepicker.open
+
+```text
+lambentctl filepicker open <path> <title> <multiple>
+```
+
+Opens the dialog that selects files to open.
+
+| Argument | Value | Description |
+| --- | --- | --- |
+| `path` | string | The folder to start in, or an empty text for the home folder. |
+| `title` | string | The title of the dialog, or an empty text for the usual one. |
+| `multiple` | boolean | The user can select more than one file. |
+
+| Error | Meaning |
+| --- | --- |
+| `UNAVAILABLE` | The shell shows no surfaces now. |
+| `BUSY` | An app uses the file dialog. |
+
+While the session is locked, the call fails.
+
+#### filepicker.save
+
+```text
+lambentctl filepicker save <path> <fileName> <title>
+```
+
+Opens the dialog that selects where to save a file.
+
+| Argument | Value | Description |
+| --- | --- | --- |
+| `path` | string | The folder to start in, or an empty text for the home folder. |
+| `fileName` | string | The proposed name of the file, or an empty text. |
+| `title` | string | The title of the dialog, or an empty text for the usual one. |
+
+| Error | Meaning |
+| --- | --- |
+| `UNAVAILABLE` | The shell shows no surfaces now. |
+| `BUSY` | An app uses the file dialog. |
+
+While the session is locked, the call fails.
+
+#### filepicker.saveFiles
+
+```text
+lambentctl filepicker saveFiles <path> <files> <title>
+```
+
+Opens the dialog that selects the folder for several files.
+
+| Argument | Value | Description |
+| --- | --- | --- |
+| `path` | string | The folder to start in, or an empty text for the home folder. |
+| `files` | array of string | The names of the files, without folders. |
+| `title` | string | The title of the dialog, or an empty text for the usual one. |
+
+| Error | Meaning |
+| --- | --- |
+| `UNAVAILABLE` | The shell shows no surfaces now. |
+| `BUSY` | An app uses the file dialog. |
+
+While the session is locked, the call fails.
+
+#### filepicker.folder
+
+```text
+lambentctl filepicker folder <path> <title>
+```
+
+Opens the dialog that selects a folder.
+
+| Argument | Value | Description |
+| --- | --- | --- |
+| `path` | string | The folder to start in, or an empty text for the home folder. |
+| `title` | string | The title of the dialog, or an empty text for the usual one. |
+
+| Error | Meaning |
+| --- | --- |
+| `UNAVAILABLE` | The shell shows no surfaces now. |
+| `BUSY` | An app uses the file dialog. |
+
+While the session is locked, the call fails.
+
+#### filepicker.close
+
+```text
+lambentctl filepicker close
+```
+
+Closes the dialog, as its Cancel button does.
+
+While the session is locked, the call fails.
+
+#### filepicker.status
+
+```text
+lambentctl filepicker status
+```
+
+Tells if the dialog is open. The answer has no file names.
+
+Result: object. The state of the dialog.
+
+| Field | Value | Description |
+| --- | --- | --- |
+| `active` | boolean | The dialog is open. |
+| `mode` | string | The kind of the dialog: open, save, saveFiles or folder. |
+| `lastOutcome` | string | How the last dialog ended. |
+
+The function also works while the session is locked.
+
+### globalshortcuts
+
+#### globalshortcuts.status
+
+```text
+lambentctl globalshortcuts status
+```
+
+Tells about the shortcuts portal and its dialog.
+
+Result: object. The state of the portal.
+
+| Field | Value | Description |
+| --- | --- | --- |
+| `version` | integer | The version of the portal interface. |
+| `registered` | boolean | The portal is on the session bus. |
+| `ipcAvailable` | boolean | The compositor has a socket for shortcuts. |
+| `ipcConnected` | boolean | The shell is connected to that socket. |
+| `sessionCount` | integer | The number of sessions of apps. |
+| `pendingRequestCount` | integer | The number of requests without an answer. |
+| `configureOpen` | boolean | The dialog is open. |
+| `configureSaving` | boolean | The dialog saves the shortcuts now. |
+| `configureSessionHandle` | string; not in a reduced answer | The session that the dialog is for. |
+| `configureAppId` | string; not in a reduced answer | The app that the dialog is for. |
+| `configureError` | string; not in a reduced answer | The error that the dialog shows. |
+
+While the session is locked, the function does less.
+
+#### globalshortcuts.shortcuts
+
+```text
+lambentctl globalshortcuts shortcuts
+```
+
+Lists the shortcuts in the open dialog.
+
+Result: array. The shortcuts, or an empty list without a dialog.
+
+While the session is locked, the call fails.
+
+#### globalshortcuts.cancel
+
+```text
+lambentctl globalshortcuts cancel
+```
+
+Closes the dialog and refuses the request of the app.
+
+While the session is locked, the call fails.
+
+### launcher
+
+#### launcher.show
+
+```text
+lambentctl launcher show [output]
+```
+
+Opens the launcher.
+
+| Argument | Value | Description |
+| --- | --- | --- |
+| `output` | string; default "" | The name of the monitor. An empty text is the focused one. |
+
+| Error | Meaning |
+| --- | --- |
+| `DIALOG_OPEN` | A dialog is open. |
+| `NO_OUTPUT` | No monitor has the name. |
+| `UNAVAILABLE` | The shell shows no surfaces now. |
+
+While the session is locked, the call fails.
+
+#### launcher.open
+
+```text
+lambentctl launcher open [query] [filter] [category] [output]
+```
+
+Opens the launcher with a search.
+
+| Argument | Value | Description |
+| --- | --- | --- |
+| `query` | string; default "" | The text of the search. |
+| `filter` | string; default "" | The kind of result that the launcher shows, such as emoji. An empty text is every kind. |
+| `category` | string; default "" | The group of emoji to start with. An empty text is the recent ones. |
+| `output` | string; default "" | The name of the monitor. An empty text is the focused one. |
+
+| Error | Meaning |
+| --- | --- |
+| `DIALOG_OPEN` | A dialog is open. |
+| `NO_OUTPUT` | No monitor has the name. |
+| `UNAVAILABLE` | The shell shows no surfaces now. |
+
+While the session is locked, the call fails.
+
+#### launcher.toggle
+
+```text
+lambentctl launcher toggle [output]
+```
+
+Opens the launcher, or closes it when it is open.
+
+| Argument | Value | Description |
+| --- | --- | --- |
+| `output` | string; default "" | The name of the monitor. An empty text is the focused one. |
+
+| Error | Meaning |
+| --- | --- |
+| `DIALOG_OPEN` | A dialog is open. |
+| `NO_OUTPUT` | No monitor has the name. |
+| `UNAVAILABLE` | The shell shows no surfaces now. |
+
+While the session is locked, the call fails.
+
+#### launcher.hide
+
+```text
+lambentctl launcher hide
+```
+
+Closes the launcher.
+
+The function also works while the session is locked.
+
+### lock
+
+#### lock.lock
+
+```text
+lambentctl lock lock
+```
+
+Locks the session.
+
+| Error | Meaning |
+| --- | --- |
+| `NOT_SUPPORTED` | The compositor cannot lock the session. |
+| `UNAVAILABLE` | The shell shows no surfaces now. |
+
+The function also works while the session is locked.
+
+### media
+
+#### media.list
+
+```text
+lambentctl media list
+```
+
+Every player.
+
+Result: array.
+
+| Field | Value | Description |
+| --- | --- | --- |
+| `player` | string |  |
+| `name` | string |  |
+| `state` | string | playing, paused or stopped. |
+
+The function also works while the session is locked.
+
+#### media.status
+
+```text
+lambentctl media status [player]
+```
+
+The state of a player and its track.
+
+| Argument | Value | Description |
+| --- | --- | --- |
+| `player` | string; default "" | The ID of a player. An empty text is the player that the media panel shows. |
+
+Result: object.
+
+| Field | Value | Description |
+| --- | --- | --- |
+| `player` | string |  |
+| `state` | string | playing, paused or stopped. |
+| `position` | number in s |  |
+| `length` | number in s | 0: the player does not tell it. |
+| `shuffle` | boolean |  |
+| `loop` | string | none, track or playlist. |
+| `volume` | integer in % |  |
+| `canSeek` | boolean |  |
+| `canGoNext` | boolean |  |
+| `canGoPrevious` | boolean |  |
+| `title` | string | Not while the session is locked. |
+| `artist` | string | Not while the session is locked. |
+| `album` | string | Not while the session is locked. |
+| `artUrl` | string | Not while the session is locked. |
+
+| Error | Meaning |
+| --- | --- |
+| `NO_PLAYER` | No player has the ID, or there is none. |
+
+While the session is locked, the function does less.
+
+#### media.play
+
+```text
+lambentctl media play [player]
+```
+
+Starts the player.
+
+| Argument | Value | Description |
+| --- | --- | --- |
+| `player` | string; default "" | The ID of a player. An empty text is the player that the media panel shows. |
+
+| Error | Meaning |
+| --- | --- |
+| `NO_PLAYER` | No player has the ID, or there is none. |
+| `NOT_SUPPORTED` | The player cannot do this now. |
+
+The function also works while the session is locked.
+
+#### media.pause
+
+```text
+lambentctl media pause [player]
+```
+
+Pauses the player.
+
+| Argument | Value | Description |
+| --- | --- | --- |
+| `player` | string; default "" | The ID of a player. An empty text is the player that the media panel shows. |
+
+| Error | Meaning |
+| --- | --- |
+| `NO_PLAYER` | No player has the ID, or there is none. |
+| `NOT_SUPPORTED` | The player cannot do this now. |
+
+The function also works while the session is locked.
+
+#### media.playPause
+
+```text
+lambentctl media playPause [player]
+```
+
+Pauses the player, or starts it again.
+
+| Argument | Value | Description |
+| --- | --- | --- |
+| `player` | string; default "" | The ID of a player. An empty text is the player that the media panel shows. |
+
+| Error | Meaning |
+| --- | --- |
+| `NO_PLAYER` | No player has the ID, or there is none. |
+| `NOT_SUPPORTED` | The player cannot do this now. |
+
+The function also works while the session is locked.
+
+#### media.stop
+
+```text
+lambentctl media stop [player]
+```
+
+Stops the player.
+
+| Argument | Value | Description |
+| --- | --- | --- |
+| `player` | string; default "" | The ID of a player. An empty text is the player that the media panel shows. |
+
+| Error | Meaning |
+| --- | --- |
+| `NO_PLAYER` | No player has the ID, or there is none. |
+| `NOT_SUPPORTED` | The player cannot do this now. |
+
+The function also works while the session is locked.
+
+#### media.next
+
+```text
+lambentctl media next [player]
+```
+
+Goes to the next track.
+
+| Argument | Value | Description |
+| --- | --- | --- |
+| `player` | string; default "" | The ID of a player. An empty text is the player that the media panel shows. |
+
+| Error | Meaning |
+| --- | --- |
+| `NO_PLAYER` | No player has the ID, or there is none. |
+| `NOT_SUPPORTED` | The player cannot do this now. |
+
+The function also works while the session is locked.
+
+#### media.previous
+
+```text
+lambentctl media previous [player]
+```
+
+Goes to the previous track.
+
+| Argument | Value | Description |
+| --- | --- | --- |
+| `player` | string; default "" | The ID of a player. An empty text is the player that the media panel shows. |
+
+| Error | Meaning |
+| --- | --- |
+| `NO_PLAYER` | No player has the ID, or there is none. |
+| `NOT_SUPPORTED` | The player cannot do this now. |
+
+The function also works while the session is locked.
+
+#### media.seek
+
+```text
+lambentctl media seek <seconds> [player]
+```
+
+Moves in the track.
+
+| Argument | Value | Description |
+| --- | --- | --- |
+| `seconds` | number in s; from -604800 to 604800 | The step. A negative number goes back. |
+| `player` | string; default "" | The ID of a player. An empty text is the player that the media panel shows. |
+
+| Error | Meaning |
+| --- | --- |
+| `NO_PLAYER` | No player has the ID, or there is none. |
+| `NOT_SUPPORTED` | The player cannot do this now. |
+
+The function also works while the session is locked.
+
+#### media.setPosition
+
+```text
+lambentctl media setPosition <seconds> [player]
+```
+
+Goes to a position in the track.
+
+| Argument | Value | Description |
+| --- | --- | --- |
+| `seconds` | number in s; from 0 to 604800 | The time from the start, up to the length of the track. |
+| `player` | string; default "" | The ID of a player. An empty text is the player that the media panel shows. |
+
+| Error | Meaning |
+| --- | --- |
+| `NO_PLAYER` | No player has the ID, or there is none. |
+| `NOT_SUPPORTED` | The player cannot do this now. |
+
+The function also works while the session is locked.
+
+#### media.setShuffle
+
+```text
+lambentctl media setShuffle <shuffle> [player]
+```
+
+Turns the random order on or off.
+
+| Argument | Value | Description |
+| --- | --- | --- |
+| `shuffle` | boolean | True turns it on. |
+| `player` | string; default "" | The ID of a player. An empty text is the player that the media panel shows. |
+
+| Error | Meaning |
+| --- | --- |
+| `NO_PLAYER` | No player has the ID, or there is none. |
+| `NOT_SUPPORTED` | The player cannot do this now. |
+
+The function also works while the session is locked.
+
+#### media.setLoop
+
+```text
+lambentctl media setLoop <mode> [player]
+```
+
+Sets what the player repeats.
+
+| Argument | Value | Description |
+| --- | --- | --- |
+| `mode` | string; one of: none, track, playlist | What it repeats. |
+| `player` | string; default "" | The ID of a player. An empty text is the player that the media panel shows. |
+
+| Error | Meaning |
+| --- | --- |
+| `NO_PLAYER` | No player has the ID, or there is none. |
+| `NOT_SUPPORTED` | The player cannot do this now. |
+
+The function also works while the session is locked.
+
+#### media.setVolume
+
+```text
+lambentctl media setVolume <percent> [player]
+```
+
+Sets the volume of the player.
+
+| Argument | Value | Description |
+| --- | --- | --- |
+| `percent` | integer in %; from 0 to 100 | The volume. |
+| `player` | string; default "" | The ID of a player. An empty text is the player that the media panel shows. |
+
+| Error | Meaning |
+| --- | --- |
+| `NO_PLAYER` | No player has the ID, or there is none. |
+| `NOT_SUPPORTED` | The player cannot do this now. |
+
+The function also works while the session is locked.
+
+#### media.changed
+
+```text
+lambentctl subscribe media.changed
+```
+
+The player that an empty ID means is another one, or has another state or track. The event does not tell the track. It also comes after an unlock, when status left the track out.
+
+| Argument | Value | Description |
+| --- | --- | --- |
+| `state` | object | player, state, shuffle, loop and volume. player is empty when there is none. |
+
+This is an event. With `--initial`, the state comes from `media.status`.
+
+### notifications
+
+#### notifications.send
+
+```text
+lambentctl notifications send <summary> <body> [options]
+```
+
+Sends a notification.
+
+| Argument | Value | Description |
+| --- | --- | --- |
+| `summary` | string | The title. |
+| `body` | string | The text below the title, or an empty text. |
+| `options` | object; default {} | icon is the name or the path of an icon. urgency is low, normal or critical. timeout is the time of the popup in milliseconds, and 0 is no limit. replacesId is the ID of the notification that this one replaces. |
+
+Result: object. id is the ID of the notification.
+
+The function also works while the session is locked.
+
+### osd
+
+#### osd.show
+
+```text
+lambentctl osd show <kind> <value> [muted] [output]
+```
+
+Shows a value for a short time.
+
+| Argument | Value | Description |
+| --- | --- | --- |
+| `kind` | string; one of: volume, brightness, keyboard, mic, caps | What the value belongs to. |
+| `value` | integer | The value in percent. For mic and caps, 0 is off and another number is on. |
+| `muted` | boolean; default false | Shows volume or mic as off. The other kinds ignore it. |
+| `output` | string; default "" | The name of the monitor. An empty text is every monitor. |
+
+| Error | Meaning |
+| --- | --- |
+| `DIALOG_OPEN` | Another dialog is open. |
+| `NO_OUTPUT` | No monitor has the name. |
+| `PANEL_OPEN` | A panel of the bar is open in the place of the display. |
+| `UNAVAILABLE` | The shell shows no surfaces now. |
+
+While the session is locked, the call fails.
+
+### panels
+
+#### panels.show
+
+```text
+lambentctl panels show <id> [page] [output]
+```
+
+Opens a panel. A panel that is open stays open.
+
+| Argument | Value | Description |
+| --- | --- | --- |
+| `id` | string; one of: quick-settings, power, status, whats-new, notifications, appearance | The panel. |
+| `page` | string; default "" | The page of the panel. An empty text is the first one. quick-settings has the pages network, bluetooth, audio, microphone, nightlight, power, airplane, darkmode, wallpaper, battery. status has settings, overflow and the ID of each status icon. |
+| `output` | string; default "" | The name of the monitor. An empty text is the focused one. |
+
+| Error | Meaning |
+| --- | --- |
+| `DIALOG_OPEN` | A dialog is open. |
+| `NO_OUTPUT` | No monitor has the name. |
+| `UNAVAILABLE` | The shell shows no surfaces now. |
+
+While the session is locked, the call fails.
+
+#### panels.toggle
+
+```text
+lambentctl panels toggle <id> [page] [output]
+```
+
+Opens a panel, or closes it when it is open. An open panel on another monitor or with another page changes to the one that the call names.
+
+| Argument | Value | Description |
+| --- | --- | --- |
+| `id` | string; one of: quick-settings, power, status, whats-new, notifications, appearance | The panel. |
+| `page` | string; default "" | The page of the panel. An empty text is the first one. quick-settings has the pages network, bluetooth, audio, microphone, nightlight, power, airplane, darkmode, wallpaper, battery. status has settings, overflow and the ID of each status icon. |
+| `output` | string; default "" | The name of the monitor. An empty text is the focused one. |
+
+| Error | Meaning |
+| --- | --- |
+| `DIALOG_OPEN` | A dialog is open. |
+| `NO_OUTPUT` | No monitor has the name. |
+| `UNAVAILABLE` | The shell shows no surfaces now. |
+
+While the session is locked, the call fails.
+
+#### panels.hide
+
+```text
+lambentctl panels hide [id]
+```
+
+Closes a panel. notifications also closes each popup. With changes that are not saved, Appearance asks the user first.
+
+| Argument | Value | Description |
+| --- | --- | --- |
+| `id` | string; one of: quick-settings, power, status, whats-new, notifications, appearance, ; default "" | The panel. An empty text is the open panel of the bar and Appearance. |
+
+The function also works while the session is locked.
+
+## Exit codes
+
+| Code | Meaning |
+| --- | --- |
+| `0` | Success, also when a function returns false. |
+| `1` | An error from the server, or another failure. Also a connection that ended after the call went out. |
+| `2` | Wrong usage. |
+| `3` | No connection. The call did not go out. |
+| `4` | No answer in time. The call can still run. |
+
+## Environment
+
+| Variable | Meaning |
+| --- | --- |
+| `LAMBENT_SOCKET` | The path of the socket of the shell. The shell and `lambentctl` both read it. |
+| `XDG_RUNTIME_DIR` | The directory of the socket `lambent.sock` when `LAMBENT_SOCKET` is not set. |
+
+## Examples
+
+Open the launcher, or close it:
+
+```text
+lambentctl launcher toggle
+```
+
+Open the sound page of the quick settings on one monitor:
+
+```text
+lambentctl call panels.show quick-settings audio --arg output=DP-1
+```
+
+Turn the volume down by 5 percent, with no display on the screen:
+
+```text
+lambentctl call audio.changeVolume --arg delta=-5 --arg showOsd=false
+```
+
+Send a notification and print its ID:
+
+```text
+lambentctl call notifications.send Build done --field id
+```
+
+Print each change of the appearance, and the current appearance first:
+
+```text
+lambentctl subscribe appearance.changed --initial
+```
+
+## See also
+
+- [Run Lambent](<RUN.md>)

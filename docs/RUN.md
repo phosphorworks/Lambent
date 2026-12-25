@@ -18,14 +18,18 @@ systemctl --user enable --now lambent.service
 ## Control the shell
 
 `lambentctl` controls a running shell through its IPC socket (`lambentctl list`, `lambentctl call <target>.<fn>`).
+The page [lambentctl.md](lambentctl.md) and `man lambentctl` list each function, with its arguments and errors.
+In bash, zsh and fish 4 or later, the Tab key completes the functions, arguments and values of the running Lambent.
 
 | Subcommand | What it does |
 | --- | --- |
 | `call <target>.<fn> [value...]` | Calls a function on a target and prints the return value. `lambentctl <target> <fn> [value...]` does the same |
-| `list` | Prints the id of each registered target |
+| `list` | Prints the id of each registered target. `list --all` prints each function with its arguments |
+| `help <target>`, `help <target>.<fn>` | Describes a target, a function or an event |
 | `schema <target>` | Prints the JSON Schema of a target |
 | `subscribe <target>.<signal>` | Prints the JSON events of a signal until you push Ctrl+C |
 | `batch` | Reads one call from each line of its input and makes them on one connection |
+| `completion bash`, `completion zsh`, `completion fish` | Prints the script that completes `lambentctl` in the shell. The packages install it |
 
 The exit code tells a script what happened:
 

@@ -1324,6 +1324,11 @@ target_link_libraries(test_shell_ipc
         PhosphorWayland::PhosphorWayland
         PkgConfig::XKBCOMMON
 )
+target_compile_definitions(test_shell_ipc PRIVATE
+    LAMBENT_SCHEMAS_FILE="${PROJECT_SOURCE_DIR}/docs/lambentctl.schemas.json"
+    LAMBENTCTL_PROGRAM="$<TARGET_FILE:lambentctl>")
+# It runs the program.
+add_dependencies(test_shell_ipc lambentctl)
 add_test(NAME test_shell_ipc COMMAND test_shell_ipc)
 
 # ═══════════════════════════════════════════════════════════════════════════════
