@@ -67,6 +67,7 @@ class PhosphorLiveController final : public QObject
     Q_PROPERTY(bool sessionStatusKnown READ sessionStatusKnown NOTIFY sessionStatusChanged)
     Q_PROPERTY(bool sessionLockBeforeSleep READ sessionLockBeforeSleep NOTIFY sessionStatusChanged)
     Q_PROPERTY(bool sessionSleepInhibitorHeld READ sessionSleepInhibitorHeld NOTIFY sessionStatusChanged)
+    Q_PROPERTY(bool sessionLocked READ sessionLocked NOTIFY sessionLockedChanged)
     Q_PROPERTY(bool compositorOwnsSleepLock READ compositorOwnsSleepLock NOTIFY sessionStatusChanged)
     Q_PROPERTY(int compositorIdleLockTimeoutSec READ compositorIdleLockTimeoutSec NOTIFY sessionStatusChanged)
     Q_PROPERTY(int compositorIdleDpmsTimeoutSec READ compositorIdleDpmsTimeoutSec NOTIFY sessionStatusChanged)

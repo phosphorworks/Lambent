@@ -71,8 +71,30 @@ QtObject {
         // When Phosphor is connected and reports its session policy, avoid
         // racing its sleep delay inhibitor or overriding lockBeforeSleep=false.
         if (coordinator.compositorLive && coordinator.compositorLive.connected && coordinator.compositorLive.sessionStatusKnown) {
-            if (!coordinator.compositorLive.sessionLockBeforeSleep || coordinator.compositorLive.compositorOwnsSleepLock) {
-                coordinator.session.allowSleep();
+            // The compositor locks an unlocked session. A session that it still
+            // sees as locked does not hold sleep there: the lock may not be on
+            // screen yet, and an unlock may be under way or just have ended.
+            // So the shell waits for its lock, or locks again.
+            if (coordinator.compositorLive.compositorOwnsSleepLock) {
+                const lock = coordinator.lock && coordinator.lock.supported ? coordinator.lock : null;
+                if (lock && lock.state === LockService.Locking) {
+                    coordinator._awaitingSleepLock = true;
+                } else if (lock && lock.state !== LockService.Locked && (coordinator._unlockIsUnderWay() || coordinator._relockOnUnlocked || coordinator.compositorLive.sessionLocked)) {
+                    coordinator._relockOnUnlocked = true;
+                    coordinator._awaitingSleepLock = true;
+                    Qt.callLater(coordinator._relock);
+                } else {
+                    coordinator.session.allowSleep();
+                }
+                return;
+            }
+            // Sleep itself does not lock here, but it waits for a lock that
+            // the user asked for.
+            if (!coordinator.compositorLive.sessionLockBeforeSleep) {
+                if (coordinator._relockOnUnlocked || (coordinator.lock && coordinator.lock.state === LockService.Locking))
+                    coordinator._awaitingSleepLock = true;
+                else
+                    coordinator.session.allowSleep();
                 return;
             }
         }
@@ -84,8 +106,8 @@ QtObject {
         }
 
         const state = coordinator.lock.state;
-        // Already locked (idle or authenticating): release immediately.
-        if (state === LockService.Locked || state === LockService.Authenticating) {
+        // Already locked: release immediately.
+        if (state === LockService.Locked) {
             coordinator.session.allowSleep();
             return;
         }
@@ -95,8 +117,8 @@ QtObject {
             coordinator._awaitingSleepLock = true;
             return;
         }
-        // An unlock is finishing: lock again after it.
-        if (coordinator._unlockIsFinishing()) {
+        // An unlock can be under way: lock again after it.
+        if (coordinator._unlockIsUnderWay()) {
             coordinator._relockOnUnlocked = true;
             coordinator._awaitingSleepLock = true;
             return;
@@ -114,30 +136,31 @@ QtObject {
     function requestLock(): bool {
         if (!coordinator.lock || !coordinator.lock.supported)
             return false;
-        if (coordinator._unlockIsFinishing())
+        if (coordinator._unlockIsUnderWay())
             coordinator._relockOnUnlocked = true;
         else
             coordinator.lock.lock();
         return true;
     }
 
-    // A lock surface belongs to one lock. A new lock needs new surfaces, so the
-    // surfaces of the last lock must go before it starts.
-    function _unlockIsFinishing(): bool {
+    // The check of a password can end the lock. After that, a lock surface
+    // belongs to one lock and a new lock needs new surfaces, so the surfaces of
+    // the last lock must go before it starts.
+    function _unlockIsUnderWay(): bool {
         const state = coordinator.lock.state;
-        return state === LockService.Releasing || (state === LockService.Unlocked && coordinator.surfacesShown);
+        return state === LockService.Authenticating || state === LockService.Releasing || (state === LockService.Unlocked && coordinator.surfacesShown);
     }
 
     function _relock(): void {
-        if (!coordinator._relockOnUnlocked || !coordinator.lock || coordinator._unlockIsFinishing())
+        if (!coordinator._relockOnUnlocked || !coordinator.lock || coordinator._unlockIsUnderWay())
             return;
         coordinator._relockOnUnlocked = false;
+        // Does nothing when the password was wrong: the session is still locked.
         coordinator.lock.lock();
         coordinator._settleSleep();
     }
 
-    // Ends a pending sleep handshake when the lock is Locked, Authenticating or
-    // refused.
+    // Ends a pending sleep handshake when the lock is Locked or refused.
     function _settleSleep(): void {
         if (!coordinator._awaitingSleepLock || coordinator.lock.state === LockService.Locking)
             return;
@@ -242,9 +265,9 @@ QtObject {
     property Connections lockConnections: Connections {
         target: coordinator.lock
 
-        // Complete a pending sleep handshake when the lock settles (whether
-        // Locked, Authenticating, or refused back to Unlocked) and re-lock if
-        // sleep arrived during Releasing.
+        // Complete a pending sleep handshake when the lock settles (Locked, or
+        // refused back to Unlocked), and lock again if a request or sleep
+        // arrived while an unlock was under way.
         function onStateChanged(): void {
             coordinator._syncScreensaverState();
             if (!coordinator.lock || !coordinator.session)
