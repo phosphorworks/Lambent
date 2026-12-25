@@ -117,6 +117,11 @@ All notable changes to Lambent are documented in this file. The format is based 
 
 ### Changed
 
+- The controls of the shell show the pointer, and a disabled control is at half opacity as a whole. A disabled control
+  does not show the pointer. An empty check box has an edge.
+- The keyboard and a screen reader can change the style of the visualizer in the media panel.
+- With the colors of a wallpaper, the logo in the bar has the first color of the spectrum. Before, it was always cyan.
+- The build needs CMake 3.24 or later, because the libraries need it.
 - The window map of the bar has a new design: the screen in its real shape, the names of the windows, and a small
   picture of each workspace. It also shows the windows that float. A drag moves a window to a workspace, and the wheel
   moves the strip of a scrolling workspace.
@@ -253,6 +258,13 @@ All notable changes to Lambent are documented in this file. The format is based 
 
 - A display or a toast no longer closes the window map or the More menu of the bar. Before, the map closed when a media
   player started or a track changed.
+- The window map selects the focused window when it opens. With many workspaces, the row of the workspaces shows the
+  whole focus ring at its edge.
+- A screen reader can move the sliders of the shell, such as the volume and the position of the media panel. Before, a
+  slider moved and nothing else changed.
+- A slider for the volume, the brightness or the media position keeps the last value of the user while the device is late.
+  It goes back when the device refuses the value or gives no answer. A new sound device or display ends a drag.
+- After a reload of the shell, the title of a window that was open before the reload stays current.
 - The shell tells the window map which window has the focus. Before, the map marked the first window of a workspace in
   snapping mode.
 - A screen reader can read the shell. Before, the start of the shell took the windows of the bar, its panels and the
