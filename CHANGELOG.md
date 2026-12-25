@@ -64,8 +64,9 @@ All notable changes to Lambent are documented in this file. The format is based 
   each stored option of the bar. The Bar page shows the real bar and has a switch for each app in the tray. The window
   has the size of the design and opens on the Style page.
 - "Gap between windows" in Appearance sets the gap of the compositor. `WindowGapController` keeps the setting and
-  `innerGap` of `org.phosphor_works.Placement.Settings` the same. A preview shows on the desktop at once, and Revert
-  takes it back. On a compositor without that service, the control does not show.
+  `innerGap` of its placement host the same. A preview shows on the desktop at once and is not saved, so it also goes
+  when the shell stops. On a compositor without a placement host, the control does not show.
+  (phosphorworks/workspace#200)
 - `CompositorLive.windowFramesSettled` comes once after a window of Phosphor was moved or resized. The window map of the
   bar draws the floating windows from it.
 - The notification popup shows the action buttons of a notification and runs the chosen action. Its time stops while
@@ -149,6 +150,9 @@ All notable changes to Lambent are documented in this file. The format is based 
 
 ### Changed
 
+- The frames of the bar and the panels read their decoration from the socket of the placement host
+  (`phosphor-placement`) and not over D-Bus. A shell that starts while the session is locked gets the decoration after
+  the unlock. (phosphorworks/workspace#200)
 - **Breaking:** the IPC targets `control-center`, `power`, `status-icons`, `whats-new` and `picker` are now `panels`
   with the IDs `quick-settings`, `power`, `status`, `whats-new` and `appearance`. `notify.toggle` and `notify.hide`
   are `panels` with the ID `notifications`, and `appearance.show` is `panels.show appearance`. Change the binds that
@@ -326,6 +330,8 @@ All notable changes to Lambent are documented in this file. The format is based 
 
 ### Fixed
 
+- The notice about settings that were not valid at the start stays until the user applies a change in Appearance. The
+  answer of the system to "follow system" cleared it.
 - A change of the volume keeps the balance between the left and the right channel, also over 0.
   (phosphorworks/workspace#205)
 - A subscription to `appearance.changed` stays when the shell reloads, for example after a change of the bar edge.

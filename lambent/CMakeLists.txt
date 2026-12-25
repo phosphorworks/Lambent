@@ -61,6 +61,8 @@ add_executable(lambent
     src/airplanecontroller.cpp
     src/ColorModeController.h
     src/colormodecontroller.cpp
+    src/PlacementSettings.h
+    src/placementsettings.cpp
     src/WindowGapController.h
     src/windowgapcontroller.cpp
     src/QuickSettingsController.h
@@ -331,8 +333,6 @@ target_link_libraries(lambent
         lambent_shellplugin
         # PhosphorLiveController builds canonical composite window IDs.
         PhosphorIdentity::PhosphorIdentity
-        # ShellChrome reads decoration settings over org.phosphor_works.Placement.Settings.
-        PhosphorProtocol::PhosphorProtocol
         Qt6::Core
         Qt6::Gui
         Qt6::Quick

@@ -1,10 +1,12 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// ShellChrome turns the decoration tree the daemon publishes into the
+// ShellChrome turns the decoration tree of the placement host into the
 // stage list SurfaceDecoration draws, one stage per installed pack in a
 // surface's enabled chain, against the pinned phosphor-shader-packs tree (LAMBENT_SURFACE_PACKS_DIR).
 
+#include "FakePlacementSettings.h"
+#include "PlacementSettings.h"
 #include "ShellChrome.h"
 #include "ShellDecorationSurfaces.h"
 
@@ -514,10 +516,8 @@ private Q_SLOTS:
     /// every stage rebinds the same URL, and nothing re-bakes. Folding it into
     /// bump() would instead re-bake every stage on every tree and palette change.
     ///
-    /// It also covers the wiring, which is what this slot was written chasing: both
-    /// registry connections used to live in subscribeToDaemon(), which only the
-    /// OTHER constructor calls, so a chrome built with explicit search paths had
-    /// neither and a live pack edit re-resolved nothing at all.
+    /// It also covers the wiring: a chrome with explicit search paths follows the
+    /// registry too.
     void aRegistryRescanRebakesButATreeEditDoesNot()
     {
         QTemporaryDir packs;
@@ -562,6 +562,88 @@ private Q_SLOTS:
         }
         QVERIFY2(reloads.wait(15000), "a live pack-source edit must bump the reload generation");
         QVERIFY(chrome.decorationReloadGeneration() > 0);
+    }
+
+    void theTreeAndTheBlurScaleFollowTheHost()
+    {
+        const QString path = decorationShellPhosphorBarPath();
+        const QString tree = QStringLiteral("decorationProfileTree");
+        const QString scale = QStringLiteral("decorationBlurScaleMultiplier");
+        const auto treeOf = [&path](const QString& pack) {
+            return treeJson(path, {pack});
+        };
+        FakePlacementSettings host;
+        host.saved.insert(tree, treeOf(QStringLiteral("glow")));
+        host.saved.insert(scale, 1.0);
+        PlacementSettings settings(host.socketPath());
+        ShellChrome chrome(&settings);
+        const auto chain = [&] {
+            return chrome.tree().resolve(path).enabledChain();
+        };
+        settings.start();
+        QVERIFY(host.publish());
+        QTRY_COMPARE(chain(), QStringList{QStringLiteral("glow")});
+
+        host.change(tree, treeOf(QStringLiteral("border")));
+        QTRY_COMPARE(chain(), QStringList{QStringLiteral("border")});
+
+        QSignalSpy revisions(&chrome, &ShellChrome::revisionChanged);
+        host.change(scale, 0.5);
+        QTRY_COMPARE(revisions.size(), 1);
+        // A setting of something else is no reason to read.
+        const int reads = host.reads;
+        host.change(QStringLiteral("innerGap"), 12);
+        QTest::qWait(100);
+        QCOMPARE(host.reads, reads);
+
+        // The locked session leaves the tree out, and the unlock tells it.
+        host.leftOut = QStringList{tree};
+        host.withdraw();
+        host.saved.insert(tree, treeOf(QStringLiteral("glow")));
+        host.saved.insert(scale, 0.25);
+        QVERIFY(host.publish());
+        QTRY_COMPARE(revisions.size(), 2);
+        QCOMPARE(chain(), QStringList{QStringLiteral("border")});
+        host.unlock();
+        QTRY_COMPARE(chain(), QStringList{QStringLiteral("glow")});
+    }
+
+    void aBusyHostIsAskedAgain()
+    {
+        const QString path = decorationShellPhosphorBarPath();
+        FakePlacementSettings host;
+        host.saved.insert(QStringLiteral("decorationProfileTree"), treeJson(path, {QStringLiteral("glow")}));
+        host.saved.insert(QStringLiteral("decorationBlurScaleMultiplier"), 1.0);
+        host.silentReads = 1;
+        QVERIFY(host.publish());
+        PlacementSettings settings(host.socketPath());
+        ShellChrome chrome(&settings);
+        settings.start();
+        QTRY_COMPARE_WITH_TIMEOUT(chrome.tree().resolve(path).enabledChain(), QStringList{QStringLiteral("glow")},
+                                  15000);
+        QCOMPARE(host.reads, 2);
+    }
+
+    void aShellThatStartsLockedGetsTheTreeAtTheUnlock()
+    {
+        const QString path = decorationShellPhosphorBarPath();
+        const QString tree = QStringLiteral("decorationProfileTree");
+        FakePlacementSettings host;
+        host.saved.insert(tree, treeJson(path, {QStringLiteral("glow")}));
+        host.saved.insert(QStringLiteral("decorationBlurScaleMultiplier"), 0.5);
+        host.leftOut = QStringList{tree};
+        QVERIFY(host.publish());
+        PlacementSettings settings(host.socketPath());
+        ShellChrome chrome(&settings);
+        QSignalSpy revisions(&chrome, &ShellChrome::revisionChanged);
+        settings.start();
+        // The blur scale holds no path, so it shows that the shell has the answer.
+        QTRY_COMPARE(revisions.size(), 1);
+        QVERIFY(chrome.tree().resolve(path).enabledChain().isEmpty());
+        // The same shell, on the same connection.
+        host.unlock();
+        QTRY_COMPARE(chrome.tree().resolve(path).enabledChain(), QStringList{QStringLiteral("glow")});
+        QCOMPARE(revisions.size(), 2);
     }
 
     void decorationComponentIsPlainStorage()
