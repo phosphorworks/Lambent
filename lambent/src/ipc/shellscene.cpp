@@ -59,6 +59,7 @@ void ShellScene::setSceneLocked(QObject* scene, bool locked)
 {
     if (scene && m_scene == scene) {
         m_sceneLocked = locked;
+        tellLocked();
     }
 }
 
@@ -69,6 +70,8 @@ void ShellScene::setLockInUse(QObject* scene, bool inUse)
     }
     m_lockInUse = inUse;
     Q_EMIT lockInUseChanged();
+    // The process can hold the lock for longer than the scene is locked.
+    tellLocked();
 }
 
 bool ShellScene::lockInUse() const
@@ -79,6 +82,15 @@ bool ShellScene::lockInUse() const
 void ShellScene::setCompositorLocked(bool locked)
 {
     m_compositorLocked = locked;
+    tellLocked();
+}
+
+void ShellScene::tellLocked()
+{
+    if (m_toldLocked != isLocked()) {
+        m_toldLocked = !m_toldLocked;
+        Q_EMIT lockedChanged();
+    }
 }
 
 bool ShellScene::isLocked() const

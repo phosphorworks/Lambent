@@ -168,11 +168,13 @@ Stage draws its desktop preview from the placement map. The compositor does not 
 
 `OsdController` (`OsdRegistry`) and `ToastController` (`ToastRegistry`) send a show request to the bridges in
 `shell.qml` and `NotificationSurfaces.qml`. The bridges open `OsdDrawerPanel` or `ToastDrawerCard` in the drawer of the
-bar. The IPC target `audio` shows what its functions change, and `osd` shows what a command gives it. `AudioControl`
-gives `audio` the sound of PipeWire. `OsdTriggers.qml` follows the services. It opens the OSD for the keyboard light,
-the power profile and a new track. While a window or Appearance covers the bar, `TransientSurface` of `Phosphor.Bar`
-shows the two panels instead of the drawer. `TransientDrawer.qml` keeps the time. An OSD that covers a toast holds the
-toast, and the toast returns after it.
+bar. The IPC targets `audio` and `brightness` show what their functions change, and `osd` shows what a command gives it.
+`AudioControl` gives `audio` the sound of PipeWire. The target `media` uses the `MprisHost` of `main.cpp`, and
+`brightness` the `BrightnessHost` of `PowerPolicyController`. `OsdTriggers.qml` uses the same two. `OsdTriggers.qml`
+opens the OSD for the keyboard light, the power profile and a new track. `OsdController::takeExpected()` tells it which
+change a command shows itself. While a window or Appearance covers the bar, `TransientSurface` of `Phosphor.Bar` shows
+the two panels instead of the drawer. `TransientDrawer.qml` keeps the time. An OSD that covers a toast holds the toast,
+and the toast returns after it.
 
 The kinds of OSD that the IPC target `osd` accepts are a fixed list (`OsdController::kinds()`). A package or a
 configuration file cannot add a kind.

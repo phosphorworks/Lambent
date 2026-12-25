@@ -3,6 +3,7 @@
 #pragma once
 
 #include <QList>
+#include <QDeadlineTimer>
 #include <QObject>
 #include <QPointer>
 #include <QString>
@@ -44,7 +45,30 @@ public:
     // caller on the wire sees the failure.
     Q_INVOKABLE bool show(const QString& kind, int value, bool muted = false, const QString& targetScreen = QString());
 
+    // A service answers a command in this time, or it did not do it.
+    static constexpr int kAnswerMs = 2000;
+
+    // A service tells each change of its value, also one that a command has
+    // shown already. The host calls takeExpected() before it shows a change
+    // that a service tells. True: the command showed it. The answer to one
+    // command also ends the wait for those before it.
+    void expect(const QString& kind, int value);
+    Q_INVOKABLE bool takeExpected(const QString& kind, int value);
+    // The service refused what it was asked for.
+    void forgetExpected(const QString& kind);
+    // A command that reads a service can find a change that nobody told. While
+    // this is on, takeExpected() is true for each change.
+    void setReading(bool reading);
+
 private:
+    struct Expected
+    {
+        QString kind;
+        int value = 0;
+        QDeadlineTimer until;
+    };
+    QList<Expected> m_expected;
+    bool m_reading = false;
     QList<QPointer<QObject>> m_hosts;
 };
 

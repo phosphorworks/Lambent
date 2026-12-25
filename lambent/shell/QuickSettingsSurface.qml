@@ -4,7 +4,6 @@ import QtQuick
 import Phosphor.Theme
 import Phosphor.Bar
 import Phosphor.ControlCenter
-import Phosphor.Service.Mpris
 import Phosphor.Service.UPower
 
 ControlCenter {
@@ -109,9 +108,6 @@ ControlCenter {
             deviceModel: powerDevices
         }
     }
-    MprisHost {
-        id: media
-    }
     UPowerHost {
         id: power
     }
@@ -119,7 +115,7 @@ ControlCenter {
         id: powerDevices
         host: power
     }
-    mediaPlayer: media.playerCount > 0 ? media.playerAt(0) : null
+    mediaPlayer: MprisRegistry.currentPlayer
     focusEnabled: NotificationRegistry.doNotDisturb
     focusAvailable: NotificationRegistry.serverActive
     nightLightEnabled: QuickSettings.nightLightEnabled

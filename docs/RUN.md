@@ -85,6 +85,34 @@ A volume is `null` until the audio service tells it. Each command that sets some
 for the volume and the microphone also show it on the screen for a short time, as a key does. For a silent script, add
 `--arg showOsd=false`.
 
+### Media players
+
+| Command | What it does |
+| --- | --- |
+| `lambentctl call media.playPause` | Pauses the player, or starts it again. `media.play`, `media.pause` and `media.stop` do one of them |
+| `lambentctl call media.next` | Goes to the next track. `media.previous` goes back |
+| `lambentctl call media.seek -- -10` | Moves in the track by seconds. `media.setPosition 60` goes to a time from the start |
+| `lambentctl call media.setVolume 40` | Sets the volume of the player. `media.setShuffle true` and `media.setLoop track` set the order. `setLoop` takes `none`, `track` or `playlist` |
+| `lambentctl call media.status` | Prints the state, the position and the track of the player |
+| `lambentctl call media.list` | Lists the players with their IDs |
+| `lambentctl subscribe media.changed` | Prints each change of the player. It does not tell the track |
+
+Each command takes the ID of a player in `player`, such as `--arg player=firefox`. Without it, the command goes to the
+player that the media panel shows. That is the player that you selected there. A player that starts takes its place, but
+only while the shown one does not play.
+
+### Brightness
+
+| Command | What it does |
+| --- | --- |
+| `lambentctl call brightness.set 40` | Sets the light of the display, from 0 to 100 |
+| `lambentctl call brightness.change -- -5` | Changes the light by a step. It stops at 100, and at 1 for a display |
+| `lambentctl call brightness.list` | Lists the displays and keyboards with a light, each with its ID and its brightness in percent |
+| `lambentctl subscribe brightness.changed` | Prints each change of a light |
+
+Without `device`, a command changes the built-in display. The commands do not change an external monitor. They also
+show the new value on the screen for a short time. For a silent script, add `--arg showOsd=false`.
+
 ### Displays on the screen
 
 | Command | What it does |
@@ -129,14 +157,15 @@ These are the codes of the targets of Lambent:
 | `NO_OUTPUT` | No monitor has the name in `output` |
 | `NO_APP` | The shell does not know the app |
 | `NO_WIDGET` | The bar has no widget with this ID |
-| `NO_DEVICE` | No sound device has the ID, or there is no default one |
+| `NO_DEVICE` | No sound device or light has the ID, or there is no default one |
 | `NO_STREAM` | No app plays the stream with this ID |
+| `NO_PLAYER` | No media player has the ID, or there is none |
 | `NO_PALETTE` | There is no saved palette for `appearance.setPalette library` |
 | `NO_PREVIEW` | Appearance is not open, so `appearance.apply` has nothing to save |
 | `BUSY` | Appearance is open, the shell still reads an image, or an app uses the file dialog |
 | `WRITE_FAILED` | The settings were not saved |
-| `UNAVAILABLE` | Something that the function needs is not there, such as a display, the audio service or the settings portal |
-| `NOT_SUPPORTED` | The compositor cannot lock the session, or the app does not let its sound move |
+| `UNAVAILABLE` | Something that the function needs is not there, such as a display, the audio service or the settings portal. The system can also refuse a change of the light |
+| `NOT_SUPPORTED` | The compositor cannot lock the session, the app does not let its sound move, or the media player cannot do the action |
 | `CALL_FAILED` | The function failed for another reason, which the text tells |
 
 ### While the session is locked
@@ -146,6 +175,8 @@ Most functions fail with `SESSION_LOCKED` while the session is locked. These fun
 - `lock.lock`, `notifications.send`, `appearance.get`, `appearance.setColorMode` and `filepicker.status`
 - the functions that close a surface: each `hide`
 - every function of `audio`, without a display on the screen, except those for the sound of an app
+- every function of `brightness`, without a display on the screen
+- every function of `media`. `media.status` leaves out the track
 - `globalshortcuts.status`, without the app and the text of an open dialog
 - `cheatsheet.toggleForScreen`, which returns `true` and shows nothing
 

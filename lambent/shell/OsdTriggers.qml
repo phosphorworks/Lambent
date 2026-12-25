@@ -5,7 +5,6 @@
 // IPC target, which only takes a number.
 import QtQml
 import Phosphor.Service.Brightness
-import Phosphor.Service.Mpris
 
 QtObject {
     id: root
@@ -19,6 +18,12 @@ QtObject {
     // The BrightnessHost of the shell. A host of its own would scan the monitors.
     property var brightness: null
 
+    // The MprisHost of the shell. Each host asks the players for their position.
+    property var mpris: null
+
+    // The OsdController of the shell. A command shows its own change of a light.
+    property var osd: null
+
     // Show the display @p kind with @p props of OsdDrawerPanel.
     signal requested(string kind, var props)
 
@@ -30,7 +35,6 @@ QtObject {
         interval: root.startTime
         running: true
     }
-    property MprisHost _mpris: MprisHost {}
     property string _shownProfile: ""
 
     function _keyboards(): var {
@@ -45,8 +49,8 @@ QtObject {
 
     function _players(): var {
         const list = [];
-        for (let i = 0; i < root._mpris.playerCount; ++i)
-            list.push(root._mpris.playerAt(i));
+        for (let i = 0; i < (root.mpris?.playerCount ?? 0); ++i)
+            list.push(root.mpris.playerAt(i));
         return list;
     }
 
@@ -78,9 +82,11 @@ QtObject {
             target: modelData
 
             function onBrightnessChanged(): void {
-                root.requested("keyboard", {
-                    "value": Math.round(100 * modelData.brightness / Math.max(1, modelData.maxBrightness))
-                });
+                const percent = Math.round(100 * modelData.brightness / Math.max(1, modelData.maxBrightness));
+                if (!root.osd?.takeExpected("keyboard", percent))
+                    root.requested("keyboard", {
+                        "value": percent
+                    });
             }
         }
     }

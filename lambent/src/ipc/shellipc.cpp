@@ -5,7 +5,9 @@
 
 #include "ipc/AppearanceControlTarget.h"
 #include "ipc/AudioIpcTarget.h"
+#include "ipc/BrightnessIpcTarget.h"
 #include "ipc/DockIpcTarget.h"
+#include "ipc/MediaIpcTarget.h"
 #include "ipc/PanelIpcTargets.h"
 #include "ipc/PortalIpcTargets.h"
 #include "ipc/SessionIpcTargets.h"
@@ -25,6 +27,7 @@ std::vector<std::unique_ptr<ShellIpcTarget>> registerShellIpcTargets(PhosphorIpc
     targets.push_back(std::make_unique<AppearanceControlTarget>(context));
     targets.push_back(std::make_unique<AudioIpcTarget>(context));
     targets.push_back(std::make_unique<BarIpcTarget>(context));
+    targets.push_back(std::make_unique<BrightnessIpcTarget>(context));
     targets.push_back(std::make_unique<CheatsheetIpcTarget>(context));
     targets.push_back(std::make_unique<DashboardIpcTarget>(context));
     targets.push_back(std::make_unique<DockIpcTarget>(context));
@@ -36,6 +39,7 @@ std::vector<std::unique_ptr<ShellIpcTarget>> registerShellIpcTargets(PhosphorIpc
     }
     targets.push_back(std::make_unique<LauncherIpcTarget>(context));
     targets.push_back(std::make_unique<LockIpcTarget>(context));
+    targets.push_back(std::make_unique<MediaIpcTarget>(context));
     targets.push_back(std::make_unique<NotificationsIpcTarget>(context));
     targets.push_back(std::make_unique<OsdIpcTarget>(context));
     targets.push_back(std::make_unique<PanelsIpcTarget>(context));
