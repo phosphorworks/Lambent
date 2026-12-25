@@ -158,6 +158,8 @@ All notable changes to Lambent are documented in this file. The format is based 
   a press on the ground closes the overview.
 - In the overview, the context menu of a window moves it to a workspace or a zone. A drag also moves a window that is in
   no zone or off the screen. A column of tabs shows its tabs. With placement off, the windows have cards.
+- The overview shows a red dot for a window that wants attention when it is off the screen, behind a tab, or behind
+  another window.
 - A surface that a key or a command opens goes to the focused monitor, not to the primary one. A toggle closes it on
   each monitor. (phosphorworks/workspace#204)
 - When no window has the focus, such a surface opens on the monitor below the pointer. It needs a Phosphor that names
