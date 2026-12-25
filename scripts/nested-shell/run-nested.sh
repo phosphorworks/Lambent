@@ -340,9 +340,10 @@ shell_quote() {
     echo "export XDG_CACHE_HOME=$(shell_quote "$XDG_CACHE_HOME")"
     echo "export XDG_STATE_HOME=$(shell_quote "$XDG_STATE_HOME")"
     echo "export QT_QPA_PLATFORM=wayland"
-    # The host's appearance socket: a shell or an app of this session follows
-    # the nested shell at the default path in the nested runtime directory.
-    echo "unset QT_WAYLAND_RECONNECT DISPLAY PHOSPHOR_SOCKET PHOSPHOR_APPEARANCE_SOCKET"
+    # The host's appearance and placement sockets: a shell or an app of this
+    # session follows the nested one at the default path in the nested runtime
+    # directory.
+    echo "unset QT_WAYLAND_RECONNECT DISPLAY PHOSPHOR_SOCKET PHOSPHOR_APPEARANCE_SOCKET PHOSPHOR_PLACEMENT_SOCKET"
     echo "export PATH=$(shell_quote "$BUILD_DIR/bin"):\"\$PATH\""
     echo "export QT_PLUGIN_PATH=$(shell_quote "$QT_PLUGIN_PATH")"
     echo "export QT_LOGGING_RULES=$(shell_quote "$QT_LOGGING_RULES")"
