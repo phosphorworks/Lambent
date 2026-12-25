@@ -184,6 +184,11 @@ add_executable(lambent
     src/ipc/surfaceipctargets.cpp
     src/ipc/AudioIpcTarget.h
     src/ipc/audioipctarget.cpp
+    src/ipc/BrightnessIpcTarget.h
+    src/ipc/brightnessipctarget.cpp
+    src/ipc/MediaIpcTarget.h
+    src/ipc/mediaipctarget.cpp
+    src/PendingValue.h
     src/AudioControl.h
     src/audiocontrol.cpp
     # Optional live Phosphor compositor IPC bridge (inert when PHOSPHOR_SOCKET is unset).

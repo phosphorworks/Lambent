@@ -10,6 +10,7 @@
 #include "AudioControl.h"
 #include "BarController.h"
 #include "ColorModeController.h"
+#include "FakeServices.h"
 #include "FileChooserPortal.h"
 #include "GlobalShortcutsPortal.h"
 #include "LauncherController.h"
@@ -28,6 +29,10 @@
 #include <PhosphorPopout/IPopoutTransport.h>
 #include <PhosphorPopout/PopoutController.h>
 #include <PhosphorPopout/PopoutRequest.h>
+#include <PhosphorServiceBrightness/BrightnessDevice.h>
+#include <PhosphorServiceBrightness/BrightnessHost.h>
+#include <PhosphorServiceMpris/MprisHost.h>
+#include <PhosphorServiceMpris/MprisPlayer.h>
 #include <PhosphorShellLauncher/AppStripModel.h>
 #include <PhosphorShellPicker/AppearanceLibrary.h>
 #include <PhosphorRegistry/IBarWidgetFactory.h>
@@ -319,11 +324,21 @@ private:
 };
 
 /// The objects that main() makes, in its order, and a client.
+enum class Lights {
+    All,
+    OnlyTheKeyboard,
+    /// logind has no session for the shell, so it can change no light.
+    NoSession,
+};
+
 struct Shell
 {
-    explicit Shell(bool testMode = false)
+    explicit Shell(bool testMode = false, Lights which = Lights::All)
         : popouts(&transport)
         , picker(&screens)
+        , lights(dir.filePath(QStringLiteral("sys")), which != Lights::OnlyTheKeyboard)
+        , brightness(dir.filePath(QStringLiteral("sys")), QDBusConnection::sessionBus(), lights.service(),
+                     which == Lights::NoSession ? QString() : QString::fromLatin1(FakeLights::kPath))
         , colorMode(AppearanceStore::create(nullptr, nullptr))
         , published(&publisher)
         , scene(std::make_unique<FakeScene>(&popouts))
@@ -347,6 +362,8 @@ struct Shell
                             .bar = &bar,
                             .osd = &osd,
                             .audio = &audio,
+                            .media = &media,
+                            .brightness = &brightness,
                             .picker = &picker,
                             .launcher = &launcher,
                             .notifications = &notifications,
@@ -366,7 +383,8 @@ struct Shell
             return false;
         }
         return QTest::qWaitFor([this] {
-            return client.state() == PhosphorIpc::IpcClient::State::Connected && launcher.knowsApp(kApp);
+            return client.state() == PhosphorIpc::IpcClient::State::Connected && launcher.knowsApp(kApp)
+                && media.playerCount() == 1 && media.playerAt(0)->canControl();
         });
     }
 
@@ -421,6 +439,10 @@ struct Shell
     FakeOsdHost osdHost;
     OsdController osd;
     FakeAudio audio;
+    FakePlayer player{QStringLiteral("sample")};
+    PhosphorServiceMpris::MprisHost media;
+    FakeLights lights;
+    PhosphorServiceBrightness::BrightnessHost brightness;
     LauncherController launcher;
     NotificationController notifications;
     ColorModeController colorMode;
@@ -494,6 +516,9 @@ QList<Row> rows(const QString& image)
         {QStringLiteral("audio.setStreamOutput"), {QStringLiteral("71")}},
         {QStringLiteral("audio.setStreamOutput"), {QStringLiteral("71"), QStringLiteral("hdmi")}},
         {QStringLiteral("bar.activate"), {QStringLiteral("clock")}, refused, {}, true},
+        {QStringLiteral("brightness.list"), {}, allowed},
+        {QStringLiteral("brightness.set"), {50, QString(), false}, allowed},
+        {QStringLiteral("brightness.change"), {-10, QString(), false}, allowed},
         {QStringLiteral("cheatsheet.show"), {}, refused, {}, true},
         {QStringLiteral("cheatsheet.show"), {output}, refused, {}, true},
         {QStringLiteral("cheatsheet.toggle"), {}, refused, {}, true},
@@ -538,6 +563,19 @@ QList<Row> rows(const QString& image)
         {QStringLiteral("launcher.toggle"), {output}, refused, {}, true},
         {QStringLiteral("launcher.hide"), {}, allowed},
         {QStringLiteral("lock.lock"), {}, allowed},
+        {QStringLiteral("media.list"), {}, allowed},
+        {QStringLiteral("media.status"), {}, Lock::Reduced},
+        {QStringLiteral("media.play"), {}, allowed},
+        {QStringLiteral("media.pause"), {}, allowed},
+        {QStringLiteral("media.playPause"), {}, allowed},
+        {QStringLiteral("media.next"), {}, allowed},
+        {QStringLiteral("media.previous"), {}, allowed},
+        {QStringLiteral("media.seek"), {-5}, allowed},
+        {QStringLiteral("media.setPosition"), {30.5}, allowed},
+        {QStringLiteral("media.setShuffle"), {true}, allowed},
+        {QStringLiteral("media.setLoop"), {QStringLiteral("track")}, allowed},
+        {QStringLiteral("media.setVolume"), {40, QStringLiteral("sample")}, allowed},
+        {QStringLiteral("media.stop"), {}, allowed},
         {QStringLiteral("notifications.send"), {QStringLiteral("Build"), QStringLiteral("done")}, allowed},
         {QStringLiteral("notifications.send"),
          {QStringLiteral("Build"), QStringLiteral("done"),
@@ -957,6 +995,325 @@ private Q_SLOTS:
         QVERIFY(events.at(1).value(QStringLiteral("input")).toObject().value(QStringLiteral("muted")).toBool());
     }
 
+    void thePlayers()
+    {
+        Shell shell;
+        QVERIFY(shell.start());
+        const auto call = [&shell](const char* name, const QJsonArray& arguments = {}) {
+            return shell.call(QStringLiteral("media.") + QLatin1StringView(name), arguments).errorCode;
+        };
+        const auto status = [&shell](const QJsonArray& arguments = {}) {
+            return shell.call(QStringLiteral("media.status"), arguments).result.toObject();
+        };
+        QCOMPARE(status(),
+                 (QJsonObject{{QStringLiteral("player"), QStringLiteral("sample")},
+                              {QStringLiteral("state"), QStringLiteral("paused")},
+                              {QStringLiteral("position"), 10},
+                              {QStringLiteral("length"), 200},
+                              {QStringLiteral("shuffle"), false},
+                              {QStringLiteral("loop"), QStringLiteral("none")},
+                              {QStringLiteral("volume"), 100},
+                              {QStringLiteral("canSeek"), true},
+                              {QStringLiteral("canGoNext"), true},
+                              {QStringLiteral("canGoPrevious"), true},
+                              {QStringLiteral("title"), QStringLiteral("Halcyon")},
+                              {QStringLiteral("artist"), QStringLiteral("Orbital")},
+                              {QStringLiteral("album"), QStringLiteral("Sample")},
+                              {QStringLiteral("artUrl"), QStringLiteral("file:///sample/cover.png")}}));
+
+        QCOMPARE(call("next"), QString());
+        QCOMPARE(call("previous"), QString());
+        QCOMPARE(call("seek", {-5}), QString());
+        QCOMPARE(call("setPosition", {30.5}), QString());
+        QCOMPARE(call("setShuffle", {true}), QString());
+        QCOMPARE(call("setLoop", {QStringLiteral("playlist")}), QString());
+        QCOMPARE(call("setVolume", {40}), QString());
+        QCOMPARE(call("play"), QString());
+        QTRY_COMPARE(
+            shell.player.calls,
+            (QStringList{QStringLiteral("Next"), QStringLiteral("Previous"), QStringLiteral("Seek -5000000"),
+                         QStringLiteral("SetPosition /track/1 30500000"), QStringLiteral("Shuffle=true"),
+                         QStringLiteral("LoopStatus=Playlist"), QStringLiteral("Volume=0.4"), QStringLiteral("Play")}));
+        QTRY_COMPARE(status().value(QStringLiteral("state")).toString(), QStringLiteral("playing"));
+        QCOMPARE(status().value(QStringLiteral("loop")).toString(), QStringLiteral("playlist"));
+        QCOMPARE(status().value(QStringLiteral("shuffle")).toBool(), true);
+        QCOMPARE(status().value(QStringLiteral("volume")).toInt(), 40);
+
+        QCOMPARE(call("setPosition", {201}), QStringLiteral("INVALID_ARG"));
+        QCOMPARE(call("setPosition", {-1}), QStringLiteral("INVALID_ARG"));
+        QCOMPARE(call("setVolume", {101}), QStringLiteral("INVALID_ARG"));
+        QCOMPARE(call("setLoop", {QStringLiteral("song")}), QStringLiteral("INVALID_ARG"));
+        QCOMPARE(call("play", {QStringLiteral("none")}), QStringLiteral("NO_PLAYER"));
+        shell.player.change(QStringLiteral("CanGoNext"), false);
+        shell.player.change(QStringLiteral("CanSeek"), false);
+        QTRY_COMPARE(call("next"), QStringLiteral("NOT_SUPPORTED"));
+        QTRY_COMPARE(call("seek", {5}), QStringLiteral("NOT_SUPPORTED"));
+
+        // The track is private while the session is locked.
+        shell.setLocked(true);
+        const QJsonObject locked = status();
+        QCOMPARE(locked.value(QStringLiteral("player")).toString(), QStringLiteral("sample"));
+        for (const char* field : {"title", "artist", "album", "artUrl"}) {
+            QVERIFY2(!locked.contains(QLatin1StringView(field)), field);
+        }
+        shell.setLocked(false);
+
+        // An empty ID is the player that the media panel shows.
+        {
+            FakePlayer second(QStringLiteral("another"));
+            QVERIFY(second.isRegistered());
+            QTRY_COMPARE(shell.call(QStringLiteral("media.list")).result.toArray().size(), 2);
+            const auto player = [&status] {
+                return status().value(QStringLiteral("player")).toString();
+            };
+            // A command for another player does not select it.
+            QTRY_VERIFY(shell.media.playerAt(1)->canControl());
+            QCOMPARE(call("pause", {QStringLiteral("another")}), QString());
+            QCOMPARE(player(), QStringLiteral("sample"));
+            shell.media.setCurrentPlayer(shell.media.playerAt(1));
+            QCOMPARE(player(), QStringLiteral("another"));
+            QCOMPARE(call("setVolume", {30}), QString());
+            QTRY_COMPARE(second.calls, (QStringList{QStringLiteral("Pause"), QStringLiteral("Volume=0.3")}));
+        }
+        QTRY_COMPARE(status().value(QStringLiteral("player")).toString(), QStringLiteral("sample"));
+    }
+
+    // A player can leave out a property. Then it ignores a write to it.
+    void aPlayerWithoutTheProperties()
+    {
+        Shell shell;
+        QVERIFY(shell.start());
+        FakePlayer simple(QStringLiteral("simple"));
+        for (const char* property : {"Shuffle", "LoopStatus", "Volume", "Metadata"}) {
+            simple.properties.remove(QString::fromLatin1(property));
+        }
+        QTRY_COMPARE(shell.media.playerCount(), 2);
+        QTRY_VERIFY(shell.media.playerAt(1)->canControl());
+        const QString id = QStringLiteral("simple");
+        const auto call = [&shell](const char* name, const QJsonArray& arguments) {
+            return shell.call(QStringLiteral("media.") + QLatin1StringView(name), arguments).errorCode;
+        };
+        QCOMPARE(call("setShuffle", {true, id}), QStringLiteral("NOT_SUPPORTED"));
+        QCOMPARE(call("setLoop", {QStringLiteral("track"), id}), QStringLiteral("NOT_SUPPORTED"));
+        QCOMPARE(call("setVolume", {40, id}), QStringLiteral("NOT_SUPPORTED"));
+        // The player can seek, but a position needs the ID of a track.
+        QCOMPARE(call("setPosition", {5, id}), QStringLiteral("NOT_SUPPORTED"));
+        QCOMPARE(call("seek", {5, id}), QString());
+        QTRY_COMPARE(simple.calls, QStringList{QStringLiteral("Seek 5000000")});
+    }
+
+    void noPlayer()
+    {
+        Shell shell;
+        QVERIFY(shell.start());
+        shell.player.change(QStringLiteral("CanControl"), false);
+        QTRY_COMPARE(shell.call(QStringLiteral("media.play")).errorCode, QStringLiteral("NOT_SUPPORTED"));
+        QVERIFY(shell.player.leave());
+        QTRY_COMPARE(shell.media.playerCount(), 0);
+        for (const char* name : {"media.play", "media.playPause", "media.status"}) {
+            QCOMPARE(shell.call(QString::fromLatin1(name)).errorCode, QStringLiteral("NO_PLAYER"));
+        }
+        QCOMPARE(shell.call(QStringLiteral("media.list")).result.toArray(), QJsonArray());
+    }
+
+    void theLights()
+    {
+        Shell shell;
+        QVERIFY(shell.start());
+        const QString keyboard = QStringLiteral("sample::kbd_backlight");
+        const auto call = [&shell](const char* name, const QJsonArray& arguments) {
+            const IpcReply reply = shell.call(QStringLiteral("brightness.") + QLatin1StringView(name), arguments);
+            return reply.isError() ? reply.errorCode
+                                   : reply.result.toObject().value(QStringLiteral("device")).toString() + u' '
+                    + QString::number(reply.result.toObject().value(QStringLiteral("percent")).toInt());
+        };
+        QCOMPARE(shell.call(QStringLiteral("brightness.list")).result.toArray(),
+                 (QJsonArray{QJsonObject{{QStringLiteral("device"), QStringLiteral("panel")},
+                                         {QStringLiteral("kind"), QStringLiteral("display")},
+                                         {QStringLiteral("percent"), 40}},
+                             QJsonObject{{QStringLiteral("device"), keyboard},
+                                         {QStringLiteral("kind"), QStringLiteral("keyboard")},
+                                         {QStringLiteral("percent"), 33}}}));
+        // Two steps before the system answers both count.
+        shell.lights.waits = true;
+        QCOMPARE(call("change", {5}), QStringLiteral("panel 45"));
+        QCOMPARE(call("change", {5}), QStringLiteral("panel 50"));
+        QCOMPARE(shell.brightness.devices().constFirst()->brightness(), 40);
+        shell.lights.carryOut();
+        QTRY_COMPARE(shell.brightness.devices().constFirst()->brightness(), 50);
+        QCOMPARE(call("change", {-100}), QStringLiteral("panel 1"));
+        QCOMPARE(call("set", {0}), QStringLiteral("panel 0"));
+        // A step down does not make a dark display light.
+        QCOMPARE(call("change", {-5}), QStringLiteral("panel 0"));
+        QCOMPARE(call("change", {100}), QStringLiteral("panel 100"));
+        QCOMPARE(call("set", {101}), QStringLiteral("INVALID_ARG"));
+        QCOMPARE(call("change", {-101}), QStringLiteral("INVALID_ARG"));
+        QCOMPARE(call("set", {50, QStringLiteral("none")}), QStringLiteral("NO_DEVICE"));
+        // The keyboard has 3 steps, and a small one still moves it.
+        QCOMPARE(call("change", {5, keyboard}), keyboard + QStringLiteral(" 67"));
+        QCOMPARE(call("change", {-5, keyboard}), keyboard + QStringLiteral(" 33"));
+        QCOMPARE(call("change", {-5, keyboard}), keyboard + QStringLiteral(" 0"));
+        QCOMPARE(call("set", {60, keyboard, false}), keyboard + QStringLiteral(" 67"));
+        QTRY_COMPARE(shell.lights.calls.size(), 9);
+        QCOMPARE(shell.lights.calls.constLast(), keyboard + QStringLiteral(" 2"));
+        QCOMPARE(shell.osdHost.shown,
+                 (QStringList{QStringLiteral("brightness/45//"), QStringLiteral("brightness/50//"),
+                              QStringLiteral("brightness/1//"), QStringLiteral("brightness/0//"),
+                              QStringLiteral("brightness/0//"), QStringLiteral("brightness/100//"),
+                              QStringLiteral("keyboard/67//"), QStringLiteral("keyboard/33//"),
+                              QStringLiteral("keyboard/0//")}));
+        // The display that follows the keyboard leaves the change out.
+        QVERIFY(!shell.osd.takeExpected(QStringLiteral("brightness"), 67));
+        QVERIFY(!shell.osd.takeExpected(QStringLiteral("keyboard"), 100));
+        QVERIFY(shell.osd.takeExpected(QStringLiteral("keyboard"), 0));
+        QVERIFY(shell.osd.takeExpected(QStringLiteral("keyboard"), 67));
+        QVERIFY(!shell.osd.takeExpected(QStringLiteral("keyboard"), 67));
+
+        // The change comes back when the system refuses it.
+        QTRY_COMPARE(shell.brightness.devices().constFirst()->brightness(), 100);
+        shell.lights.refuses = true;
+        QCOMPARE(call("set", {20}), QStringLiteral("panel 20"));
+        QTRY_COMPARE(shell.call(QStringLiteral("brightness.list"))
+                         .result.toArray()
+                         .at(0)
+                         .toObject()
+                         .value(QStringLiteral("percent"))
+                         .toInt(),
+                     100);
+        // Then a later change of the keyboard is one of another program.
+        QSignalSpy failed(shell.brightness.devices().constLast(),
+                          &PhosphorServiceBrightness::BrightnessDevice::writeFailed);
+        QCOMPARE(call("set", {100, keyboard}), keyboard + QStringLiteral(" 100"));
+        QTRY_COMPARE(failed.count(), 1);
+        QVERIFY(!shell.osd.takeExpected(QStringLiteral("keyboard"), 100));
+
+        // The change works while the session is locked, also when the shell then
+        // refuses the display.
+        shell.lights.refuses = false;
+        shell.osdHost.accepts = false;
+        shell.setLocked(true);
+        QCOMPARE(call("set", {30}), QStringLiteral("panel 30"));
+    }
+
+    // The kernel does not tell each change, so a command reads the light first.
+    void aStepStartsAtTheLightOfNow()
+    {
+        Shell shell;
+        QVERIFY(shell.start());
+        const auto target = std::ranges::find(shell.targets, QStringLiteral("brightness"), [](const auto& entry) {
+            return entry->name();
+        });
+        QVERIFY(target != shell.targets.end());
+        // The display that follows the keyboard asks at each change of it.
+        auto* keyboard = shell.brightness.devices().constLast();
+        QList<bool> hidden;
+        connect(keyboard, &PhosphorServiceBrightness::BrightnessDevice::brightnessChanged, &shell.osd, [&] {
+            hidden.append(shell.osd.takeExpected(QStringLiteral("keyboard"), 100));
+        });
+        // No event loop runs between the two, so the shell was not told.
+        shell.lights.write(QStringLiteral("leds/sample::kbd_backlight"), QStringLiteral("brightness"), 3);
+        QJsonArray lights;
+        QVERIFY(QMetaObject::invokeMethod(target->get(), "list", Qt::DirectConnection, qReturnArg(lights)));
+        QCOMPARE(lights.at(1).toObject().value(QStringLiteral("percent")).toInt(), 100);
+        QCOMPARE(hidden, QList<bool>{true});
+        // A later change of another program shows again.
+        shell.lights.write(QStringLiteral("leds/sample::kbd_backlight"), QStringLiteral("brightness"), 0);
+        QTRY_COMPARE(hidden, (QList<bool>{true, false}));
+
+        shell.lights.write(QStringLiteral("backlight/panel"), QStringLiteral("brightness"), 80);
+        QJsonObject state;
+        QVERIFY(QMetaObject::invokeMethod(target->get(), "change", Qt::DirectConnection, qReturnArg(state), 5));
+        QCOMPARE(state.value(QStringLiteral("percent")).toInt(), 85);
+    }
+
+    void noLight()
+    {
+        {
+            Shell shell(false, Lights::OnlyTheKeyboard);
+            QVERIFY(shell.start());
+            // A command without a device must not change the keyboard.
+            QCOMPARE(shell.call(QStringLiteral("brightness.set"), {50}).errorCode, QStringLiteral("NO_DEVICE"));
+            QCOMPARE(shell.call(QStringLiteral("brightness.list")).result.toArray().size(), 1);
+            QCOMPARE(shell.lights.calls, QStringList());
+        }
+        Shell shell(false, Lights::NoSession);
+        QVERIFY(shell.start());
+        QCOMPARE(shell.call(QStringLiteral("brightness.set"), {50}).errorCode, QStringLiteral("UNAVAILABLE"));
+        QCOMPARE(shell.osdHost.shown, QStringList());
+        QCOMPARE(shell.call(QStringLiteral("brightness.list"))
+                     .result.toArray()
+                     .at(0)
+                     .toObject()
+                     .value(QStringLiteral("percent"))
+                     .toInt(),
+                 40);
+    }
+
+    void thePlayersAndTheLightsTellTheirChanges()
+    {
+        Shell shell;
+        QVERIFY(shell.start());
+        QStringList events;
+        connect(&shell.client, &PhosphorIpc::IpcClient::eventReceived, &shell.client,
+                [&events](qint64, const QString& target, const QString&, const QJsonArray& arguments) {
+                    const QJsonObject state = arguments.at(0).toObject();
+                    const bool light = target == QLatin1String("brightness");
+                    events.append(target + u' '
+                                  + (light ? QString::number(state.value(QStringLiteral("percent")).toInt())
+                                           : state.value(QStringLiteral("state")).toString() + u' '
+                                             + state.value(QStringLiteral("player")).toString())
+                                  + u' ' + QString::number(state.size()));
+                });
+        int subscribed = 0;
+        for (const QString& target : {QStringLiteral("media"), QStringLiteral("brightness")}) {
+            shell.client.subscribe(target, QStringLiteral("changed"), [&subscribed](const IpcReply& reply) {
+                subscribed += reply.isError() ? 0 : 1;
+            });
+        }
+        QTRY_COMPARE(subscribed, 2);
+        // Waits for one event and takes it.
+        const auto next = [&events] {
+            return QTest::qWaitFor([&events] {
+                return !events.isEmpty();
+            })
+                ? events.takeFirst()
+                : QString();
+        };
+        // By a command, and by another program.
+        QVERIFY(!shell.call(QStringLiteral("brightness.set"), {70}).isError());
+        QCOMPARE(next(), QStringLiteral("brightness 70 2"));
+        QTRY_COMPARE(shell.brightness.devices().constFirst()->brightness(), 70);
+        shell.lights.write(QStringLiteral("backlight/panel"), QStringLiteral("brightness"), 25);
+        QCOMPARE(next(), QStringLiteral("brightness 25 2"));
+        QVERIFY(!shell.call(QStringLiteral("media.play")).isError());
+        QCOMPARE(next(), QStringLiteral("media playing sample 5"));
+        shell.player.change(QStringLiteral("PlaybackStatus"), QStringLiteral("Stopped"));
+        QCOMPARE(next(), QStringLiteral("media stopped sample 5"));
+        // A new track is a change, but the event does not tell it.
+        QVariantMap metadata = shell.player.properties.value(QStringLiteral("Metadata")).toMap();
+        metadata.insert(QStringLiteral("xesam:title"), QStringLiteral("Another"));
+        shell.player.change(QStringLiteral("Metadata"), metadata);
+        QCOMPARE(next(), QStringLiteral("media stopped sample 5"));
+
+        // It comes while the session is locked too. After the unlock, it comes
+        // again when a status left the track out, and only then.
+        shell.setLocked(true);
+        shell.player.change(QStringLiteral("PlaybackStatus"), QStringLiteral("Paused"));
+        QCOMPARE(next(), QStringLiteral("media paused sample 5"));
+        shell.setLocked(false);
+        QTest::qWait(100);
+        QCOMPARE(events, QStringList());
+        shell.setLocked(true);
+        QVERIFY(!shell.call(QStringLiteral("media.status")).isError());
+        shell.setLocked(false);
+        QCOMPARE(next(), QStringLiteral("media paused sample 5"));
+
+        QVERIFY(shell.player.leave());
+        QCOMPARE(next(), QStringLiteral("media stopped  5"));
+        QTest::qWait(100);
+        QCOMPARE(events, QStringList());
+    }
+
     // Each monitor has a bar with the widget.
     void aWidgetOpensOnTheFocusedMonitor()
     {
@@ -1001,6 +1358,36 @@ private Q_SLOTS:
         QVERIFY(!scene.isLocked());
         holds = true;
         QVERIFY(scene.isLocked());
+    }
+
+    // The lock has three sources. It ends when the last one of them ends.
+    void theSceneTellsTheLock()
+    {
+        bool holds = false;
+        ShellScene scene([&holds] {
+            return holds;
+        });
+        QObject object;
+        for (int i = 0; i < ShellScene::functions().size(); ++i) {
+            QTest::ignoreMessage(QtCriticalMsg, QRegularExpression(QStringLiteral("has no function")));
+        }
+        scene.attach(&object);
+        QStringList told;
+        connect(&scene, &ShellScene::lockedChanged, &scene, [&] {
+            told.append(scene.isLocked() ? QStringLiteral("locked") : QStringLiteral("open"));
+        });
+        scene.setLockInUse(&object, true);
+        QCOMPARE(told, QStringList());
+        holds = true;
+        scene.setSceneLocked(&object, true);
+        scene.setCompositorLocked(true);
+        QCOMPARE(told, QStringList{QStringLiteral("locked")});
+        scene.setSceneLocked(&object, false);
+        scene.setCompositorLocked(false);
+        QCOMPARE(told.size(), 1);
+        holds = false;
+        scene.setLockInUse(&object, false);
+        QCOMPARE(told, (QStringList{QStringLiteral("locked"), QStringLiteral("open")}));
     }
 
     // The scene of the shell is QML, and its functions have types.

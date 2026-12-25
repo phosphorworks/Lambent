@@ -1239,6 +1239,7 @@ add_test(NAME test_whatsnew_panel COMMAND test_whatsnew_panel)
 # the shell and a stand-in for the QML scene.
 add_executable(test_shell_ipc
     test_shell_ipc.cpp
+    FakeServices.h
     ${LAMBENT_SOURCE_DIR}/src/AppearanceIpcTarget.h
     ${LAMBENT_SOURCE_DIR}/src/AppearancePublisher.h
     ${LAMBENT_SOURCE_DIR}/src/BarController.h
@@ -1268,7 +1269,12 @@ add_executable(test_shell_ipc
     ${LAMBENT_SOURCE_DIR}/src/timedswitch.cpp
     ${LAMBENT_SOURCE_DIR}/src/AudioControl.h
     ${LAMBENT_SOURCE_DIR}/src/audiocontrol.cpp
+    ${LAMBENT_SOURCE_DIR}/src/PendingValue.h
     ${LAMBENT_SOURCE_DIR}/src/ipc/AudioIpcTarget.h
+    ${LAMBENT_SOURCE_DIR}/src/ipc/BrightnessIpcTarget.h
+    ${LAMBENT_SOURCE_DIR}/src/ipc/MediaIpcTarget.h
+    ${LAMBENT_SOURCE_DIR}/src/ipc/brightnessipctarget.cpp
+    ${LAMBENT_SOURCE_DIR}/src/ipc/mediaipctarget.cpp
     ${LAMBENT_SOURCE_DIR}/src/ipc/audioipctarget.cpp
     ${LAMBENT_SOURCE_DIR}/src/ipc/AppearanceControlTarget.h
     ${LAMBENT_SOURCE_DIR}/src/ipc/DockIpcTarget.h
@@ -1304,8 +1310,10 @@ target_link_libraries(test_shell_ipc
         PhosphorPaths::PhosphorPaths
         PhosphorPopout::PhosphorPopout
         PhosphorRegistry::PhosphorRegistry
+        PhosphorServiceBrightness::PhosphorServiceBrightness
         PhosphorServiceClipboard::PhosphorServiceClipboard
         PhosphorServiceIconTheme::PhosphorServiceIconTheme
+        PhosphorServiceMpris::PhosphorServiceMpris
         PhosphorServiceNotifications::PhosphorServiceNotifications
         PhosphorServicePipeWire::PhosphorServicePipeWire
         PhosphorShell::PhosphorShell

@@ -24,6 +24,7 @@
 // it needs no window, no D-Bus and no service daemon. What a component
 // costs to actually build is test_panel_open_cost's job.
 
+#include "FakeTrack.h"
 #include "ControlCenterController.h"
 #include "FileChooserPortal.h"
 #include "ToastController.h"
@@ -627,6 +628,12 @@ void TestShellQmlCompiles::quickSettingsForwardsAppearanceFromForeignContext()
                                                          {QStringLiteral("wwanHardwareEnabled"), true},
                                                          {QStringLiteral("bluetoothAvailable"), true},
                                                          {QStringLiteral("bluetoothEnabled"), true}});
+    // The player that the media panel shows is the player of Quick Settings.
+    const std::unique_ptr<QObject> player = makeFakeTrack(engine);
+    QVERIFY(player);
+    engine.rootContext()->setContextProperty(
+        QStringLiteral("MprisRegistry"),
+        QVariantMap{{QStringLiteral("currentPlayer"), QVariant::fromValue(player.get())}});
     PickerFixture picker;
     picker.insert(QStringLiteral("page"), QString());
     picker.insert(QStringLiteral("selectedScreen"), QString());
@@ -723,6 +730,7 @@ void TestShellQmlCompiles::quickSettingsForwardsAppearanceFromForeignContext()
     QVERIFY(direct->setProperty("initialPanel", QString()));
     QCOMPARE(direct->property("detailPanelId").toString(), QString());
 
+    QCOMPARE(direct->property("mediaPlayer").value<QObject*>(), player.get());
     // The surface says which services are there.
     QVERIFY(direct->property("airplaneAvailable").toBool());
     QVERIFY(direct->property("powerAvailable").toBool());
@@ -2131,7 +2139,14 @@ void TestShellQmlCompiles::theServicesShowTheirDisplays()
             function addPlayer() {
                 triggers.players = [player, other];
             }
+            property int expected: 75
+            property QtObject osd: QtObject {
+                function takeExpected(kind, value) {
+                    return kind === "keyboard" && value === test.expected;
+                }
+            }
             property OsdTriggers triggers: OsdTriggers {
+                osd: test.osd
                 startTime: 600
                 keyboards: [test.keyboard]
                 players: [test.player]
@@ -2157,6 +2172,9 @@ void TestShellQmlCompiles::theServicesShowTheirDisplays()
     QCOMPARE(shown(), QStringList());
 
     QVERIFY(keyboard->setProperty("brightness", 2));
+    QCOMPARE(shown(), QStringList{QStringLiteral("keyboard 50")});
+    // A command shows this one itself.
+    QVERIFY(keyboard->setProperty("brightness", 3));
     QCOMPARE(shown(), QStringList{QStringLiteral("keyboard 50")});
 
     QVERIFY(triggers->setProperty("profile", QStringLiteral("performance")));

@@ -27,6 +27,7 @@ private Q_SLOTS:
     void mutedShowsAsOff();
     void showWithNoHostFails();
     void deadHostsAreDropped();
+    void aCommandShowsItsOwnChange();
 };
 
 namespace {
@@ -159,6 +160,28 @@ void TestOsdController::showWithNoHostFails()
     QTest::ignoreMessage(QtWarningMsg, QRegularExpression(QStringLiteral("no OSD host attached")));
     OsdController controller;
     QVERIFY(!controller.show(QStringLiteral("volume"), 50, false, QString()));
+}
+
+void TestOsdController::aCommandShowsItsOwnChange()
+{
+    const QString keyboard = QStringLiteral("keyboard");
+    OsdController controller;
+    QVERIFY(!controller.takeExpected(keyboard, 33));
+    controller.expect(keyboard, 33);
+    controller.expect(QStringLiteral("brightness"), 33);
+    controller.expect(keyboard, 67);
+    controller.expect(keyboard, 100);
+    // The service told only the second change: that ends the wait for the first.
+    QVERIFY(controller.takeExpected(keyboard, 67));
+    QVERIFY(!controller.takeExpected(keyboard, 33));
+    QVERIFY(!controller.takeExpected(keyboard, 67));
+    controller.forgetExpected(keyboard);
+    QVERIFY(!controller.takeExpected(keyboard, 100));
+    QVERIFY(controller.takeExpected(QStringLiteral("brightness"), 33));
+    // Without an answer the wait ends.
+    controller.expect(keyboard, 33);
+    QTest::qWait(OsdController::kAnswerMs + 50);
+    QVERIFY(!controller.takeExpected(keyboard, 33));
 }
 
 void TestOsdController::deadHostsAreDropped()

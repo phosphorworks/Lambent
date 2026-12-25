@@ -7,6 +7,9 @@
 #include <QMetaObject>
 #include <QVariant>
 
+#include <algorithm>
+#include <iterator>
+
 namespace PhosphorShellApp {
 
 const QStringList& OsdController::kinds()
@@ -95,6 +98,43 @@ bool OsdController::show(const QString& kind, int value, bool muted, const QStri
         qWarning() << "OsdController: no OSD host attached; cannot show" << kind;
     }
     return accepted;
+}
+
+void OsdController::expect(const QString& kind, int value)
+{
+    m_expected.append({kind, value, QDeadlineTimer(kAnswerMs)});
+}
+
+bool OsdController::takeExpected(const QString& kind, int value)
+{
+    m_expected.removeIf([](const Expected& entry) {
+        return entry.until.hasExpired();
+    });
+    const auto found = std::ranges::find_if(m_expected, [&](const Expected& entry) {
+        return entry.kind == kind && entry.value == value;
+    });
+    if (found == m_expected.end()) {
+        return m_reading;
+    }
+    const auto answered = std::distance(m_expected.begin(), found);
+    for (auto i = answered; i >= 0; --i) {
+        if (m_expected.at(i).kind == kind) {
+            m_expected.removeAt(i);
+        }
+    }
+    return true;
+}
+
+void OsdController::setReading(bool reading)
+{
+    m_reading = reading;
+}
+
+void OsdController::forgetExpected(const QString& kind)
+{
+    m_expected.removeIf([&kind](const Expected& entry) {
+        return entry.kind == kind;
+    });
 }
 
 } // namespace PhosphorShellApp

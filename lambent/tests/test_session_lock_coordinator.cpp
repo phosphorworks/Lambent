@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include "FakeTrack.h"
 #include "PhosphorLiveController.h"
 
 #include <PhosphorIpc/IpcCallContext.h>
@@ -29,6 +30,7 @@
 #include <QVariantMap>
 #include <QWindow>
 
+#include <algorithm>
 #include <memory>
 #include <optional>
 
@@ -365,6 +367,7 @@ private:
     QStandardItemModel m_outputs;
     std::unique_ptr<QObject> m_heapTrim;
     std::unique_ptr<QQmlEngine> m_engine;
+    std::unique_ptr<QObject> m_player;
 
     std::unique_ptr<QObject> createCoordinator(FakeSessionHost& session, FakeLockService& lock,
                                                QObject* compositor = nullptr)
@@ -408,13 +411,31 @@ private Q_SLOTS:
         m_heapTrim = std::make_unique<FakeHeapTrim>();
         m_engine = std::make_unique<QQmlEngine>();
         m_engine->rootContext()->setContextProperty(QStringLiteral("HeapTrim"), m_heapTrim.get());
+        m_player = makeFakeTrack(*m_engine);
+        QVERIFY(m_player);
+        m_engine->rootContext()->setContextProperty(
+            QStringLiteral("MprisRegistry"),
+            QVariantMap{{QStringLiteral("currentPlayer"), QVariant::fromValue(m_player.get())}});
         m_engine->rootContext()->setContextProperty(
             QStringLiteral("PhosphorShell"),
             QVariantMap{{QStringLiteral("screens"), QVariant::fromValue<QObject*>(&m_outputs)}});
+
+        // The player is on the lock screen only when the user turns it on.
+        QQmlComponent setting(m_engine.get());
+        setting.setData(R"(
+            import QtQml
+            import Phosphor.Theme
+            QtObject { property bool done: AppearanceStore.setValue("lockMedia", true) }
+        )",
+                        QUrl(QStringLiteral("qrc:/lock-media.qml")));
+        const std::unique_ptr<QObject> set(setting.create());
+        QVERIFY2(set, qPrintable(setting.errorString()));
+        QVERIFY(set->property("done").toBool());
     }
 
     void cleanupTestCase()
     {
+        m_player.reset();
         m_engine.reset();
         if (m_savedSystemBus.has_value()) {
             qputenv("DBUS_SYSTEM_BUS_ADDRESS", *m_savedSystemBus);
@@ -455,7 +476,17 @@ private Q_SLOTS:
         QSignalSpy shown(windows.constFirst(), SIGNAL(refused()));
         QVERIFY(shown.isValid());
 
+        // The lock screen shows the player that the media panel shows, and only
+        // while it is there.
+        const auto screensOfWindow = windows.constFirst()->findChildren<QObject*>();
+        const auto lockScreen = std::ranges::find_if(screensOfWindow, [](const QObject* object) {
+            return object->property("showMedia").isValid() && object->property("controller").isValid();
+        });
+        QVERIFY(lockScreen != screensOfWindow.cend());
+        QCOMPARE((*lockScreen)->property("player").value<QObject*>(), nullptr);
+
         lock.lock();
+        QTRY_COMPARE((*lockScreen)->property("player").value<QObject*>(), m_player.get());
         QTRY_COMPARE(shown.count(), 1);
         QTRY_VERIFY(!windows.constFirst()->isVisible());
         lock.setState(State::Locked);

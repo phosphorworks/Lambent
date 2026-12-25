@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import QtQuick
 import Phosphor.Lock
-import Phosphor.Service.Mpris
 import Phosphor.Service.UPower
 import Phosphor.Shell
 import Phosphor.Theme
@@ -30,16 +29,6 @@ Item {
     LockKeyboard {
         id: keyboardState
     }
-    Loader {
-        id: mediaFeed
-        active: Appearance.lockMedia && authController.surfacesWanted
-        sourceComponent: Item {
-            MprisHost {
-                id: mpris
-            }
-            readonly property MprisPlayer player: mpris.playerCount > 0 ? mpris.playerAt(0) : null
-        }
-    }
     PerScreen {
         model: PhosphorShell.screens
         delegate: LockSurface {
@@ -59,7 +48,7 @@ Item {
                 battery: batteryHost
                 session: root.coordinator.session
                 notificationCount: root.notificationCount
-                player: mediaFeed.item ? mediaFeed.item.player : null
+                player: Appearance.lockMedia && authController.surfacesWanted ? MprisRegistry.currentPlayer : null
             }
         }
     }

@@ -23,6 +23,12 @@ class IpcRouter;
 namespace PhosphorLayer {
 class IScreenProvider;
 }
+namespace PhosphorServiceBrightness {
+class BrightnessHost;
+}
+namespace PhosphorServiceMpris {
+class MprisHost;
+}
 namespace PhosphorPopout {
 class PopoutController;
 }
@@ -56,6 +62,9 @@ struct ShellIpcContext
     BarController* bar = nullptr;
     OsdController* osd = nullptr;
     AudioControl* audio = nullptr;
+    PhosphorServiceMpris::MprisHost* media = nullptr;
+    /// Null when the system has no backlight service.
+    PhosphorServiceBrightness::BrightnessHost* brightness = nullptr;
     PickerController* picker = nullptr;
     LauncherController* launcher = nullptr;
     NotificationController* notifications = nullptr;
@@ -79,10 +88,12 @@ constexpr auto NoPreview = "NO_PREVIEW";
 constexpr auto NoPalette = "NO_PALETTE";
 /// No widget of the bar has this ID.
 constexpr auto NoWidget = "NO_WIDGET";
-/// No sound device has this ID, or there is no default one.
+/// No sound device or light has this ID, or there is no default one.
 constexpr auto NoDevice = "NO_DEVICE";
 /// No app plays the stream with this ID.
 constexpr auto NoStream = "NO_STREAM";
+/// No media player has this ID, or there is none.
+constexpr auto NoPlayer = "NO_PLAYER";
 }
 
 /// A target of the shell's IPC socket (`lambentctl`).

@@ -14,6 +14,13 @@ All notable changes to Lambent are documented in this file. The format is based 
 - `lambentctl call audio.setVolume 40` and the other functions of `audio` read and change the volume, the microphone,
   the default devices and the sound of each app. They also work while the session is locked, except for the sound of an
   app. `audio.changed` tells each change of the default output and input. (phosphorworks/workspace#205)
+- `lambentctl call media.playPause` and the other functions of `media` control the media players. `media.changed` tells
+  each change without the track. A command without a player goes to the one that the media panel shows. While the
+  session is locked, `media.status` leaves the track out. (phosphorworks/workspace#205)
+- `lambentctl call brightness.set 40`, `brightness.change` and `brightness.list` read and change the light of the
+  built-in display and the keyboard. `brightness.changed` tells each change. (phosphorworks/workspace#205)
+- The bar, Quick Settings and the lock screen show the player that you select in the media panel.
+  (phosphorworks/workspace#205)
 - `osd.show` takes `muted` and `output`. (phosphorworks/workspace#205)
 - `lambentctl schema` describes each function of the shell: its arguments with their values, its errors, and what it
   does while the session is locked. (phosphorworks/workspace#204)
@@ -295,6 +302,8 @@ All notable changes to Lambent are documented in this file. The format is based 
 
 ### Fixed
 
+- A change of the volume keeps the balance between the left and the right channel, also over 0.
+  (phosphorworks/workspace#205)
 - A subscription to `appearance.changed` stays when the shell reloads, for example after a change of the bar edge.
   (phosphorworks/workspace#204)
 - `dock.pin` and `dock.unpin` refuse an app that the shell does not know. (phosphorworks/workspace#204)

@@ -83,13 +83,19 @@ public:
 
 Q_SIGNALS:
     void lockInUseChanged();
+    /// isLocked() has another value.
+    void lockedChanged();
 
 private:
+    void tellLocked();
+
     QPointer<QObject> m_scene;
     std::move_only_function<bool() const> m_holdsLock;
     bool m_sceneLocked = false;
     bool m_lockInUse = false;
     bool m_compositorLocked = false;
+    /// isLocked() at the last signal.
+    bool m_toldLocked = false;
 };
 
 /// Makes each reload of @p engine wait while @p scene uses its lock, and runs

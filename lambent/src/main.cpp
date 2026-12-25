@@ -68,11 +68,13 @@
 #include <PhosphorIpc/IpcRouter.h>
 
 #include <PhosphorServiceBluetooth/QmlRegistration.h>
+#include <PhosphorServiceBrightness/BrightnessHost.h>
 #include <PhosphorServiceBrightness/QmlRegistration.h>
 #include <PhosphorServiceClipboard/QmlRegistration.h>
 #include <PhosphorServiceIconTheme/QmlRegistration.h>
 #include <PhosphorServiceIdle/QmlRegistration.h>
 #include <PhosphorServiceLock/QmlRegistration.h>
+#include <PhosphorServiceMpris/MprisHost.h>
 #include <PhosphorServiceMpris/QmlRegistration.h>
 #include <PhosphorServiceNetwork/QmlRegistration.h>
 #include <PhosphorServiceNotifications/QmlRegistration.h>
@@ -433,6 +435,8 @@ int main(int argc, char* argv[])
     PhosphorShellApp::WindowGapController windowGap(PhosphorTheme::AppearanceStore::create(nullptr, nullptr));
     // The sound for the `audio` IPC target.
     PhosphorShellApp::PipeWireAudioControl audioControl;
+    // The players for the `media` IPC target and for the display of a track.
+    PhosphorServiceMpris::MprisHost mprisHost;
     PhosphorShellApp::StatusIconsController statusIcons(PhosphorTheme::AppearanceStore::create(nullptr, nullptr),
                                                         &quickSettings, &airplane, &notificationController);
     // The appearance library measures the wallpaper and runs PaletteGenerator
@@ -737,6 +741,8 @@ int main(int argc, char* argv[])
             .bar = &barController,
             .osd = &osdController,
             .audio = &audioControl,
+            .media = &mprisHost,
+            .brightness = qobject_cast<PhosphorServiceBrightness::BrightnessHost*>(powerPolicy.brightnessHost()),
             .picker = &pickerController,
             .launcher = &launcherController,
             .notifications = &notificationController,
@@ -912,6 +918,9 @@ int main(int argc, char* argv[])
     });
     engine.addEngineHook([&powerPolicy](QQmlEngine* qmlEngine) {
         qmlEngine->rootContext()->setContextProperty(QStringLiteral("PowerPolicyRegistry"), &powerPolicy);
+    });
+    engine.addEngineHook([&mprisHost](QQmlEngine* qmlEngine) {
+        qmlEngine->rootContext()->setContextProperty(QStringLiteral("MprisRegistry"), &mprisHost);
     });
 
     engine.addEngineHook([&controlCenterController](QQmlEngine* qmlEngine) {
