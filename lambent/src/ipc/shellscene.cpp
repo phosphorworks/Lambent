@@ -3,6 +3,8 @@
 
 #include "ipc/ShellScene.h"
 
+#include <PhosphorShell/ShellEngine.h>
+
 #include <QMetaMethod>
 
 Q_LOGGING_CATEGORY(lcShellIpc, "lambent.ipc")
@@ -61,6 +63,20 @@ void ShellScene::setSceneLocked(QObject* scene, bool locked)
     }
 }
 
+void ShellScene::setLockInUse(QObject* scene, bool inUse)
+{
+    if (!scene || m_scene != scene || m_lockInUse == inUse) {
+        return;
+    }
+    m_lockInUse = inUse;
+    Q_EMIT lockInUseChanged();
+}
+
+bool ShellScene::lockInUse() const
+{
+    return m_lockInUse;
+}
+
 void ShellScene::setCompositorLocked(bool locked)
 {
     m_compositorLocked = locked;
@@ -68,9 +84,21 @@ void ShellScene::setCompositorLocked(bool locked)
 
 bool ShellScene::isLocked() const
 {
-    // This process can hold the lock while the scene does not know it: a scene
-    // that reloads while the session is locked starts with a new lock service.
+    // The last two count without a scene. After a reload that fails while the
+    // session is locked, this process holds the lock and no scene tells it.
     return m_sceneLocked || m_compositorLocked || m_holdsLock();
+}
+
+void holdReloadsWhileLocked(PhosphorShell::ShellEngine& engine, const ShellScene& scene)
+{
+    const auto sync = [&engine, &scene] {
+        engine.setReloadHeld(scene.lockInUse());
+    };
+    QObject::connect(&scene, &ShellScene::lockInUseChanged, &engine, sync);
+    // The hold stays over a rebuild. A new scene tells its own state, and this
+    // line makes sure that the engine has it.
+    QObject::connect(&engine, &PhosphorShell::ShellEngine::reloaded, &engine, sync);
+    sync();
 }
 
 } // namespace PhosphorShellApp

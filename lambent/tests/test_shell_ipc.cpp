@@ -679,7 +679,7 @@ private Q_SLOTS:
         QCOMPARE(activated.constFirst().constFirst().toString(), QStringLiteral("clock"));
     }
 
-    // A scene that starts while this process holds the lock does not know it.
+    // After a reload that fails while this process holds the lock, no scene tells it.
     void theLockOfThisProcessCounts()
     {
         bool holds = false;
@@ -1167,6 +1167,10 @@ private Q_SLOTS:
         QVERIFY(scene.contains("ShellScene.attach(ipcScene);"));
         QVERIFY(scene.contains("ShellScene.detach(ipcScene)"));
         QVERIFY(source.contains("onSessionLockedChanged: ShellScene.setSceneLocked(ipcScene, root.sessionLocked)"));
+        // The reloads wait for the second one, also right after a reload.
+        QVERIFY(source.contains("onLockInUseChanged: ShellScene.setLockInUse(ipcScene, root.lockInUse)"));
+        QVERIFY(scene.contains("ShellScene.setLockInUse(ipcScene, root.lockInUse);"));
+        QVERIFY(source.contains("readonly property bool lockInUse: sessionCoordinator.lockInUse"));
         // A target in QML would end with the scene, and have no lock class.
         QVERIFY(!source.contains("IpcTarget {"));
     }

@@ -35,6 +35,7 @@ Item {
     }
 
     onSessionLockedChanged: ShellScene.setSceneLocked(ipcScene, root.sessionLocked)
+    onLockInUseChanged: ShellScene.setLockInUse(ipcScene, root.lockInUse)
 
     // What the targets of `lambentctl` (src/ipc/) can do with this scene. They
     // belong to the process, so they stay when the scene reloads. Each function
@@ -46,6 +47,7 @@ Item {
         Component.onCompleted: {
             ShellScene.attach(ipcScene);
             ShellScene.setSceneLocked(ipcScene, root.sessionLocked);
+            ShellScene.setLockInUse(ipcScene, root.lockInUse);
         }
         Component.onDestruction: ShellScene.detach(ipcScene)
 
@@ -187,6 +189,8 @@ Item {
     }
 
     readonly property bool sessionLocked: sessionCoordinator.lock ? sessionCoordinator.lock.state !== 0 : false
+    // A reload of the shell waits for this.
+    readonly property bool lockInUse: sessionCoordinator.lockInUse
 
     // The functions that open or toggle a surface return false when they
     // refuse: a dialog is open, or the session is locked.

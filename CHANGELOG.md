@@ -277,6 +277,11 @@ All notable changes to Lambent are documented in this file. The format is based 
 - A lock request during the unlock fade locks the session again, and the lock screen then comes back. Before, the shell
   dropped the request. When the computer went to sleep during the fade, the new lock had no lock screen.
   (phosphorworks/workspace#204)
+- A reload of the shell waits while the session is locked, and runs after the unlock. Before, a change of the bar edge
+  just before a lock left a black screen with no password field. Nobody could unlock the session.
+- The small preview of a scrolling workspace has no frame that cuts through a window.
+- On a compositor that gives no list of workspaces, such as KWin, the overview and the window map show no workspace
+  parts. Before, the overview showed "WORKSPACE 00" and an empty section.
 - A lock request during the check of a password is no longer lost. When the password is right, the session locks again.
   Sleep during the check or during the unlock fade does the same when the session locks before sleep. Before, the
   session stayed unlocked, or the computer went to sleep unlocked.

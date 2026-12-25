@@ -203,8 +203,8 @@ saves the full look. Revert and Discard restore the applied state. `AppearanceSt
 colors. The shell gives the roles to `Theme.palette` of Phosphor.Design, and `Appearance` resolves the other choices
 against them. `Spectrum` gives the stops as a coordinate. For a wallpaper palette, `AppearanceLibrary` runs
 `PaletteGenerator` in-process with the scheme type of the setting, and the surface tint changes the chroma of the
-grounds. A change of geometry rebuilds the surfaces. Other appearance changes apply live. The source watcher ignores
-saves of other settings files.
+grounds. A change of geometry rebuilds the surfaces. While the shell locks the session, the rebuild waits for the
+unlock. Other appearance changes apply live. The source watcher ignores saves of other settings files.
 
 `PaletteStore`, `RetintController`, `PaletteGenerator`, `TemplateEngine` and `TemplateFanout` stay as library services.
 

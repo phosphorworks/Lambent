@@ -505,6 +505,11 @@ private Q_SLOTS:
         FakeLockService lock;
         const std::unique_ptr<QObject> coordinator = createCoordinator(session, lock);
         QVERIFY(coordinator);
+        // A reload of the shell waits while this is true.
+        const auto lockInUse = [&coordinator] {
+            return coordinator->property("lockInUse").toBool();
+        };
+        QVERIFY(!lockInUse());
         lock.setState(State::Locked);
         coordinator->setProperty("surfacesShown", true);
 
@@ -528,9 +533,11 @@ private Q_SLOTS:
             lock.setState(State::Authenticating);
             lock.setState(State::Releasing);
             lock.finishUnlock();
+            QVERIFY(lockInUse());
             coordinator->setProperty("surfacesShown", false);
             QCoreApplication::processEvents();
             QCOMPARE(lock.state(), static_cast<int>(State::Unlocked));
+            QVERIFY(!lockInUse());
             QCOMPARE(session.allowSleepCalls, allowed);
             return;
         }
@@ -539,9 +546,13 @@ private Q_SLOTS:
         lock.finishUnlock();
         QCoreApplication::processEvents();
         QCOMPARE(lock.state(), static_cast<int>(State::Unlocked));
+        QVERIFY(lockInUse());
         QCOMPARE(session.allowSleepCalls, 0);
+        // The surfaces are gone, and the request still waits.
         coordinator->setProperty("surfacesShown", false);
+        QVERIFY(lockInUse());
         QTRY_COMPARE(lock.state(), static_cast<int>(State::Locking));
+        QVERIFY(lockInUse());
         QCOMPARE(session.allowSleepCalls, 0);
         lock.setState(State::Locked);
         QCOMPARE(session.allowSleepCalls, allowed);
