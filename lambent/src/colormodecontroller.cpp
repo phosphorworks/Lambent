@@ -185,7 +185,7 @@ void ColorModeController::setChoiceEnd(const QString& mode, bool dark)
     // saved too.
     const bool applied = m_store->editing() && m_choiceStartedDirty && !m_store->dirty();
     if (m_store->setColorMode(mode, dark) && applied)
-        m_store->applyPreview();
+        m_store->saveProgramChange();
 }
 void ColorModeController::endSystemChoice(SystemMode mode)
 {

@@ -6,6 +6,7 @@
 #include <QDBusContext>
 #include <QDBusMessage>
 #include <QDBusVariant>
+#include <QFile>
 #include <QTemporaryDir>
 #include <QTest>
 #include <QTimer>
@@ -537,6 +538,36 @@ private Q_SLOTS:
         QTRY_COMPARE(controller.mode(), QStringLiteral("light"));
         QVERIFY(!AppearanceStore(path).values().value(QStringLiteral("followSystemColorScheme")).toBool());
         QVERIFY(!store.dirty());
+        store.endPreview();
+    }
+
+    // The answer to an applied choice saves the mode of the system. The user
+    // did not apply that, so the notice about the copy of a file with values
+    // that were not valid stays.
+    void theAnswerToAChoiceKeepsTheNoticeOfTheCopy()
+    {
+        QTemporaryDir dir;
+        const auto path = dir.filePath(QStringLiteral("appearance.json"));
+        {
+            QFile file(path);
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            file.write(R"({"version":1,"settings":{"colorMode":"dark","edge":"botom"}})");
+        }
+        AppearanceStore store(path);
+        QVERIFY(!store.notice().isEmpty());
+        portal.scheme = 2;
+        ColorModeController controller(&store, bus, Service);
+        QTRY_VERIFY(controller.systemAvailable());
+        QVERIFY(store.beginPreview());
+        portal.delayMs = 200;
+        QVERIFY(controller.setMode(QStringLiteral("system")));
+        QVERIFY(store.applyPreview());
+        const QString notice = store.notice();
+        QVERIFY2(notice.contains(QStringLiteral(".bak")), qPrintable(notice));
+        QTRY_VERIFY(!controller.effectiveDark());
+        QVERIFY(!store.dirty());
+        QCOMPARE(AppearanceStore(path).values().value(QStringLiteral("colorMode")).toString(), QStringLiteral("light"));
+        QCOMPARE(store.notice(), notice);
         store.endPreview();
     }
 
