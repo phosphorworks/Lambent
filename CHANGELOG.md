@@ -277,6 +277,10 @@ All notable changes to Lambent are documented in this file. The format is based 
 - A lock request during the unlock fade locks the session again, and the lock screen then comes back. Before, the shell
   dropped the request. When the computer went to sleep during the fade, the new lock had no lock screen.
   (phosphorworks/workspace#204)
+- A lock request during the check of a password is no longer lost. When the password is right, the session locks again.
+  Sleep during the check or during the unlock fade does the same when the session locks before sleep. Before, the
+  session stayed unlocked, or the computer went to sleep unlocked.
+- Sleep waits for a lock that you asked for, also when the compositor does not lock before sleep.
 - A display or a toast no longer closes the window map or the More menu of the bar. Before, the map closed when a media
   player started or a track changed.
 - The window map selects the focused window when it opens. With many workspaces, the row of the workspaces shows the

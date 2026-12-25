@@ -282,6 +282,40 @@ private:
     int m_state = static_cast<int>(PhosphorServiceLock::LockService::State::Unlocked);
 };
 
+// A compositor that reports who locks before sleep.
+class FakeCompositorLive final : public QObject
+{
+    Q_OBJECT
+    Q_PROPERTY(bool connected MEMBER m_yes CONSTANT)
+    Q_PROPERTY(bool sessionStatusKnown MEMBER m_yes CONSTANT)
+    Q_PROPERTY(bool sessionLockBeforeSleep MEMBER m_locksBeforeSleep CONSTANT)
+    Q_PROPERTY(bool compositorOwnsSleepLock MEMBER m_locksBeforeSleep CONSTANT)
+    Q_PROPERTY(bool sessionLocked MEMBER m_sessionLocked NOTIFY sessionLockedChanged)
+
+public:
+    explicit FakeCompositorLive(bool locksBeforeSleep)
+        : m_locksBeforeSleep(locksBeforeSleep)
+    {
+    }
+
+    void setSessionLocked(bool locked)
+    {
+        if (m_sessionLocked != locked) {
+            m_sessionLocked = locked;
+            Q_EMIT sessionLockedChanged();
+        }
+    }
+
+Q_SIGNALS:
+    void logoutFailed();
+    void sessionLockedChanged();
+
+private:
+    bool m_yes = true;
+    bool m_sessionLocked = false;
+    bool m_locksBeforeSleep;
+};
+
 class MockSessionIpc final : public QObject, protected PhosphorIpc::IpcCallContext
 {
     Q_OBJECT
@@ -327,10 +361,25 @@ class TestSessionLockCoordinator final : public QObject
 
 private:
     std::optional<QByteArray> m_savedSystemBus;
-    // For the rows of aRelockGetsNewSurfaces().
+    // For the tests that share one engine.
     QStandardItemModel m_outputs;
     std::unique_ptr<QObject> m_heapTrim;
     std::unique_ptr<QQmlEngine> m_engine;
+
+    std::unique_ptr<QObject> createCoordinator(FakeSessionHost& session, FakeLockService& lock,
+                                               QObject* compositor = nullptr)
+    {
+        QQmlComponent component(m_engine.get(),
+                                QUrl(QStringLiteral("qrc:/qt/qml/Lambent/Shell/SessionLockCoordinator.qml")));
+        std::unique_ptr<QObject> coordinator(component.createWithInitialProperties(
+            {{QStringLiteral("session"), QVariant::fromValue<QObject*>(&session)},
+             {QStringLiteral("lock"), QVariant::fromValue<QObject*>(&lock)},
+             {QStringLiteral("compositorLive"), QVariant::fromValue(compositor)}}));
+        if (!coordinator) {
+            qWarning().noquote() << component.errorString();
+        }
+        return coordinator;
+    }
 
 private Q_SLOTS:
     void initTestCase()
@@ -344,6 +393,10 @@ private Q_SLOTS:
         PhosphorServiceMpris::registerQmlTypes();
         PhosphorServiceUPower::registerQmlTypes();
         PhosphorShell::registerQmlTypes();
+
+        // As in ScreenModel, the screen stays an object of the application. Without
+        // this, an engine that reads it from the model also deletes it.
+        QQmlEngine::setObjectOwnership(QGuiApplication::primaryScreen(), QQmlEngine::CppOwnership);
 
         // The roles of PhosphorShell::ScreenModel: the screen, its name and
         // whether it is the primary one.
@@ -388,12 +441,8 @@ private Q_SLOTS:
         using State = PhosphorServiceLock::LockService::State;
         FakeSessionHost session;
         FakeLockService lock;
-        QQmlComponent component(m_engine.get(),
-                                QUrl(QStringLiteral("qrc:/qt/qml/Lambent/Shell/SessionLockCoordinator.qml")));
-        const std::unique_ptr<QObject> coordinator(
-            component.createWithInitialProperties({{QStringLiteral("session"), QVariant::fromValue<QObject*>(&session)},
-                                                   {QStringLiteral("lock"), QVariant::fromValue<QObject*>(&lock)}}));
-        QVERIFY2(coordinator, qPrintable(component.errorString()));
+        const std::unique_ptr<QObject> coordinator = createCoordinator(session, lock);
+        QVERIFY(coordinator);
         QQmlComponent screensComponent(m_engine.get(),
                                        QUrl(QStringLiteral("qrc:/qt/qml/Lambent/Shell/SessionLockScreens.qml")));
         std::unique_ptr<QObject> screens(screensComponent.createWithInitialProperties(
@@ -434,6 +483,210 @@ private Q_SLOTS:
         // The windows of this row go before the next one.
         screens.reset();
         QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    }
+
+    // The check of a password can end the lock, so a request or sleep that
+    // arrives during the check stays pending until the check settles.
+    void aRequestDuringAuthenticationIsKept_data()
+    {
+        QTest::addColumn<bool>("sleep");
+        QTest::addColumn<bool>("passwordIsRight");
+        QTest::newRow("a request, then the right password") << false << true;
+        QTest::newRow("a request, then a wrong password") << false << false;
+        QTest::newRow("sleep, then the right password") << true << true;
+        QTest::newRow("sleep, then a wrong password") << true << false;
+    }
+    void aRequestDuringAuthenticationIsKept()
+    {
+        QFETCH(bool, sleep);
+        QFETCH(bool, passwordIsRight);
+        using State = PhosphorServiceLock::LockService::State;
+        FakeSessionHost session;
+        FakeLockService lock;
+        const std::unique_ptr<QObject> coordinator = createCoordinator(session, lock);
+        QVERIFY(coordinator);
+        lock.setState(State::Locked);
+        coordinator->setProperty("surfacesShown", true);
+
+        lock.setState(State::Authenticating);
+        if (sleep) {
+            session.triggerAboutToSleep();
+        } else {
+            QVERIFY(QMetaObject::invokeMethod(coordinator.get(), "requestLock"));
+        }
+        QCoreApplication::processEvents();
+        QCOMPARE(session.allowSleepCalls, 0);
+
+        const int allowed = sleep ? 1 : 0;
+        if (!passwordIsRight) {
+            lock.setState(State::Locked);
+            QTRY_COMPARE(session.allowSleepCalls, allowed);
+            QCoreApplication::processEvents();
+            QCOMPARE(lock.state(), static_cast<int>(State::Locked));
+
+            // The request ended with the check: the next unlock stays unlocked.
+            lock.setState(State::Authenticating);
+            lock.setState(State::Releasing);
+            lock.finishUnlock();
+            coordinator->setProperty("surfacesShown", false);
+            QCoreApplication::processEvents();
+            QCOMPARE(lock.state(), static_cast<int>(State::Unlocked));
+            QCOMPARE(session.allowSleepCalls, allowed);
+            return;
+        }
+        lock.setState(State::Releasing);
+        QCoreApplication::processEvents();
+        lock.finishUnlock();
+        QCoreApplication::processEvents();
+        QCOMPARE(lock.state(), static_cast<int>(State::Unlocked));
+        QCOMPARE(session.allowSleepCalls, 0);
+        coordinator->setProperty("surfacesShown", false);
+        QTRY_COMPARE(lock.state(), static_cast<int>(State::Locking));
+        QCOMPARE(session.allowSleepCalls, 0);
+        lock.setState(State::Locked);
+        QCOMPARE(session.allowSleepCalls, allowed);
+    }
+
+    // The compositor does not lock before sleep, but the user asked for a lock.
+    void sleepWaitsForALockThatTheUserAskedFor_data()
+    {
+        QTest::addColumn<bool>("unlockUnderWay");
+        QTest::newRow("the lock is on its way") << false;
+        QTest::newRow("the request waits for the end of an unlock") << true;
+    }
+    void sleepWaitsForALockThatTheUserAskedFor()
+    {
+        QFETCH(bool, unlockUnderWay);
+        using State = PhosphorServiceLock::LockService::State;
+        FakeSessionHost session;
+        FakeLockService lock;
+        FakeCompositorLive compositor(false);
+        const std::unique_ptr<QObject> coordinator = createCoordinator(session, lock, &compositor);
+        QVERIFY(coordinator);
+
+        // Without a request, sleep goes on and does not lock.
+        session.triggerAboutToSleep();
+        QCOMPARE(session.allowSleepCalls, 1);
+        QCOMPARE(lock.lockCalls, 0);
+
+        if (unlockUnderWay) {
+            lock.setState(State::Releasing);
+        }
+        QVERIFY(QMetaObject::invokeMethod(coordinator.get(), "requestLock"));
+        session.triggerAboutToSleep();
+        QCOMPARE(session.allowSleepCalls, 1);
+        if (unlockUnderWay) {
+            lock.finishUnlock();
+        }
+        QTRY_COMPARE(lock.state(), static_cast<int>(State::Locking));
+        QCOMPARE(session.allowSleepCalls, 1);
+        lock.setState(State::Locked);
+        QCOMPARE(session.allowSleepCalls, 2);
+    }
+
+    // A compositor that locks before sleep releases sleep at once while it sees
+    // a locked session. The coordinator holds sleep until its lock is there.
+    void sleepWithACompositorThatLocks_data()
+    {
+        using State = PhosphorServiceLock::LockService::State;
+        QTest::addColumn<State>("state");
+        QTest::addColumn<bool>("request");
+        QTest::addColumn<bool>("passwordIsRight");
+        QTest::newRow("the check of the right password") << State::Authenticating << false << true;
+        QTest::newRow("the check of a wrong password") << State::Authenticating << false << false;
+        QTest::newRow("the unlock fade") << State::Releasing << false << true;
+        QTest::newRow("a request in the unlock fade") << State::Releasing << true << true;
+    }
+    void sleepWithACompositorThatLocks()
+    {
+        using State = PhosphorServiceLock::LockService::State;
+        QFETCH(State, state);
+        QFETCH(bool, request);
+        QFETCH(bool, passwordIsRight);
+        FakeSessionHost session;
+        FakeLockService lock;
+        FakeCompositorLive compositor(true);
+        const std::unique_ptr<QObject> coordinator = createCoordinator(session, lock, &compositor);
+        QVERIFY(coordinator);
+
+        // The compositor locks an unlocked session itself.
+        session.triggerAboutToSleep();
+        QCOMPARE(session.allowSleepCalls, 1);
+        QCoreApplication::processEvents();
+        QCOMPARE(lock.lockCalls, 0);
+
+        coordinator->setProperty("surfacesShown", true);
+        lock.setState(state);
+        if (request) {
+            QVERIFY(QMetaObject::invokeMethod(coordinator.get(), "requestLock"));
+        }
+        session.triggerAboutToSleep();
+        QCoreApplication::processEvents();
+        QCOMPARE(session.allowSleepCalls, 1);
+        if (!passwordIsRight) {
+            lock.setState(State::Locked);
+            QTRY_COMPARE(session.allowSleepCalls, 2);
+            QCOMPARE(lock.state(), static_cast<int>(State::Locked));
+            return;
+        }
+        lock.setState(State::Releasing);
+        lock.finishUnlock();
+        QCoreApplication::processEvents();
+        QCOMPARE(lock.state(), static_cast<int>(State::Unlocked));
+        coordinator->setProperty("surfacesShown", false);
+        QTRY_COMPARE(lock.state(), static_cast<int>(State::Locking));
+        QCOMPARE(session.allowSleepCalls, 1);
+        lock.setState(State::Locked);
+        QCOMPARE(session.allowSleepCalls, 2);
+    }
+
+    // The compositor counts the session as locked from the request on, before
+    // the lock is on screen.
+    void sleepWaitsForALockOnItsWay()
+    {
+        using State = PhosphorServiceLock::LockService::State;
+        FakeSessionHost session;
+        FakeLockService lock;
+        FakeCompositorLive compositor(true);
+        const std::unique_ptr<QObject> coordinator = createCoordinator(session, lock, &compositor);
+        QVERIFY(coordinator);
+        QVERIFY(QMetaObject::invokeMethod(coordinator.get(), "requestLock"));
+        session.triggerAboutToSleep();
+        QCOMPARE(session.allowSleepCalls, 0);
+        lock.setState(State::Locked);
+        QCOMPARE(session.allowSleepCalls, 1);
+
+        // Already locked: nothing to wait for.
+        session.triggerAboutToSleep();
+        QCOMPARE(session.allowSleepCalls, 2);
+        QCOMPARE(lock.lockCalls, 1);
+    }
+
+    // The unlock ended here, but the compositor did not see that when it got
+    // the news of the sleep, so it did not lock.
+    void sleepRightAfterAnUnlockLocksAgain_data()
+    {
+        QTest::addColumn<bool>("refused");
+        QTest::newRow("the compositor grants the lock") << false;
+        QTest::newRow("another program has the lock") << true;
+    }
+    void sleepRightAfterAnUnlockLocksAgain()
+    {
+        QFETCH(bool, refused);
+        using State = PhosphorServiceLock::LockService::State;
+        FakeSessionHost session;
+        FakeLockService lock;
+        FakeCompositorLive compositor(true);
+        compositor.setSessionLocked(true);
+        const std::unique_ptr<QObject> coordinator = createCoordinator(session, lock, &compositor);
+        QVERIFY(coordinator);
+        session.triggerAboutToSleep();
+        QTRY_COMPARE(lock.state(), static_cast<int>(State::Locking));
+        QCOMPARE(session.allowSleepCalls, 0);
+        lock.setState(refused ? State::Unlocked : State::Locked);
+        QCOMPARE(session.allowSleepCalls, 1);
+        QCoreApplication::processEvents();
+        QCOMPARE(lock.lockCalls, 1);
     }
 
     void gracefulLogoutAndPrepareForSleepCoordination()
