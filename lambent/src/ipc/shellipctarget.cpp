@@ -5,9 +5,11 @@
 
 #include <PhosphorIpc/IpcProtocol.h>
 #include <PhosphorIpc/IpcRouter.h>
+#include <PhosphorLayer/IScreenProvider.h>
 #include <PhosphorPopout/PopoutController.h>
 #include <PhosphorTheme/AppearanceStore.h>
 
+#include <QScreen>
 #include <QStringList>
 
 #include <algorithm>
@@ -116,18 +118,32 @@ void ShellIpcTarget::expectDone(std::optional<bool> done)
     fail(PhosphorIpc::ErrorCode::CallFailed, QStringLiteral("The shell did not do this."));
 }
 
-void ShellIpcTarget::saveSetting(QLatin1StringView function, QLatin1StringView argument, const QString& key,
-                                 const QVariant& value)
+bool ShellIpcTarget::acceptOutput(const QString& output)
 {
-    if (!acceptArgument(function, argument, QJsonValue::fromVariant(value))) {
-        return;
+    if (output.isEmpty()) {
+        return true;
     }
-    QVariantMap valid;
-    if (!PhosphorTheme::AppearanceStore::validate({{key, value}}, valid)) {
-        refuseArgument(argument, QStringLiteral("The value of %1 is not valid.").arg(argument));
-        return;
+    QStringList names;
+    const QList<QScreen*> screens = m_context.screens->screens();
+    for (const QScreen* screen : screens) {
+        names.append(screen->name());
     }
-    expectSaved(m_context.appearance->setValue(key, value));
+    if (names.contains(output)) {
+        return true;
+    }
+    fail(PhosphorIpc::ErrorCode::NoOutput,
+         QStringLiteral("There is no monitor \"%1\". Use one of: %2.").arg(output, names.join(QLatin1String(", "))),
+         {{QString::fromLatin1(PhosphorIpc::ErrorDetail::Argument), QStringLiteral("output")}});
+    return false;
+}
+
+bool ShellIpcTarget::appearanceBlocks()
+{
+    if (!m_context.appearance->editing()) {
+        return false;
+    }
+    fail(PhosphorIpc::ErrorCode::Busy, QStringLiteral("Appearance is open. Save or discard its changes first."));
+    return true;
 }
 
 void ShellIpcTarget::expectSaved(bool saved)

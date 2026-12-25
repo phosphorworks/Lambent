@@ -222,6 +222,10 @@ is a file in this directory and a line in that function.
 - **The scene**: `shell.qml` owns the drawer, the dialogs and the lock screen. It gives `ShellScene` one object with the
   functions that the targets call, and the lock state. `ShellScene::functions()` lists them. Each returns `false` when
   the scene refused, and the target makes an error of it.
+- **Names**: `panels` opens each panel by its ID, and `appearance.set` changes each plain setting. A new panel or
+  setting needs no new function. A function for one setting exists only when the setting has more steps.
+- **Focused monitor**: `FocusedScreenProvider` gives the output of the focused window, then the last output that had
+  one, then the primary screen. A surface without a source opens there.
 - **Lock state**: the session is locked when the lock service of the scene or `session.status` of Phosphor says so.
 
 A QML scene can still have an `IpcTarget`. It has no lock class, so it is refused while the session is locked.

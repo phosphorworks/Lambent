@@ -32,10 +32,10 @@ Q_LOGGING_CATEGORY(lcPhosphorLive, "lambent.phosphorlive", QtWarningMsg)
 constexpr std::array<QLatin1String, 8> kShellActionIds{{
     QLatin1String("launcher.toggle"),
     QLatin1String("dashboard.toggle"),
-    QLatin1String("control-center.toggle"),
-    QLatin1String("notify.toggle"),
-    QLatin1String("power.toggle"),
-    QLatin1String("picker.toggle"),
+    QLatin1String("panels.quick-settings"),
+    QLatin1String("panels.notifications"),
+    QLatin1String("panels.power"),
+    QLatin1String("panels.appearance"),
     QLatin1String("lock.lock"),
     QLatin1String("cheatsheet.toggle"),
 }};
@@ -133,18 +133,6 @@ constexpr std::array<QLatin1String, 8> kShellActionIds{{
     if (lowered == QLatin1String("dashboard.toggle") || lowered == QLatin1String("dashboard.show")) {
         return QStringLiteral("dashboard.toggle");
     }
-    if (lowered == QLatin1String("control-center.toggle") || lowered == QLatin1String("control-center.show")) {
-        return QStringLiteral("control-center.toggle");
-    }
-    if (lowered == QLatin1String("notify.toggle") || lowered == QLatin1String("notify.show")) {
-        return QStringLiteral("notify.toggle");
-    }
-    if (lowered == QLatin1String("power.toggle") || lowered == QLatin1String("power.show")) {
-        return QStringLiteral("power.toggle");
-    }
-    if (lowered == QLatin1String("picker.toggle") || lowered == QLatin1String("picker.show")) {
-        return QStringLiteral("picker.toggle");
-    }
     if (lowered == QLatin1String("lock.lock")) {
         return QStringLiteral("lock.lock");
     }
@@ -153,6 +141,84 @@ constexpr std::array<QLatin1String, 8> kShellActionIds{{
         return QStringLiteral("cheatsheet.toggle");
     }
     return {};
+}
+
+/// The words of a `lambentctl` command after the program, without the options
+/// that lambentctl takes in every place.
+[[nodiscard]] QStringList lambentctlWords(const QStringList& command)
+{
+    static constexpr std::array kWithValue{QLatin1StringView("--socket"), QLatin1StringView("-s"),
+                                           QLatin1StringView("--field")};
+    static constexpr std::array kFlags{QLatin1StringView("--quiet"), QLatin1StringView("--compact")};
+    QStringList words;
+    for (qsizetype i = 1; i < command.size(); ++i) {
+        const QString& word = command.at(i);
+        if (word == QLatin1StringView("--")) {
+            return words + command.mid(i);
+        }
+        if (std::ranges::contains(kWithValue, word)) {
+            ++i;
+        } else if (!std::ranges::contains(kFlags, word) && !word.startsWith(QLatin1StringView("--socket="))
+                   && !word.startsWith(QLatin1StringView("--field="))) {
+            words.append(word);
+        }
+    }
+    return words;
+}
+
+/// The value of the argument @p name in the words after the function of a
+/// `lambentctl` call, or an empty text. @p position is its place in the call.
+[[nodiscard]] QString callArgument(const QStringList& words, QLatin1StringView name, qsizetype position)
+{
+    static constexpr std::array kNamed{QLatin1StringView("--arg"), QLatin1StringView("-a"),
+                                       QLatin1StringView("--string")};
+    qsizetype place = 0;
+    bool hasOptions = true;
+    for (qsizetype i = 0; i < words.size(); ++i) {
+        const QString& word = words.at(i);
+        if (hasOptions && word == QLatin1StringView("--")) {
+            hasOptions = false;
+            continue;
+        }
+        if (!hasOptions || !word.startsWith(QLatin1Char('-'))) {
+            if (place++ == position) {
+                return word;
+            }
+            continue;
+        }
+        // --option VALUE or --option=VALUE.
+        const qsizetype equals = word.startsWith(QLatin1StringView("--")) ? word.indexOf(QLatin1Char('=')) : -1;
+        const QString option = equals < 0 ? word : word.left(equals);
+        const bool named = std::ranges::contains(kNamed, option);
+        if (!named && option != QLatin1StringView("--timeout")) {
+            continue;
+        }
+        const QString value = equals < 0 ? words.value(++i) : word.mid(equals + 1);
+        if (named && value.section(QLatin1Char('='), 0, 0) == name) {
+            return value.section(QLatin1Char('='), 1);
+        }
+    }
+    return {};
+}
+
+/// The row of the shortcut reference for a `lambentctl` command, or an empty
+/// text.
+[[nodiscard]] QString lambentctlRow(const QStringList& command)
+{
+    const QStringList all = lambentctlWords(command);
+    // `call TARGET.FUNCTION` and `TARGET FUNCTION` are the same.
+    const bool isCall = all.value(0) == QLatin1StringView("call");
+    const QString verb = isCall ? all.value(1) : all.value(0) + QLatin1Char('.') + all.value(1);
+    if (verb != QLatin1StringView("panels.toggle") && verb != QLatin1StringView("panels.show")) {
+        return canonicalShellVerb(verb);
+    }
+    const QStringList words = all.mid(2);
+    // The rows are for the panels, and a page is a part of one.
+    if (!callArgument(words, QLatin1StringView("page"), 1).isEmpty()) {
+        return {};
+    }
+    const QString row = QStringLiteral("panels.") + callArgument(words, QLatin1StringView("id"), 0);
+    return std::ranges::contains(kShellActionIds, row) ? row : QString();
 }
 
 [[nodiscard]] QStringList jsonOrVariantToStringList(const QVariant& value)
@@ -1269,14 +1335,9 @@ QString PhosphorLiveController::resolveShellActionId(const QVariantMap& bind)
     if (!command.isEmpty()) {
         const QString exe = QFileInfo(command.first()).fileName();
         if (exe == QLatin1String("lambentctl")) {
-            for (qsizetype i = 1; i + 1 < command.size(); ++i) {
-                if (command[i] == QLatin1String("call")) {
-                    const QString verb = canonicalShellVerb(command[i + 1]);
-                    if (!verb.isEmpty()) {
-                        return verb;
-                    }
-                    break;
-                }
+            const QString row = lambentctlRow(command);
+            if (!row.isEmpty()) {
+                return row;
             }
         } else if (exe == QLatin1String("phosphorctl")) {
             for (qsizetype i = 1; i + 1 < command.size(); ++i) {

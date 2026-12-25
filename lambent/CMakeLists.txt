@@ -96,8 +96,8 @@ add_executable(lambent
     src/launchercontroller.cpp
     # The OSD broker and the toast broker: the shell QML attaches its drawer
     # bridges to them as the OsdRegistry / ToastRegistry context
-    # properties, and the `osd` / `notify` IPC targets fan out through
-    # them.
+    # properties, and the `osd` / `notifications` IPC targets fan out
+    # through them.
     src/OsdController.h
     src/osdcontroller.cpp
     src/ToastController.h
@@ -127,6 +127,10 @@ add_executable(lambent
     # (color-scheme, accent-color, contrast, reduced-motion).
     src/PortalDesktopHost.h
     src/portaldesktophost.cpp
+    # The focused monitor, and the lists of windows that tell it.
+    src/FocusedScreenProvider.h
+    src/focusedscreenprovider.cpp
+    src/WindowEntries.h
     src/FileChooserPortal.h
     src/filechooserportal.cpp
     src/InhibitPortal.h

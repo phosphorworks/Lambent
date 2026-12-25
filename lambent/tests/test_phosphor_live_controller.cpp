@@ -696,6 +696,52 @@ private Q_SLOTS:
                  }),
                  QStringLiteral("dashboard.toggle"));
 
+        const auto rowOf = [](const QStringList& words) {
+            return PhosphorShellApp::PhosphorLiveController::resolveShellActionId(
+                QVariantMap{{QStringLiteral("command"), QStringList{QStringLiteral("lambentctl")} + words}});
+        };
+        // Each panel has a row of its own, in every form of the command.
+        const QString power = QStringLiteral("power");
+        const QString byId = QStringLiteral("id=power");
+        const QString call = QStringLiteral("call");
+        const QString toggle = QStringLiteral("panels.toggle");
+        const QList<QStringList> forms{
+            {call, toggle, power},
+            {call, QStringLiteral("panels.show"), power},
+            {QStringLiteral("panels"), QStringLiteral("toggle"), power},
+            {QStringLiteral("-s"), QStringLiteral("/tmp/a.sock"), call, toggle, power},
+            {QStringLiteral("--socket=/tmp/a.sock"), call, toggle, power},
+            {call, toggle, QStringLiteral("--arg"), byId},
+            {call, toggle, QStringLiteral("-a"), byId},
+            {call, toggle, QStringLiteral("--string=id=power")},
+            {call, toggle, QStringLiteral("--timeout"), QStringLiteral("5"), power},
+            {call, toggle, QStringLiteral("--quiet"), QStringLiteral("--"), power},
+            {call, toggle, power, QString(), QStringLiteral("DP-1")},
+            {call, toggle, QStringLiteral("--socket"), QStringLiteral("/tmp/a.sock"), power},
+            {call, QStringLiteral("-s"), QStringLiteral("/tmp/a.sock"), toggle, power},
+            {call, QStringLiteral("--quiet"), toggle, power},
+            {QStringLiteral("--field"), QStringLiteral("id"), call, toggle, power},
+            {call, QStringLiteral("--field=id"), toggle, QStringLiteral("--compact"), power},
+        };
+        for (const QStringList& form : forms) {
+            QVERIFY2(rowOf(form) == QLatin1String("panels.power"), qPrintable(form.join(u' ')));
+        }
+        for (const char* id : {"quick-settings", "notifications", "appearance"}) {
+            const QString panel = QString::fromLatin1(id);
+            QCOMPARE(rowOf({call, toggle, panel}), QString(QStringLiteral("panels.") + panel));
+        }
+        QCOMPARE(rowOf({QStringLiteral("launcher"), QStringLiteral("toggle")}), QStringLiteral("launcher.toggle"));
+        // A panel without a row, a page, and the names before panels have none.
+        QCOMPARE(rowOf({call, toggle, QStringLiteral("status")}), QString());
+        QCOMPARE(rowOf({call, toggle, QStringLiteral("quick-settings"), QStringLiteral("audio")}), QString());
+        QCOMPARE(
+            rowOf({call, toggle, QStringLiteral("quick-settings"), QStringLiteral("-a"), QStringLiteral("page=audio")}),
+            QString());
+        QCOMPARE(rowOf({call, toggle}), QString());
+        QCOMPARE(rowOf({call, QStringLiteral("panels.hide"), power}), QString());
+        QCOMPARE(rowOf({call, QStringLiteral("power.toggle")}), QString());
+        QCOMPARE(rowOf({}), QString());
+
         QTemporaryDir dir;
         QVERIFY(dir.isValid());
         const QString sockPath = dir.filePath(QStringLiteral("bridge.sock"));

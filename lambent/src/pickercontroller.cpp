@@ -53,7 +53,9 @@ QVariantList PickerController::screens() const
 }
 bool PickerController::show(const QString& screenName)
 {
-    const auto target = resolveScreen(screenName);
+    // The window can have taken the focus from the monitor that the user was
+    // on, so an open one stays where it is when the caller names no monitor.
+    const auto target = resolveScreen(screenName.isEmpty() ? m_openScreen : screenName);
     if (target.isEmpty()) {
         Q_EMIT openingFailed(PhosphorI18n::tr("No display is available for Appearance."));
         return false;
@@ -72,12 +74,20 @@ bool PickerController::show(const QString& screenName)
 }
 bool PickerController::toggle(const QString& screenName)
 {
-    const auto target = resolveScreen(screenName);
+    const auto target = resolveScreen(screenName.isEmpty() ? m_openScreen : screenName);
     if (m_openScreen == target && !target.isEmpty()) {
-        hide();
+        requestClose();
         return true;
     }
     return show(target);
+}
+void PickerController::requestClose()
+{
+    if (m_desktopPreview) {
+        m_desktopPreview = false;
+        Q_EMIT desktopPreviewChanged();
+    }
+    hide();
 }
 void PickerController::hide()
 {
@@ -134,11 +144,7 @@ void PickerController::requestPanel(const QString& panelId)
     if (panelId != QLatin1String("status-icons") || m_openScreen.isEmpty())
         return;
     m_requestedPanel = panelId;
-    if (m_desktopPreview) {
-        m_desktopPreview = false;
-        Q_EMIT desktopPreviewChanged();
-    }
-    hide();
+    requestClose();
 }
 QString PickerController::resolveScreen(const QString& screenName) const
 {

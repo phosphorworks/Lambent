@@ -19,6 +19,8 @@
 #include <QString>
 #include <QStringList>
 
+#include <functional>
+
 QT_BEGIN_NAMESPACE
 class QQuickItem;
 QT_END_NAMESPACE
@@ -115,7 +117,11 @@ public:
     [[nodiscard]] bool hasTrigger(const QString& id) const;
     bool activateWidgetForScreen(const QString& id, const QString& screenName);
 
-    /// The output `item` is displayed on, or the primary screen when it
+    /// Gives the screen for an item that has none. Without it, screenOf() uses
+    /// the primary screen.
+    void setFallbackScreen(std::move_only_function<QScreen*() const> fallback);
+
+    /// The output `item` is displayed on, or the fallback screen when it
     /// cannot be resolved (no window yet, or a null item). Never null while
     /// a screen exists at all.
     ///
@@ -201,6 +207,7 @@ private:
     // set actually differs from the last emission.
     void refreshFactoryIds();
 
+    std::move_only_function<QScreen*() const> m_fallbackScreen;
     PhosphorRegistry::Registry<PhosphorRegistry::IBarWidgetFactory> m_registry;
     // The id list QML reads. Seeded at construction and refreshed only when
     // the registry's contents actually change, so factoryIds() is a cheap

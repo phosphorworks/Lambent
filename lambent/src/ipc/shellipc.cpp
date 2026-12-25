@@ -24,7 +24,6 @@ std::vector<std::unique_ptr<ShellIpcTarget>> registerShellIpcTargets(PhosphorIpc
     targets.push_back(std::make_unique<AppearanceControlTarget>(context));
     targets.push_back(std::make_unique<BarIpcTarget>(context));
     targets.push_back(std::make_unique<CheatsheetIpcTarget>(context));
-    targets.push_back(std::make_unique<ControlCenterIpcTarget>(context));
     targets.push_back(std::make_unique<DashboardIpcTarget>(context));
     targets.push_back(std::make_unique<DockIpcTarget>(context));
     targets.push_back(std::make_unique<FilePickerIpcTarget>(context));
@@ -35,12 +34,9 @@ std::vector<std::unique_ptr<ShellIpcTarget>> registerShellIpcTargets(PhosphorIpc
     }
     targets.push_back(std::make_unique<LauncherIpcTarget>(context));
     targets.push_back(std::make_unique<LockIpcTarget>(context));
-    targets.push_back(std::make_unique<NotifyIpcTarget>(context));
+    targets.push_back(std::make_unique<NotificationsIpcTarget>(context));
     targets.push_back(std::make_unique<OsdIpcTarget>(context));
-    targets.push_back(std::make_unique<PickerIpcTarget>(context));
-    targets.push_back(std::make_unique<PowerIpcTarget>(context));
-    targets.push_back(std::make_unique<StatusIconsIpcTarget>(context));
-    targets.push_back(std::make_unique<WhatsNewIpcTarget>(context));
+    targets.push_back(std::make_unique<PanelsIpcTarget>(context));
     for (const auto& target : targets) {
         if (!target->attach(router)) {
             qCCritical(lcShellIpc) << "the IPC target" << target->name() << "did not register";

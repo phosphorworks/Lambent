@@ -40,15 +40,47 @@ The exit code tells a script what happened:
 Lambent binds `$LAMBENT_SOCKET`, or `$XDG_RUNTIME_DIR/lambent.sock` when that variable is not set.
 `lambentctl` finds the socket in the same order. The `--socket` option overrides both.
 
-The target `appearance` changes the look of the shell. A compositor bind can run these commands. While Appearance is
-open, each command is a step of its preview.
+### Panels
+
+Each command opens a surface on the focused monitor. To choose another monitor, give its name in the argument `output`,
+such as `--arg output=DP-1`. `show` leaves an open surface open, `toggle` closes it, and `hide` only closes.
 
 | Command | What it does |
 | --- | --- |
-| `lambentctl call appearance.show` | Opens Appearance |
-| `lambentctl call appearance.colorMode --arg mode=dark` | Sets the color mode: `dark`, `light` or `system` to follow the system. `system` fails with `UNAVAILABLE` when the settings portal does not answer. When no backend has a color scheme, the shell keeps the mode that it had |
-| `lambentctl call appearance.palette --arg name=wallpaper` | Sets the palette: `spectrum`, `midnight`, `ember-bright`, `paper`, `fjord`, `ember`, `wallpaper` or `library`. `midnight`, `ember-bright`, `paper` and `fjord` also set the color mode that they are made for |
-| `lambentctl call appearance.wallpaper --arg path=/path/to/image.png` | Sets the wallpaper of every screen. The path must be absolute |
+| `lambentctl call panels.toggle power` | Opens or closes a panel: `quick-settings`, `power`, `status`, `whats-new`, `notifications` or `appearance` |
+| `lambentctl call panels.show quick-settings audio` | Opens a page of a panel. `quick-settings` has the pages `network`, `bluetooth`, `audio`, `microphone`, `nightlight`, `power`, `airplane`, `darkmode`, `wallpaper` and `battery`. `status` has `settings`, `overflow` and the ID of each status icon |
+| `lambentctl call panels.hide` | Closes the open panel and Appearance. With an ID, it closes only that panel. Appearance with changes that are not saved asks first. `notifications` also closes each popup |
+| `lambentctl call launcher.toggle` | Opens or closes the launcher |
+| `lambentctl call launcher.open --arg filter=emoji` | Opens the launcher with a search: `query`, `filter` and `category` |
+| `lambentctl call dashboard.toggle` | Opens or closes the overview. Phosphor shows its own overview, on every monitor |
+| `lambentctl call cheatsheet.toggle` | Opens or closes the sheet of the shortcuts |
+
+The focused monitor is the one with the focused window, or the last one that had it. On a compositor that does not
+tell it, it is the primary monitor.
+
+### Notifications
+
+`lambentctl call notifications.send "Build" "done"` sends a notification and prints `{"id": N}`. With
+`--field id`, it prints only the number. `options` is a JSON object
+with `icon`, `urgency` (`low`, `normal` or `critical`), `timeout` (milliseconds, 0 for no limit) and `replacesId`:
+
+```sh
+lambentctl call notifications.send "Build" "failed" '{"urgency": "critical", "icon": "dialog-error"}'
+```
+
+### Appearance
+
+The target `appearance` changes the look of the shell. A compositor bind can run these commands. While Appearance is
+open, each command that sets something fails with `BUSY`, because the user edits the same settings.
+
+| Command | What it does |
+| --- | --- |
+| `lambentctl call appearance.set edge bottom` | Changes one setting, such as `edge`, `uiFont`, `motion`, `density`, `dockEnabled` or `dockIconSize`. `lambentctl schema appearance` lists the settings. The error of a wrong value names the values that are possible. A text that looks like a number needs `--arg key=NAME --string value=2024` |
+| `lambentctl call appearance.setColorMode dark` | Sets the color mode: `dark`, `light` or `system` to follow the system. `system` fails with `UNAVAILABLE` when the settings portal does not answer. When no backend has a color scheme, the shell keeps the mode that it had |
+| `lambentctl call appearance.setPalette wallpaper` | Sets the palette: `spectrum`, `midnight`, `ember-bright`, `paper`, `fjord`, `ember`, `wallpaper` or `library`. `midnight`, `ember-bright`, `paper` and `fjord` also set the color mode that they are made for |
+| `lambentctl call appearance.setWallpaper /path/to/image.png` | Sets the wallpaper of every screen. The path must be absolute |
+| `lambentctl call appearance.applyPreset paper` | Sets the appearance to a preset: `phosphor`, `paper` or `ember` |
+| `lambentctl call appearance.moveWidget clock left 0` | Moves a widget of the bar. An empty region removes it |
 | `lambentctl call appearance.apply` | Saves the preview and closes Appearance. It fails when Appearance is not open |
 | `lambentctl call appearance.discard` | Closes Appearance with what was saved |
 
@@ -69,11 +101,12 @@ These are the codes of the targets of Lambent:
 | `SESSION_LOCKED` | The session is locked |
 | `DIALOG_OPEN` | An open dialog blocks the surface |
 | `PANEL_OPEN` | A panel of the bar is open, so `osd.show` shows nothing |
+| `NO_OUTPUT` | No monitor has the name in `output` |
 | `NO_APP` | The shell does not know the app |
 | `NO_WIDGET` | The bar has no widget with this ID |
-| `NO_PALETTE` | There is no saved palette for `appearance.palette library` |
+| `NO_PALETTE` | There is no saved palette for `appearance.setPalette library` |
 | `NO_PREVIEW` | Appearance is not open, so `appearance.apply` has nothing to save |
-| `BUSY` | The shell still reads an image, or an app uses the file dialog |
+| `BUSY` | Appearance is open, the shell still reads an image, or an app uses the file dialog |
 | `WRITE_FAILED` | The settings were not saved |
 | `UNAVAILABLE` | Something that the function needs is not there, such as a display or the settings portal |
 | `NOT_SUPPORTED` | The compositor cannot lock the session |
@@ -83,8 +116,8 @@ These are the codes of the targets of Lambent:
 
 Most functions fail with `SESSION_LOCKED` while the session is locked. These functions still work:
 
-- `lock.lock`, `notify.send`, `appearance.get`, `appearance.colorMode` and `filepicker.status`
-- the functions that close a surface: each `hide`, and `whats-new.close`
+- `lock.lock`, `notifications.send`, `appearance.get`, `appearance.setColorMode` and `filepicker.status`
+- the functions that close a surface: each `hide`
 - `globalshortcuts.status`, without the app and the text of an open dialog
 - `cheatsheet.toggleForScreen`, which returns `true` and shows nothing
 

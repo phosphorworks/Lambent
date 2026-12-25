@@ -20,6 +20,9 @@
 namespace PhosphorIpc {
 class IpcRouter;
 }
+namespace PhosphorLayer {
+class IScreenProvider;
+}
 namespace PhosphorPopout {
 class PopoutController;
 }
@@ -47,6 +50,7 @@ class PickerController;
 struct ShellIpcContext
 {
     ShellScene* scene = nullptr;
+    PhosphorLayer::IScreenProvider* screens = nullptr;
     PhosphorPopout::PopoutController* popouts = nullptr;
     BarController* bar = nullptr;
     OsdController* osd = nullptr;
@@ -117,9 +121,12 @@ protected:
     /// Sends the error of a scene function that is not there or that refused.
     /// @p done is what ShellScene::ask() gave.
     void expectDone(std::optional<bool> done);
-    /// Writes a setting of the appearance store. A value that the store does
-    /// not take is an error of @p argument.
-    void saveSetting(QLatin1StringView function, QLatin1StringView argument, const QString& key, const QVariant& value);
+    /// True when @p output is empty, for the focused monitor, or names a
+    /// monitor. False: the error is sent.
+    bool acceptOutput(const QString& output);
+    /// True while the user edits the settings in Appearance. The error is
+    /// sent. A change would go into the preview, and Discard would drop it.
+    bool appearanceBlocks();
     /// Sends the error of a change that the store did not save.
     void expectSaved(bool saved);
 

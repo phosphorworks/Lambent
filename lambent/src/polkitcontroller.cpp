@@ -3,9 +3,9 @@
 
 #include "PolkitController.h"
 #include "PhosphorShellI18n.h"
+#include "WindowEntries.h"
 
 #include <PhosphorLayer/IScreenProvider.h>
-#include <PhosphorWayland/ForeignToplevel.h>
 
 #include <QFile>
 #include <QFileInfo>
@@ -71,28 +71,6 @@ namespace {
     return false;
 }
 
-[[nodiscard]] QString extractOutputName(const QVariantMap& entry)
-{
-    const QString single = entry.value(QLatin1String("output")).toString().trimmed();
-    if (!single.isEmpty()) {
-        return single;
-    }
-    const QStringList outputs = entry.value(QLatin1String("outputs")).toStringList();
-    for (const QString& out : outputs) {
-        if (!out.trimmed().isEmpty()) {
-            return out.trimmed();
-        }
-    }
-    const QVariantList outList = entry.value(QLatin1String("outputs")).toList();
-    for (const QVariant& item : outList) {
-        const QString out = item.toString().trimmed();
-        if (!out.isEmpty()) {
-            return out;
-        }
-    }
-    return {};
-}
-
 [[nodiscard]] QString extractWindowId(const QVariantMap& entry)
 {
     const QString stableId = entry.value(QLatin1String("stableId")).toString().trimmed();
@@ -106,11 +84,6 @@ namespace {
     return entry.value(QLatin1String("id")).toString().trimmed();
 }
 
-[[nodiscard]] bool isWindowFocused(const QVariantMap& entry)
-{
-    return entry.value(QLatin1String("focused")).toBool() || entry.value(QLatin1String("activated")).toBool();
-}
-
 [[nodiscard]] QRect extractWindowRect(const QVariantMap& entry)
 {
     const int w = entry.value(QLatin1String("width")).toInt();
@@ -121,54 +94,20 @@ namespace {
     return QRect(entry.value(QLatin1String("x")).toInt(), entry.value(QLatin1String("y")).toInt(), w, h);
 }
 
-[[nodiscard]] QVariantMap buildMatchResult(const QVariantMap& entry, bool includeWindowId = true)
+[[nodiscard]] QVariantMap buildMatchResult(const QVariantMap& entry)
 {
     QVariantMap out;
-    if (includeWindowId) {
-        const QString winId = extractWindowId(entry);
-        if (!winId.isEmpty()) {
-            out.insert(QStringLiteral("windowId"), winId);
-        }
-        const QRect rect = extractWindowRect(entry);
-        if (rect.isValid()) {
-            out.insert(QStringLiteral("anchorRect"), rect);
-        }
+    const QString winId = extractWindowId(entry);
+    if (!winId.isEmpty()) {
+        out.insert(QStringLiteral("windowId"), winId);
     }
-    const QString screen = extractOutputName(entry);
+    const QRect rect = extractWindowRect(entry);
+    if (rect.isValid()) {
+        out.insert(QStringLiteral("anchorRect"), rect);
+    }
+    const QString screen = WindowEntries::outputName(entry);
     if (!screen.isEmpty()) {
         out.insert(QStringLiteral("screenName"), screen);
-    }
-    return out;
-}
-
-[[nodiscard]] QVariantList normalizeToplevelEntries(const QVariantList& raw)
-{
-    QVariantList out;
-    out.reserve(raw.size());
-    for (const QVariant& item : raw) {
-        if (auto* tl = qobject_cast<PhosphorWayland::ForeignToplevel*>(item.value<QObject*>())) {
-            if (tl->isClosed()) {
-                continue;
-            }
-            QStringList outputs;
-            const QList<QScreen*> screens = tl->outputs();
-            outputs.reserve(screens.size());
-            for (QScreen* screen : screens) {
-                if (screen && !screen->name().isEmpty()) {
-                    outputs.append(screen->name());
-                }
-            }
-            out.append(QVariantMap{
-                {QStringLiteral("appId"), tl->appId()},
-                {QStringLiteral("outputs"), outputs},
-                {QStringLiteral("activated"), tl->isActivated()},
-            });
-            continue;
-        }
-        const QVariantMap entry = item.toMap();
-        if (!entry.isEmpty() && !entry.value(QLatin1String("closed")).toBool()) {
-            out.append(entry);
-        }
     }
     return out;
 }
@@ -506,7 +445,7 @@ QVariantMap PolkitController::findWindowByPid(qint64 pid, const QVariantList& co
             }
         }
     }
-    QVariantMap match = resolveWindowForPid(pid, hints, compositorWindows, normalizeToplevelEntries(toplevelWindows));
+    QVariantMap match = resolveWindowForPid(pid, hints, compositorWindows, WindowEntries::normalized(toplevelWindows));
     if (match.contains(QLatin1String("anchorRect"))) {
         const QString screenName = match.value(QLatin1String("screenName")).toString();
         QScreen* exactScreen = nullptr;
@@ -582,7 +521,7 @@ QVariantMap PolkitController::resolveWindowForPid(qint64 pid, const QStringList&
                 if (result.isEmpty()) {
                     continue;
                 }
-                if (isWindowFocused(entry) && result.contains(QLatin1String("screenName"))) {
+                if (WindowEntries::isFocused(entry) && result.contains(QLatin1String("screenName"))) {
                     return result;
                 }
                 if (firstMatch.isEmpty()
@@ -622,7 +561,7 @@ QVariantMap PolkitController::resolveWindowForPid(qint64 pid, const QStringList&
                 if (result.isEmpty()) {
                     continue;
                 }
-                if (isWindowFocused(entry) && result.contains(QLatin1String("screenName"))) {
+                if (WindowEntries::isFocused(entry) && result.contains(QLatin1String("screenName"))) {
                     return result;
                 }
                 if (firstMatch.isEmpty()
@@ -646,23 +585,11 @@ QVariantMap PolkitController::resolveWindowForPid(qint64 pid, const QStringList&
     }
 
     // 3. Fall back to the output of the currently focused window.
-    auto findFocusedOutput = [](const QVariantList& list) -> QVariantMap {
-        for (const QVariant& item : list) {
-            const QVariantMap entry = item.toMap();
-            if (entry.value(QLatin1String("closed")).toBool()) {
-                continue;
-            }
-            if (isWindowFocused(entry) && !extractOutputName(entry).isEmpty()) {
-                return buildMatchResult(entry, /*includeWindowId=*/false);
-            }
-        }
-        return {};
-    };
-
-    if (const QVariantMap focused = findFocusedOutput(compositorWindows); !focused.isEmpty()) {
-        return focused;
+    QString output = WindowEntries::focusedOutput(compositorWindows);
+    if (output.isEmpty()) {
+        output = WindowEntries::focusedOutput(toplevelWindows);
     }
-    return findFocusedOutput(toplevelWindows);
+    return output.isEmpty() ? QVariantMap() : QVariantMap{{QStringLiteral("screenName"), output}};
 }
 
 void PolkitController::setLastError(const QString& error)
