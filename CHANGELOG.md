@@ -156,13 +156,14 @@ All notable changes to Lambent are documented in this file. The format is based 
   (phosphorworks/workspace#204)
 - **Breaking:** while Appearance is open, each function that changes the appearance or a pin fails with `BUSY`. Before,
   it changed the preview. (phosphorworks/workspace#204)
-- The overview has a new look. The windows have title bars, a strip has a bar that shows the part in view, and one
-  control sets the placement mode. The side panel, the title, the key hints and "Return to desktop" are gone. Escape or
-  a press on the ground closes the overview.
-- In the overview, the context menu of a window moves it to a workspace or a zone. A drag also moves a window that is in
-  no zone or off the screen. A column of tabs shows its tabs. With placement off, the windows have cards.
-- The overview shows a red dot for a window that wants attention when it is off the screen, behind a tab, or behind
-  another window.
+- The overview of Lambent has a new look. The windows have title bars, a strip has a bar that shows the part in view,
+  and one control sets the placement mode. The side panel, the title, the key hints and "Return to desktop" are gone.
+  Escape or a press on the ground closes the overview. A compositor with an overview of its own, such as Phosphor, shows
+  that one.
+- In the overview of Lambent, the context menu of a window moves it to a workspace or a zone. A drag also moves a window
+  that is in no zone or off the screen. A column of tabs shows its tabs. With placement off, the windows have cards.
+- On another compositor with wlr-layer-shell that has no overview of its own, the overview shows a red dot for a window
+  that wants attention when it is off the screen, behind a tab, or behind another window.
 - A surface that a key or a command opens goes to the focused monitor, not to the primary one. A toggle closes it on
   each monitor. (phosphorworks/workspace#204)
 - When no window has the focus, such a surface opens on the monitor below the pointer. It needs a Phosphor that names
@@ -278,7 +279,7 @@ All notable changes to Lambent are documented in this file. The format is based 
   installed shell tree. Saved shader presets go in the suite's shared `~/.local/share/phosphor-works/shaders/presets/`.
 
 - Blur behind the bar, popouts and other glass surfaces uses the standard ext-background-effect-v1 protocol, so
-  any compositor that offers it blurs them, not only KWin.
+  any compositor that offers it blurs them.
 - Night light warms the screen through the standard wlr-gamma-control protocol rather than KWin's Night Light, and
   keeps its settings in `~/.config/phosphor-works/lambent/nightlight.json`. The sunset schedule needs a latitude and
   longitude saved there, and until one is set the quick settings say a location is needed.
@@ -329,8 +330,8 @@ All notable changes to Lambent are documented in this file. The format is based 
 - A reload of the shell waits while the session is locked, and runs after the unlock. Before, a change of the bar edge
   just before a lock left a black screen with no password field. Nobody could unlock the session.
 - The small preview of a scrolling workspace has no frame that cuts through a window.
-- On a compositor that gives no list of workspaces, such as KWin, the overview and the window map show no workspace
-  parts. Before, the overview showed "WORKSPACE 00" and an empty section.
+- On a compositor that gives no list of workspaces, the overview and the window map show no workspace parts. Before, the
+  overview showed "WORKSPACE 00" and an empty section.
 - A lock request during the check of a password is no longer lost. When the password is right, the session locks again.
   Sleep during the check or during the unlock fade does the same when the session locks before sleep. Before, the
   session stayed unlocked, or the computer went to sleep unlocked.
