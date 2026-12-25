@@ -153,6 +153,11 @@ All notable changes to Lambent are documented in this file. The format is based 
   (phosphorworks/workspace#204)
 - **Breaking:** while Appearance is open, each function that changes the appearance or a pin fails with `BUSY`. Before,
   it changed the preview. (phosphorworks/workspace#204)
+- The overview has a new look. The windows have title bars, a strip has a bar that shows the part in view, and one
+  control sets the placement mode. The side panel, the title, the key hints and "Return to desktop" are gone. Escape or
+  a press on the ground closes the overview.
+- In the overview, the context menu of a window moves it to a workspace or a zone. A drag also moves a window that is in
+  no zone or off the screen. A column of tabs shows its tabs. With placement off, the windows have cards.
 - A surface that a key or a command opens goes to the focused monitor, not to the primary one. A toggle closes it on
   each monitor. (phosphorworks/workspace#204)
 - A function of `lambentctl` that does not do its work now fails with a code and a reason, and `lambentctl` exits with
