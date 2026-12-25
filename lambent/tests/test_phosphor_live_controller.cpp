@@ -81,6 +81,7 @@ public:
 Q_SIGNALS:
     void workspaceChanged(const QVariantMap& workspace);
     void workspacesUpdated(const QVariantList& workspaces);
+    void activeOutputChanged(const QString& output);
 
 public:
     PhosphorIpc::IpcRouter* m_router = nullptr;
@@ -1293,6 +1294,55 @@ private Q_SLOTS:
         QTRY_VERIFY_WITH_TIMEOUT(!ctrl.fullscreenOutputsKnown(), 3000);
         QCOMPARE(ctrl.fullscreenOutputs(), QStringList{});
         QCOMPARE(changed.count(), 1);
+    }
+
+    /// An empty workspace has no focused window, so Phosphor names the output.
+    /// An older Phosphor does not, and the focused window counts there.
+    void theFocusedOutputIsKnownWithoutAWindow()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString sockPath = dir.filePath(QStringLiteral("phosphor.sock"));
+        PhosphorIpc::IpcRouter router;
+        MockWorkspacesTarget wsTarget(&router);
+        const QVariantMap window{{QStringLiteral("stableId"), QStringLiteral("w1")},
+                                 {QStringLiteral("output"), QStringLiteral("DP-1")},
+                                 {QStringLiteral("focused"), true}};
+        wsTarget.snapshot = QVariantMap{{QStringLiteral("windows"), QVariantList{window}}};
+        QVERIFY(router.registerTarget(QStringLiteral("workspaces"), &wsTarget));
+        QVERIFY(router.start(sockPath));
+
+        PhosphorShellApp::PhosphorLiveController ctrl;
+        ctrl.setSocketPathOverride(sockPath);
+        QCOMPARE(ctrl.focusedOutput(), QString());
+        QSignalSpy changed(&ctrl, &PhosphorShellApp::PhosphorLiveController::activeOutputChanged);
+        ctrl.start();
+        QTRY_COMPARE_WITH_TIMEOUT(ctrl.focusedOutput(), QStringLiteral("DP-1"), 3000);
+        QCOMPARE(changed.count(), 0);
+
+        // The focused window counts, also when its output changes before the next snapshot.
+        wsTarget.snapshot = QVariantMap{{QStringLiteral("activeOutput"), QStringLiteral("DP-2")},
+                                        {QStringLiteral("windows"), QVariantList{window}}};
+        ctrl.refreshNow();
+        QTRY_COMPARE_WITH_TIMEOUT(changed.count(), 1, 2000);
+        QCOMPARE(ctrl.focusedOutput(), QStringLiteral("DP-1"));
+
+        // The user goes to an empty workspace on the other output.
+        wsTarget.snapshot = QVariantMap{{QStringLiteral("activeOutput"), QStringLiteral("DP-2")}};
+        ctrl.refreshNow();
+        QTRY_COMPARE_WITH_TIMEOUT(ctrl.focusedOutput(), QStringLiteral("DP-2"), 2000);
+        QCOMPARE(changed.count(), 1);
+
+        // The pointer goes to an output with an empty workspace. No snapshot comes with it.
+        QTRY_VERIFY(router.hasSubscribers(QStringLiteral("workspaces"), QStringLiteral("activeOutputChanged")));
+        router.broadcastEvent(QStringLiteral("workspaces"), QStringLiteral("activeOutputChanged"),
+                              QJsonArray{QStringLiteral("DP-3")});
+        QTRY_COMPARE_WITH_TIMEOUT(ctrl.focusedOutput(), QStringLiteral("DP-3"), 2000);
+        QCOMPARE(changed.count(), 2);
+
+        router.stop();
+        QTRY_COMPARE_WITH_TIMEOUT(ctrl.focusedOutput(), QString(), 3000);
+        QCOMPARE(changed.count(), 3);
     }
 
     void buildsFrameGeometrySnapshotAndRejectsInvalidGeometry()

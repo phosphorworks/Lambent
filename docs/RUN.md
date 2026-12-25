@@ -59,8 +59,9 @@ such as `--arg output=DP-1`. `show` leaves an open surface open, `toggle` closes
 | `lambentctl call dashboard.toggle` | Opens or closes the overview. Phosphor shows its own overview, on every monitor |
 | `lambentctl call cheatsheet.toggle` | Opens or closes the sheet of the shortcuts |
 
-The focused monitor is the one with the focused window, or the last one that had it. On a compositor that does not
-tell it, it is the primary monitor.
+The focused monitor is the one with the focused window. When no window has the focus, it is the one below the pointer,
+which Phosphor names. With an older Phosphor or another compositor, it is the last monitor that had a focused window, or
+else the primary one.
 
 ### Notifications
 

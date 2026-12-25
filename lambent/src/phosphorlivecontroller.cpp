@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "PhosphorLiveController.h"
+#include "WindowEntries.h"
 
 #include <PhosphorIdentity/WindowId.h>
 #include <PhosphorShell/PlacementMap.h>
@@ -649,6 +650,7 @@ void PhosphorLiveController::subscribeEvents()
     };
     sub(QStringLiteral("workspaces"), QStringLiteral("workspaceChanged"));
     sub(QStringLiteral("workspaces"), QStringLiteral("workspacesUpdated"));
+    sub(QStringLiteral("workspaces"), QStringLiteral("activeOutputChanged"));
     sub(QStringLiteral("windows"), QStringLiteral("windowOpened"));
     sub(QStringLiteral("windows"), QStringLiteral("windowClosed"));
     sub(QStringLiteral("windows"), QStringLiteral("windowFocused"));
@@ -824,6 +826,12 @@ QString PhosphorLiveController::resolveActiveLayoutMode(const QVariantList& work
     return {};
 }
 
+QString PhosphorLiveController::focusedOutput() const
+{
+    const QString output = WindowEntries::focusedOutput(m_windows);
+    return output.isEmpty() ? m_activeOutput : output;
+}
+
 void PhosphorLiveController::applyLiveSnapshot(const QVariantMap& snapshot)
 {
     const int nextActiveWs = snapshot.value(QStringLiteral("activeWorkspace")).toInt();
@@ -841,6 +849,7 @@ void PhosphorLiveController::applyLiveSnapshot(const QVariantMap& snapshot)
     if (const auto it = snapshot.constFind(QStringLiteral("fullscreenOutputs")); it != snapshot.cend()) {
         nextFullscreen = jsonOrVariantToStringList(*it);
     }
+    const QString nextActiveOutput = snapshot.value(QStringLiteral("activeOutput")).toString();
     const QString nextLayoutMode = resolveActiveLayoutMode(nextWorkspaces, nextActiveWs);
 
     const bool wsChanged = (m_activeWorkspace != nextActiveWs) || (m_activeProject != nextProject)
@@ -852,16 +861,18 @@ void PhosphorLiveController::applyLiveSnapshot(const QVariantMap& snapshot)
     const bool prtChanged = (m_portals != nextPortals);
     const bool padChanged = (m_scratchpads != nextScratchpads);
     const bool fullscreenChanged = (m_fullscreenOutputs != nextFullscreen);
+    const bool outputChanged = (m_activeOutput != nextActiveOutput);
 
     const bool firstSnapshot = !m_hasSnapshot;
     m_hasSnapshot = true;
 
     if (!firstSnapshot && !wsChanged && !tgChanged && !winChanged && !grpChanged && !prtChanged && !padChanged
-        && !fullscreenChanged) {
+        && !fullscreenChanged && !outputChanged) {
         return;
     }
 
     m_activeWorkspace = nextActiveWs;
+    m_activeOutput = nextActiveOutput;
     m_activeProject = nextProject;
     m_activeLayoutMode = nextLayoutMode;
     m_activeTags = nextActiveTags;
@@ -899,6 +910,9 @@ void PhosphorLiveController::applyLiveSnapshot(const QVariantMap& snapshot)
     }
     if (fullscreenChanged) {
         Q_EMIT fullscreenOutputsChanged();
+    }
+    if (outputChanged) {
+        Q_EMIT activeOutputChanged();
     }
     Q_EMIT snapshotChanged();
 }
@@ -989,6 +1003,15 @@ void PhosphorLiveController::handleEvent(qint64 /*subscriptionId*/, const QStrin
             }
         } else {
             requestOverviewState();
+        }
+        return;
+    }
+
+    if (target == QLatin1String("workspaces") && signalName == QLatin1String("activeOutputChanged")) {
+        const QString next = args.isEmpty() ? QString() : args.first().toString();
+        if (m_activeOutput != next) {
+            m_activeOutput = next;
+            Q_EMIT activeOutputChanged();
         }
         return;
     }
@@ -1131,12 +1154,14 @@ void PhosphorLiveController::resetSnapshotState()
     const bool prtChanged = !m_portals.isEmpty();
     const bool padChanged = !m_scratchpads.isEmpty();
     const bool fullscreenChanged = m_fullscreenOutputs.has_value();
+    const bool outputChanged = !m_activeOutput.isEmpty();
     const bool overviewChanged = m_overviewActive;
     const bool sessionChanged = m_sessionStatusKnown || m_sessionLockBeforeSleep || m_sessionSleepInhibitorHeld
         || (m_compositorIdleLockTimeoutSec != 0) || (m_compositorIdleDpmsTimeoutSec != 0);
     const bool bindsListChanged = !m_binds.isEmpty() || !m_shortcutRows.isEmpty() || !m_shellBindings.isEmpty();
     if (!wsChanged && !tgChanged && !winChanged && !hadMetadata && !hadSnapshot && !grpChanged && !prtChanged
-        && !padChanged && !fullscreenChanged && !overviewChanged && !sessionChanged && !bindsListChanged) {
+        && !padChanged && !fullscreenChanged && !outputChanged && !overviewChanged && !sessionChanged
+        && !bindsListChanged) {
         return;
     }
     m_activeWorkspace = 0;
@@ -1155,6 +1180,7 @@ void PhosphorLiveController::resetSnapshotState()
     m_portals.clear();
     m_scratchpads.clear();
     m_fullscreenOutputs.reset();
+    m_activeOutput.clear();
     m_overviewActive = false;
     m_sessionStatusKnown = false;
     m_sessionLockBeforeSleep = false;
@@ -1189,6 +1215,9 @@ void PhosphorLiveController::resetSnapshotState()
     }
     if (fullscreenChanged) {
         Q_EMIT fullscreenOutputsChanged();
+    }
+    if (outputChanged) {
+        Q_EMIT activeOutputChanged();
     }
     if (overviewChanged) {
         Q_EMIT overviewActiveChanged();

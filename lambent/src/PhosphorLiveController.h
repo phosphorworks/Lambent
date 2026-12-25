@@ -155,6 +155,9 @@ public:
     {
         return m_scratchpads;
     }
+    /// The output that the user works on: that of the focused window, or else
+    /// the one that Phosphor names. Empty when neither is known.
+    [[nodiscard]] QString focusedOutput() const;
     [[nodiscard]] QStringList fullscreenOutputs() const
     {
         return m_fullscreenOutputs.value_or(QStringList{});
@@ -274,6 +277,8 @@ Q_SIGNALS:
     void portalsChanged();
     void scratchpadsChanged();
     void fullscreenOutputsChanged();
+    /// Phosphor names another output for focusedOutput().
+    void activeOutputChanged();
     void snapshotChanged();
     void overviewActiveChanged();
     void sessionStatusChanged();
@@ -340,6 +345,8 @@ private:
     QVariantList m_portals;
     QVariantList m_scratchpads;
     std::optional<QStringList> m_fullscreenOutputs;
+    /// Empty with a Phosphor that does not name it.
+    QString m_activeOutput;
     bool m_overviewActive = false;
     bool m_sessionStatusKnown = false;
     bool m_sessionLocked = false;
