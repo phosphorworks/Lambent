@@ -362,6 +362,7 @@ PhosphorLiveController::PhosphorLiveController(QObject* parent)
 
     QObject::connect(&m_client, &PhosphorIpc::IpcClient::connected, this, [this]() {
         ++m_connectionGeneration;
+        m_bindsRefused = false;
         m_reconnectDelayMs = InitialReconnectDelayMs;
         m_reconnectTimer.stop();
         m_sessionStatusRetryTimer.stop();
@@ -732,6 +733,7 @@ void PhosphorLiveController::requestBindsList()
         if (!reply.isError() && reply.result.isArray()) {
             self->applyBinds(reply.result.toArray().toVariantList());
         } else if (reply.isError()) {
+            self->m_bindsRefused = reply.errorCode == QLatin1String("SESSION_LOCKED");
             qCDebug(lcPhosphorLive) << "binds.list failed:" << reply.errorCode << reply.errorMessage;
         }
     });
@@ -942,14 +944,38 @@ void PhosphorLiveController::handleEvent(qint64 /*subscriptionId*/, const QStrin
             setSessionLocked(args.first().toBool());
         }
         refreshSessionStatus();
+        // Phosphor does not list the binds while the session is locked, also not for a shell that starts then.
+        if (!m_sessionLocked) {
+            m_bindsRefused = false;
+            requestBindsList();
+        }
         return;
     }
 
     if (target == QLatin1String("session") && signalName == QLatin1String("systemBell")) {
-        const QVariantMap payload =
+        QVariantMap payload =
             (!args.isEmpty() && args.first().isObject()) ? args.first().toObject().toVariantMap() : QVariantMap{};
+        // The event has no title, because it also comes while the session is locked. The title stays private then, and
+        // the window list can still have it from before the lock. Phosphor tells of a lock when all outputs show it,
+        // and the shell shows nothing between the request and that time.
+        const QString windowId = payload.value(QStringLiteral("windowId")).toString();
+        if (!m_sessionLocked && !windowId.isEmpty() && !payload.contains(QStringLiteral("title"))) {
+            const auto window = std::ranges::find_if(std::as_const(m_windows), [&windowId](const QVariant& item) {
+                return item.toMap().value(QStringLiteral("stableId")).toString() == windowId;
+            });
+            if (window != m_windows.cend()) {
+                payload.insert(QStringLiteral("title"), window->toMap().value(QStringLiteral("title")));
+            }
+        }
         Q_EMIT systemBellRequested(payload);
         return;
+    }
+
+    // A lock that ends before the outputs show it gives no lockedChanged. A window has a title again after it.
+    if (m_bindsRefused && target == QLatin1String("windows") && !args.isEmpty()
+        && args.first().toObject().contains(QLatin1String("title"))) {
+        m_bindsRefused = false;
+        requestBindsList();
     }
 
     bool wsChanged = false;

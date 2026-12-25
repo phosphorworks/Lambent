@@ -307,6 +307,7 @@ public:
 
 Q_SIGNALS:
     void lockedChanged(bool locked);
+    void systemBell(const QVariantMap& bell);
 
 public:
     PhosphorIpc::IpcRouter* m_router = nullptr;
@@ -322,7 +323,7 @@ public:
     PhosphorIpc::IpcPendingReply pendingQuit;
 };
 
-class MockBindsTarget final : public QObject
+class MockBindsTarget final : public QObject, protected PhosphorIpc::IpcCallContext
 {
     Q_OBJECT
 
@@ -336,6 +337,10 @@ public:
     Q_INVOKABLE QVariantList list()
     {
         ++listCalls;
+        if (locked) {
+            sendErrorReply(QStringLiteral("SESSION_LOCKED"), QStringLiteral("The session is locked"));
+            return {};
+        }
         return binds;
     }
 
@@ -355,6 +360,7 @@ public:
     PhosphorIpc::IpcRouter* m_router = nullptr;
     QVariantList binds;
     int listCalls = 0;
+    bool locked = false;
 };
 
 } // namespace
@@ -1073,6 +1079,119 @@ private Q_SLOTS:
         QVERIFY(!map.windowMetadata().contains(QStringLiteral("org.example.editor|win-1")));
 
         ctrl.stop();
+    }
+
+    /// Phosphor refuses the binds and leaves the titles out while the session is locked.
+    void startsBehindTheLockScreen()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString sockPath = dir.filePath(QStringLiteral("phosphor.sock"));
+        PhosphorIpc::IpcRouter router;
+        MockWorkspacesTarget wsTarget(&router);
+        MockSessionTarget sessionTarget(&router);
+        MockBindsTarget bindsTarget(&router);
+        QVariantMap window{{QStringLiteral("stableId"), QStringLiteral("w1")},
+                           {QStringLiteral("appId"), QStringLiteral("editor")}};
+        wsTarget.snapshot = QVariantMap{{QStringLiteral("windows"), QVariantList{window}}};
+        bindsTarget.locked = true;
+        sessionTarget.statusMap.insert(QStringLiteral("locked"), true);
+        bindsTarget.binds = QVariantList{QVariantMap{
+            {QStringLiteral("id"), QStringLiteral("close-win")},
+            {QStringLiteral("kind"), QStringLiteral("action")},
+            {QStringLiteral("trigger"), QStringLiteral("key")},
+            {QStringLiteral("combo"), QStringLiteral("Super+q")},
+            {QStringLiteral("action"), QStringLiteral("close-window")},
+        }};
+        QVERIFY(router.registerTarget(QStringLiteral("workspaces"), &wsTarget));
+        QVERIFY(router.registerTarget(QStringLiteral("session"), &sessionTarget));
+        QVERIFY(router.registerTarget(QStringLiteral("binds"), &bindsTarget));
+        QVERIFY(router.start(sockPath));
+
+        PhosphorShellApp::PhosphorLiveController ctrl;
+        ctrl.setSocketPathOverride(sockPath);
+        QSignalSpy bells(&ctrl, &PhosphorShellApp::PhosphorLiveController::systemBellRequested);
+        const auto ring = [&router]() {
+            router.broadcastEvent(QStringLiteral("session"), QStringLiteral("systemBell"),
+                                  QJsonArray{QJsonObject{{QStringLiteral("windowId"), QStringLiteral("w1")}}});
+        };
+        const auto titleOfBell = [&bells]() {
+            return bells.takeFirst().first().toMap().value(QStringLiteral("title")).toString();
+        };
+        ctrl.start();
+        QTRY_COMPARE_WITH_TIMEOUT(ctrl.windows().size(), 1, 3000);
+        QTRY_VERIFY_WITH_TIMEOUT(bindsTarget.listCalls >= 1, 3000);
+        QTRY_VERIFY_WITH_TIMEOUT(router.hasSubscribers(QStringLiteral("session"), QStringLiteral("systemBell")), 3000);
+        ring();
+        QTRY_COMPARE_WITH_TIMEOUT(bells.count(), 1, 3000);
+        QCOMPARE(titleOfBell(), QString());
+        QVERIFY(ctrl.binds().isEmpty());
+
+        bindsTarget.locked = false;
+        sessionTarget.statusMap.insert(QStringLiteral("locked"), false);
+        window.insert(QStringLiteral("title"), QStringLiteral("notes.md"));
+        wsTarget.snapshot = QVariantMap{{QStringLiteral("windows"), QVariantList{window}}};
+        router.broadcastEvent(QStringLiteral("session"), QStringLiteral("lockedChanged"), QJsonArray{false});
+        QTRY_COMPARE_WITH_TIMEOUT(ctrl.binds().size(), 1, 3000);
+        ctrl.refreshNow();
+        QTRY_COMPARE_WITH_TIMEOUT(ctrl.windows().first().toMap().value(QStringLiteral("title")).toString(),
+                                  QStringLiteral("notes.md"), 3000);
+        ring();
+        QTRY_COMPARE_WITH_TIMEOUT(bells.count(), 1, 3000);
+        QCOMPARE(titleOfBell(), QStringLiteral("notes.md"));
+
+        // The window list still has the title from before the next lock.
+        sessionTarget.statusMap.insert(QStringLiteral("locked"), true);
+        router.broadcastEvent(QStringLiteral("session"), QStringLiteral("lockedChanged"), QJsonArray{true});
+        ring();
+        QTRY_COMPARE_WITH_TIMEOUT(bells.count(), 1, 3000);
+        QCOMPARE(titleOfBell(), QString());
+        router.stop();
+    }
+
+    /// A lock that ends before the outputs show it gives no session.lockedChanged, only the titles of the windows.
+    void readsTheBindsAfterALockThatNoOutputShowed()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString sockPath = dir.filePath(QStringLiteral("phosphor.sock"));
+        PhosphorIpc::IpcRouter router;
+        MockWorkspacesTarget wsTarget(&router);
+        MockWindowsTarget winTarget(&router);
+        MockBindsTarget bindsTarget(&router);
+        bindsTarget.locked = true;
+        bindsTarget.binds = QVariantList{QVariantMap{
+            {QStringLiteral("id"), QStringLiteral("close-win")},
+            {QStringLiteral("kind"), QStringLiteral("action")},
+            {QStringLiteral("trigger"), QStringLiteral("key")},
+            {QStringLiteral("combo"), QStringLiteral("Super+q")},
+            {QStringLiteral("action"), QStringLiteral("close-window")},
+        }};
+        QVERIFY(router.registerTarget(QStringLiteral("workspaces"), &wsTarget));
+        QVERIFY(router.registerTarget(QStringLiteral("windows"), &winTarget));
+        QVERIFY(router.registerTarget(QStringLiteral("binds"), &bindsTarget));
+        QVERIFY(router.start(sockPath));
+
+        PhosphorShellApp::PhosphorLiveController ctrl;
+        ctrl.setSocketPathOverride(sockPath);
+        ctrl.start();
+        QTRY_COMPARE_WITH_TIMEOUT(bindsTarget.listCalls, 1, 3000);
+        QTRY_VERIFY_WITH_TIMEOUT(
+            router.hasSubscribers(QStringLiteral("windows"), QStringLiteral("windowMetadataChanged")), 3000);
+        QVariantMap window{{QStringLiteral("stableId"), QStringLiteral("w1")},
+                           {QStringLiteral("appId"), QStringLiteral("editor")}};
+        // The event also starts a snapshot, which has the window too.
+        wsTarget.snapshot = QVariantMap{{QStringLiteral("windows"), QVariantList{window}}};
+        winTarget.broadcastWindowMetadataChanged(window);
+        QTRY_COMPARE_WITH_TIMEOUT(ctrl.windows().size(), 1, 3000);
+        QCOMPARE(bindsTarget.listCalls, 1);
+
+        bindsTarget.locked = false;
+        window.insert(QStringLiteral("title"), QStringLiteral("notes.md"));
+        winTarget.broadcastWindowMetadataChanged(window);
+        QTRY_COMPARE_WITH_TIMEOUT(ctrl.binds().size(), 1, 3000);
+        QCOMPARE(bindsTarget.listCalls, 2);
+        router.stop();
     }
 
     /// The outputs with a fullscreen window come from the snapshot. They are

@@ -128,6 +128,10 @@ All notable changes to Lambent are documented in this file. The format is based 
 - `globalshortcuts.setTrigger` and `globalshortcuts.save` exist only with `lambent --test-mode`, because they answer
   the dialog in place of the user. `filepicker.status` no longer gives the names of files, the title or the app.
   (phosphorworks/workspace#204)
+- Lambent works with a Phosphor that keeps the binds and the window titles private while the session is locked. After
+  the unlock, the shell reads the binds again, so a shell that starts behind the lock screen has them. The visual bell
+  takes the title of the window from the window list, because `session.systemBell` no longer has it.
+  (phosphorworks/workspace#201)
 - The controls of the shell show the pointer, and a disabled control is at half opacity as a whole. A disabled control
   does not show the pointer. An empty check box has an edge.
 - The keyboard and a screen reader can change the style of the visualizer in the media panel.

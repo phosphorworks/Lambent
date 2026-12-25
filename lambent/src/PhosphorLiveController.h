@@ -324,6 +324,8 @@ private:
     bool m_hasSnapshot = false;
     bool m_snapshotInFlight = false;
     bool m_snapshotPendingAfterFlight = false;
+    /// Phosphor refused the list of binds because the session was locked.
+    bool m_bindsRefused = false;
 
     int m_activeWorkspace = 0;
     QString m_activeProject;
