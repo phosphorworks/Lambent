@@ -324,7 +324,7 @@ QJsonArray AudioIpcTarget::streams()
     return list;
 }
 
-QJsonObject AudioIpcTarget::changeDefault(Kind kind, bool showOsd,
+QJsonObject AudioIpcTarget::changeDefault(Kind kind, Part part, bool showOsd,
                                           const std::function<void(const AudioDevice&)>& change)
 {
     const auto read = [this, kind] {
@@ -353,8 +353,12 @@ QJsonObject AudioIpcTarget::changeDefault(Kind kind, bool showOsd,
     if (showOsd) {
         // It does not show while a panel is open or the session is locked. The
         // change is made, so that is no error.
-        context().osd->show(kind == Kind::Output ? QStringLiteral("volume") : QStringLiteral("mic"),
-                            kind == Kind::Output ? after.value(QStringLiteral("volume")).toInt() : 1,
+        // The microphone has a display for its level and one for on and off.
+        const bool isSwitch = kind == Kind::Input && part == Part::Muted;
+        const QString osdKind = kind == Kind::Output ? QStringLiteral("volume")
+            : isSwitch                               ? QStringLiteral("mic")
+                                                     : QStringLiteral("micLevel");
+        context().osd->show(osdKind, isSwitch ? 1 : after.value(QStringLiteral("volume")).toInt(),
                             after.value(QStringLiteral("muted")).toBool());
     }
     return after;
@@ -362,7 +366,7 @@ QJsonObject AudioIpcTarget::changeDefault(Kind kind, bool showOsd,
 
 QJsonObject AudioIpcTarget::changeLevel(Kind kind, int delta, bool showOsd)
 {
-    return changeDefault(kind, showOsd, [&](const AudioDevice& device) {
+    return changeDefault(kind, Part::Level, showOsd, [&](const AudioDevice& device) {
         // An amplified volume is more than 100, and a step up must not lower it.
         const int volume = std::clamp(*device.volume + delta, 0, std::max(100, delta >= 0 ? *device.volume : 0));
         if (volume != *device.volume) {
@@ -376,7 +380,7 @@ QJsonObject AudioIpcTarget::setVolume(int percent, bool showOsd)
     if (!acceptArgument(QLatin1StringView("setVolume"), QLatin1StringView("percent"), percent)) {
         return {};
     }
-    return changeDefault(Kind::Output, showOsd, [&](const AudioDevice& device) {
+    return changeDefault(Kind::Output, Part::Level, showOsd, [&](const AudioDevice& device) {
         context().audio->setVolume(Kind::Output, device.id, percent);
     });
 }
@@ -390,14 +394,14 @@ QJsonObject AudioIpcTarget::changeVolume(int delta, bool showOsd)
 
 QJsonObject AudioIpcTarget::setMuted(bool muted, bool showOsd)
 {
-    return changeDefault(Kind::Output, showOsd, [&](const AudioDevice& device) {
+    return changeDefault(Kind::Output, Part::Muted, showOsd, [&](const AudioDevice& device) {
         context().audio->setMuted(Kind::Output, device.id, muted);
     });
 }
 
 QJsonObject AudioIpcTarget::toggleMuted(bool showOsd)
 {
-    return changeDefault(Kind::Output, showOsd, [&](const AudioDevice& device) {
+    return changeDefault(Kind::Output, Part::Muted, showOsd, [&](const AudioDevice& device) {
         context().audio->setMuted(Kind::Output, device.id, !device.muted);
     });
 }
@@ -407,7 +411,7 @@ QJsonObject AudioIpcTarget::setInputVolume(int percent, bool showOsd)
     if (!acceptArgument(QLatin1StringView("setInputVolume"), QLatin1StringView("percent"), percent)) {
         return {};
     }
-    return changeDefault(Kind::Input, showOsd, [&](const AudioDevice& device) {
+    return changeDefault(Kind::Input, Part::Level, showOsd, [&](const AudioDevice& device) {
         context().audio->setVolume(Kind::Input, device.id, percent);
     });
 }
@@ -421,14 +425,14 @@ QJsonObject AudioIpcTarget::changeInputVolume(int delta, bool showOsd)
 
 QJsonObject AudioIpcTarget::setInputMuted(bool muted, bool showOsd)
 {
-    return changeDefault(Kind::Input, showOsd, [&](const AudioDevice& device) {
+    return changeDefault(Kind::Input, Part::Muted, showOsd, [&](const AudioDevice& device) {
         context().audio->setMuted(Kind::Input, device.id, muted);
     });
 }
 
 QJsonObject AudioIpcTarget::toggleInputMuted(bool showOsd)
 {
-    return changeDefault(Kind::Input, showOsd, [&](const AudioDevice& device) {
+    return changeDefault(Kind::Input, Part::Muted, showOsd, [&](const AudioDevice& device) {
         context().audio->setMuted(Kind::Input, device.id, !device.muted);
     });
 }

@@ -44,8 +44,13 @@ Q_SIGNALS:
 
 private:
     using Kind = AudioControl::Kind;
-    /// Changes the default device of @p kind, and gives its new state.
-    QJsonObject changeDefault(Kind kind, bool showOsd, const std::function<void(const AudioDevice&)>& change);
+    enum class Part {
+        Level,
+        Muted,
+    };
+    /// Changes @p part of the default device of @p kind, and gives its new state.
+    QJsonObject changeDefault(Kind kind, Part part, bool showOsd,
+                              const std::function<void(const AudioDevice&)>& change);
     QJsonObject changeLevel(Kind kind, int delta, bool showOsd);
     QJsonObject chooseDefault(Kind kind, const QString& id);
     /// Changes one stream, and gives its new state.

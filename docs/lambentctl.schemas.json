@@ -2561,6 +2561,7 @@
                                 "brightness",
                                 "keyboard",
                                 "mic",
+                                "micLevel",
                                 "caps"
                             ],
                             "name": "kind",
@@ -2573,7 +2574,7 @@
                         },
                         {
                             "default": false,
-                            "description": "Shows volume or mic as off. The other kinds ignore it.",
+                            "description": "Shows volume, mic or micLevel as off. The other kinds ignore it.",
                             "name": "muted",
                             "optional": true,
                             "type": "boolean"

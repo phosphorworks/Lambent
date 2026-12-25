@@ -122,7 +122,7 @@ show the new value on the screen for a short time. For a silent script, add `--a
 
 | Command | What it does |
 | --- | --- |
-| `lambentctl call osd.show volume 40` | Shows a value: `volume`, `brightness`, `keyboard`, `mic` or `caps`. `--arg muted=true` shows `volume` or `mic` as off |
+| `lambentctl call osd.show volume 40` | Shows a value: `volume`, `brightness`, `keyboard`, `mic`, `micLevel` or `caps`. `--arg muted=true` shows `volume`, `mic` or `micLevel` as off |
 | `lambentctl call osd.showText camera "Saved"` | Shows a line of text with an icon |
 
 Both show on every monitor, or on the one in `output`.

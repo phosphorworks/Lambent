@@ -17,7 +17,7 @@ const QStringList& OsdController::kinds()
 {
     static const QStringList kinds{
         QStringLiteral("volume"), QStringLiteral("brightness"), QStringLiteral("keyboard"),
-        QStringLiteral("mic"),    QStringLiteral("caps"),
+        QStringLiteral("mic"),    QStringLiteral("micLevel"),   QStringLiteral("caps"),
     };
     return kinds;
 }
@@ -93,7 +93,8 @@ bool OsdController::show(const QString& kind, int value, bool muted, const QStri
     }
 
     // The panel shows a volume of 0 as muted.
-    if (muted && (kind == QLatin1String("volume") || kind == QLatin1String("mic"))) {
+    if (muted
+        && (kind == QLatin1String("volume") || kind == QLatin1String("mic") || kind == QLatin1String("micLevel"))) {
         value = 0;
     }
     // The stateful OSDs read the value as a toggle, the value-based ones

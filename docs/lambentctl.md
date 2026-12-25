@@ -1609,9 +1609,9 @@ Shows a value for a short time.
 
 | Argument | Value | Description |
 | --- | --- | --- |
-| `kind` | string; one of: volume, brightness, keyboard, mic, caps | What the value belongs to. |
+| `kind` | string; one of: volume, brightness, keyboard, mic, micLevel, caps | What the value belongs to. |
 | `value` | integer | The value in percent. For mic and caps, 0 is off and another number is on. |
-| `muted` | boolean; default false | Shows volume or mic as off. The other kinds ignore it. |
+| `muted` | boolean; default false | Shows volume, mic or micLevel as off. The other kinds ignore it. |
 | `output` | string; default "" | The name of the monitor. An empty text is every monitor. |
 
 | Error | Meaning |
