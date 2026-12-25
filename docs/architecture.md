@@ -48,7 +48,8 @@ The libraries are LGPL and own no policy. The shell process and its composition 
 | `QuickSettingsController` | The night light (phosphor-service-nightlight) and the power profile (power-profiles-daemon) |
 | `AirplaneController` | Turns the Wi-Fi and WWAN radios (NetworkManager) and Bluetooth (BlueZ) off and on. It never turns off global networking, so wired connections stay available. |
 | `ColorModeController` | Dark mode: the color preference of the settings portal and the setting `colorMode` of `AppearanceStore` |
-| `WindowGapController` | Keeps the setting `gap` of `AppearanceStore` and the gap between windows of the compositor (`innerGap` of `org.phosphor_works.Placement.Settings`) the same |
+| `WindowGapController` | Keeps the setting `gap` of `AppearanceStore` and the gap between windows of the compositor (`innerGap` of its placement host) the same |
+| `PlacementSettings` | The connection to the target `settings` of the placement host, for `WindowGapController` and `ShellChrome` |
 | `AppearancePublisher`, `AppearanceFeed` | Own the appearance that other programs follow: one `AppearanceSnapshot` of what `AppearanceStore` has saved |
 | `AppearanceIpcTarget` | The IPC target `appearance` on the appearance socket |
 | `ShellIpcTarget` and its subclasses, `ShellScene` (`src/ipc/`) | The IPC targets of `lambentctl`, and their connection to the QML scene. See [IPC targets](#ipc-targets) |
@@ -126,12 +127,12 @@ radios to their earlier state. Dark mode keeps the palette, the wallpaper and th
 the Wallpaper or Style page of Appearance. `StatusIconsController` uses the same service hosts as the detail panels,
 and the one PipeWire host of the process.
 
-The gap between windows belongs to the compositor. `WindowGapController` sends a change of the setting to
-`org.phosphor_works.Placement.Settings` on the session bus, also for each step of a preview. Revert and Discard send
-the applied value, and so does the normal end of the shell. After a crash during a preview, the compositor keeps the
-value of the preview, because it saves each value that it gets. A value that another program sets comes back to the
-setting. During a preview it waits for the end of the preview, and a change of the gap in that preview replaces it.
-Without that service, Appearance hides the control.
+The gap between windows belongs to the compositor. `WindowGapController` sends each step of a preview to its placement
+host with `settings.preview`, which writes no file, and an applied value with `settings.set`. Revert and Discard end
+the preview. The preview also ends when the connection of the shell closes, for example after a crash. A value that
+another program sets comes back to the setting. During a preview the draft of the user stays on the desktop, and the
+other value comes at the end, when the user applies no other gap. The host takes no change while the session is locked,
+so the shell sends it again after the unlock. Without a placement host, Appearance hides the control.
 
 ## Placement state
 
@@ -145,13 +146,16 @@ state. `PHOSPHOR_PLACEMENT_SOCKET` gives another path. The shell uses these targ
 | `assignments` | The mode and the layout of each desktop, and the choice of another one |
 | `layouts` | The layouts and their zones |
 | `screens` | The monitors with their parts |
-
-The chrome reads its decoration tree over D-Bus, from the interface `org.phosphor_works.Placement.Settings`.
+| `settings` | The gap between windows and the decoration of the chrome (`PlacementSettings`) |
 
 `PlacementMap` in `phosphor-shell` puts these into one model for each screen (`PlacementMap.forScreen(name)`). The
 bar miniature, Navigator, Stage and the shortcut reference read it. Actions go back through the same socket
 (`activateWindow`, `moveColumnTo`, `switchDesktop`, the drop proxies). If no placement host runs, the bar shows no
 window map and each popout opens at its anchor.
+
+The decoration of the chrome and the gap between windows are settings of the host. `PlacementSettings` reads them from
+the target `settings` on the socket `phosphor-placement`. The host leaves the decoration out while the session is
+locked. A shell that starts then gets it at the unlock.
 
 ## Popouts
 
@@ -181,8 +185,8 @@ configuration file cannot add a kind.
 
 ## Chrome packs
 
-`ShellChrome` gets the decoration tree from
-`Settings.getSetting(decorationProfileTree)`, which starts with the defaults of the shell. It resolves a surface path
+`ShellChrome` gets the decoration tree from the setting `decorationProfileTree` of the placement host, through
+`PlacementSettings`. The tree starts with the defaults of the shell. `ShellChrome` resolves a surface path
 against the pack registry and gives the stage list to the shared `SurfaceDecoration` host. The `DecorationSlot` of a
 surface makes that host. The composition root supplies the host component through
 `ShellChrome.decorationComponent`, because a delegate for one screen cannot see the ids in `shell.qml`.

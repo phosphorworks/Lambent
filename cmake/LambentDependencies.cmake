@@ -299,7 +299,7 @@ option(PHOSPHOR_LIBS_INSTALLED
 # phosphor-shell-libs finds those that it links.
 set(LAMBENT_PHOSPHOR_PACKAGES
     PhosphorAnimation PhosphorControl PhosphorFsLoader PhosphorIdentity PhosphorIpc PhosphorLayer PhosphorPaths
-    PhosphorProtocol PhosphorRegistry PhosphorServiceIdle PhosphorShaders PhosphorSurface PhosphorSurfaceQuick
+    PhosphorRegistry PhosphorServiceIdle PhosphorShaders PhosphorSurface PhosphorSurfaceQuick
     PhosphorWayland)
 
 # The same for phosphor-components, built on its own from the commit pinned

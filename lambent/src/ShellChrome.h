@@ -22,6 +22,8 @@ class PaletteStore;
 
 namespace PhosphorShellApp {
 
+class PlacementSettings;
+
 // The shell surfaces are decoration hosts: the bar, popouts, picker, lock
 // screen and cheatsheet resolve their own path in the same tree used for
 // window decorations. The OSD and the toasts are content of the bar drawer.
@@ -35,9 +37,9 @@ namespace PhosphorShellApp {
 // path is only who draws.
 //
 // This object resolves a surface path (`shell.phosphor.bar`, ...) to the
-// stage list that host consumes. The tree comes from the daemon's Settings
-// interface (appearance defaults beneath explicit user overrides) and
-// follows settingsChanged. Packs come from the registry over the same
+// stage list that host consumes. The tree comes from the settings of the
+// placement host (appearance defaults beneath explicit user overrides) and
+// follows their changes. Packs come from the registry over the same
 // search paths the daemon scans; the theme colors
 // a pack may ask for come from the shell's own palette. `revision` bumps
 // whenever any of those move, so a QML binding that reads it re-resolves.
@@ -64,9 +66,10 @@ class ShellChrome : public QObject
                    decorationComponentChanged)
 
 public:
-    /// Production: the daemon's tree over D-Bus, the installed pack dirs.
-    explicit ShellChrome(QObject* parent = nullptr);
-    /// Explicit pack search paths, no D-Bus subscription (tests).
+    /// Production: the tree of the placement host, the installed pack dirs. `settings` has to live as long as this
+    /// object.
+    explicit ShellChrome(PlacementSettings* settings, QObject* parent = nullptr);
+    /// Explicit pack search paths, no placement host (tests).
     ShellChrome(const QStringList& packSearchPaths, QObject* parent);
     ~ShellChrome() override;
 
@@ -101,10 +104,9 @@ public:
     /// The chain's largest declared outer margin, logical px, clamped.
     [[nodiscard]] Q_INVOKABLE double outerPaddingFor(const QString& surfacePath) const;
 
-    /// Replace the tree from its JSON form (the daemon's publication).
+    /// Replace the tree from its JSON form, as the placement host gives it.
     /// Returns false and keeps the current tree on malformed input, and likewise on an
-    /// empty payload, which is the expected answer from a daemon that does not know
-    /// this key rather than a fault.
+    /// empty payload.
     bool setTreeJson(const QString& json);
     [[nodiscard]] const PhosphorSurfaceShaders::DecorationProfileTree& tree() const;
 
@@ -122,16 +124,12 @@ Q_SIGNALS:
     void decorationComponentChanged();
 
 private Q_SLOTS:
-    void fetchTree();
-    /// The user's decoration blur-quality tier, over the same bus and refetched on
-    /// the same settingsChanged signal as the tree. The shell holds no ISettings,
-    /// and this is one value, so it follows the daemon's contract for followers
-    /// rather than growing a settings dependency for it.
-    void fetchBlurScaleMultiplier();
     void bump();
 
 private:
-    void subscribeToDaemon();
+    void readSettings(PlacementSettings* settings);
+    /// The user's decoration blur-quality tier.
+    void setBlurScaleMultiplier(qreal multiplier);
 
     std::unique_ptr<PhosphorSurfaceShaders::SurfaceShaderRegistry> m_registry;
     /// Named parameter presets for the SURFACE family, so a shell surface whose
@@ -160,8 +158,8 @@ private:
     /// freshly created stage does not re-bake on its initial 0.
     int m_decorationReloadGeneration = 0;
     /// The blur-quality tier composeStageMap folds into every declared buffer scale.
-    /// 1.0 until the daemon answers, which is the identity, so a shell that starts
-    /// before the daemon composes at the pack's declared density and recomposes when
+    /// 1.0 until the placement host answers, which is the identity, so a shell that starts
+    /// before the host composes at the pack's declared density and recomposes when
     /// the real value lands.
     qreal m_blurScaleMultiplier = 1.0;
 };

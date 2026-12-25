@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "ShellChrome.h"
 
+#include "PlacementSettings.h"
+
 #include <PhosphorPaths/SuiteDirectories.h>
-#include <PhosphorProtocol/ServiceConstants.h>
 #include <PhosphorSurface/DecorationProfile.h>
 #include <PhosphorSurface/SurfaceChainCompose.h>
 #include <PhosphorSurface/SurfacePackLocation.h>
@@ -12,13 +13,6 @@
 #include <PhosphorTheme/PaletteStore.h>
 #include <PhosphorTheme/ShellPalette.h>
 
-#include <QDBusConnection>
-#include <QDBusMessage>
-#include <QDBusPendingCall>
-#include <QDBusPendingCallWatcher>
-#include <QDBusPendingReply>
-#include <QDBusServiceWatcher>
-#include <QDBusVariant>
 #include <QDir>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -33,13 +27,8 @@ namespace PhosphorShellApp {
 
 namespace {
 
-QVariant unwrapDBusVariant(QVariant value)
-{
-    while (value.canConvert<QDBusVariant>()) {
-        value = value.value<QDBusVariant>().variant();
-    }
-    return value;
-}
+const QString TreeSetting = QStringLiteral("decorationProfileTree");
+const QString BlurScaleSetting = QStringLiteral("decorationBlurScaleMultiplier");
 
 QColor tokenOr(const PhosphorTheme::PaletteStore* palette, const QString& name, const QColor& fallback)
 {
@@ -52,18 +41,17 @@ QColor tokenOr(const PhosphorTheme::PaletteStore* palette, const QString& name, 
 
 } // namespace
 
-ShellChrome::ShellChrome(QObject* parent)
+ShellChrome::ShellChrome(PlacementSettings* settings, QObject* parent)
     : ShellChrome(defaultPackSearchPaths(), parent)
 {
-    subscribeToDaemon();
-    fetchTree();
-    // BESIDE fetchTree, and for the identical reason. The two subscribe triggers are
-    // the settingsChanged signal and WatchForRegistration, and neither fires in the
-    // normal startup order: the daemon already owns the name when the shell starts,
-    // so serviceRegistered does not fire, and settingsChanged only fires on a real
-    // edit. Without this the chrome composed at the 1.0 identity and ignored the
-    // user's configured blur tier until they happened to touch any setting.
-    fetchBlurScaleMultiplier();
+    connect(settings, &PlacementSettings::ready, this, [this, settings] {
+        readSettings(settings);
+    });
+    connect(settings, &PlacementSettings::changed, this, [this, settings](const QStringList& keys) {
+        if (keys.contains(TreeSetting) || keys.contains(BlurScaleSetting)) {
+            readSettings(settings);
+        }
+    });
 }
 
 ShellChrome::ShellChrome(const QStringList& packSearchPaths, QObject* parent)
@@ -103,11 +91,8 @@ ShellChrome::ShellChrome(const QStringList& packSearchPaths, QObject* parent)
                 }
             });
 
-    // HERE, not in subscribeToDaemon(). These are registry concerns, and that
-    // function is only called by the OTHER constructor, so a chrome built with
-    // explicit search paths had neither of them: a pack installed or edited under it
-    // re-resolved nothing. The default constructor delegates to this one, so moving
-    // them makes both reachable either way.
+    // In this constructor, because the other one delegates to it. So a chrome with
+    // explicit search paths follows the registry too.
     //
     // The registry watches its directories; a pack installed while the shell runs
     // re-resolves too.
@@ -211,10 +196,7 @@ const PhosphorSurfaceShaders::DecorationProfileTree& ShellChrome::tree() const
 
 bool ShellChrome::setTreeJson(const QString& json)
 {
-    // An EMPTY payload is the expected answer from a daemon that does not know this
-    // key (see the getSetting comment below), so it is a debug line rather than a
-    // warning. Warning on it fired on every settingsChanged against an older daemon,
-    // while the blur-multiplier twin handled the same case silently.
+    // A host without a tree is no fault, so this is no warning.
     if (json.trimmed().isEmpty()) {
         qCDebug(lcShellChrome) << "decorationProfileTree is empty; keeping the current tree";
         return false;
@@ -309,82 +291,35 @@ double ShellChrome::outerPaddingFor(const QString& surfacePath) const
     return std::clamp(padding, 0.0, static_cast<double>(PhosphorSurfaceShaders::kMaxDecorationOuterPaddingPx));
 }
 
-void ShellChrome::subscribeToDaemon()
+void ShellChrome::readSettings(PlacementSettings* settings)
 {
-    QDBusConnection bus = QDBusConnection::sessionBus();
-    const QString service = QString(PhosphorProtocol::Service::Name);
-    const QString path = QString(PhosphorProtocol::Service::ObjectPath);
-    const QString settings = QString(PhosphorProtocol::Service::Interface::Settings);
-    // Any setting change refetches: the tree is one key and the signal
-    // carries none, so this is the daemon's own contract for followers.
-    bus.connect(service, path, settings, QStringLiteral("settingsChanged"), this, SLOT(fetchTree()));
-    bus.connect(service, path, settings, QStringLiteral("settingsChanged"), this, SLOT(fetchBlurScaleMultiplier()));
-    // A daemon that (re)appears publishes a fresh tree.
-    auto* watcher = new QDBusServiceWatcher(service, bus, QDBusServiceWatcher::WatchForRegistration, this);
-    connect(watcher, &QDBusServiceWatcher::serviceRegistered, this, &ShellChrome::fetchTree);
-    connect(watcher, &QDBusServiceWatcher::serviceRegistered, this, &ShellChrome::fetchBlurScaleMultiplier);
-}
-
-void ShellChrome::fetchTree()
-{
-    QDBusMessage call = QDBusMessage::createMethodCall(
-        QString(PhosphorProtocol::Service::Name), QString(PhosphorProtocol::Service::ObjectPath),
-        QString(PhosphorProtocol::Service::Interface::Settings), QStringLiteral("getSetting"));
-    call << QString(PhosphorProtocol::Service::SettingProperty::DecorationProfileTree);
-    auto* watcher = new QDBusPendingCallWatcher(QDBusConnection::sessionBus().asyncCall(call), this);
-    connect(watcher, &QDBusPendingCallWatcher::finished, this, [this](QDBusPendingCallWatcher* w) {
-        w->deleteLater();
-        const QDBusPendingReply<QVariant> reply = *w;
-        if (!reply.isValid()) {
-            qCDebug(lcShellChrome) << "decorationProfileTree unavailable:" << reply.error().message();
+    settings->get(this, {TreeSetting, BlurScaleSetting}, [this, settings](const PhosphorIpc::IpcReply& reply) {
+        if (PlacementSettings::isTimeout(reply)) {
+            // A busy host still has the values.
+            readSettings(settings);
             return;
         }
-        setTreeJson(unwrapDBusVariant(reply.value()).toString());
+        const QJsonObject values = reply.result.toObject();
+        // While the session is locked, the host leaves the tree out, because it can hold paths. After the unlock,
+        // the host tells it as changed.
+        if (const QJsonValue tree = values.value(TreeSetting); tree.isString()) {
+            setTreeJson(tree.toString());
+        }
+        if (const QJsonValue scale = values.value(BlurScaleSetting); scale.isDouble()) {
+            setBlurScaleMultiplier(scale.toDouble());
+        }
     });
 }
 
-void ShellChrome::fetchBlurScaleMultiplier()
+void ShellChrome::setBlurScaleMultiplier(qreal multiplier)
 {
-    QDBusMessage call = QDBusMessage::createMethodCall(
-        QString(PhosphorProtocol::Service::Name), QString(PhosphorProtocol::Service::ObjectPath),
-        QString(PhosphorProtocol::Service::Interface::Settings), QStringLiteral("getSetting"));
-    call << QString(PhosphorProtocol::Service::SettingProperty::DecorationBlurScaleMultiplier);
-    auto* watcher = new QDBusPendingCallWatcher(QDBusConnection::sessionBus().asyncCall(call), this);
-    connect(watcher, &QDBusPendingCallWatcher::finished, this, [this](QDBusPendingCallWatcher* w) {
-        w->deleteLater();
-        const QDBusPendingReply<QVariant> reply = *w;
-        if (!reply.isValid()) {
-            qCDebug(lcShellChrome) << "decorationBlurScaleMultiplier unavailable:" << reply.error().message();
-            return;
-        }
-        // Numeric-or-bust, the same guard the compositor's loader applies and for
-        // the same reason: an older daemon answers an unknown key with a valid
-        // EMPTY reply, and QVariant("").toReal() is 0.0, which composeStageMap
-        // would read as unusable and fall back to 1.0 anyway. Rejecting it here
-        // keeps the stored value meaning what it says.
-        bool ok = false;
-        const qreal raw = unwrapDBusVariant(reply.value()).toReal(&ok);
-        if (!ok || !qIsFinite(raw) || raw <= 0.0) {
-            return;
-        }
-        // NO BOUNDARY CLAMP HERE, and the claim that this matches the compositor's
-        // loader is dropped rather than made true. That loader additionally qBounds
-        // into DecorationDefaults' declared band, on the principle that a separate
-        // process's reply is not trusted with the range, but this file cannot reach
-        // that constant: the shell target does not link PhosphorCompositor, and
-        // pulling it in for one header-only constexpr costs more than it buys.
-        // composeStageMap bounds the PRODUCT into [kMinBufferScale, kMaxBufferScale]
-        // regardless, so an out-of-band reply saturates rather than misbehaving. What
-        // is lost is only that the stored member can hold a value outside the band.
-        const qreal m = raw;
-        if (qFuzzyCompare(m_blurScaleMultiplier + 1.0, m + 1.0)) {
-            return;
-        }
-        m_blurScaleMultiplier = m;
-        // Recompose: the stage maps carry the folded scales, so a tier change has
-        // to rebuild them. bump() is the single invalidation point.
-        bump();
-    });
+    // The range needs no check here: composeStageMap bounds the product.
+    if (!qIsFinite(multiplier) || multiplier <= 0.0 || qFuzzyCompare(m_blurScaleMultiplier + 1.0, multiplier + 1.0)) {
+        return;
+    }
+    m_blurScaleMultiplier = multiplier;
+    // The stage maps carry the folded scales, and bump() is the single invalidation point.
+    bump();
 }
 
 const PhosphorSurfaceShaders::DecorationProfile& ShellChrome::resolvedProfile(const QString& surfacePath) const

@@ -88,14 +88,16 @@ add_test(NAME test_color_mode_controller COMMAND test_color_mode_controller)
 # The gap between windows, against a stand-in of the compositor's settings.
 add_executable(test_window_gap_controller
     test_window_gap_controller.cpp
+    FakePlacementSettings.h
+    ${LAMBENT_SOURCE_DIR}/src/PlacementSettings.h
+    ${LAMBENT_SOURCE_DIR}/src/placementsettings.cpp
     ${LAMBENT_SOURCE_DIR}/src/WindowGapController.h
     ${LAMBENT_SOURCE_DIR}/src/windowgapcontroller.cpp
 )
 target_link_libraries(test_window_gap_controller
     PRIVATE
         Qt6::Test
-        Qt6::DBus
-        PhosphorProtocol::PhosphorProtocol
+        PhosphorIpc::PhosphorIpc
         PhosphorTheme::PhosphorTheme
 )
 add_test(NAME test_window_gap_controller COMMAND test_window_gap_controller)
@@ -549,6 +551,9 @@ endif()
 # lambent/CMakeLists.txt).
 add_executable(test_shell_chrome
     test_shell_chrome.cpp
+    FakePlacementSettings.h
+    ${LAMBENT_SOURCE_DIR}/src/PlacementSettings.h
+    ${LAMBENT_SOURCE_DIR}/src/placementsettings.cpp
     ${LAMBENT_SOURCE_DIR}/src/ShellChrome.h
     ${LAMBENT_SOURCE_DIR}/src/shellchrome.cpp
 )
@@ -557,9 +562,8 @@ target_link_libraries(test_shell_chrome
         PhosphorPaths::PhosphorPaths
         Qt6::Test
         Qt6::Core
-        Qt6::DBus
         Qt6::Gui
-        PhosphorProtocol::PhosphorProtocol
+        PhosphorIpc::PhosphorIpc
         # Declared rather than taken transitively through PhosphorSurface:
         # ShellChrome.h includes <PhosphorShaders/ShaderPresetStore.h> and holds
         # the store by unique_ptr, so the edge belongs to this target too.

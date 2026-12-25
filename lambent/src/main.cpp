@@ -30,6 +30,7 @@
 #include "IdleController.h"
 #include "InhibitPortal.h"
 #include "PhosphorLiveController.h"
+#include "PlacementSettings.h"
 #include "PolkitController.h"
 #include "PortalDesktopHost.h"
 #include "PowerPolicyController.h"
@@ -173,7 +174,7 @@ int main(int argc, char* argv[])
     // app. Set before anything creates the stores or QML resolves a pack.
     PhosphorSurfaceShaders::setSurfacePackDataSubdir(QStringLiteral(LAMBENT_SURFACE_PACKS_DATA_SUBDIR));
     // The surfaces the shell decorates, before ShellChrome parses the
-    // daemon's tree and drops an override at a path it does not know.
+    // tree of the placement host and drops an override at a path it does not know.
     PhosphorShellApp::registerShellDecorationSurfaces();
     PhosphorTheme::AppearanceStore::setSingletonPath(PhosphorPaths::appConfigDir()
                                                      + QStringLiteral("/appearance.json"));
@@ -435,7 +436,10 @@ int main(int argc, char* argv[])
     PhosphorShellApp::AppearanceFeed appearanceFeed(PhosphorTheme::AppearanceStore::create(nullptr, nullptr),
                                                     &appearancePublisher, &PhosphorDesign::uiFontFamily);
     PhosphorShellApp::ColorModeController colorMode(PhosphorTheme::AppearanceStore::create(nullptr, nullptr));
-    PhosphorShellApp::WindowGapController windowGap(PhosphorTheme::AppearanceStore::create(nullptr, nullptr));
+    // The settings of the compositor's placement host, for the gap and for the chrome.
+    PhosphorShellApp::PlacementSettings placementSettings(PhosphorShellApp::PlacementSettings::defaultSocketPath());
+    PhosphorShellApp::WindowGapController windowGap(PhosphorTheme::AppearanceStore::create(nullptr, nullptr),
+                                                    &placementSettings);
     // The sound for the `audio` IPC target.
     PhosphorShellApp::PipeWireAudioControl audioControl;
     // The players for the `media` IPC target and for the display of a track.
@@ -720,7 +724,8 @@ int main(int argc, char* argv[])
     // registry behind every DecorationSlot. The chain host is
     // SurfaceDecoration.qml from the org.phosphor.surface module linked into
     // this binary, the same host the daemon and the settings app run.
-    PhosphorShellApp::ShellChrome shellChrome;
+    PhosphorShellApp::ShellChrome shellChrome(&placementSettings);
+    placementSettings.start();
 
     // Release notes and unseen-update state, declared before the engine so
     // reverse destruction tears down QML bindings first.
@@ -857,10 +862,6 @@ int main(int argc, char* argv[])
     QObject::connect(&app, &QGuiApplication::aboutToQuit, &globalShortcutsPortal, [&globalShortcutsPortal] {
         globalShortcutsPortal.cancelConfigure();
     });
-    // The Ping at the end of this function uses the same connection, so the
-    // value is on the bus before the process exits.
-    QObject::connect(&app, &QGuiApplication::aboutToQuit, &windowGap,
-                     &PhosphorShellApp::WindowGapController::dropDraft);
 
     engine.addEngineHook([&popouts](QQmlEngine* qmlEngine) {
         // Context property rather than qmlRegisterSingletonInstance: the

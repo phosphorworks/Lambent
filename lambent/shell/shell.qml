@@ -347,7 +347,7 @@ Item {
         }
     }
 
-    // ShellChrome resolves the daemon's effective decoration tree for each surface path.
+    // ShellChrome resolves the decoration tree of the placement host for each surface path.
     Component {
         id: chromeDecoration
 

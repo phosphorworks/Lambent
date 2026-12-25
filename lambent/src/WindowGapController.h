@@ -2,71 +2,91 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
-#include <QDBusConnection>
 #include <QObject>
 #include <QPointer>
-#include <QString>
+#include <QTimer>
 
+namespace PhosphorIpc {
+struct IpcReply;
+}
 namespace PhosphorTheme {
 class AppearanceStore;
 }
 namespace PhosphorShellApp {
+class PlacementSettings;
 
 /**
  * @brief The gap between windows: the bridge between Appearance and the compositor.
  *
- * The compositor owns the value (`innerGap` of `org.phosphor_works.Placement.Settings`). The setting `gap` of the
- * appearance store is its mirror, so that a change is a step of the Appearance preview, with Apply and Revert. A
- * change of the setting goes to the compositor. A value that another program gave the compositor comes back to the
- * setting, but not while a preview is open. Without a compositor that has the value, `available` is false and
- * Appearance hides the control.
+ * The compositor owns the value (`innerGap` of the target `settings` of its placement host). The setting `gap` of the
+ * appearance store is its mirror, so that a change is a step of the Appearance preview, with Apply and Revert. A step
+ * of the preview goes to the compositor as a preview, which it does not save. An applied value goes to it as a change
+ * of the setting. A value that another program gave the compositor comes back to the setting, but not while a preview
+ * is open or while the compositor misses a change of the user. Without a compositor that has the value, `available` is
+ * false and Appearance hides the control.
  *
- * The compositor saves each value that it gets, also the draft of a preview. So the end of the preview must reach it,
- * also when its service was away at that time, and the end of the shell calls `dropDraft`.
+ * A change that the compositor misses is only in this object. When the shell starts again before the compositor has it,
+ * the value of the compositor counts.
  */
 class WindowGapController final : public QObject
 {
     Q_OBJECT
     Q_PROPERTY(bool available READ available NOTIFY availableChanged)
 public:
-    explicit WindowGapController(PhosphorTheme::AppearanceStore* store, QObject* parent = nullptr);
-    WindowGapController(PhosphorTheme::AppearanceStore* store, const QDBusConnection& bus, const QString& service,
-                        QObject* parent = nullptr);
+    /// Both have to live as long as this object.
+    WindowGapController(PhosphorTheme::AppearanceStore* store, PlacementSettings* settings, QObject* parent = nullptr);
     [[nodiscard]] bool available() const noexcept
     {
         return m_available;
     }
-    /// Gives the compositor the saved gap again when a preview is open. For the end of the shell, which ends the
-    /// preview with no change of the store.
-    void dropDraft();
 Q_SIGNALS:
     void availableChanged();
-private Q_SLOTS:
-    void read();
 
 private:
+    void hostReady();
+    void hostLost();
     void storeChanged();
-    void compositorAway();
-    void send(int gap);
+    /// Gives the compositor what it misses of the store: the applied value, the draft, or the end of the draft.
+    void sync();
+    void save();
+    void preview();
+    void endPreview();
+    void retryAfterTimeout(const PhosphorIpc::IpcReply& reply);
+    void read();
     void adopt();
     void setAvailable(bool available);
     [[nodiscard]] int storeGap() const;
+    /// Whether the preview of the user has another gap than the saved one.
+    [[nodiscard]] bool isDraft() const
+    {
+        return m_editing && m_gap != m_savedGap;
+    }
 
     QPointer<PhosphorTheme::AppearanceStore> m_store;
-    QDBusConnection m_bus;
-    QString m_service;
+    QPointer<PlacementSettings> m_settings;
     bool m_available = false;
     // The last value of the store, to see its changes.
     int m_gap = 0;
+    // The last value that the store saved.
     int m_savedGap = 0;
     bool m_editing = false;
     // The store could not read its file, so its values are not the user's.
     bool m_unreadable = false;
-    // The compositor can hold a value of a preview that is not saved.
-    bool m_draftSent = false;
-    // The compositor was away while it could hold a draft: its next answer
-    // is not a choice of the user, and the store has the word once.
-    bool m_resend = false;
+    // The user applied a value, and the compositor did not confirm it yet.
+    bool m_unsaved = false;
+    // The saved value is on its way to the compositor, so it does not go out a second time.
+    bool m_isSaving = false;
+    // The compositor can show a draft of this object.
+    bool m_previewed = false;
+    // The compositor refused the draft, because another program has a preview. The end of that preview gives no signal
+    // when no value changes, so the timer sends the draft again too.
+    bool m_isBusy = false;
+    QTimer m_busyRetry;
+    // The compositor refused the value that the store has as the applied one.
+    bool m_isRefused = false;
+    // Only the answer to the last change counts. So a timeout of many calls sends each of them one time.
+    quint64 m_saves = 0;
+    quint64 m_previews = 0;
     // The last value of the compositor. It counts only while no read runs.
     int m_compositorGap = 0;
     bool m_reading = false;

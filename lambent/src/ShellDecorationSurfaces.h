@@ -52,7 +52,7 @@ inline QStringList shellDecorationLeafPaths()
 }
 
 /// Register the leaves with the decoration surface table of this process.
-/// Call at startup, before ShellChrome parses the daemon's tree, or the parse
+/// Call at startup, before ShellChrome parses the tree of the host, or the parse
 /// drops the overrides at these paths.
 inline void registerShellDecorationSurfaces()
 {

@@ -2,48 +2,37 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "WindowGapController.h"
 
-#include <PhosphorProtocol/ServiceConstants.h>
+#include "PlacementSettings.h"
+
+#include <PhosphorIpc/IpcClient.h>
 #include <PhosphorTheme/AppearanceStore.h>
 
-#include <QDBusError>
-#include <QDBusMessage>
-#include <QDBusPendingCallWatcher>
-#include <QDBusPendingReply>
-#include <QDBusServiceWatcher>
-#include <QDBusVariant>
+#include <QJsonObject>
+#include <QLoggingCategory>
 #include <QScopedValueRollback>
 
+#include <chrono>
 #include <utility>
+
+Q_LOGGING_CATEGORY(lcWindowGap, "lambent.windowgap", QtWarningMsg)
 
 namespace PhosphorShellApp {
 namespace {
-namespace Service = PhosphorProtocol::Service;
 const QString GapSetting = QStringLiteral("gap");
-
-QDBusMessage settingsCall(const QString& service, const QString& method)
-{
-    auto call = QDBusMessage::createMethodCall(service, Service::ObjectPath, Service::Interface::Settings, method);
-    // A shell on another compositor must not start a placement service.
-    call.setAutoStartService(false);
-    return call;
+const QString CompositorGap = QStringLiteral("innerGap");
+constexpr std::chrono::seconds BusyRetryInterval{1};
 }
-}
-WindowGapController::WindowGapController(PhosphorTheme::AppearanceStore* store, QObject* parent)
-    : WindowGapController(store, QDBusConnection::sessionBus(), Service::Name, parent)
-{
-}
-WindowGapController::WindowGapController(PhosphorTheme::AppearanceStore* store, const QDBusConnection& bus,
-                                         const QString& service, QObject* parent)
+WindowGapController::WindowGapController(PhosphorTheme::AppearanceStore* store, PlacementSettings* settings,
+                                         QObject* parent)
     : QObject(parent)
     , m_store(store)
-    , m_bus(bus)
-    , m_service(service)
+    , m_settings(settings)
     , m_gap(storeGap())
     , m_savedGap(m_gap)
     , m_editing(store && store->editing())
     , m_unreadable(store && store->unreadable())
 {
-    if (!store)
+    if (!store || !settings)
         return;
     connect(store, &PhosphorTheme::AppearanceStore::changed, this, &WindowGapController::storeChanged);
     // The store tells its new values first and clears its error after that.
@@ -55,20 +44,25 @@ WindowGapController::WindowGapController(PhosphorTheme::AppearanceStore* store, 
         if (recovered)
             adopt();
     });
-    m_bus.connect(m_service, Service::ObjectPath, Service::Interface::Settings, QStringLiteral("settingsChanged"), this,
-                  SLOT(read()));
-    auto* watcher = new QDBusServiceWatcher(m_service, m_bus, QDBusServiceWatcher::WatchForOwnerChange, this);
-    connect(watcher, &QDBusServiceWatcher::serviceOwnerChanged, this,
-            [this](const QString&, const QString&, const QString& owner) {
-                if (!owner.isEmpty()) {
-                    read();
-                    return;
-                }
-                ++m_generation;
-                m_reading = false;
-                compositorAway();
-            });
-    read();
+    connect(settings, &PlacementSettings::ready, this, &WindowGapController::hostReady);
+    connect(settings, &PlacementSettings::lost, this, &WindowGapController::hostLost);
+    const auto retryBusyDraft = [this] {
+        if (std::exchange(m_isBusy, false))
+            sync();
+    };
+    m_busyRetry.setSingleShot(true);
+    m_busyRetry.setInterval(BusyRetryInterval);
+    connect(&m_busyRetry, &QTimer::timeout, this, retryBusyDraft);
+    connect(settings, &PlacementSettings::changed, this, [this, retryBusyDraft](const QStringList& keys) {
+        // The other preview can be over.
+        retryBusyDraft();
+        if (keys.contains(CompositorGap))
+            read();
+    });
+    connect(settings, &PlacementSettings::unlocked, this, [this] {
+        sync();
+        read();
+    });
 }
 int WindowGapController::storeGap() const
 {
@@ -81,94 +75,162 @@ void WindowGapController::setAvailable(bool available)
     m_available = available;
     Q_EMIT availableChanged();
 }
-void WindowGapController::compositorAway()
+void WindowGapController::hostReady()
 {
-    m_resend = m_resend || m_draftSent;
+    // The host can have ended the draft, also without the end of the connection.
+    m_previewed = false;
+    sync();
+    read();
+}
+void WindowGapController::hostLost()
+{
+    ++m_generation;
+    m_reading = false;
+    m_previewed = false;
     setAvailable(false);
 }
 void WindowGapController::storeChanged()
 {
     const int gap = storeGap();
-    const bool ended = m_editing && !m_store->editing();
-    m_editing = m_store->editing();
-    if (!m_store->dirty())
+    const bool wasEditing = std::exchange(m_editing, m_store->editing());
+    const bool applied = !m_store->dirty() && gap != m_savedGap;
+    if (applied)
         m_savedGap = gap;
+    const bool moved = std::exchange(m_gap, gap) != gap;
     if (m_unreadable && !m_store->unreadable()) {
         // The values of a file that is readable again, not a change of the
         // user. As at the start, the compositor has the word.
         m_unreadable = false;
-        m_gap = gap;
         adopt();
-    } else if (gap != m_gap) {
-        m_gap = gap;
-        if (!m_adopting && m_available)
-            send(gap);
-    } else if (ended) {
-        // The answer brings a value of another program that came during the
-        // preview, and shows that the compositor holds no draft.
+        return;
+    }
+    const bool ended = wasEditing && !m_editing;
+    if (m_adopting)
+        return;
+    if (!moved && !applied && !ended) {
+        // The draft of another setting can be over. The store tells it before the end of its own work, so wait for
+        // that.
+        if (m_isRefused)
+            QMetaObject::invokeMethod(this, &WindowGapController::adopt, Qt::QueuedConnection);
+        return;
+    }
+    // Without a compositor, a change outside a preview is not one of the user.
+    m_unsaved = m_unsaved || (applied && (m_available || wasEditing));
+    if (applied)
+        m_isSaving = false;
+    sync();
+    // The answer shows the value that the compositor took, or the old one when it refused. After a preview, it also
+    // brings the value of another program that came in that time.
+    if (!isDraft())
         read();
+}
+void WindowGapController::sync()
+{
+    if (m_unsaved && !m_isSaving)
+        save();
+    if (isDraft()) {
+        preview();
+    } else if (m_previewed) {
+        endPreview();
     }
 }
-void WindowGapController::dropDraft()
+void WindowGapController::save()
 {
-    // A pending resend goes out now: the answer to a read can come too late.
-    const bool pending = std::exchange(m_resend, false);
-    if (pending || (m_editing && m_available && m_gap != m_savedGap))
-        send(m_savedGap);
+    m_isSaving = true;
+    m_settings->set(this, {{CompositorGap, m_savedGap}},
+                    [this, number = ++m_saves](const PhosphorIpc::IpcReply& reply) {
+                        if (number != m_saves)
+                            return;
+                        m_isSaving = false;
+                        if (PlacementSettings::isForLater(reply)) {
+                            // The next connection or the unlock sends it again.
+                            retryAfterTimeout(reply);
+                            return;
+                        }
+                        m_unsaved = false;
+                        m_isRefused = reply.isError();
+                        if (m_isRefused)
+                            qCWarning(lcWindowGap)
+                                << "The compositor did not take the gap:" << reply.errorCode << reply.errorMessage;
+                    });
 }
-void WindowGapController::send(int gap)
+void WindowGapController::preview()
 {
-    m_draftSent = m_draftSent || m_editing;
-    auto call = settingsCall(m_service, QStringLiteral("setSetting"));
-    call << QString(Service::SettingProperty::InnerGap) << QVariant::fromValue(QDBusVariant(gap));
-    m_bus.asyncCall(call);
-    // The bus keeps the order, so this read gives the value that the
-    // compositor took, or the old value when it refused.
+    m_previewed = true;
+    m_settings->preview(this, {{CompositorGap, m_gap}},
+                        [this, number = ++m_previews](const PhosphorIpc::IpcReply& reply) {
+                            if (number != m_previews)
+                                return;
+                            m_isBusy = PlacementSettings::isBusy(reply);
+                            if (m_isBusy)
+                                m_busyRetry.start();
+                        });
+}
+void WindowGapController::endPreview()
+{
+    m_settings->endPreview(this, [this, number = ++m_previews](const PhosphorIpc::IpcReply& reply) {
+        if (number != m_previews)
+            return;
+        if (PlacementSettings::isForLater(reply))
+            retryAfterTimeout(reply);
+        else
+            m_previewed = false;
+    });
+}
+void WindowGapController::retryAfterTimeout(const PhosphorIpc::IpcReply& reply)
+{
+    if (!PlacementSettings::isTimeout(reply))
+        return;
+    sync();
     read();
 }
 void WindowGapController::read()
 {
-    const auto generation = ++m_generation;
     m_reading = true;
-    auto call = settingsCall(m_service, QStringLiteral("getSetting"));
-    call << QString(Service::SettingProperty::InnerGap);
-    auto* watcher = new QDBusPendingCallWatcher(m_bus.asyncCall(call, 5000), this);
-    connect(watcher, &QDBusPendingCallWatcher::finished, this, [this, generation](QDBusPendingCallWatcher* finished) {
-        finished->deleteLater();
+    m_settings->get(this, {CompositorGap}, [this, generation = ++m_generation](const PhosphorIpc::IpcReply& reply) {
         if (generation != m_generation)
             return;
-        const QDBusPendingReply<QDBusVariant> reply = *finished;
-        const auto error = reply.error().type();
-        if (error == QDBusError::NoReply || error == QDBusError::Timeout || error == QDBusError::TimedOut) {
+        if (PlacementSettings::isTimeout(reply)) {
             // A busy compositor still has the value.
             read();
             return;
         }
         m_reading = false;
-        bool number = false;
-        const int gap = reply.isError() ? 0 : reply.value().variant().toInt(&number);
-        if (!number) {
-            compositorAway();
+        const QJsonValue gap = reply.result.toObject().value(CompositorGap);
+        if (!gap.isDouble()) {
+            setAvailable(false);
             return;
         }
-        m_compositorGap = gap;
+        m_compositorGap = gap.toInt();
         setAvailable(true);
-        if (std::exchange(m_resend, false) && m_compositorGap != m_gap) {
-            send(m_gap);
-            return;
-        }
-        m_draftSent = m_editing && m_draftSent;
+        // A change of another program ends the preview in the compositor.
+        if (isDraft() && m_compositorGap != m_gap)
+            sync();
         adopt();
     });
 }
 void WindowGapController::adopt()
 {
     // While a preview is open, the setting is the draft of the user. While
-    // the store cannot read its file, its values are not the user's.
-    if (!m_store || !m_available || m_reading || m_store->editing() || m_store->unreadable()
-        || m_compositorGap == storeGap())
+    // the store cannot read its file, its values are not the user's. While the
+    // compositor misses a change, its value is old.
+    if (!m_store || !m_available || m_reading || m_unsaved || m_previewed || m_store->unreadable())
         return;
-    QScopedValueRollback guard(m_adopting, true);
-    m_store->setValue(GapSetting, m_compositorGap);
+    // Appearance stays open after an apply. When the compositor refused that value, the store saves the one that is in
+    // effect. It saves each setting together, so this waits until the user has no draft.
+    const bool isEditing = m_store->editing();
+    if (isEditing && (!m_isRefused || m_store->dirty()))
+        return;
+    if (m_compositorGap != storeGap()) {
+        QScopedValueRollback guard(m_adopting, true);
+        if (!m_store->setValue(GapSetting, m_compositorGap))
+            return;
+        if (isEditing && !m_store->saveProgramChange()) {
+            // The file was not written. The value must not stay as a draft that the user did not make.
+            m_store->revertPreview();
+            return;
+        }
+    }
+    m_isRefused = false;
 }
 }
