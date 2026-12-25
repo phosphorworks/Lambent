@@ -931,7 +931,7 @@ private Q_SLOTS:
         QCOMPARE(call("toggleInputMuted"), QStringLiteral("mic 40 off"));
         QCOMPARE(call("setInputMuted", {false}), QStringLiteral("mic 40 on"));
         QCOMPARE(shown,
-                 (QStringList{QStringLiteral("mic/1/true/"), QStringLiteral("mic/1/true/"),
+                 (QStringList{QStringLiteral("micLevel/30//"), QStringLiteral("micLevel/40//"),
                               QStringLiteral("mic/0/false/"), QStringLiteral("mic/1/true/")}));
         shown.clear();
         QCOMPARE(call("setVolume", {20, false}), QStringLiteral("speaker 20 on"));

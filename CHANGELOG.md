@@ -14,6 +14,8 @@ All notable changes to Lambent are documented in this file. The format is based 
 - `lambentctl call audio.setVolume 40` and the other functions of `audio` read and change the volume, the microphone,
   the default devices and the sound of each app. They also work while the session is locked, except for the sound of an
   app. `audio.changed` tells each change of the default output and input. (phosphorworks/workspace#205)
+- `audio.setInputVolume` and `audio.changeInputVolume` show the level of the microphone on the screen. `osd.show` has the
+  kind `micLevel` for it. (phosphorworks/workspace#205)
 - `lambentctl call media.playPause` and the other functions of `media` control the media players. `media.changed` tells
   each change without the track. A command without a player goes to the one that the media panel shows. While the
   session is locked, `media.status` leaves the track out. (phosphorworks/workspace#205)

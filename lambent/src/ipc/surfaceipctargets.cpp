@@ -207,7 +207,8 @@ OsdIpcTarget::OsdIpcTarget(const ShellIpcContext& context)
                            .description = QStringLiteral(
                                "The value in percent. For mic and caps, 0 is off and another number is on.")},
                           {.name = QStringLiteral("muted"),
-                           .description = QStringLiteral("Shows volume or mic as off. The other kinds ignore it."),
+                           .description =
+                               QStringLiteral("Shows volume, mic or micLevel as off. The other kinds ignore it."),
                            .defaultValue = false},
                           osdOutput()},
             .errors = osdErrors()},

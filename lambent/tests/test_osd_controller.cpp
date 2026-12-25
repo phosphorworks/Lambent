@@ -71,7 +71,7 @@ void TestOsdController::acceptsEveryKind()
     // dropping a kind has to be a deliberate edit in two places.
     const QStringList expected{
         QStringLiteral("volume"), QStringLiteral("brightness"), QStringLiteral("keyboard"),
-        QStringLiteral("mic"),    QStringLiteral("caps"),
+        QStringLiteral("mic"),    QStringLiteral("micLevel"),   QStringLiteral("caps"),
     };
     QCOMPARE(OsdController::kinds(), expected);
 
@@ -107,6 +107,9 @@ void TestOsdController::mutedShowsAsOff()
     QCOMPARE(host.lastValue.toInt(), 0);
     QVERIFY(controller.show(QStringLiteral("mic"), 1, true));
     QCOMPARE(host.lastActive, QVariant(false));
+    QVERIFY(controller.show(QStringLiteral("micLevel"), 62, true));
+    QCOMPARE(host.lastValue.toInt(), 0);
+    QVERIFY(!host.lastActive.isValid());
     // The other kinds cannot be muted.
     QVERIFY(controller.show(QStringLiteral("brightness"), 62, true));
     QCOMPARE(host.lastValue.toInt(), 62);
