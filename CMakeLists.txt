@@ -11,9 +11,9 @@
 # -DCPM_phosphor-libs_SOURCE=<dir> and -DCPM_phosphor-shell-libs_SOURCE=<dir>
 # build local checkouts of them instead.
 
-# 3.23: the phosphor-libs tree added below asks for it (target_sources with
-# FILE_SET). The presets (CMakePresets.json) need 3.25.
-cmake_minimum_required(VERSION 3.23)
+# 3.24: the phosphor-components and phosphor-shell-libs trees added below ask
+# for it. The presets (CMakePresets.json) need 3.25.
+cmake_minimum_required(VERSION 3.24)
 
 project(Lambent VERSION 0.1.0 LANGUAGES C CXX)
 
