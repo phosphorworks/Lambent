@@ -229,6 +229,15 @@ public:
         }
         return accepts;
     }
+    Q_INVOKABLE QVariant showText(const QVariant& icon, const QVariant& text, const QVariant& output)
+    {
+        if (accepts) {
+            shown.append(QStringList{icon.toString(), text.toString(), output.toString()}.join(u'/'));
+        } else {
+            refused.append(QStringLiteral("text"));
+        }
+        return accepts;
+    }
 };
 
 /// Two outputs, an input and two apps that play. It makes no sound.
@@ -632,6 +641,8 @@ QList<Row> rows(const QString& image)
          allowed},
         {QStringLiteral("osd.show"), {QStringLiteral("volume"), 40}, refused},
         {QStringLiteral("osd.show"), {QStringLiteral("volume"), 40, true, output}, refused},
+        {QStringLiteral("osd.showText"), {QStringLiteral("camera"), QStringLiteral("Saved")}, refused},
+        {QStringLiteral("osd.showText"), {QStringLiteral("camera"), QStringLiteral("Saved"), output}, refused},
         {QStringLiteral("panels.show"), {QStringLiteral("power")}, refused, {}, true},
         {QStringLiteral("panels.show"), {QStringLiteral("status"), QStringLiteral("wifi")}, refused, {}, true},
         {QStringLiteral("panels.show"),
@@ -778,9 +789,12 @@ private Q_SLOTS:
         }
         QCOMPARE(setting("edge").toString(), QStringLiteral("top"));
         QCOMPARE(setting("palette").toString(), QStringLiteral("fjord"));
-        QCOMPARE(shell.osdHost.shown,
-                 (QStringList{QStringLiteral("volume/40//"),
-                              QString(QStringLiteral("volume/0//") + QGuiApplication::screens().constLast()->name())}));
+        QCOMPARE(
+            shell.osdHost.shown,
+            (QStringList{QStringLiteral("volume/40//"),
+                         QString(QStringLiteral("volume/0//") + QGuiApplication::screens().constLast()->name()),
+                         QStringLiteral("camera/Saved/"),
+                         QString(QStringLiteral("camera/Saved/") + QGuiApplication::screens().constLast()->name())}));
         const QString output = QGuiApplication::screens().constLast()->name();
         for (const QString& call :
              {QStringLiteral("show launcher//"), QString(QStringLiteral("toggle launcher//") + output),
@@ -852,7 +866,7 @@ private Q_SLOTS:
         shell.osdHost.accepts = false;
         for (const Row& row : rows(m_image)) {
             QTRY_VERIFY(!library()->busy());
-            const bool blocked = row.dialogBlocks || row.name == QLatin1String("osd.show");
+            const bool blocked = row.dialogBlocks || row.name.startsWith(QLatin1String("osd."));
             const IpcReply reply = shell.call(row.name, row.arguments);
             QVERIFY2(reply.errorCode == (blocked ? QStringLiteral("DIALOG_OPEN") : row.error),
                      qPrintable(QStringLiteral("%1: %2 %3").arg(row.name, reply.errorCode, reply.errorMessage)));
@@ -1719,6 +1733,7 @@ private Q_SLOTS:
         row("panels.show", {QStringLiteral("status"), bad}, "page");
         row("panels.toggle", {QStringLiteral("status"), bad}, "page");
         row("filepicker.saveFiles", {QString(), QJsonArray{QStringLiteral("../a")}, QString()}, "files");
+        row("osd.showText", {QStringLiteral("camera"), QStringLiteral(" ")}, "text");
         row("osd.show", {bad, 1}, "kind");
     }
     void anInvalidArgumentNamesTheArgument()
@@ -2175,6 +2190,58 @@ private Q_SLOTS:
         QCOMPARE(keys(), all);
         shell.setLocked(true);
         QCOMPARE(keys(), all - secret);
+    }
+
+    // The drawer uses one panel again, so each display sets each property.
+    void theDisplaysOfTheScene()
+    {
+        QFile file(QFINDTESTDATA("../shell/shell.qml"));
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        const QString source = QString::fromUtf8(file.readAll());
+        const QString id = QStringLiteral("id: osdDrawerBridge\n");
+        const qsizetype from = source.indexOf(id);
+        const qsizetype to = from < 0 ? -1 : source.indexOf(QStringLiteral("\n    }\n"), from);
+        QVERIFY(to >= 0);
+        QQmlEngine engine;
+        QQmlComponent component(&engine);
+        component.setData(QStringLiteral(R"(
+import QtQuick
+Item {
+    id: root
+    property Component osdDrawerComponent
+    property var shown: ({})
+    function flashDrawer(id, chip, content, props, screen, time, options) {
+        root.shown = Object.assign({ "screen": screen }, root.shown, props, { "screen": screen });
+        return true;
+    }
+    property QtObject bridge: QtObject {
+        %1
+    }
+    function show(kind, value, active, output) { return osdDrawerBridge.show(kind, value, active, output); }
+    function showText(icon, text, output) { return osdDrawerBridge.showText(icon, text, output); }
+}
+)")
+                              .arg(source.mid(from, to - from))
+                              .toUtf8(),
+                          QUrl());
+        const std::unique_ptr<QObject> scene(component.create());
+        QVERIFY2(scene, qPrintable(component.errorString()));
+        const auto shown = [&scene](const char* key) {
+            return scene->property("shown").value<QJSValue>().property(QString::fromLatin1(key)).toString();
+        };
+        OsdController osd;
+        osd.attachHost(scene.get());
+        QVERIFY(osd.showText(QStringLiteral("camera"), QStringLiteral("Saved"), QStringLiteral("A")));
+        QCOMPARE(shown("kind"), QStringLiteral("text"));
+        QCOMPARE(shown("icon"), QStringLiteral("camera"));
+        QCOMPARE(shown("text"), QStringLiteral("Saved"));
+        QCOMPARE(shown("screen"), QStringLiteral("A"));
+        QVERIFY(osd.show(QStringLiteral("volume"), 40));
+        QCOMPARE(shown("kind"), QStringLiteral("volume"));
+        QCOMPARE(shown("value"), QStringLiteral("40"));
+        QCOMPARE(shown("icon"), QString());
+        QCOMPARE(shown("text"), QString());
+        QCOMPARE(shown("screen"), QString());
     }
 
     // The functions of the drawer are the text of shell.qml itself.

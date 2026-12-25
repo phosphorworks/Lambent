@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The small displays that follow a service and not a key binding: the keyboard
-// light, the power profile and the start of a track. A binding calls the "osd"
-// IPC target, which only takes a number.
+// light, the power profile and the start of a track. A binding or a script calls
+// the IPC targets "audio" and "osd".
 import QtQml
 import Phosphor.Service.Brightness
 

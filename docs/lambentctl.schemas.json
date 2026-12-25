@@ -2586,6 +2586,48 @@
                             "type": "string"
                         }
                     ]
+                },
+                {
+                    "description": "Shows a line of text for a short time.",
+                    "errors": [
+                        {
+                            "code": "DIALOG_OPEN",
+                            "description": "Another dialog is open."
+                        },
+                        {
+                            "code": "NO_OUTPUT",
+                            "description": "No monitor has the name."
+                        },
+                        {
+                            "code": "PANEL_OPEN",
+                            "description": "A panel of the bar is open in the place of the display."
+                        },
+                        {
+                            "code": "UNAVAILABLE",
+                            "description": "The shell shows no surfaces now."
+                        }
+                    ],
+                    "lockClass": "refused",
+                    "name": "showText",
+                    "params": [
+                        {
+                            "description": "The name of an icon, such as camera or audio-headphones. An unknown name gives a general icon.",
+                            "name": "icon",
+                            "type": "string"
+                        },
+                        {
+                            "description": "The text.",
+                            "name": "text",
+                            "type": "string"
+                        },
+                        {
+                            "default": "",
+                            "description": "The name of the monitor. An empty text is every monitor.",
+                            "name": "output",
+                            "optional": true,
+                            "type": "string"
+                        }
+                    ]
                 }
             ],
             "signals": [

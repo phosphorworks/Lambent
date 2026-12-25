@@ -82,7 +82,7 @@ The libraries are LGPL and own no policy. The shell process and its composition 
 | Appearance | `Phosphor.Picker.AppearanceWorkspace` | Wallpaper, Style, Palettes, Bar, Dock and apps, and Presets pages, a preview for each display, atomic Apply, Revert, import and export |
 | Media panel | `Phosphor.Bar.MediaPanel` | The MPRIS state and artwork, and a PipeWire audio visualization (Ribbon, Bars or Halo) |
 | Launcher | `Phosphor.Launcher` | Search, provider filters, readable results and keyboard actions |
-| OSD | `Phosphor.Bar.OsdDrawerPanel` | Value, state, power profile and track feedback in the drawer of the bar |
+| OSD | `Phosphor.Bar.OsdDrawerPanel` | Value, state, power profile, track and text feedback in the drawer of the bar |
 | Toasts and notification history | `Phosphor.Bar.ToastDrawerCard`, `Phosphor.Bar.NotificationPanel`, `Phosphor.Notifications` | Rich arrivals, a history with one stack for each app, rules for each app, replies, actions, and clear with undo. Quick settings has Do not disturb, which stops every popup but a critical one. A rule that mutes an app also stops its critical popups. |
 | System stats | The `Stats` components of `Phosphor.Bar`, `Phosphor.Shell.SystemStats` | Live system metrics, history charts and configurable bar readouts |
 | System tray | The `Tray` components of `Phosphor.Bar`, `Phosphor.Service.Sni` | Configurable SNI application icons, an overflow drawer and the native application menus. It is not the status-icon group. |

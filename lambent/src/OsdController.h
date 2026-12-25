@@ -26,13 +26,14 @@ public:
     ~OsdController() override;
 
     // The kinds that show() accepts. OsdDrawerPanel draws each of them. It
-    // also draws a power profile and a track, which need more than a value,
-    // so only shell.qml opens those.
+    // also draws a text, which has showText(), and a power profile and a
+    // track, which only shell.qml opens.
     [[nodiscard]] static const QStringList& kinds();
 
     // Host fan-out. A host is any object with
-    // show(kind, value, active, targetScreen) -> bool. Attaching twice is
-    // a no-op, and a dead host is dropped on the next show().
+    // show(kind, value, active, targetScreen) -> bool and
+    // showText(icon, text, targetScreen) -> bool. Attaching twice is a no-op,
+    // and a dead host is dropped on the next display.
     Q_INVOKABLE void attachHost(QObject* host);
     Q_INVOKABLE void detachHost(QObject* host);
     [[nodiscard]] int hostCount() const;
@@ -60,7 +61,14 @@ public:
     // this is on, takeExpected() is true for each change.
     void setReading(bool reading);
 
+    // Shows a line of text with an icon, as show() does with a value.
+    Q_INVOKABLE bool showText(const QString& icon, const QString& text, const QString& targetScreen = QString());
+
 private:
+    // Calls `function` of each host. Returns true when one of them shows it.
+    template<typename... Arguments>
+    bool ask(const char* function, const Arguments&... arguments);
+
     struct Expected
     {
         QString kind;

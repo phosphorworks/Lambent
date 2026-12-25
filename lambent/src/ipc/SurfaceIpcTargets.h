@@ -48,6 +48,12 @@ class OsdIpcTarget final : public ShellIpcTarget
 public:
     explicit OsdIpcTarget(const ShellIpcContext& context);
     Q_INVOKABLE void show(const QString& kind, int value, bool muted = false, const QString& output = QString());
+    Q_INVOKABLE void showText(const QString& icon, const QString& text, const QString& output = QString());
+
+private:
+    /// True when nothing can show on @p output. The error is sent.
+    bool cannotShow(const QString& output);
+    void expectShown(bool shown);
 };
 
 } // namespace PhosphorShellApp

@@ -524,6 +524,13 @@ Item {
             }, String(targetScreen || ""));
         }
 
+        function showText(icon, text, targetScreen) {
+            return osdDrawerBridge.showPanel("text", {
+                "icon": String(icon ?? ""),
+                "text": String(text ?? "")
+            }, String(targetScreen || ""));
+        }
+
         // The drawer uses one panel again for the next display, so each display
         // sets every property.
         function showPanel(kind: string, props: var, targetScreen: string): bool {
@@ -533,6 +540,7 @@ Item {
                 "active": false,
                 "text": "",
                 "subtext": "",
+                "icon": "",
                 "profile": ""
             }, props), targetScreen, 1500, {
                 "interactive": false,

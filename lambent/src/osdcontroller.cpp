@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <iterator>
+#include <utility>
 
 namespace PhosphorShellApp {
 
@@ -59,6 +60,31 @@ int OsdController::hostCount() const
     return count;
 }
 
+template<typename... Arguments>
+bool OsdController::ask(const char* function, const Arguments&... arguments)
+{
+    // Sweep dead hosts first so a reload never leaves a null in the list.
+    m_hosts.removeIf([](const QPointer<QObject>& entry) {
+        return entry.isNull();
+    });
+    if (m_hosts.isEmpty()) {
+        qWarning() << "OsdController: no OSD host attached; cannot call" << function;
+    }
+    bool accepted = false;
+    for (const auto& host : std::as_const(m_hosts)) {
+        // The function of a host is QML, so it is invoked by name with
+        // QVariant parameters, which is how the engine exposes it.
+        QVariant result;
+        if (!QMetaObject::invokeMethod(host.data(), function, Qt::DirectConnection, qReturnArg(result),
+                                       QVariant(arguments)...)) {
+            qWarning() << "OsdController: attached host has no matching" << function;
+            continue;
+        }
+        accepted = result.toBool() || accepted;
+    }
+    return accepted;
+}
+
 bool OsdController::show(const QString& kind, int value, bool muted, const QString& targetScreen)
 {
     if (!kinds().contains(kind)) {
@@ -75,29 +101,12 @@ bool OsdController::show(const QString& kind, int value, bool muted, const QStri
     // QML side.
     const bool stateful = kind == QLatin1String("mic") || kind == QLatin1String("caps");
     const QVariant active = stateful ? QVariant(value != 0) : QVariant();
+    return ask("show", kind, value, active, targetScreen);
+}
 
-    bool accepted = false;
-    // Sweep dead hosts first so a reload never leaves a null in the list.
-    m_hosts.removeIf([](const QPointer<QObject>& entry) {
-        return entry.isNull();
-    });
-    for (const auto& host : m_hosts) {
-        // The show() of a host is a QML function, so it is invoked by name
-        // with QVariant parameters, which is how the engine exposes it.
-        QVariant result;
-        const bool invoked = QMetaObject::invokeMethod(
-            host.data(), "show", Qt::DirectConnection, Q_RETURN_ARG(QVariant, result), Q_ARG(QVariant, kind),
-            Q_ARG(QVariant, value), Q_ARG(QVariant, active), Q_ARG(QVariant, targetScreen));
-        if (!invoked) {
-            qWarning() << "OsdController: attached host has no show(kind, value, active, targetScreen)";
-            continue;
-        }
-        accepted = result.toBool() || accepted;
-    }
-    if (m_hosts.isEmpty()) {
-        qWarning() << "OsdController: no OSD host attached; cannot show" << kind;
-    }
-    return accepted;
+bool OsdController::showText(const QString& icon, const QString& text, const QString& targetScreen)
+{
+    return ask("showText", icon, text, targetScreen);
 }
 
 void OsdController::expect(const QString& kind, int value)
