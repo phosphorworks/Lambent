@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import QtQuick
-import Phosphor.Ipc
 import Phosphor.Popout
 
 // Modal configuration host for org.freedesktop.impl.portal.GlobalShortcuts v2
@@ -164,34 +163,6 @@ Item {
             onResetShortcutRequested: shortcutId => GlobalShortcutsRegistry.resetConfigureShortcut(shortcutId)
             onSaveRequested: GlobalShortcutsRegistry.commitConfigure()
             onCancelled: GlobalShortcutsRegistry.cancelConfigure()
-        }
-    }
-
-    IpcTarget {
-        target: "globalshortcuts"
-
-        function status(): var {
-            return GlobalShortcutsRegistry.status();
-        }
-
-        function shortcuts(): var {
-            return GlobalShortcutsRegistry.configureShortcuts;
-        }
-
-        function setTrigger(id: string, trigger: string): bool {
-            if (root.locked)
-                return false;
-            return GlobalShortcutsRegistry.setConfigureShortcutTrigger(id, trigger);
-        }
-
-        function save(): bool {
-            if (root.locked)
-                return false;
-            return GlobalShortcutsRegistry.commitConfigure();
-        }
-
-        function cancel(): void {
-            GlobalShortcutsRegistry.cancelConfigure();
         }
     }
 }

@@ -789,6 +789,17 @@ private Q_SLOTS:
         QCOMPARE(ctrl.compositorIdleDpmsTimeoutSec(), 600);
         QVERIFY(sessionSpy.count() >= 1);
 
+        // The lock of the session: from the event at once, and from the status.
+        QSignalSpy lockSpy(&ctrl, &PhosphorShellApp::PhosphorLiveController::sessionLockedChanged);
+        QVERIFY(!ctrl.sessionLocked());
+        sessionTarget.statusMap.insert(QStringLiteral("locked"), true);
+        router.broadcastEvent(QStringLiteral("session"), QStringLiteral("lockedChanged"), QJsonArray{true});
+        QTRY_VERIFY_WITH_TIMEOUT(ctrl.sessionLocked(), 2000);
+        sessionTarget.statusMap.insert(QStringLiteral("locked"), false);
+        ctrl.refreshSessionStatus();
+        QTRY_VERIFY_WITH_TIMEOUT(!ctrl.sessionLocked(), 2000);
+        QCOMPARE(lockSpy.count(), 2);
+
         // Overview IPC delegation invokes Phosphor effects target and tracks overviewChanged.
         QVERIFY(ctrl.setOverview(false));
         QTRY_VERIFY_WITH_TIMEOUT(!ctrl.overviewActive(), 2000);
@@ -856,8 +867,13 @@ private Q_SLOTS:
         sessionTarget.deferNextQuit = true;
         QVERIFY(ctrl.requestLogout());
         QTRY_COMPARE_WITH_TIMEOUT(sessionTarget.quitCalls, 3, 2000);
+        // The connection ends while the session is locked: the lock stays.
+        router.broadcastEvent(QStringLiteral("session"), QStringLiteral("lockedChanged"), QJsonArray{true});
+        sessionTarget.statusMap.insert(QStringLiteral("locked"), true);
+        QTRY_VERIFY_WITH_TIMEOUT(ctrl.sessionLocked(), 2000);
         router.stop();
         QTRY_VERIFY_WITH_TIMEOUT(!ctrl.connected(), 2000);
+        QVERIFY(ctrl.sessionLocked());
         QCOMPARE(logoutFailedSpy.count(), 1);
         QVERIFY(!ctrl.overviewActive());
         QVERIFY(!ctrl.sessionStatusKnown());
@@ -866,6 +882,7 @@ private Q_SLOTS:
         QVERIFY(ctrl.shortcutRows().isEmpty());
 
         ctrl.stop();
+        QVERIFY(!ctrl.sessionLocked());
     }
 
     void forwardsWindowMetadataAndIconsToPlacementMaps()

@@ -1,0 +1,134 @@
+// SPDX-FileCopyrightText: 2026 Phosphor Works Team
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+
+#include "ipc/ShellScene.h"
+
+#include <PhosphorIpc/IpcAccess.h>
+#include <PhosphorIpc/IpcCallContext.h>
+
+#include <QJsonObject>
+#include <QJsonValue>
+#include <QList>
+#include <QObject>
+#include <QPointer>
+#include <QString>
+#include <QVariant>
+
+#include <optional>
+
+namespace PhosphorIpc {
+class IpcRouter;
+}
+namespace PhosphorPopout {
+class PopoutController;
+}
+namespace PhosphorShellPicker {
+class AppearanceLibrary;
+}
+namespace PhosphorTheme {
+class AppearanceStore;
+}
+
+namespace PhosphorShellApp {
+
+class AppearanceIpcTarget;
+class BarController;
+class ColorModeController;
+class FileChooserPortal;
+class GlobalShortcutsPortal;
+class LauncherController;
+class NotificationController;
+class OsdController;
+class PickerController;
+
+/// The objects of the process that the IPC targets drive. All of them must
+/// outlive the targets.
+struct ShellIpcContext
+{
+    ShellScene* scene = nullptr;
+    PhosphorPopout::PopoutController* popouts = nullptr;
+    BarController* bar = nullptr;
+    OsdController* osd = nullptr;
+    PickerController* picker = nullptr;
+    LauncherController* launcher = nullptr;
+    NotificationController* notifications = nullptr;
+    ColorModeController* colorMode = nullptr;
+    FileChooserPortal* fileChooser = nullptr;
+    GlobalShortcutsPortal* globalShortcuts = nullptr;
+    AppearanceIpcTarget* publishedAppearance = nullptr;
+    PhosphorTheme::AppearanceStore* appearance = nullptr;
+    PhosphorShellPicker::AppearanceLibrary* library = nullptr;
+    /// Adds the functions that act for the user in the dialog of an app.
+    bool testMode = false;
+};
+
+/// The codes of the shell's targets, beside those of PhosphorIpc::ErrorCode.
+namespace ShellErrorCode {
+/// A panel that the user opened covers the place of the display.
+constexpr auto PanelOpen = "PANEL_OPEN";
+/// Appearance is not open, so there is no preview.
+constexpr auto NoPreview = "NO_PREVIEW";
+/// There is no saved palette.
+constexpr auto NoPalette = "NO_PALETTE";
+/// No widget of the bar has this ID.
+constexpr auto NoWidget = "NO_WIDGET";
+}
+
+/// A target of the shell's IPC socket (`lambentctl`).
+///
+/// A target lives as long as the process, so a subscription stays when the
+/// shell reloads its scene. Its function table is the only place that has the
+/// lock class of each function. The access check of the router reads the class
+/// (shellAccessCheck), and no target checks the lock itself.
+class ShellIpcTarget : public QObject, protected PhosphorIpc::IpcCallContext
+{
+    Q_OBJECT
+public:
+    ~ShellIpcTarget() override;
+
+    [[nodiscard]] QString name() const
+    {
+        return m_name;
+    }
+    /// Registers the target and its tables on @p router.
+    bool attach(PhosphorIpc::IpcRouter* router);
+
+protected:
+    ShellIpcTarget(const ShellIpcContext& context, const QString& name, QList<PhosphorIpc::IpcFunctionInfo> functions,
+                   QList<PhosphorIpc::IpcEventInfo> events = {});
+
+    [[nodiscard]] const ShellIpcContext& context() const
+    {
+        return m_context;
+    }
+    [[nodiscard]] PhosphorIpc::IpcRouter* router() const;
+
+    void fail(const char* code, const QString& message, const QJsonObject& detail = {});
+    void refuseArgument(const QString& argument, const QString& message);
+    /// Compares a value with the allowed values and the range that the
+    /// function table has for the argument. False: the error is sent.
+    bool acceptArgument(QLatin1StringView function, QLatin1StringView argument, const QJsonValue& value);
+    /// True when the shell has no scene, so nothing can show. The error is
+    /// sent.
+    bool sceneMissing();
+    /// True when a dialog other than @p own is open. The error is sent.
+    bool dialogBlocks(const QString& own = {});
+    /// Sends the error of a scene function that is not there or that refused.
+    /// @p done is what ShellScene::ask() gave.
+    void expectDone(std::optional<bool> done);
+    /// Writes a setting of the appearance store. A value that the store does
+    /// not take is an error of @p argument.
+    void saveSetting(QLatin1StringView function, QLatin1StringView argument, const QString& key, const QVariant& value);
+    /// Sends the error of a change that the store did not save.
+    void expectSaved(bool saved);
+
+private:
+    ShellIpcContext m_context;
+    QString m_name;
+    QList<PhosphorIpc::IpcFunctionInfo> m_functions;
+    QList<PhosphorIpc::IpcEventInfo> m_events;
+    QPointer<PhosphorIpc::IpcRouter> m_router;
+};
+
+} // namespace PhosphorShellApp

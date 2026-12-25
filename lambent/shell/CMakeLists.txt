@@ -62,7 +62,6 @@ qt_add_qml_module(lambent_shell
     OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/Lambent/Shell
     QML_FILES
         shell.qml
-        AppearanceIpc.qml
         AppearanceBarPreview.qml
         QuickSettingsSurface.qml
         StatusIconSurfaces.qml

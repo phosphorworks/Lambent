@@ -3,7 +3,6 @@
 // Bridges NotificationRegistry / ToastRegistry arrivals to the shell bar's
 // unified drawer anchored to the notifications chip.
 import QtQuick
-import Phosphor.Ipc
 import Phosphor.Theme
 
 Item {
@@ -135,26 +134,11 @@ Item {
         }
     }
 
-    signal openCenterRequested
-    signal closeCenterRequested
     signal toastFlashRequested(var notification, int timeoutMs)
     // The notification of the shown toast changed. An OSD can cover the
     // toast: then the toast returns with the change after the OSD.
     signal toastUpdateRequested(var notification, int timeoutMs)
     signal toastDismissRequested
-
-    IpcTarget {
-        target: "notify"
-        function send(summary: string, body: string): int {
-            return NotificationRegistry.send(summary, body);
-        }
-        function toggle(): void {
-            root.openCenterRequested();
-        }
-        function hide(): void {
-            root.closeCenterRequested();
-        }
-    }
 
     Binding {
         target: NotificationRegistry

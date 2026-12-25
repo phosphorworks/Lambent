@@ -11,6 +11,9 @@ All notable changes to Lambent are documented in this file. The format is based 
 
 ### Added
 
+- `lambentctl schema` describes each function of the shell: its arguments with their values, its errors, and what it
+  does while the session is locked. (phosphorworks/workspace#204)
+- `lambent --test-mode` adds the functions that only a test needs. (phosphorworks/workspace#204)
 - The shell also publishes its interface font on the IPC target `appearance` (`uiFont`). The text scale, the corner
   radius, the density and the animations are there too. Afterglow draws its window chrome with that font. The D-Bus
   service `org.phosphor_works.Appearance` does not change.
@@ -117,6 +120,14 @@ All notable changes to Lambent are documented in this file. The format is based 
 
 ### Changed
 
+- A function of `lambentctl` that does not do its work now fails with a code and a reason, and `lambentctl` exits with
+  1. Before, many functions returned `false` or nothing, and the exit code was 0. A setter returns nothing when it
+  works. `docs/RUN.md` lists the codes. (phosphorworks/workspace#204)
+- While the session is locked, `lambentctl` can no longer change the settings, except for the color mode. Only the
+  functions that `docs/RUN.md` lists still work. (phosphorworks/workspace#204)
+- `globalshortcuts.setTrigger` and `globalshortcuts.save` exist only with `lambent --test-mode`, because they answer
+  the dialog in place of the user. `filepicker.status` no longer gives the names of files, the title or the app.
+  (phosphorworks/workspace#204)
 - The controls of the shell show the pointer, and a disabled control is at half opacity as a whole. A disabled control
   does not show the pointer. An empty check box has an edge.
 - The keyboard and a screen reader can change the style of the visualizer in the media panel.
@@ -256,6 +267,9 @@ All notable changes to Lambent are documented in this file. The format is based 
 
 ### Fixed
 
+- A subscription to `appearance.changed` stays when the shell reloads, for example after a change of the bar edge.
+  (phosphorworks/workspace#204)
+- `dock.pin` and `dock.unpin` refuse an app that the shell does not know. (phosphorworks/workspace#204)
 - A display or a toast no longer closes the window map or the More menu of the bar. Before, the map closed when a media
   player started or a track changed.
 - The window map selects the focused window when it opens. With many workspaces, the row of the workspaces shows the

@@ -10,7 +10,7 @@ set(LAMBENT_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
 
 # Lambent's version and application ID, for main.cpp.
 configure_file(src/version.h.in "${PROJECT_BINARY_DIR}/generated/version.h" @ONLY)
-include_directories("${PROJECT_BINARY_DIR}/generated")
+include_directories("${PROJECT_BINARY_DIR}/generated" "${CMAKE_CURRENT_SOURCE_DIR}/src")
 
 # ═══════════════════════════════════════════════════════════════════════════════
 # The shell
@@ -96,7 +96,7 @@ add_executable(lambent
     src/launchercontroller.cpp
     # The OSD broker and the toast broker: the shell QML attaches its drawer
     # bridges to them as the OsdRegistry / ToastRegistry context
-    # properties, and the `osd` / `notify` IpcTargets fan out through
+    # properties, and the `osd` / `notify` IPC targets fan out through
     # them.
     src/OsdController.h
     src/osdcontroller.cpp
@@ -158,6 +158,26 @@ add_executable(lambent
     src/appearancetemplatefanout.cpp
     src/AppearanceDBusService.h
     src/appearancedbusservice.cpp
+    # The targets of `lambentctl`: one file for each group of targets, the
+    # function that registers them, and what they know of the QML scene.
+    src/ipc/ShellScene.h
+    src/ipc/shellscene.cpp
+    src/ipc/ShellIpcTarget.h
+    src/ipc/shellipctarget.cpp
+    src/ipc/ShellIpc.h
+    src/ipc/shellipc.cpp
+    src/ipc/AppearanceControlTarget.h
+    src/ipc/appearancecontroltarget.cpp
+    src/ipc/DockIpcTarget.h
+    src/ipc/dockipctarget.cpp
+    src/ipc/PanelIpcTargets.h
+    src/ipc/panelipctargets.cpp
+    src/ipc/PortalIpcTargets.h
+    src/ipc/portalipctargets.cpp
+    src/ipc/SessionIpcTargets.h
+    src/ipc/sessionipctargets.cpp
+    src/ipc/SurfaceIpcTargets.h
+    src/ipc/surfaceipctargets.cpp
     # Optional live Phosphor compositor IPC bridge (inert when PHOSPHOR_SOCKET is unset).
     src/PhosphorLiveController.h
     src/phosphorlivecontroller.cpp

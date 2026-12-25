@@ -37,6 +37,17 @@ private Q_SLOTS:
         }
     }
 
+    void testModeIsOnlyOnWithItsOption()
+    {
+        QByteArray program("lambent");
+        QByteArray option("--test-mode");
+        char* arguments[] = {program.data(), option.data(), nullptr};
+        int count = 1;
+        QVERIFY(!Lambent::answerCommandLine(count, arguments).testMode);
+        count = 2;
+        QVERIFY(Lambent::answerCommandLine(count, arguments).testMode);
+    }
+
     void answersWithNoDisplay_data()
     {
         QTest::addColumn<QString>("option");

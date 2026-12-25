@@ -593,7 +593,7 @@ if(TARGET PhosphorShellBar::PhosphorShellBarQml AND TARGET PhosphorServiceNetwor
     add_test(NAME test_panel_open_cost COMMAND test_panel_open_cost)
 endif()
 
-# The toast broker behind the `notify` IpcTarget.
+# The toast broker behind the `notify` IPC target.
 add_executable(test_toast_controller
     test_toast_controller.cpp
     ${LAMBENT_SOURCE_DIR}/src/ToastController.h
@@ -655,12 +655,6 @@ endif()
 if(TARGET PhosphorShellBar::PhosphorShellBarQml AND TARGET PhosphorServiceNetwork::PhosphorServiceNetwork)
     add_executable(test_shell_qml_compiles
         test_shell_qml_compiles.cpp
-        ${LAMBENT_SOURCE_DIR}/src/AppearanceSnapshot.h
-        ${LAMBENT_SOURCE_DIR}/src/appearancesnapshot.cpp
-        ${LAMBENT_SOURCE_DIR}/src/AppearancePublisher.h
-        ${LAMBENT_SOURCE_DIR}/src/appearancepublisher.cpp
-        ${LAMBENT_SOURCE_DIR}/src/AppearanceIpcTarget.h
-        ${LAMBENT_SOURCE_DIR}/src/appearanceipctarget.cpp
         ${LAMBENT_SOURCE_DIR}/src/ControlCenterController.h
         ${LAMBENT_SOURCE_DIR}/src/controlcentercontroller.cpp
         ${LAMBENT_SOURCE_DIR}/src/FileChooserPortal.h
@@ -1158,6 +1152,84 @@ target_link_libraries(test_whatsnew_panel
 )
 add_test(NAME test_whatsnew_panel COMMAND test_whatsnew_panel)
 
+# The targets of `lambentctl` (src/ipc/) over a socket, with the controllers of
+# the shell and a stand-in for the QML scene.
+add_executable(test_shell_ipc
+    test_shell_ipc.cpp
+    ${LAMBENT_SOURCE_DIR}/src/AppearanceIpcTarget.h
+    ${LAMBENT_SOURCE_DIR}/src/AppearancePublisher.h
+    ${LAMBENT_SOURCE_DIR}/src/BarController.h
+    ${LAMBENT_SOURCE_DIR}/src/ColorModeController.h
+    ${LAMBENT_SOURCE_DIR}/src/FileChooserPortal.h
+    ${LAMBENT_SOURCE_DIR}/src/GlobalShortcutsPortal.h
+    ${LAMBENT_SOURCE_DIR}/src/LauncherController.h
+    ${LAMBENT_SOURCE_DIR}/src/NotificationController.h
+    ${LAMBENT_SOURCE_DIR}/src/OsdController.h
+    ${LAMBENT_SOURCE_DIR}/src/PhosphorLiveController.h
+    ${LAMBENT_SOURCE_DIR}/src/PickerController.h
+    ${LAMBENT_SOURCE_DIR}/src/QmlComponentBarWidgetFactory.h
+    ${LAMBENT_SOURCE_DIR}/src/TimedSwitch.h
+    ${LAMBENT_SOURCE_DIR}/src/appearanceipctarget.cpp
+    ${LAMBENT_SOURCE_DIR}/src/appearancepublisher.cpp
+    ${LAMBENT_SOURCE_DIR}/src/appearancesnapshot.cpp
+    ${LAMBENT_SOURCE_DIR}/src/barcontroller.cpp
+    ${LAMBENT_SOURCE_DIR}/src/colormodecontroller.cpp
+    ${LAMBENT_SOURCE_DIR}/src/filechooserportal.cpp
+    ${LAMBENT_SOURCE_DIR}/src/globalshortcutsportal.cpp
+    ${LAMBENT_SOURCE_DIR}/src/launchercontroller.cpp
+    ${LAMBENT_SOURCE_DIR}/src/notificationcontroller.cpp
+    ${LAMBENT_SOURCE_DIR}/src/osdcontroller.cpp
+    ${LAMBENT_SOURCE_DIR}/src/phosphorlivecontroller.cpp
+    ${LAMBENT_SOURCE_DIR}/src/pickercontroller.cpp
+    ${LAMBENT_SOURCE_DIR}/src/qmlcomponentbarwidgetfactory.cpp
+    ${LAMBENT_SOURCE_DIR}/src/timedswitch.cpp
+    ${LAMBENT_SOURCE_DIR}/src/ipc/AppearanceControlTarget.h
+    ${LAMBENT_SOURCE_DIR}/src/ipc/DockIpcTarget.h
+    ${LAMBENT_SOURCE_DIR}/src/ipc/PanelIpcTargets.h
+    ${LAMBENT_SOURCE_DIR}/src/ipc/PortalIpcTargets.h
+    ${LAMBENT_SOURCE_DIR}/src/ipc/SessionIpcTargets.h
+    ${LAMBENT_SOURCE_DIR}/src/ipc/ShellIpc.h
+    ${LAMBENT_SOURCE_DIR}/src/ipc/ShellIpcTarget.h
+    ${LAMBENT_SOURCE_DIR}/src/ipc/ShellScene.h
+    ${LAMBENT_SOURCE_DIR}/src/ipc/SurfaceIpcTargets.h
+    ${LAMBENT_SOURCE_DIR}/src/ipc/appearancecontroltarget.cpp
+    ${LAMBENT_SOURCE_DIR}/src/ipc/dockipctarget.cpp
+    ${LAMBENT_SOURCE_DIR}/src/ipc/panelipctargets.cpp
+    ${LAMBENT_SOURCE_DIR}/src/ipc/portalipctargets.cpp
+    ${LAMBENT_SOURCE_DIR}/src/ipc/sessionipctargets.cpp
+    ${LAMBENT_SOURCE_DIR}/src/ipc/shellipc.cpp
+    ${LAMBENT_SOURCE_DIR}/src/ipc/shellipctarget.cpp
+    ${LAMBENT_SOURCE_DIR}/src/ipc/shellscene.cpp
+    ${LAMBENT_SOURCE_DIR}/src/ipc/surfaceipctargets.cpp
+)
+target_include_directories(test_shell_ipc PRIVATE ${LAMBENT_SOURCE_DIR}/src)
+target_link_libraries(test_shell_ipc
+    PRIVATE
+        Qt6::Test
+        Qt6::Core
+        Qt6::DBus
+        Qt6::Gui
+        Qt6::Qml
+        Qt6::Quick
+        PhosphorIdentity::PhosphorIdentity
+        PhosphorIpc::PhosphorIpc
+        PhosphorLayer::PhosphorLayer
+        PhosphorPaths::PhosphorPaths
+        PhosphorPopout::PhosphorPopout
+        PhosphorRegistry::PhosphorRegistry
+        PhosphorServiceClipboard::PhosphorServiceClipboard
+        PhosphorServiceIconTheme::PhosphorServiceIconTheme
+        PhosphorServiceNotifications::PhosphorServiceNotifications
+        PhosphorShell::PhosphorShell
+        PhosphorShellFilePicker::PhosphorShellFilePicker
+        PhosphorShellLauncher::PhosphorShellLauncher
+        PhosphorShellPicker::PhosphorShellPickerQml
+        PhosphorTheme::PhosphorTheme
+        PhosphorWayland::PhosphorWayland
+        PkgConfig::XKBCOMMON
+)
+add_test(NAME test_shell_ipc COMMAND test_shell_ipc)
+
 # ═══════════════════════════════════════════════════════════════════════════════
 # Headless environment + config isolation
 # Apply a shared environment to every test in this directory so new tests added
@@ -1288,3 +1360,7 @@ if(TARGET PhosphorDesignQml)
     include("${_lambent_design_dir}/tests/TextWeightTest.cmake")
     phosphor_add_text_weight_test(test_text_weight ${LAMBENT_SOURCE_DIR})
 endif()
+
+# The targets need named screens, as PickerController takes a screen by name.
+phosphor_append_test_environment(test_shell_ipc
+    "QT_QPA_PLATFORM=offscreen:configfile=${CMAKE_CURRENT_SOURCE_DIR}/two-screens.json")

@@ -92,6 +92,10 @@ public:
     [[nodiscard]] PhosphorShellLauncher::EmojiProvider* emojiProvider() const;
     [[nodiscard]] PhosphorShellLauncher::WindowsProvider* windowsProvider() const;
     [[nodiscard]] PhosphorShell::PlacementMap* placementMap() const;
+    /// True for an app that is installed or that has a window. @p id is what
+    /// AppStripModel takes: a desktop file ID, its last part, or the window
+    /// class of the app.
+    [[nodiscard]] bool knowsApp(const QString& id) const;
     void attachAppearanceStore(PhosphorTheme::AppearanceStore* store);
     void attachCompositorLive(PhosphorLiveController* compositorLive);
     [[nodiscard]] QVariantList pinnedApplications() const;

@@ -16,6 +16,7 @@
 #include <QScreen>
 #include <QStringList>
 
+#include <algorithm>
 #include <memory>
 
 using namespace PhosphorRegistry;
@@ -197,6 +198,14 @@ QQuickItem* BarController::createWidgetFor(const QString& id, QQuickItem* parent
         m_triggers.insert(id, QPointer<QQuickItem>(widget));
     }
     return widget;
+}
+
+bool BarController::hasTrigger(const QString& id) const
+{
+    const auto widgets = m_triggers.values(id);
+    return std::any_of(widgets.cbegin(), widgets.cend(), [](const auto& widget) {
+        return !widget.isNull();
+    });
 }
 
 bool BarController::activateWidget(const QString& id)

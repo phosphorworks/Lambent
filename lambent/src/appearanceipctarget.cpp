@@ -56,8 +56,60 @@ bool AppearanceIpcTarget::attach(PhosphorIpc::IpcRouter* router)
     if (!router->registerTarget(QString::fromLatin1(kTargetName), this)) {
         return false;
     }
+    router->setFunctionInfo(QString::fromLatin1(kTargetName), {functionInfo()});
+    router->setEventInfo(QString::fromLatin1(kTargetName), {eventInfo()});
     m_routers.append(router);
     return true;
+}
+
+PhosphorIpc::IpcFunctionInfo AppearanceIpcTarget::functionInfo()
+{
+    const QString text = QStringLiteral("string");
+    const QString integer = QStringLiteral("integer");
+    return {
+        .name = QStringLiteral("get"),
+        .lockClass = PhosphorIpc::IpcLockClass::Allowed,
+        .description = QStringLiteral("Gives the saved appearance that other programs follow."),
+        .result = {
+            .description = QStringLiteral("The appearance, or an empty object when the shell publishes none."),
+            .fields = {
+                {.name = QStringLiteral("version"),
+                 .description = QStringLiteral("The version of the format, 1."),
+                 .type = integer},
+                {.name = QStringLiteral("mode"), .description = QStringLiteral("dark or light."), .type = text},
+                {.name = QStringLiteral("roles"),
+                 .description = QStringLiteral("The colors by name, as #aarrggbb."),
+                 .type = QStringLiteral("object")},
+                {.name = QStringLiteral("focusStop"),
+                 .description = QStringLiteral("The brand color of the focus, from 0 to 3, or -1 for the primary one."),
+                 .type = integer},
+                {.name = QStringLiteral("uiFont"),
+                 .description = QStringLiteral("The font family of the interface."),
+                 .type = text},
+                {.name = QStringLiteral("textScale"),
+                 .description = QStringLiteral("The size of the text."),
+                 .type = integer,
+                 .unit = QStringLiteral("%")},
+                {.name = QStringLiteral("cornerRadius"),
+                 .description = QStringLiteral("The radius of the corners."),
+                 .type = integer,
+                 .unit = QStringLiteral("px")},
+                {.name = QStringLiteral("density"),
+                 .description = QStringLiteral("comfortable or compact."),
+                 .type = text},
+                {.name = QStringLiteral("animations"),
+                 .description = QStringLiteral("The animations are on."),
+                 .type = QStringLiteral("boolean")},
+            }}};
+}
+
+PhosphorIpc::IpcEventInfo AppearanceIpcTarget::eventInfo()
+{
+    return {.name = QString::fromLatin1(kChangedEvent),
+            .description = QStringLiteral("The appearance that other programs follow changed."),
+            .arguments = {{.name = QStringLiteral("appearance"),
+                           .description = QStringLiteral("The new appearance, as get gives it.")}},
+            .query = QStringLiteral("get")};
 }
 
 QJsonObject AppearanceIpcTarget::get() const

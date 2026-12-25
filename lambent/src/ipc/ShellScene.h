@@ -1,0 +1,84 @@
+// SPDX-FileCopyrightText: 2026 Phosphor Works Team
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+
+#include <PhosphorWayland/SessionLock.h>
+
+#include <QByteArrayView>
+#include <QList>
+#include <QLoggingCategory>
+#include <QMetaObject>
+#include <QObject>
+#include <QPointer>
+
+#include <functional>
+#include <optional>
+
+Q_DECLARE_LOGGING_CATEGORY(lcShellIpc)
+
+namespace PhosphorShellApp {
+
+/// What the IPC targets know of the QML scene, and how they reach it.
+///
+/// The targets belong to the process. The scene goes away and comes back when
+/// the shell reloads, for example after a change of the bar edge. So the scene
+/// gives this object one QObject with the functions that open and close its
+/// surfaces, and the lock state of the session. shell.qml does that through
+/// the context property `ShellScene`.
+///
+/// Each function of the scene returns true when it did its work. False means
+/// that the scene refused: the caller finds the reason in isLocked() and in
+/// the state of the popouts.
+class ShellScene : public QObject
+{
+    Q_OBJECT
+public:
+    /// @p holdsLock tells whether this process holds the lock of the session.
+    explicit ShellScene(
+        std::move_only_function<bool() const> holdsLock = &PhosphorWayland::SessionLock::canCreateSurfaces);
+    ~ShellScene() override;
+
+    /// The functions that the targets call. attach() reports a scene that does
+    /// not have one of them.
+    [[nodiscard]] static QList<QByteArrayView> functions();
+
+    /// Takes @p scene in place of the last one.
+    Q_INVOKABLE void attach(QObject* scene);
+    /// Forgets @p scene. Another scene that is attached stays.
+    Q_INVOKABLE void detach(QObject* scene);
+    [[nodiscard]] bool hasScene() const;
+
+    /// The lock state of @p scene. It stays when the scene goes away, until
+    /// the next scene gives its own, so only the attached scene can set it.
+    Q_INVOKABLE void setSceneLocked(QObject* scene, bool locked);
+    /// The lock state of the compositor, where it tells one. The session is
+    /// locked when either of them says so, or when this process holds the lock
+    /// of the session. A scene that starts while the session is locked does not
+    /// know it, and the shell does not know the lock of another program.
+    void setCompositorLocked(bool locked);
+    [[nodiscard]] bool isLocked() const;
+
+    /// Calls a function of the scene. Empty without a scene.
+    template<typename... Arguments>
+    std::optional<bool> ask(const char* function, const Arguments&... arguments) const
+    {
+        if (!m_scene) {
+            return std::nullopt;
+        }
+        bool done = false;
+        if (!QMetaObject::invokeMethod(m_scene.data(), function, Qt::DirectConnection, qReturnArg(done),
+                                       arguments...)) {
+            qCCritical(lcShellIpc) << "the scene of the shell has no usable function" << function;
+            return std::nullopt;
+        }
+        return done;
+    }
+
+private:
+    QPointer<QObject> m_scene;
+    std::move_only_function<bool() const> m_holdsLock;
+    bool m_sceneLocked = false;
+    bool m_compositorLocked = false;
+};
+
+} // namespace PhosphorShellApp

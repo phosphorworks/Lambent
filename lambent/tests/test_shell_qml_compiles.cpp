@@ -24,14 +24,10 @@
 // it needs no window, no D-Bus and no service daemon. What a component
 // costs to actually build is test_panel_open_cost's job.
 
-#include "AppearanceIpcTarget.h"
-#include "AppearancePublisher.h"
-#include "AppearanceSnapshot.h"
 #include "ControlCenterController.h"
 #include "FileChooserPortal.h"
 #include "ToastController.h"
 #include <PhosphorControl/LocalizedContext.h>
-#include <PhosphorIpc/IpcClient.h>
 #include <PhosphorIpc/IpcEngine.h>
 #include <PhosphorIpc/IpcRouter.h>
 #include <PhosphorShellNotifications/NotificationRulesModel.h>
@@ -64,8 +60,6 @@
 #include <QFileInfo>
 #include <QImage>
 #include <QJSValue>
-#include <QJsonArray>
-#include <QJsonObject>
 #include <QPointer>
 #include <QQmlComponent>
 #include <QQmlContext>
@@ -81,7 +75,6 @@
 
 #include <functional>
 #include <memory>
-#include <optional>
 
 class FakePopoutController : public QObject
 {
@@ -315,7 +308,6 @@ private Q_SLOTS:
     void statsPagesHaveWorkingLiveBindings();
     void quickSettingsForwardsAppearanceFromForeignContext();
     void detailPanelsForwardReturnFromForeignContext();
-    void theAppearanceTargetGivesThePublishedAppearance();
     void filePickerSurfaceCompiles();
     void globalShortcutsSurfaceCompiles();
     void notificationRulesSurfaceAndPanel();
@@ -826,169 +818,6 @@ void TestShellQmlCompiles::detailPanelsForwardReturnFromForeignContext()
     requests.clear();
     auto stats = make("stats");
     invoke(stats.get(), "networkSettingsRequested", QStringLiteral("systemmetrics"));
-
-    QStringList messages;
-    for (const auto& warning : warnings)
-        for (const auto& error : qvariant_cast<QList<QQmlError>>(warning.first()))
-            messages.append(error.toString());
-    QVERIFY2(messages.isEmpty(), qPrintable(messages.join(QLatin1Char('\n'))));
-}
-
-// PickerRegistry for AppearanceIpc.qml: what the commands call.
-class FakePicker : public QObject
-{
-    Q_OBJECT
-public:
-    int applied = 0;
-    int discarded = 0;
-    Q_INVOKABLE bool show()
-    {
-        return true;
-    }
-    Q_INVOKABLE bool apply(bool close)
-    {
-        applied += close ? 1 : 100;
-        return true;
-    }
-    Q_INVOKABLE void discard()
-    {
-        ++discarded;
-    }
-};
-
-// ColorMode for AppearanceIpc.qml.
-class FakeColorMode : public QObject
-{
-    Q_OBJECT
-public:
-    QStringList modes;
-    Q_INVOKABLE bool setMode(const QString& mode)
-    {
-        modes.append(mode);
-        return mode != QLatin1String("system");
-    }
-};
-
-// The target `appearance` of the shell socket, through real calls: its
-// commands still work, and get() and the event `changed` give the appearance
-// that the process publishes, as the appearance socket does.
-void TestShellQmlCompiles::theAppearanceTargetGivesThePublishedAppearance()
-{
-    QTemporaryDir dir;
-    QVERIFY(dir.isValid());
-    PhosphorIpc::IpcRouter router;
-    QVERIFY(router.start(dir.filePath(QStringLiteral("shell.sock"))));
-    PhosphorShellApp::AppearancePublisher publisher;
-    PhosphorShellApp::AppearanceSnapshot first;
-    first.dark = false;
-    first.focusStop = 1;
-    first.roles.insert(QStringLiteral("primary"), QColor(0x33, 0x66, 0x99));
-    publisher.publish(first);
-    PhosphorShellApp::AppearanceIpcTarget published(&publisher);
-    FakePicker picker;
-    FakeColorMode colorMode;
-
-    QQmlEngine engine;
-    PhosphorIpc::IpcEngine::install(&engine, &router);
-    engine.rootContext()->setContextProperty(QStringLiteral("PublishedAppearance"), &published);
-    engine.rootContext()->setContextProperty(QStringLiteral("PickerRegistry"), &picker);
-    engine.rootContext()->setContextProperty(QStringLiteral("ColorMode"), &colorMode);
-    QSignalSpy warnings(&engine, &QQmlEngine::warnings);
-    const auto source = QFINDTESTDATA("../shell/AppearanceIpc.qml");
-    QVERIFY(!source.isEmpty());
-    QQmlComponent component(&engine, QUrl::fromLocalFile(source));
-    std::unique_ptr<QObject> target(component.create());
-    QVERIFY2(target, qPrintable(component.errorString()));
-    QCOMPARE(router.listTargets(), QStringList{QStringLiteral("appearance")});
-
-    PhosphorIpc::IpcClient client;
-    QList<QJsonObject> events;
-    connect(&client, &PhosphorIpc::IpcClient::eventReceived, &client,
-            [&events](qint64, const QString&, const QString& name, const QJsonArray& arguments) {
-                if (name == QLatin1String("changed"))
-                    events.append(arguments.at(0).toObject());
-            });
-    client.connectToServer(router.socketPath());
-    const auto call = [&client](const QString& fn, const QJsonArray& arguments) {
-        std::optional<PhosphorIpc::IpcReply> reply;
-        client.call(QStringLiteral("appearance"), fn, arguments, [&reply](const PhosphorIpc::IpcReply& r) {
-            reply = r;
-        });
-        const bool answered = QTest::qWaitFor([&reply] {
-            return reply.has_value();
-        });
-        return answered ? *reply : PhosphorIpc::IpcReply{{}, QStringLiteral("NO_ANSWER"), {}, {}, true};
-    };
-    std::optional<PhosphorIpc::IpcReply> subscribed;
-    client.subscribe(QStringLiteral("appearance"), QStringLiteral("changed"),
-                     [&subscribed](const PhosphorIpc::IpcReply& r) {
-                         subscribed = r;
-                     });
-    QTRY_VERIFY(subscribed.has_value());
-    QVERIFY2(!subscribed->isError(), qPrintable(subscribed->errorMessage));
-
-    // get(): the wire form of what the process publishes.
-    auto reply = call(QStringLiteral("get"), {});
-    QVERIFY2(!reply.isError(), qPrintable(reply.errorMessage));
-    QCOMPARE(reply.result.toObject(), PhosphorShellApp::Appearance::toJson(first));
-    QCOMPARE(
-        reply.result.toObject().value(QStringLiteral("roles")).toObject().value(QStringLiteral("primary")).toString(),
-        QStringLiteral("#ff336699"));
-
-    // A change: one event with the same object.
-    auto second = first;
-    second.dark = true;
-    publisher.publish(second);
-    QTRY_COMPARE(events.size(), 1);
-    QCOMPARE(events.at(0), PhosphorShellApp::Appearance::toJson(second));
-    QCOMPARE(call(QStringLiteral("get"), {}).result.toObject(), events.at(0));
-
-    // The withdrawal: an empty object.
-    publisher.withdraw();
-    QTRY_COMPARE(events.size(), 2);
-    QVERIFY(events.at(1).isEmpty());
-    QVERIFY(call(QStringLiteral("get"), {}).result.toObject().isEmpty());
-
-    // A command of the target, beside them.
-    auto* store = engine.singletonInstance<PhosphorTheme::AppearanceStore*>("Phosphor.Theme", "AppearanceStore");
-    QVERIFY(store);
-    const bool motion = store->values().value(QStringLiteral("motion")).toBool();
-    reply = call(QStringLiteral("motion"), {!motion});
-    QVERIFY2(!reply.isError(), qPrintable(reply.errorMessage));
-    QCOMPARE(store->values().value(QStringLiteral("motion")).toBool(), !motion);
-    QVERIFY(store->setValue(QStringLiteral("motion"), motion));
-
-    // The palette and the wallpaper, and the two ends of a preview.
-    const QString palette = store->values().value(QStringLiteral("palette")).toString();
-    QCOMPARE(call(QStringLiteral("palette"), {QStringLiteral("ember")}).result.toBool(), true);
-    QCOMPARE(store->values().value(QStringLiteral("palette")).toString(), QStringLiteral("ember"));
-    QCOMPARE(call(QStringLiteral("palette"), {QStringLiteral("no such palette")}).result.toBool(), false);
-    QVERIFY(store->setValue(QStringLiteral("palette"), palette));
-    QImage image(8, 8, QImage::Format_RGB32);
-    image.fill(Qt::darkCyan);
-    const QString picture = dir.filePath(QStringLiteral("picture.png"));
-    QVERIFY(image.save(picture));
-    QCOMPARE(call(QStringLiteral("wallpaper"), {picture}).result.toBool(), true);
-    QCOMPARE(store->values()
-                 .value(QStringLiteral("wallpapers"))
-                 .toMap()
-                 .value(QString())
-                 .toMap()
-                 .value(QStringLiteral("path")),
-             QVariant(picture));
-    QCOMPARE(call(QStringLiteral("wallpaper"), {dir.filePath(QStringLiteral("absent.png"))}).result.toBool(), false);
-    // A relative path: the shell does not know the working directory of the caller.
-    reply = call(QStringLiteral("wallpaper"), {QStringLiteral("picture.png")});
-    QVERIFY(reply.isError());
-    QVERIFY2(reply.errorMessage.contains(QLatin1String("absolute")), qPrintable(reply.errorMessage));
-    QVERIFY(store->setValue(QStringLiteral("wallpapers"), QVariantMap{}));
-    QCOMPARE(call(QStringLiteral("colorMode"), {QStringLiteral("light")}).result.toBool(), true);
-    QCOMPARE(call(QStringLiteral("colorMode"), {QStringLiteral("system")}).result.toBool(), false);
-    QCOMPARE(colorMode.modes, (QStringList{QStringLiteral("light"), QStringLiteral("system")}));
-    QCOMPARE(call(QStringLiteral("apply"), {}).result.toBool(), true);
-    QCOMPARE(picker.applied, 1);
-    QVERIFY(!call(QStringLiteral("discard"), {}).isError());
-    QCOMPARE(picker.discarded, 1);
 
     QStringList messages;
     for (const auto& warning : warnings)
@@ -1566,7 +1395,12 @@ void TestShellQmlCompiles::aToastUnderAnOsdKeepsItsNotification()
                 shell.show({ "id": "osd" }, 400);
             }
             function hide() {
-                surfaces.closeCenterRequested();
+                surfaces.handleAllCritical();
+                drawer.dropToast();
+                if (shell.shown?.id === "toast") {
+                    shell.shown = null;
+                    drawer.stop();
+                }
             }
             function duration(timeoutMs) {
                 return timeoutMs === 0 ? 0 : (timeoutMs > 0 ? timeoutMs : 4000);
@@ -1583,14 +1417,6 @@ void TestShellQmlCompiles::aToastUnderAnOsdKeepsItsNotification()
                 id: surfaces
                 toastOpen: drawer.toastShown
                 osdOpen: shell.shown?.id === "osd"
-                onCloseCenterRequested: {
-                    surfaces.handleAllCritical();
-                    drawer.dropToast();
-                    if (shell.shown?.id === "toast") {
-                        shell.shown = null;
-                        drawer.stop();
-                    }
-                }
                 onToastFlashRequested: (notification, timeoutMs) => shell.show({ "id": "toast", "notification": notification }, shell.duration(timeoutMs))
                 onToastUpdateRequested: (notification, timeoutMs) => {
                     const spec = { "id": "toast", "notification": notification };
@@ -1678,7 +1504,8 @@ void TestShellQmlCompiles::aToastUnderAnOsdKeepsItsNotification()
           QByteArray("root._showTransient(spec, durationMs);\n            if (root.drawerId "
                      "=== \"osd\")\n                root.closeDrawer();"),
           QByteArray("onToastDismissRequested: {\n            transientDrawer.dropToast();"),
-          QByteArray("onCloseCenterRequested: {\n            // Before the end of the toast, or the next critical one "
+          QByteArray("function hideNotifications(): bool {\n            // Before the end of the toast, or the next "
+                     "critical one "
                      "shows.\n            notificationSurfaces.handleAllCritical();\n            // A hide also takes "
                      "the toast "
                      "that an OSD covers.\n            transientDrawer.dropToast();")})
