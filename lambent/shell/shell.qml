@@ -143,11 +143,9 @@ Item {
             return true;
         }
         function lockSession(): bool {
-            const lock = sessionCoordinator.lock;
-            if (!lock || !lock.supported)
+            if (!sessionCoordinator.requestLock())
                 return false;
             root.closeDrawer();
-            lock.lock();
             return true;
         }
     }
@@ -324,8 +322,7 @@ Item {
         target: typeof IdleRegistry !== "undefined" ? IdleRegistry : null
         function onLockRequested(): void {
             root.closeDrawer();
-            if (sessionCoordinator.lock)
-                sessionCoordinator.lock.lock();
+            sessionCoordinator.requestLock();
         }
     }
 
@@ -1072,8 +1069,7 @@ Item {
     function runLauncherAction(id: string): void {
         switch (id) {
         case "lock":
-            if (sessionCoordinator.lock)
-                sessionCoordinator.lock.lock();
+            sessionCoordinator.requestLock();
             break;
         case "quick-settings":
             root.toggleControlCenter(null);
