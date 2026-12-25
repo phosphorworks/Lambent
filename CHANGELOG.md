@@ -29,6 +29,11 @@ All notable changes to Lambent are documented in this file. The format is based 
   option `LAMBENT_ZSH_COMPLETION_DIR` sets the folder of the zsh script. (phosphorworks/workspace#208)
 - `osd.show` takes `muted` and `output`, and `osd.showText` shows a line of text with an icon.
   (phosphorworks/workspace#205)
+- A choice of the mode or the layout in the map panel or the overview turns the placement of the desktop on again. When
+  the desktop cannot get the mode, a message near the choice tells why, for example "Tiling is off for this screen".
+  This needs a placement host that has the call `assignments.choose`.
+- The window map and the shortcut reference use the socket `phosphor-placement` of the placement host, not D-Bus. A host
+  that has only the D-Bus service gives no map. (phosphorworks/workspace#200)
 - `lambentctl schema` describes each function of the shell: its arguments with their values, its errors, and what it
   does while the session is locked. (phosphorworks/workspace#204)
 - `lambentctl call panels.show`, `panels.toggle` and `panels.hide` open and close each panel by its ID, also on a page.
