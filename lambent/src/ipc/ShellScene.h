@@ -14,6 +14,10 @@
 #include <functional>
 #include <optional>
 
+namespace PhosphorShell {
+class ShellEngine;
+}
+
 Q_DECLARE_LOGGING_CATEGORY(lcShellIpc)
 
 namespace PhosphorShellApp {
@@ -51,10 +55,13 @@ public:
     /// The lock state of @p scene. It stays when the scene goes away, until
     /// the next scene gives its own, so only the attached scene can set it.
     Q_INVOKABLE void setSceneLocked(QObject* scene, bool locked);
+    /// True from the lock request of @p scene until its lock surfaces are gone
+    /// and no other request waits, which can be later than the end of the lock.
+    Q_INVOKABLE void setLockInUse(QObject* scene, bool inUse);
+    [[nodiscard]] bool lockInUse() const;
     /// The lock state of the compositor, where it tells one. The session is
     /// locked when either of them says so, or when this process holds the lock
-    /// of the session. A scene that starts while the session is locked does not
-    /// know it, and the shell does not know the lock of another program.
+    /// of the session: after a reload that fails there is no scene to ask.
     void setCompositorLocked(bool locked);
     [[nodiscard]] bool isLocked() const;
 
@@ -74,11 +81,20 @@ public:
         return done;
     }
 
+Q_SIGNALS:
+    void lockInUseChanged();
+
 private:
     QPointer<QObject> m_scene;
     std::move_only_function<bool() const> m_holdsLock;
     bool m_sceneLocked = false;
+    bool m_lockInUse = false;
     bool m_compositorLocked = false;
 };
+
+/// Makes each reload of @p engine wait while @p scene uses its lock, and runs
+/// it after the unlock. A reload destroys the lock screen, and a build that fails
+/// would leave none. @p scene must outlive @p engine.
+void holdReloadsWhileLocked(PhosphorShell::ShellEngine& engine, const ShellScene& scene);
 
 } // namespace PhosphorShellApp

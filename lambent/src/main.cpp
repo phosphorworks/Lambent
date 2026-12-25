@@ -768,6 +768,7 @@ int main(int argc, char* argv[])
         PhosphorIpc::IpcEngine::install(qmlEngine, &ipcRouter);
         qmlEngine->rootContext()->setContextProperty(QStringLiteral("ShellScene"), &shellScene);
     });
+    PhosphorShellApp::holdReloadsWhileLocked(engine, shellScene);
 
     // A hot reload destroys the QQmlEngine and every delegate built from it.
     // Drain while that is still safe to touch, rather than discovering it

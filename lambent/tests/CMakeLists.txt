@@ -766,6 +766,35 @@ if(TARGET PhosphorPopout::PhosphorPopoutQml AND TARGET PhosphorLayer::PhosphorLa
     add_test(NAME test_layer_popout_transport COMMAND test_layer_popout_transport)
 endif()
 
+# The hold of the reloads while the session is locked, with the real engine on
+# phosphor-layer's mock transport.
+if(TARGET PhosphorShell::PhosphorShellQml AND TARGET PhosphorLayer::PhosphorLayer)
+    add_executable(test_reload_hold
+        test_reload_hold.cpp
+        ${LAMBENT_SOURCE_DIR}/src/ipc/ShellScene.h
+        ${LAMBENT_SOURCE_DIR}/src/ipc/shellscene.cpp
+    )
+    target_include_directories(test_reload_hold
+        PRIVATE
+            ${LAMBENT_SOURCE_DIR}/src
+            ${phosphor-libs_SOURCE_DIR}/libs/phosphor-layer/tests
+    )
+    target_link_libraries(test_reload_hold
+        PRIVATE
+            Qt6::Test
+            Qt6::Gui
+            Qt6::Qml
+            Qt6::Quick
+            PhosphorLayer::PhosphorLayer
+            PhosphorPaths::PhosphorPaths
+            PhosphorShell::PhosphorShell
+            PhosphorShell::PhosphorShellQml
+            PhosphorShellQmlplugin
+            PhosphorWayland::PhosphorWayland
+    )
+    add_test(NAME test_reload_hold COMMAND test_reload_hold)
+endif()
+
 # SystemUsage's /proc arithmetic. Gated on the shell tier because it links
 # the PhosphorShell library, which only exists when that tier is built.
 if(TARGET PhosphorShell::PhosphorShell)

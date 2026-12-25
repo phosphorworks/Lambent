@@ -30,6 +30,9 @@ QtObject {
     // unlock fade. SessionLockScreens sets it.
     property bool surfacesShown: false
     property bool _relockOnUnlocked: false
+    // From a lock request until the lock surfaces are gone and no other request
+    // waits. A reload of the shell would lose a request that waits.
+    readonly property bool lockInUse: (coordinator.lock && coordinator.lock.state !== LockService.Unlocked) || coordinator.surfacesShown || coordinator._relockOnUnlocked
     property bool _awaitingLogoutQueryEnd: false
 
     property Component _defaultLockComponent: Component {
