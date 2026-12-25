@@ -186,24 +186,32 @@ OsdIpcTarget::OsdIpcTarget(const ShellIpcContext& context)
                            .allowedValues = QJsonArray::fromStringList(OsdController::kinds())},
                           {.name = QStringLiteral("value"),
                            .description = QStringLiteral(
-                               "The value in percent. For mic and caps, 0 is off and another number is on.")}},
+                               "The value in percent. For mic and caps, 0 is off and another number is on.")},
+                          {.name = QStringLiteral("muted"),
+                           .description = QStringLiteral("Shows volume or mic as off. The other kinds ignore it."),
+                           .defaultValue = false},
+                          {.name = QStringLiteral("output"),
+                           .description = QStringLiteral("The name of the monitor. An empty text is every monitor."),
+                           .defaultValue = QString()}},
             .errors = {dialogOpenError(),
+                       {.code = QString::fromLatin1(PhosphorIpc::ErrorCode::NoOutput),
+                        .description = QStringLiteral("No monitor has the name.")},
                        {.code = QString::fromLatin1(ShellErrorCode::PanelOpen),
                         .description = QStringLiteral("A panel of the bar is open in the place of the display.")},
                        unavailableError()}}})
 {
 }
 
-void OsdIpcTarget::show(const QString& kind, int value)
+void OsdIpcTarget::show(const QString& kind, int value, bool muted, const QString& output)
 {
-    if (!acceptArgument(QLatin1StringView("show"), QLatin1StringView("kind"), kind)) {
+    if (!acceptArgument(QLatin1StringView("show"), QLatin1StringView("kind"), kind) || !acceptOutput(output)) {
         return;
     }
     if (context().osd->hostCount() == 0) {
         expectDone(std::nullopt);
         return;
     }
-    if (!context().osd->show(kind, value) && !dialogBlocks()) {
+    if (!context().osd->show(kind, value, muted, output) && !dialogBlocks()) {
         fail(ShellErrorCode::PanelOpen, QStringLiteral("A panel of the bar is open, so the display does not show."));
     }
 }

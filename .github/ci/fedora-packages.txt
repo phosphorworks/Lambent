@@ -38,6 +38,10 @@ dbus-daemon
 # The offscreen and Wayland tests' runtime.
 mesa-dri-drivers
 mesa-libEGL
+# test_audio_control starts a PipeWire server of its own.
+pipewire
+pipewire-utils
+wireplumber
 # A real font family, so the theme's font tests resolve an installed face
 # rather than skipping on fontconfig's aliases.
 dejavu-sans-fonts

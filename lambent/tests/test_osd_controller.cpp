@@ -24,6 +24,7 @@ private Q_SLOTS:
     void acceptsEveryKind();
     void refusesAnUnknownKind();
     void showFansOutToEveryHost();
+    void mutedShowsAsOff();
     void showWithNoHostFails();
     void deadHostsAreDropped();
 };
@@ -77,7 +78,7 @@ void TestOsdController::acceptsEveryKind()
     FakeHost host;
     controller.attachHost(&host);
     for (const QString& kind : expected) {
-        QVERIFY(controller.show(kind, 1, QString()));
+        QVERIFY(controller.show(kind, 1, false, QString()));
         QCOMPARE(host.lastKind, kind);
     }
 }
@@ -91,9 +92,23 @@ void TestOsdController::refusesAnUnknownKind()
     controller.attachHost(&host);
     for (const QString& kind : {QStringLiteral("nope"), QStringLiteral("profile"), QString()}) {
         QTest::ignoreMessage(QtWarningMsg, QRegularExpression(QStringLiteral("unknown OSD kind")));
-        QVERIFY(!controller.show(kind, 1, QString()));
+        QVERIFY(!controller.show(kind, 1, false, QString()));
     }
     QCOMPARE(host.calls, 0);
+}
+
+void TestOsdController::mutedShowsAsOff()
+{
+    OsdController controller;
+    FakeHost host;
+    controller.attachHost(&host);
+    QVERIFY(controller.show(QStringLiteral("volume"), 62, true));
+    QCOMPARE(host.lastValue.toInt(), 0);
+    QVERIFY(controller.show(QStringLiteral("mic"), 1, true));
+    QCOMPARE(host.lastActive, QVariant(false));
+    // The other kinds cannot be muted.
+    QVERIFY(controller.show(QStringLiteral("brightness"), 62, true));
+    QCOMPARE(host.lastValue.toInt(), 62);
 }
 
 void TestOsdController::showFansOutToEveryHost()
@@ -110,7 +125,7 @@ void TestOsdController::showFansOutToEveryHost()
     QCOMPARE(controller.hostCount(), 2);
 
     // Broadcast: both hosts hear it, a value-based kind carries no active.
-    QVERIFY(controller.show(QStringLiteral("volume"), 62, QString()));
+    QVERIFY(controller.show(QStringLiteral("volume"), 62, false, QString()));
     QCOMPARE(left.calls, 1);
     QCOMPARE(right.calls, 1);
     QCOMPARE(left.lastKind, QStringLiteral("volume"));
@@ -118,23 +133,23 @@ void TestOsdController::showFansOutToEveryHost()
     QVERIFY(!left.lastActive.isValid());
 
     // A stateful kind reads the value as a toggle.
-    QVERIFY(controller.show(QStringLiteral("mic"), 1, QString()));
+    QVERIFY(controller.show(QStringLiteral("mic"), 1, false, QString()));
     QCOMPARE(right.lastActive, QVariant(true));
-    QVERIFY(controller.show(QStringLiteral("caps"), 0, QString()));
+    QVERIFY(controller.show(QStringLiteral("caps"), 0, false, QString()));
     QCOMPARE(right.lastActive, QVariant(false));
 
     // Targeted: every host is asked, only the named one accepts, and the
     // result is still true because one did.
-    QVERIFY(controller.show(QStringLiteral("brightness"), 40, QStringLiteral("DP-2")));
+    QVERIFY(controller.show(QStringLiteral("brightness"), 40, false, QStringLiteral("DP-2")));
     QCOMPARE(left.lastKind, QStringLiteral("caps"));
     QCOMPARE(right.lastKind, QStringLiteral("brightness"));
 
     // Refused by every host reports failure over the wire.
-    QVERIFY(!controller.show(QStringLiteral("volume"), 1, QStringLiteral("DP-9")));
+    QVERIFY(!controller.show(QStringLiteral("volume"), 1, false, QStringLiteral("DP-9")));
 
     controller.detachHost(&left);
     QCOMPARE(controller.hostCount(), 1);
-    QVERIFY(controller.show(QStringLiteral("volume"), 10, QString()));
+    QVERIFY(controller.show(QStringLiteral("volume"), 10, false, QString()));
     QCOMPARE(left.calls, 5);
     QCOMPARE(right.calls, 6);
 }
@@ -143,7 +158,7 @@ void TestOsdController::showWithNoHostFails()
 {
     QTest::ignoreMessage(QtWarningMsg, QRegularExpression(QStringLiteral("no OSD host attached")));
     OsdController controller;
-    QVERIFY(!controller.show(QStringLiteral("volume"), 50, QString()));
+    QVERIFY(!controller.show(QStringLiteral("volume"), 50, false, QString()));
 }
 
 void TestOsdController::deadHostsAreDropped()
@@ -157,7 +172,7 @@ void TestOsdController::deadHostsAreDropped()
     host.reset();
     QCOMPARE(controller.hostCount(), 0);
     QTest::ignoreMessage(QtWarningMsg, QRegularExpression(QStringLiteral("no OSD host attached")));
-    QVERIFY(!controller.show(QStringLiteral("volume"), 50, QString()));
+    QVERIFY(!controller.show(QStringLiteral("volume"), 50, false, QString()));
 }
 
 QTEST_GUILESS_MAIN(TestOsdController)

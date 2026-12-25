@@ -47,7 +47,7 @@ class OsdIpcTarget final : public ShellIpcTarget
     Q_OBJECT
 public:
     explicit OsdIpcTarget(const ShellIpcContext& context);
-    Q_INVOKABLE void show(const QString& kind, int value);
+    Q_INVOKABLE void show(const QString& kind, int value, bool muted = false, const QString& output = QString());
 };
 
 } // namespace PhosphorShellApp

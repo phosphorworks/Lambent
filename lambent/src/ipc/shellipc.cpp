@@ -4,6 +4,7 @@
 #include "ipc/ShellIpc.h"
 
 #include "ipc/AppearanceControlTarget.h"
+#include "ipc/AudioIpcTarget.h"
 #include "ipc/DockIpcTarget.h"
 #include "ipc/PanelIpcTargets.h"
 #include "ipc/PortalIpcTargets.h"
@@ -22,6 +23,7 @@ std::vector<std::unique_ptr<ShellIpcTarget>> registerShellIpcTargets(PhosphorIpc
 {
     std::vector<std::unique_ptr<ShellIpcTarget>> targets;
     targets.push_back(std::make_unique<AppearanceControlTarget>(context));
+    targets.push_back(std::make_unique<AudioIpcTarget>(context));
     targets.push_back(std::make_unique<BarIpcTarget>(context));
     targets.push_back(std::make_unique<CheatsheetIpcTarget>(context));
     targets.push_back(std::make_unique<DashboardIpcTarget>(context));

@@ -11,6 +11,10 @@ All notable changes to Lambent are documented in this file. The format is based 
 
 ### Added
 
+- `lambentctl call audio.setVolume 40` and the other functions of `audio` read and change the volume, the microphone,
+  the default devices and the sound of each app. They also work while the session is locked, except for the sound of an
+  app. `audio.changed` tells each change of the default output and input. (phosphorworks/workspace#205)
+- `osd.show` takes `muted` and `output`. (phosphorworks/workspace#205)
 - `lambentctl schema` describes each function of the shell: its arguments with their values, its errors, and what it
   does while the session is locked. (phosphorworks/workspace#204)
 - `lambentctl call panels.show`, `panels.toggle` and `panels.hide` open and close each panel by its ID, also on a page.

@@ -182,6 +182,10 @@ add_executable(lambent
     src/ipc/sessionipctargets.cpp
     src/ipc/SurfaceIpcTargets.h
     src/ipc/surfaceipctargets.cpp
+    src/ipc/AudioIpcTarget.h
+    src/ipc/audioipctarget.cpp
+    src/AudioControl.h
+    src/audiocontrol.cpp
     # Optional live Phosphor compositor IPC bridge (inert when PHOSPHOR_SOCKET is unset).
     src/PhosphorLiveController.h
     src/phosphorlivecontroller.cpp

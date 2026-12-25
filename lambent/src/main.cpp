@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include "AudioControl.h"
 #include "BarController.h"
 #include "ControlCenterController.h"
 #include "QuickSettingsController.h"
@@ -430,6 +431,8 @@ int main(int argc, char* argv[])
                                                     &appearancePublisher, &PhosphorDesign::uiFontFamily);
     PhosphorShellApp::ColorModeController colorMode(PhosphorTheme::AppearanceStore::create(nullptr, nullptr));
     PhosphorShellApp::WindowGapController windowGap(PhosphorTheme::AppearanceStore::create(nullptr, nullptr));
+    // The sound for the `audio` IPC target.
+    PhosphorShellApp::PipeWireAudioControl audioControl;
     PhosphorShellApp::StatusIconsController statusIcons(PhosphorTheme::AppearanceStore::create(nullptr, nullptr),
                                                         &quickSettings, &airplane, &notificationController);
     // The appearance library measures the wallpaper and runs PaletteGenerator
@@ -733,6 +736,7 @@ int main(int argc, char* argv[])
             .popouts = &popouts,
             .bar = &barController,
             .osd = &osdController,
+            .audio = &audioControl,
             .picker = &pickerController,
             .launcher = &launcherController,
             .notifications = &notificationController,
@@ -946,6 +950,11 @@ int main(int argc, char* argv[])
         qmlEngine->rootContext()->setContextProperty(QStringLiteral("QuickSettings"), &quickSettings);
         qmlEngine->rootContext()->setContextProperty(QStringLiteral("StatusIcons"), &statusIcons);
         statusIcons.setAudioHost(qmlEngine->singletonInstance<PhosphorServicePipeWire::PipeWireHost*>(
+            "Phosphor.Service.PipeWire", "PipeWireHost"));
+    });
+    // The host of the scene, which the status icons connect.
+    engine.addEngineHook([&audioControl](QQmlEngine* qmlEngine) {
+        audioControl.setHost(qmlEngine->singletonInstance<PhosphorServicePipeWire::PipeWireHost*>(
             "Phosphor.Service.PipeWire", "PipeWireHost"));
     });
     engine.addEngineHook([&notificationController, &notificationRules](QQmlEngine* qmlEngine) {

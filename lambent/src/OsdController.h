@@ -38,10 +38,11 @@ public:
 
     // Trigger an OSD on every attached host. `targetScreen` "" means every
     // screen, and the host applies it. For the stateful kinds (mic, caps) a
-    // value of 0 reads as off and non-zero as on. Returns true when at least
+    // value of 0 reads as off and non-zero as on. `muted` is for the volume and
+    // the microphone, which then show as off. Returns true when at least
     // one host accepted the trigger, and false for an unknown kind, so the
     // caller on the wire sees the failure.
-    Q_INVOKABLE bool show(const QString& kind, int value, const QString& targetScreen = QString());
+    Q_INVOKABLE bool show(const QString& kind, int value, bool muted = false, const QString& targetScreen = QString());
 
 private:
     QList<QPointer<QObject>> m_hosts;
