@@ -182,6 +182,8 @@ add_executable(lambent
     src/ipc/panelipctargets.cpp
     src/ipc/PortalIpcTargets.h
     src/ipc/portalipctargets.cpp
+    src/ipc/PowerIpcTargets.h
+    src/ipc/poweripctargets.cpp
     src/ipc/SessionIpcTargets.h
     src/ipc/sessionipctargets.cpp
     src/ipc/SurfaceIpcTargets.h

@@ -2,19 +2,61 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <PhosphorServiceNightLight/NightLight.h>
+
 #include <QDBusConnection>
 #include <QObject>
 #include <QStringList>
+#include <QTime>
 #include <QVariantMap>
 
+#include <expected>
+#include <functional>
 #include <memory>
 #include <optional>
 
-namespace PhosphorServiceNightLight {
-class NightLight;
-}
-
 namespace PhosphorShellApp {
+
+/// The settings of the night light that a change sets. The others stay as they
+/// are, in the program and in the file.
+struct NightLightChange
+{
+    struct Times
+    {
+        QTime morning;
+        QTime evening;
+    };
+    struct Location
+    {
+        double latitude = 0;
+        double longitude = 0;
+    };
+    std::optional<bool> enabled = {};
+    std::optional<PhosphorServiceNightLight::NightLight::Mode> mode = {};
+    std::optional<int> temperature = {};
+    std::optional<Times> times = {};
+    std::optional<Location> location = {};
+};
+
+enum class NightLightError {
+    Temperature,
+    Schedule,
+    Times,
+    Location,
+    /// The file has a mistake, so a write would drop what the user has there.
+    FaultyFile,
+    NotSaved,
+};
+
+enum class PowerProfileError {
+    /// The power profile service is not there, or it went away.
+    Unavailable,
+    NoProfile,
+    /// Another change waits for its answer.
+    Busy,
+    /// The service refused the change, or gave no answer.
+    Refused,
+};
 
 // Process-owned live controls: the night light and the power profile.
 //
@@ -48,6 +90,11 @@ class QuickSettingsController : public QObject
     Q_PROPERTY(QString powerError READ powerError NOTIFY changed)
     Q_PROPERTY(QString error READ error NOTIFY changed)
 public:
+    static constexpr int kMinTemperature = 1000;
+    static constexpr int kMaxTemperature = 6500;
+    /// The time that the power profile service has for its answer.
+    static constexpr int kPowerAnswerMs = 10000;
+
     explicit QuickSettingsController(QObject* parent = nullptr);
     /// @p nightLight is the night light to drive (tests give one a fake gamma
     /// backend and clock); @p nightLightConfig the JSON file its settings are
@@ -117,6 +164,18 @@ public:
     {
         return m_nightError;
     }
+    [[nodiscard]] bool nightLightHasLocation() const;
+    /// Saves the change, and then uses it. An error changes nothing.
+    [[nodiscard]] std::expected<void, NightLightError> changeNightLight(const NightLightChange& change);
+    [[nodiscard]] static QString errorText(NightLightError error);
+    [[nodiscard]] static std::optional<PhosphorServiceNightLight::NightLight::Mode> scheduleMode(const QString& name);
+    /// False: the night light is off or not available, so there is nothing to
+    /// pause.
+    bool setNightLightPaused(bool paused);
+    using PowerProfileDone = std::move_only_function<void(std::expected<void, PowerProfileError>)>;
+    /// Calls @p done one time, when the service has the profile or with the
+    /// reason that it does not.
+    void requestPowerProfile(const QString& profile, PowerProfileDone done);
     Q_INVOKABLE void toggleNightLight();
     Q_INVOKABLE void setNightLightEnabled(bool enabled);
     Q_INVOKABLE void setNightLightTemperature(int temperature);
@@ -144,13 +203,18 @@ private:
         bool operator==(const PowerState&) const = default;
     };
     void loadNightConfig();
-    void saveNightConfig();
+    [[nodiscard]] std::expected<void, NightLightError> saveNightConfig(const NightLightChange& change) const;
+    /// The change of a panel, which shows the error.
+    void applyNightLight(const NightLightChange& change);
     void setNightError(const QString& error);
     QDBusConnection m_system;
     std::unique_ptr<PhosphorServiceNightLight::NightLight> m_nightLight;
     QString m_nightConfig;
     PowerState m_power;
     QString m_nightError;
+    // Only of a change that the user made here: the caller of a command gets
+    // its error as the answer.
+    void setPowerError(const QString& error);
     QString m_powerError;
     bool m_powerPending = false;
     quint64 m_powerEpoch = 0;

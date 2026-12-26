@@ -218,6 +218,34 @@
                     ]
                 },
                 {
+                    "description": "Changes between dark and light. With system, it chooses the opposite of the mode that shows.",
+                    "effect": "saved",
+                    "errors": [
+                        {
+                            "code": "WRITE_FAILED",
+                            "description": "The settings were not saved."
+                        },
+                        {
+                            "code": "BUSY",
+                            "description": "Appearance is open."
+                        }
+                    ],
+                    "lockClass": "allowed",
+                    "name": "toggleColorMode",
+                    "params": [
+                    ],
+                    "returns": {
+                        "fields": [
+                            {
+                                "description": "The new mode, dark or light.",
+                                "name": "mode",
+                                "type": "string"
+                            }
+                        ],
+                        "type": "object"
+                    }
+                },
+                {
                     "description": "Sets the wallpaper of every screen, shortly after the answer. When Appearance opens before that, the wallpaper is a part of its preview.",
                     "effect": "saved",
                     "errors": [
@@ -1251,6 +1279,74 @@
             "signals": [
             ],
             "target": "bar"
+        },
+        {
+            "functions": [
+                {
+                    "description": "The state of the battery.",
+                    "lockClass": "allowed",
+                    "name": "status",
+                    "params": [
+                    ],
+                    "returns": {
+                        "fields": [
+                            {
+                                "description": "The machine has a battery.",
+                                "name": "present",
+                                "type": "boolean"
+                            },
+                            {
+                                "description": "No power supply is connected.",
+                                "name": "onBattery",
+                                "type": "boolean"
+                            },
+                            {
+                                "name": "charging",
+                                "type": "boolean"
+                            },
+                            {
+                                "description": "null: not known.",
+                                "name": "percent",
+                                "type": "integer",
+                                "unit": "%"
+                            },
+                            {
+                                "description": "null: not known.",
+                                "name": "secondsToEmpty",
+                                "type": "integer",
+                                "unit": "s"
+                            },
+                            {
+                                "description": "null: not known.",
+                                "name": "secondsToFull",
+                                "type": "integer",
+                                "unit": "s"
+                            },
+                            {
+                                "description": "none, low or critical, as the shell warns the user.",
+                                "name": "warning",
+                                "type": "string"
+                            }
+                        ],
+                        "type": "object"
+                    }
+                }
+            ],
+            "signals": [
+                {
+                    "description": "The battery has another state.",
+                    "name": "changed",
+                    "params": [
+                        {
+                            "description": "The new state, as status gives it.",
+                            "name": "state",
+                            "type": "object"
+                        }
+                    ],
+                    "query": "status"
+                }
+            ],
+            "target": "battery"
         },
         {
             "functions": [
@@ -2496,6 +2592,591 @@
         {
             "functions": [
                 {
+                    "description": "The state of the night light. It does not tell the location.",
+                    "lockClass": "allowed",
+                    "name": "status",
+                    "params": [
+                    ],
+                    "returns": {
+                        "fields": [
+                            {
+                                "description": "The compositor lets the shell change the colors.",
+                                "name": "available",
+                                "type": "boolean"
+                            },
+                            {
+                                "name": "enabled",
+                                "type": "boolean"
+                            },
+                            {
+                                "description": "The screen has warm colors now.",
+                                "name": "running",
+                                "type": "boolean"
+                            },
+                            {
+                                "name": "paused",
+                                "type": "boolean"
+                            },
+                            {
+                                "name": "temperature",
+                                "type": "integer",
+                                "unit": "K"
+                            },
+                            {
+                                "description": "manual, custom or automatic.",
+                                "name": "schedule",
+                                "type": "string"
+                            },
+                            {
+                                "description": "The end of the night in the schedule custom, such as 06:00.",
+                                "name": "morning",
+                                "type": "string"
+                            },
+                            {
+                                "description": "The start of the night in the schedule custom, such as 18:00.",
+                                "name": "evening",
+                                "type": "string"
+                            },
+                            {
+                                "description": "The schedule is automatic, but no location is set.",
+                                "name": "needsLocation",
+                                "type": "boolean"
+                            }
+                        ],
+                        "type": "object"
+                    }
+                },
+                {
+                    "description": "Turns the night light on or off.",
+                    "effect": "saved",
+                    "errors": [
+                        {
+                            "code": "WRITE_FAILED",
+                            "description": "The settings were not saved, so nothing changed."
+                        },
+                        {
+                            "code": "UNAVAILABLE",
+                            "description": "The compositor does not let the shell change the colors."
+                        }
+                    ],
+                    "lockClass": "allowed",
+                    "name": "setEnabled",
+                    "params": [
+                        {
+                            "description": "true turns the night light on.",
+                            "name": "enabled",
+                            "type": "boolean"
+                        }
+                    ],
+                    "returns": {
+                        "description": "The new state.",
+                        "fields": [
+                            {
+                                "description": "The compositor lets the shell change the colors.",
+                                "name": "available",
+                                "type": "boolean"
+                            },
+                            {
+                                "name": "enabled",
+                                "type": "boolean"
+                            },
+                            {
+                                "description": "The screen has warm colors now.",
+                                "name": "running",
+                                "type": "boolean"
+                            },
+                            {
+                                "name": "paused",
+                                "type": "boolean"
+                            },
+                            {
+                                "name": "temperature",
+                                "type": "integer",
+                                "unit": "K"
+                            },
+                            {
+                                "description": "manual, custom or automatic.",
+                                "name": "schedule",
+                                "type": "string"
+                            },
+                            {
+                                "description": "The end of the night in the schedule custom, such as 06:00.",
+                                "name": "morning",
+                                "type": "string"
+                            },
+                            {
+                                "description": "The start of the night in the schedule custom, such as 18:00.",
+                                "name": "evening",
+                                "type": "string"
+                            },
+                            {
+                                "description": "The schedule is automatic, but no location is set.",
+                                "name": "needsLocation",
+                                "type": "boolean"
+                            }
+                        ],
+                        "type": "object"
+                    }
+                },
+                {
+                    "description": "Turns the night light on, or off.",
+                    "effect": "saved",
+                    "errors": [
+                        {
+                            "code": "WRITE_FAILED",
+                            "description": "The settings were not saved, so nothing changed."
+                        },
+                        {
+                            "code": "UNAVAILABLE",
+                            "description": "The compositor does not let the shell change the colors."
+                        }
+                    ],
+                    "lockClass": "allowed",
+                    "name": "toggle",
+                    "params": [
+                    ],
+                    "returns": {
+                        "description": "The new state.",
+                        "fields": [
+                            {
+                                "description": "The compositor lets the shell change the colors.",
+                                "name": "available",
+                                "type": "boolean"
+                            },
+                            {
+                                "name": "enabled",
+                                "type": "boolean"
+                            },
+                            {
+                                "description": "The screen has warm colors now.",
+                                "name": "running",
+                                "type": "boolean"
+                            },
+                            {
+                                "name": "paused",
+                                "type": "boolean"
+                            },
+                            {
+                                "name": "temperature",
+                                "type": "integer",
+                                "unit": "K"
+                            },
+                            {
+                                "description": "manual, custom or automatic.",
+                                "name": "schedule",
+                                "type": "string"
+                            },
+                            {
+                                "description": "The end of the night in the schedule custom, such as 06:00.",
+                                "name": "morning",
+                                "type": "string"
+                            },
+                            {
+                                "description": "The start of the night in the schedule custom, such as 18:00.",
+                                "name": "evening",
+                                "type": "string"
+                            },
+                            {
+                                "description": "The schedule is automatic, but no location is set.",
+                                "name": "needsLocation",
+                                "type": "boolean"
+                            }
+                        ],
+                        "type": "object"
+                    }
+                },
+                {
+                    "description": "Pauses the night light, or continues it. With a schedule, the pause ends at the next change.",
+                    "effect": "temporary",
+                    "errors": [
+                        {
+                            "code": "UNAVAILABLE",
+                            "description": "The compositor does not let the shell change the colors."
+                        },
+                        {
+                            "code": "NOT_SUPPORTED",
+                            "description": "The night light is off, so there is nothing to pause."
+                        }
+                    ],
+                    "lockClass": "allowed",
+                    "name": "setPaused",
+                    "params": [
+                        {
+                            "description": "true pauses the night light.",
+                            "name": "paused",
+                            "type": "boolean"
+                        }
+                    ],
+                    "returns": {
+                        "description": "The new state.",
+                        "fields": [
+                            {
+                                "description": "The compositor lets the shell change the colors.",
+                                "name": "available",
+                                "type": "boolean"
+                            },
+                            {
+                                "name": "enabled",
+                                "type": "boolean"
+                            },
+                            {
+                                "description": "The screen has warm colors now.",
+                                "name": "running",
+                                "type": "boolean"
+                            },
+                            {
+                                "name": "paused",
+                                "type": "boolean"
+                            },
+                            {
+                                "name": "temperature",
+                                "type": "integer",
+                                "unit": "K"
+                            },
+                            {
+                                "description": "manual, custom or automatic.",
+                                "name": "schedule",
+                                "type": "string"
+                            },
+                            {
+                                "description": "The end of the night in the schedule custom, such as 06:00.",
+                                "name": "morning",
+                                "type": "string"
+                            },
+                            {
+                                "description": "The start of the night in the schedule custom, such as 18:00.",
+                                "name": "evening",
+                                "type": "string"
+                            },
+                            {
+                                "description": "The schedule is automatic, but no location is set.",
+                                "name": "needsLocation",
+                                "type": "boolean"
+                            }
+                        ],
+                        "type": "object"
+                    }
+                },
+                {
+                    "description": "Sets how warm the colors of the night are.",
+                    "effect": "saved",
+                    "errors": [
+                        {
+                            "code": "WRITE_FAILED",
+                            "description": "The settings were not saved, so nothing changed."
+                        }
+                    ],
+                    "lockClass": "allowed",
+                    "name": "setTemperature",
+                    "params": [
+                        {
+                            "description": "The color temperature. A lower one is warmer.",
+                            "maximum": 6500,
+                            "minimum": 1000,
+                            "name": "kelvin",
+                            "type": "integer",
+                            "unit": "K"
+                        }
+                    ],
+                    "returns": {
+                        "description": "The new state.",
+                        "fields": [
+                            {
+                                "description": "The compositor lets the shell change the colors.",
+                                "name": "available",
+                                "type": "boolean"
+                            },
+                            {
+                                "name": "enabled",
+                                "type": "boolean"
+                            },
+                            {
+                                "description": "The screen has warm colors now.",
+                                "name": "running",
+                                "type": "boolean"
+                            },
+                            {
+                                "name": "paused",
+                                "type": "boolean"
+                            },
+                            {
+                                "name": "temperature",
+                                "type": "integer",
+                                "unit": "K"
+                            },
+                            {
+                                "description": "manual, custom or automatic.",
+                                "name": "schedule",
+                                "type": "string"
+                            },
+                            {
+                                "description": "The end of the night in the schedule custom, such as 06:00.",
+                                "name": "morning",
+                                "type": "string"
+                            },
+                            {
+                                "description": "The start of the night in the schedule custom, such as 18:00.",
+                                "name": "evening",
+                                "type": "string"
+                            },
+                            {
+                                "description": "The schedule is automatic, but no location is set.",
+                                "name": "needsLocation",
+                                "type": "boolean"
+                            }
+                        ],
+                        "type": "object"
+                    }
+                },
+                {
+                    "description": "Sets when the night light runs.",
+                    "effect": "saved",
+                    "errors": [
+                        {
+                            "code": "WRITE_FAILED",
+                            "description": "The settings were not saved, so nothing changed."
+                        },
+                        {
+                            "code": "LOCATION_REQUIRED",
+                            "description": "The schedule automatic needs a location. Set it with setLocation."
+                        }
+                    ],
+                    "lockClass": "allowed",
+                    "name": "setSchedule",
+                    "params": [
+                        {
+                            "description": "manual: while it is on. custom: between two times. automatic: from sunset to sunrise.",
+                            "enum": [
+                                "manual",
+                                "custom",
+                                "automatic"
+                            ],
+                            "name": "name",
+                            "type": "string"
+                        }
+                    ],
+                    "returns": {
+                        "description": "The new state.",
+                        "fields": [
+                            {
+                                "description": "The compositor lets the shell change the colors.",
+                                "name": "available",
+                                "type": "boolean"
+                            },
+                            {
+                                "name": "enabled",
+                                "type": "boolean"
+                            },
+                            {
+                                "description": "The screen has warm colors now.",
+                                "name": "running",
+                                "type": "boolean"
+                            },
+                            {
+                                "name": "paused",
+                                "type": "boolean"
+                            },
+                            {
+                                "name": "temperature",
+                                "type": "integer",
+                                "unit": "K"
+                            },
+                            {
+                                "description": "manual, custom or automatic.",
+                                "name": "schedule",
+                                "type": "string"
+                            },
+                            {
+                                "description": "The end of the night in the schedule custom, such as 06:00.",
+                                "name": "morning",
+                                "type": "string"
+                            },
+                            {
+                                "description": "The start of the night in the schedule custom, such as 18:00.",
+                                "name": "evening",
+                                "type": "string"
+                            },
+                            {
+                                "description": "The schedule is automatic, but no location is set.",
+                                "name": "needsLocation",
+                                "type": "boolean"
+                            }
+                        ],
+                        "type": "object"
+                    }
+                },
+                {
+                    "description": "Sets the times of the schedule custom, and chooses it.",
+                    "effect": "saved",
+                    "errors": [
+                        {
+                            "code": "WRITE_FAILED",
+                            "description": "The settings were not saved, so nothing changed."
+                        }
+                    ],
+                    "lockClass": "allowed",
+                    "name": "setTimes",
+                    "params": [
+                        {
+                            "description": "The end of the night, such as 06:30.",
+                            "name": "morning",
+                            "type": "string"
+                        },
+                        {
+                            "description": "The start of the night, such as 21:00.",
+                            "name": "evening",
+                            "type": "string"
+                        }
+                    ],
+                    "returns": {
+                        "description": "The new state.",
+                        "fields": [
+                            {
+                                "description": "The compositor lets the shell change the colors.",
+                                "name": "available",
+                                "type": "boolean"
+                            },
+                            {
+                                "name": "enabled",
+                                "type": "boolean"
+                            },
+                            {
+                                "description": "The screen has warm colors now.",
+                                "name": "running",
+                                "type": "boolean"
+                            },
+                            {
+                                "name": "paused",
+                                "type": "boolean"
+                            },
+                            {
+                                "name": "temperature",
+                                "type": "integer",
+                                "unit": "K"
+                            },
+                            {
+                                "description": "manual, custom or automatic.",
+                                "name": "schedule",
+                                "type": "string"
+                            },
+                            {
+                                "description": "The end of the night in the schedule custom, such as 06:00.",
+                                "name": "morning",
+                                "type": "string"
+                            },
+                            {
+                                "description": "The start of the night in the schedule custom, such as 18:00.",
+                                "name": "evening",
+                                "type": "string"
+                            },
+                            {
+                                "description": "The schedule is automatic, but no location is set.",
+                                "name": "needsLocation",
+                                "type": "boolean"
+                            }
+                        ],
+                        "type": "object"
+                    }
+                },
+                {
+                    "description": "Sets the place for the times of sunset and sunrise.",
+                    "effect": "saved",
+                    "errors": [
+                        {
+                            "code": "WRITE_FAILED",
+                            "description": "The settings were not saved, so nothing changed."
+                        }
+                    ],
+                    "lockClass": "allowed",
+                    "name": "setLocation",
+                    "params": [
+                        {
+                            "description": "The degrees north of the equator.",
+                            "maximum": 90,
+                            "minimum": -90,
+                            "name": "latitude",
+                            "type": "number",
+                            "unit": "deg"
+                        },
+                        {
+                            "description": "The degrees east of Greenwich.",
+                            "maximum": 180,
+                            "minimum": -180,
+                            "name": "longitude",
+                            "type": "number",
+                            "unit": "deg"
+                        }
+                    ],
+                    "returns": {
+                        "description": "The new state.",
+                        "fields": [
+                            {
+                                "description": "The compositor lets the shell change the colors.",
+                                "name": "available",
+                                "type": "boolean"
+                            },
+                            {
+                                "name": "enabled",
+                                "type": "boolean"
+                            },
+                            {
+                                "description": "The screen has warm colors now.",
+                                "name": "running",
+                                "type": "boolean"
+                            },
+                            {
+                                "name": "paused",
+                                "type": "boolean"
+                            },
+                            {
+                                "name": "temperature",
+                                "type": "integer",
+                                "unit": "K"
+                            },
+                            {
+                                "description": "manual, custom or automatic.",
+                                "name": "schedule",
+                                "type": "string"
+                            },
+                            {
+                                "description": "The end of the night in the schedule custom, such as 06:00.",
+                                "name": "morning",
+                                "type": "string"
+                            },
+                            {
+                                "description": "The start of the night in the schedule custom, such as 18:00.",
+                                "name": "evening",
+                                "type": "string"
+                            },
+                            {
+                                "description": "The schedule is automatic, but no location is set.",
+                                "name": "needsLocation",
+                                "type": "boolean"
+                            }
+                        ],
+                        "type": "object"
+                    }
+                }
+            ],
+            "signals": [
+                {
+                    "description": "The night light has another state.",
+                    "name": "changed",
+                    "params": [
+                        {
+                            "description": "The new state, as status gives it.",
+                            "name": "state",
+                            "type": "object"
+                        }
+                    ],
+                    "query": "status"
+                }
+            ],
+            "target": "nightlight"
+        },
+        {
+            "functions": [
+                {
                     "description": "Sends a notification.",
                     "lockClass": "allowed",
                     "name": "send",
@@ -3190,6 +3871,127 @@
             "signals": [
             ],
             "target": "panels"
+        },
+        {
+            "functions": [
+                {
+                    "description": "The power profile of the machine.",
+                    "lockClass": "allowed",
+                    "name": "status",
+                    "params": [
+                    ],
+                    "returns": {
+                        "fields": [
+                            {
+                                "description": "The power profile service is there.",
+                                "name": "available",
+                                "type": "boolean"
+                            },
+                            {
+                                "description": "null: not known.",
+                                "name": "profile",
+                                "type": "string"
+                            },
+                            {
+                                "description": "The profiles that the machine has.",
+                                "name": "profiles",
+                                "type": "array"
+                            },
+                            {
+                                "description": "Why the profile performance is slower now, as the service tells it. null: it is not.",
+                                "name": "degraded",
+                                "type": "string"
+                            }
+                        ],
+                        "type": "object"
+                    }
+                },
+                {
+                    "description": "Chooses a power profile.",
+                    "errors": [
+                        {
+                            "code": "UNAVAILABLE",
+                            "description": "There is no power profile service, or it refused the change or gave no answer."
+                        },
+                        {
+                            "code": "BUSY",
+                            "description": "Another change waits for its answer."
+                        },
+                        {
+                            "code": "NOT_SUPPORTED",
+                            "description": "The machine does not have the profile."
+                        }
+                    ],
+                    "lockClass": "allowed",
+                    "name": "set",
+                    "params": [
+                        {
+                            "description": "The profile. A machine can have only some of them.",
+                            "enum": [
+                                "power-saver",
+                                "balanced",
+                                "performance"
+                            ],
+                            "name": "profile",
+                            "type": "string"
+                        }
+                    ],
+                    "returns": {
+                        "description": "The new profile.",
+                        "fields": [
+                            {
+                                "name": "profile",
+                                "type": "string"
+                            }
+                        ],
+                        "type": "object"
+                    },
+                    "timeoutMs": 12000
+                },
+                {
+                    "description": "Chooses the next power profile, and the first one after the last.",
+                    "errors": [
+                        {
+                            "code": "UNAVAILABLE",
+                            "description": "There is no power profile service, or it refused the change or gave no answer."
+                        },
+                        {
+                            "code": "BUSY",
+                            "description": "Another change waits for its answer."
+                        }
+                    ],
+                    "lockClass": "allowed",
+                    "name": "cycle",
+                    "params": [
+                    ],
+                    "returns": {
+                        "description": "The new profile.",
+                        "fields": [
+                            {
+                                "name": "profile",
+                                "type": "string"
+                            }
+                        ],
+                        "type": "object"
+                    },
+                    "timeoutMs": 12000
+                }
+            ],
+            "signals": [
+                {
+                    "description": "The power profile, or the list of them, is another one.",
+                    "name": "changed",
+                    "params": [
+                        {
+                            "description": "The new state, as status gives it.",
+                            "name": "state",
+                            "type": "object"
+                        }
+                    ],
+                    "query": "status"
+                }
+            ],
+            "target": "powerprofile"
         }
     ]
 }

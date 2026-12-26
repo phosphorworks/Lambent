@@ -159,6 +159,27 @@ Sets the color mode.
 
 The value is saved. The function also works while the session is locked.
 
+#### appearance.toggleColorMode
+
+```text
+lambentctl appearance toggleColorMode
+```
+
+Changes between dark and light. With system, it chooses the opposite of the mode that shows.
+
+Result: object.
+
+| Field | Value | Description |
+| --- | --- | --- |
+| `mode` | string | The new mode, dark or light. |
+
+| Error | Meaning |
+| --- | --- |
+| `WRITE_FAILED` | The settings were not saved. |
+| `BUSY` | Appearance is open. |
+
+The value is saved. The function also works while the session is locked.
+
 #### appearance.setWallpaper
 
 ```text
@@ -764,6 +785,44 @@ Activates a widget of the bar, as a click on it does.
 | `NO_WIDGET` | The bar has no such widget that a click activates. |
 
 While the session is locked, the call fails.
+
+### battery
+
+#### battery.status
+
+```text
+lambentctl battery status
+```
+
+The state of the battery.
+
+Result: object.
+
+| Field | Value | Description |
+| --- | --- | --- |
+| `present` | boolean | The machine has a battery. |
+| `onBattery` | boolean | No power supply is connected. |
+| `charging` | boolean |  |
+| `percent` | integer in % | null: not known. |
+| `secondsToEmpty` | integer in s | null: not known. |
+| `secondsToFull` | integer in s | null: not known. |
+| `warning` | string | none, low or critical, as the shell warns the user. |
+
+The function also works while the session is locked.
+
+#### battery.changed
+
+```text
+lambentctl subscribe battery.changed
+```
+
+The battery has another state.
+
+| Argument | Value | Description |
+| --- | --- | --- |
+| `state` | object | The new state, as status gives it. |
+
+This is an event. With `--initial`, the state comes from `battery.status`.
 
 ### brightness
 
@@ -1577,6 +1636,272 @@ The player that an empty ID means is another one, or has another state or track.
 
 This is an event. With `--initial`, the state comes from `media.status`.
 
+### nightlight
+
+#### nightlight.status
+
+```text
+lambentctl nightlight status
+```
+
+The state of the night light. It does not tell the location.
+
+Result: object.
+
+| Field | Value | Description |
+| --- | --- | --- |
+| `available` | boolean | The compositor lets the shell change the colors. |
+| `enabled` | boolean |  |
+| `running` | boolean | The screen has warm colors now. |
+| `paused` | boolean |  |
+| `temperature` | integer in K |  |
+| `schedule` | string | manual, custom or automatic. |
+| `morning` | string | The end of the night in the schedule custom, such as 06:00. |
+| `evening` | string | The start of the night in the schedule custom, such as 18:00. |
+| `needsLocation` | boolean | The schedule is automatic, but no location is set. |
+
+The function also works while the session is locked.
+
+#### nightlight.setEnabled
+
+```text
+lambentctl nightlight setEnabled <enabled>
+```
+
+Turns the night light on or off.
+
+| Argument | Value | Description |
+| --- | --- | --- |
+| `enabled` | boolean | true turns the night light on. |
+
+Result: object. The new state.
+
+| Field | Value | Description |
+| --- | --- | --- |
+| `available` | boolean | The compositor lets the shell change the colors. |
+| `enabled` | boolean |  |
+| `running` | boolean | The screen has warm colors now. |
+| `paused` | boolean |  |
+| `temperature` | integer in K |  |
+| `schedule` | string | manual, custom or automatic. |
+| `morning` | string | The end of the night in the schedule custom, such as 06:00. |
+| `evening` | string | The start of the night in the schedule custom, such as 18:00. |
+| `needsLocation` | boolean | The schedule is automatic, but no location is set. |
+
+| Error | Meaning |
+| --- | --- |
+| `WRITE_FAILED` | The settings were not saved, so nothing changed. |
+| `UNAVAILABLE` | The compositor does not let the shell change the colors. |
+
+The value is saved. The function also works while the session is locked.
+
+#### nightlight.toggle
+
+```text
+lambentctl nightlight toggle
+```
+
+Turns the night light on, or off.
+
+Result: object. The new state.
+
+| Field | Value | Description |
+| --- | --- | --- |
+| `available` | boolean | The compositor lets the shell change the colors. |
+| `enabled` | boolean |  |
+| `running` | boolean | The screen has warm colors now. |
+| `paused` | boolean |  |
+| `temperature` | integer in K |  |
+| `schedule` | string | manual, custom or automatic. |
+| `morning` | string | The end of the night in the schedule custom, such as 06:00. |
+| `evening` | string | The start of the night in the schedule custom, such as 18:00. |
+| `needsLocation` | boolean | The schedule is automatic, but no location is set. |
+
+| Error | Meaning |
+| --- | --- |
+| `WRITE_FAILED` | The settings were not saved, so nothing changed. |
+| `UNAVAILABLE` | The compositor does not let the shell change the colors. |
+
+The value is saved. The function also works while the session is locked.
+
+#### nightlight.setPaused
+
+```text
+lambentctl nightlight setPaused <paused>
+```
+
+Pauses the night light, or continues it. With a schedule, the pause ends at the next change.
+
+| Argument | Value | Description |
+| --- | --- | --- |
+| `paused` | boolean | true pauses the night light. |
+
+Result: object. The new state.
+
+| Field | Value | Description |
+| --- | --- | --- |
+| `available` | boolean | The compositor lets the shell change the colors. |
+| `enabled` | boolean |  |
+| `running` | boolean | The screen has warm colors now. |
+| `paused` | boolean |  |
+| `temperature` | integer in K |  |
+| `schedule` | string | manual, custom or automatic. |
+| `morning` | string | The end of the night in the schedule custom, such as 06:00. |
+| `evening` | string | The start of the night in the schedule custom, such as 18:00. |
+| `needsLocation` | boolean | The schedule is automatic, but no location is set. |
+
+| Error | Meaning |
+| --- | --- |
+| `UNAVAILABLE` | The compositor does not let the shell change the colors. |
+| `NOT_SUPPORTED` | The night light is off, so there is nothing to pause. |
+
+The value is temporary. The function also works while the session is locked.
+
+#### nightlight.setTemperature
+
+```text
+lambentctl nightlight setTemperature <kelvin>
+```
+
+Sets how warm the colors of the night are.
+
+| Argument | Value | Description |
+| --- | --- | --- |
+| `kelvin` | integer in K; from 1000 to 6500 | The color temperature. A lower one is warmer. |
+
+Result: object. The new state.
+
+| Field | Value | Description |
+| --- | --- | --- |
+| `available` | boolean | The compositor lets the shell change the colors. |
+| `enabled` | boolean |  |
+| `running` | boolean | The screen has warm colors now. |
+| `paused` | boolean |  |
+| `temperature` | integer in K |  |
+| `schedule` | string | manual, custom or automatic. |
+| `morning` | string | The end of the night in the schedule custom, such as 06:00. |
+| `evening` | string | The start of the night in the schedule custom, such as 18:00. |
+| `needsLocation` | boolean | The schedule is automatic, but no location is set. |
+
+| Error | Meaning |
+| --- | --- |
+| `WRITE_FAILED` | The settings were not saved, so nothing changed. |
+
+The value is saved. The function also works while the session is locked.
+
+#### nightlight.setSchedule
+
+```text
+lambentctl nightlight setSchedule <name>
+```
+
+Sets when the night light runs.
+
+| Argument | Value | Description |
+| --- | --- | --- |
+| `name` | string; one of: manual, custom, automatic | manual: while it is on. custom: between two times. automatic: from sunset to sunrise. |
+
+Result: object. The new state.
+
+| Field | Value | Description |
+| --- | --- | --- |
+| `available` | boolean | The compositor lets the shell change the colors. |
+| `enabled` | boolean |  |
+| `running` | boolean | The screen has warm colors now. |
+| `paused` | boolean |  |
+| `temperature` | integer in K |  |
+| `schedule` | string | manual, custom or automatic. |
+| `morning` | string | The end of the night in the schedule custom, such as 06:00. |
+| `evening` | string | The start of the night in the schedule custom, such as 18:00. |
+| `needsLocation` | boolean | The schedule is automatic, but no location is set. |
+
+| Error | Meaning |
+| --- | --- |
+| `WRITE_FAILED` | The settings were not saved, so nothing changed. |
+| `LOCATION_REQUIRED` | The schedule automatic needs a location. Set it with setLocation. |
+
+The value is saved. The function also works while the session is locked.
+
+#### nightlight.setTimes
+
+```text
+lambentctl nightlight setTimes <morning> <evening>
+```
+
+Sets the times of the schedule custom, and chooses it.
+
+| Argument | Value | Description |
+| --- | --- | --- |
+| `morning` | string | The end of the night, such as 06:30. |
+| `evening` | string | The start of the night, such as 21:00. |
+
+Result: object. The new state.
+
+| Field | Value | Description |
+| --- | --- | --- |
+| `available` | boolean | The compositor lets the shell change the colors. |
+| `enabled` | boolean |  |
+| `running` | boolean | The screen has warm colors now. |
+| `paused` | boolean |  |
+| `temperature` | integer in K |  |
+| `schedule` | string | manual, custom or automatic. |
+| `morning` | string | The end of the night in the schedule custom, such as 06:00. |
+| `evening` | string | The start of the night in the schedule custom, such as 18:00. |
+| `needsLocation` | boolean | The schedule is automatic, but no location is set. |
+
+| Error | Meaning |
+| --- | --- |
+| `WRITE_FAILED` | The settings were not saved, so nothing changed. |
+
+The value is saved. The function also works while the session is locked.
+
+#### nightlight.setLocation
+
+```text
+lambentctl nightlight setLocation <latitude> <longitude>
+```
+
+Sets the place for the times of sunset and sunrise.
+
+| Argument | Value | Description |
+| --- | --- | --- |
+| `latitude` | number in deg; from -90 to 90 | The degrees north of the equator. |
+| `longitude` | number in deg; from -180 to 180 | The degrees east of Greenwich. |
+
+Result: object. The new state.
+
+| Field | Value | Description |
+| --- | --- | --- |
+| `available` | boolean | The compositor lets the shell change the colors. |
+| `enabled` | boolean |  |
+| `running` | boolean | The screen has warm colors now. |
+| `paused` | boolean |  |
+| `temperature` | integer in K |  |
+| `schedule` | string | manual, custom or automatic. |
+| `morning` | string | The end of the night in the schedule custom, such as 06:00. |
+| `evening` | string | The start of the night in the schedule custom, such as 18:00. |
+| `needsLocation` | boolean | The schedule is automatic, but no location is set. |
+
+| Error | Meaning |
+| --- | --- |
+| `WRITE_FAILED` | The settings were not saved, so nothing changed. |
+
+The value is saved. The function also works while the session is locked.
+
+#### nightlight.changed
+
+```text
+lambentctl subscribe nightlight.changed
+```
+
+The night light has another state.
+
+| Argument | Value | Description |
+| --- | --- | --- |
+| `state` | object | The new state, as status gives it. |
+
+This is an event. With `--initial`, the state comes from `nightlight.status`.
+
 ### notifications
 
 #### notifications.send
@@ -1981,6 +2306,88 @@ Closes a panel. notifications also closes each popup. With changes that are not 
 | `id` | string; one of: quick-settings, power, status, whats-new, notifications, appearance, ; default "" | The panel. An empty text is the open panel of the bar and Appearance. |
 
 The function also works while the session is locked.
+
+### powerprofile
+
+#### powerprofile.status
+
+```text
+lambentctl powerprofile status
+```
+
+The power profile of the machine.
+
+Result: object.
+
+| Field | Value | Description |
+| --- | --- | --- |
+| `available` | boolean | The power profile service is there. |
+| `profile` | string | null: not known. |
+| `profiles` | array | The profiles that the machine has. |
+| `degraded` | string | Why the profile performance is slower now, as the service tells it. null: it is not. |
+
+The function also works while the session is locked.
+
+#### powerprofile.set
+
+```text
+lambentctl powerprofile set <profile>
+```
+
+Chooses a power profile.
+
+| Argument | Value | Description |
+| --- | --- | --- |
+| `profile` | string; one of: power-saver, balanced, performance | The profile. A machine can have only some of them. |
+
+Result: object. The new profile.
+
+| Field | Value | Description |
+| --- | --- | --- |
+| `profile` | string |  |
+
+| Error | Meaning |
+| --- | --- |
+| `UNAVAILABLE` | There is no power profile service, or it refused the change or gave no answer. |
+| `BUSY` | Another change waits for its answer. |
+| `NOT_SUPPORTED` | The machine does not have the profile. |
+
+The function also works while the session is locked. The answer can take 12 seconds.
+
+#### powerprofile.cycle
+
+```text
+lambentctl powerprofile cycle
+```
+
+Chooses the next power profile, and the first one after the last.
+
+Result: object. The new profile.
+
+| Field | Value | Description |
+| --- | --- | --- |
+| `profile` | string |  |
+
+| Error | Meaning |
+| --- | --- |
+| `UNAVAILABLE` | There is no power profile service, or it refused the change or gave no answer. |
+| `BUSY` | Another change waits for its answer. |
+
+The function also works while the session is locked. The answer can take 12 seconds.
+
+#### powerprofile.changed
+
+```text
+lambentctl subscribe powerprofile.changed
+```
+
+The power profile, or the list of them, is another one.
+
+| Argument | Value | Description |
+| --- | --- | --- |
+| `state` | object | The new state, as status gives it. |
+
+This is an event. With `--initial`, the state comes from `powerprofile.status`.
 
 ## Exit codes
 

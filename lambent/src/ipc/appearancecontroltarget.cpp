@@ -78,6 +78,15 @@ QList<IpcFunctionInfo> functionTable()
     // A schedule can change the mode in the evening while the session is
     // locked.
     colorMode.lockClass = IpcLockClass::Allowed;
+    IpcFunctionInfo toggleColorMode =
+        setter(QStringLiteral("toggleColorMode"),
+               QStringLiteral("Changes between dark and light. With system, it chooses the opposite of the mode that "
+                              "shows."),
+               {});
+    toggleColorMode.lockClass = IpcLockClass::Allowed;
+    toggleColorMode.result = {.fields = {{.name = QStringLiteral("mode"),
+                                          .description = QStringLiteral("The new mode, dark or light."),
+                                          .type = QStringLiteral("string")}}};
     return {
         AppearanceIpcTarget::functionInfo(),
         setter(QStringLiteral("set"), QStringLiteral("Changes one setting."),
@@ -91,6 +100,7 @@ QList<IpcFunctionInfo> functionTable()
                  .description = QStringLiteral("The preset."),
                  .allowedValues = {QStringLiteral("phosphor"), QStringLiteral("paper"), QStringLiteral("ember")}}}),
         colorMode,
+        toggleColorMode,
         setter(QStringLiteral("setPalette"),
                QStringLiteral("Sets the palette. An included palette also sets its color mode."),
                {{.name = QStringLiteral("name"),
@@ -202,6 +212,18 @@ void AppearanceControlTarget::setColorMode(const QString& mode)
         return;
     }
     expectSaved(controller->setMode(mode));
+}
+
+QJsonObject AppearanceControlTarget::toggleColorMode()
+{
+    if (appearanceBlocks()) {
+        return {};
+    }
+    auto* controller = context().colorMode;
+    const QString mode = controller->effectiveDark() ? QStringLiteral("light") : QStringLiteral("dark");
+    const bool saved = controller->setMode(mode);
+    expectSaved(saved);
+    return saved ? QJsonObject{{QStringLiteral("mode"), mode}} : QJsonObject();
 }
 
 void AppearanceControlTarget::setPalette(const QString& name)

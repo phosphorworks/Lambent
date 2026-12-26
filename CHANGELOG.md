@@ -21,6 +21,13 @@ All notable changes to Lambent are documented in this file. The format is based 
   session is locked, `media.status` leaves the track out. (phosphorworks/workspace#205)
 - `lambentctl call brightness.set 40`, `brightness.change` and `brightness.list` read and change the light of the
   built-in display and the keyboard. `brightness.changed` tells each change. (phosphorworks/workspace#205)
+- `lambentctl call nightlight.toggle` and the other functions of `nightlight` control the night light, its schedule, its
+  times and its location. `nightlight.changed` tells each change, without the location.
+  (phosphorworks/workspace#206)
+- `lambentctl call powerprofile.set performance` and `powerprofile.cycle` choose the power profile, and answer when the
+  service has it. `battery.status` prints the state of the battery. `powerprofile.changed` and `battery.changed` tell
+  each change. (phosphorworks/workspace#206)
+- `lambentctl call appearance.toggleColorMode` changes between dark and light. (phosphorworks/workspace#206)
 - The bar, Quick Settings and the lock screen show the player that you select in the media panel.
   (phosphorworks/workspace#205)
 - `man lambentctl` and [docs/lambentctl.md](docs/lambentctl.md) list each command, function and event of the shell, with
@@ -333,6 +340,12 @@ All notable changes to Lambent are documented in this file. The format is based 
 
 ### Fixed
 
+- A change of the night light that cannot be saved changes nothing, and the Night light page of Quick Settings shows the
+  reason. Before, the change was gone after the next start. (phosphorworks/workspace#206)
+- A pause of the night light also ends when the user changes from the manual schedule to another one: at the next change
+  of that schedule. (phosphorworks/workspace#206)
+- A `nightlight.json` with a mistake stays as it is. Before, the next change in Quick Settings replaced it. A change
+  writes only its own setting into the file, so what the user wrote there stays. (phosphorworks/workspace#206)
 - The notice about settings that were not valid at the start stays until the user applies a change in Appearance. The
   answer of the system to "follow system" cleared it.
 - A change of the volume keeps the balance between the left and the right channel, also over 0.

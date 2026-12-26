@@ -1,20 +1,16 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: GPL-3.0-or-later
+#include "FakeQuickSettings.h"
 #include "QuickSettingsController.h"
 
-#include <PhosphorServiceNightLight/ColorTemperature.h>
-#include <PhosphorServiceNightLight/GammaBackend.h>
 #include <PhosphorServiceNightLight/NightLight.h>
 
-#include <QDBusMessage>
 #include <QDBusMetaType>
-#include <QDBusVariant>
-#include <QDBusVirtualObject>
 #include <QDateTime>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
-#include <QJsonDocument>
+#include <QJsonArray>
 #include <QJsonObject>
 #include <QProcess>
 #include <QSignalSpy>
@@ -22,145 +18,10 @@
 #include <QTest>
 #include <QTimeZone>
 
+#include <expected>
 #include <memory>
+#include <optional>
 #include <utility>
-
-// Named, not anonymous: the test class below holds a QuickSettingsFixture, and a member of
-// internal-linkage type warns (-Wsubobject-linkage) once the unity build includes this file.
-namespace QuickSettingsTestSupport {
-const QString powerService = QStringLiteral("org.freedesktop.UPower.PowerProfiles");
-const QString powerPath = QStringLiteral("/org/freedesktop/UPower/PowerProfiles");
-const QString propertiesInterface = QStringLiteral("org.freedesktop.DBus.Properties");
-
-// power-profiles-daemon on the test's private bus.
-class QuickSettingsFixture : public QDBusVirtualObject
-{
-public:
-    explicit QuickSettingsFixture(QDBusConnection connection)
-        : bus(std::move(connection))
-    {
-    }
-
-    QDBusConnection bus;
-    QString activeProfile = QStringLiteral("balanced");
-    QStringList profiles{QStringLiteral("power-saver"), QStringLiteral("balanced"), QStringLiteral("performance")};
-    QString degradation;
-    QStringList profileWrites;
-    bool refusePowerWrite = false;
-    bool delayPowerWrites = false;
-    bool delayPowerReads = false;
-    QList<QDBusMessage> heldWrites;
-    QList<QDBusMessage> heldReads;
-    QList<QVariantMap> heldReadValues;
-
-    QString introspect(const QString&) const override
-    {
-        return {};
-    }
-
-    QVariantMap powerValues() const
-    {
-        QList<QVariantMap> rows;
-        for (const auto& id : profiles)
-            rows.append({{QStringLiteral("Profile"), id}, {QStringLiteral("Driver"), QStringLiteral("fixture")}});
-        return {{QStringLiteral("ActiveProfile"), activeProfile},
-                {QStringLiteral("Profiles"), QVariant::fromValue(rows)},
-                {QStringLiteral("PerformanceDegraded"), degradation}};
-    }
-
-    void changed()
-    {
-        auto message = QDBusMessage::createSignal(powerPath, propertiesInterface, QStringLiteral("PropertiesChanged"));
-        message << powerService << QVariantMap{} << QStringList{};
-        bus.send(message);
-    }
-
-    void finishPowerWrite(const QDBusMessage& message, bool refuse)
-    {
-        if (refuse) {
-            bus.send(message.createErrorReply(QStringLiteral("org.freedesktop.DBus.Error.AccessDenied"),
-                                              QStringLiteral("Fixture refused the profile")));
-            return;
-        }
-        activeProfile = qvariant_cast<QDBusVariant>(message.arguments().at(2)).variant().toString();
-        bus.send(message.createReply());
-        changed();
-    }
-
-    bool handleMessage(const QDBusMessage& message, const QDBusConnection&) override
-    {
-        if (message.path() != powerPath)
-            return false;
-        if (message.interface() == propertiesInterface && message.member() == QLatin1String("GetAll")) {
-            const auto values = powerValues();
-            if (delayPowerReads) {
-                message.setDelayedReply(true);
-                heldReads.append(message);
-                heldReadValues.append(values);
-                return true;
-            }
-            bus.send(message.createReply(QVariantList{values}));
-            return true;
-        }
-        if (message.member() == QLatin1String("Set")) {
-            if (message.arguments().at(0).toString() != powerService
-                || message.arguments().at(1).toString() != QLatin1String("ActiveProfile")) {
-                bus.send(message.createErrorReply(QStringLiteral("org.freedesktop.DBus.Error.InvalidArgs"),
-                                                  QStringLiteral("Unexpected profile property")));
-                return true;
-            }
-            profileWrites.append(qvariant_cast<QDBusVariant>(message.arguments().at(2)).variant().toString());
-            if (delayPowerWrites) {
-                message.setDelayedReply(true);
-                heldWrites.append(message);
-            } else {
-                finishPowerWrite(message, refusePowerWrite);
-            }
-            return true;
-        }
-        return false;
-    }
-};
-
-// The night light's gamma backend, in memory: whether the compositor offers
-// gamma control, and whether the night light holds the outputs.
-class FakeGamma : public PhosphorServiceNightLight::GammaBackend
-{
-    Q_OBJECT
-
-public:
-    bool isAvailable() const override
-    {
-        return available;
-    }
-    void setActive(bool value) override
-    {
-        active = value;
-    }
-    void setWhitePoint(const PhosphorServiceNightLight::WhitePoint&) override
-    {
-    }
-    void retry() override
-    {
-        ++retries;
-    }
-    void setAvailable(bool value)
-    {
-        available = value;
-        Q_EMIT availableChanged();
-    }
-
-    bool available = true;
-    bool active = false;
-    int retries = 0;
-};
-
-QJsonObject savedSettings(const QString& path)
-{
-    QFile file(path);
-    return file.open(QIODevice::ReadOnly) ? QJsonDocument::fromJson(file.readAll()).object() : QJsonObject{};
-}
-} // namespace QuickSettingsTestSupport
 
 using namespace QuickSettingsTestSupport;
 using PhosphorServiceNightLight::NightLight;
@@ -194,6 +55,13 @@ class TestQuickSettingsController : public QObject
         light->setFadeDuration(0);
         return std::make_unique<PhosphorShellApp::QuickSettingsController>(*m_client, std::move(light),
                                                                            path.isEmpty() ? configPath() : path);
+    }
+
+    void writeFile(const QByteArray& text)
+    {
+        QVERIFY(QDir().mkpath(QFileInfo(configPath()).absolutePath()));
+        QFile file(configPath());
+        QVERIFY(file.open(QIODevice::WriteOnly) && file.write(text) == text.size());
     }
 
 private Q_SLOTS:
@@ -372,9 +240,119 @@ private Q_SLOTS:
         QVERIFY(blocker.open(QIODevice::WriteOnly));
         blocker.close();
         auto owner = controller(m_directory->filePath(QStringLiteral("blocked/nightlight.json")));
+        auto& settings = *owner;
+        settings.toggleNightLight();
+        settings.setNightLightTemperature(3000);
+        settings.setNightLightLocation(52.5, 13.4);
+        settings.setNightLightTimes(QStringLiteral("05:00"), QStringLiteral("22:00"));
+        QCOMPARE(settings.nightLightError(), QStringLiteral("Could not save Night light settings"));
+        // Nothing changes that the next start would not have.
+        QVERIFY(!settings.nightLightEnabled());
+        QVERIFY(!m_gamma->active);
+        QCOMPARE(settings.nightLightTemperature(), NightLight::DefaultNightTemperature);
+        QVERIFY(!settings.nightLightHasLocation());
+        QCOMPARE(settings.nightLightMorning(), QStringLiteral("06:00"));
+        // The error goes when a change is saved.
+        QVERIFY(blocker.remove());
+        settings.toggleNightLight();
+        QVERIFY(settings.nightLightEnabled());
+        QVERIFY(settings.nightLightError().isEmpty());
+    }
+
+    void aFileWithAMistakeStays()
+    {
+        const QByteArray text = "{\"latitude\": 52.5, \"longitude\": 13.4,}";
+        writeFile(text);
+        auto owner = controller();
+        owner->toggleNightLight();
+        QVERIFY(!owner->nightLightEnabled());
+        QVERIFY(owner->nightLightError().contains(QLatin1String("nightlight.json")));
+        QFile file(configPath());
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        QCOMPARE(file.readAll(), text);
+    }
+
+    void aChangeKeepsTheRestOfTheFile()
+    {
+        auto owner = controller();
+        // The user edits the file while the shell runs.
+        writeFile("{\"temperature\": 3100, \"mine\": [1]}");
         owner->toggleNightLight();
         QVERIFY(owner->nightLightEnabled());
-        QVERIFY(!owner->nightLightError().isEmpty());
+        const auto saved = savedSettings(configPath());
+        QCOMPARE(saved.value(QLatin1String("temperature")).toInt(), 3100);
+        QCOMPARE(saved.value(QLatin1String("mine")).toArray().size(), 1);
+        QCOMPARE(saved.value(QLatin1String("enabled")).toBool(), true);
+        // A location that the user deleted does not come back.
+        owner->setNightLightLocation(52.5, 13.4);
+        writeFile("{\"enabled\": true}");
+        owner->toggleNightLight();
+        QCOMPARE(savedSettings(configPath()), (QJsonObject{{QLatin1String("enabled"), false}}));
+        writeFile("{}");
+        owner->toggleNightLight();
+        QCOMPARE(savedSettings(configPath()), (QJsonObject{{QLatin1String("enabled"), true}}));
+        QVERIFY(QFile::remove(configPath()));
+        owner->toggleNightLight();
+        QCOMPARE(savedSettings(configPath()), (QJsonObject{{QLatin1String("enabled"), false}}));
+    }
+
+    void eachRefusedChangeTellsThePanel()
+    {
+        auto owner = controller();
+        auto& settings = *owner;
+        settings.setNightLightSchedule(QStringLiteral("manual"));
+        settings.toggleNightLight();
+        writeFile("{");
+        QSignalSpy changed(&settings, &PhosphorShellApp::QuickSettingsController::changed);
+        settings.setNightLightTemperature(3000);
+        QVERIFY(!settings.nightLightError().isEmpty());
+        changed.clear();
+        settings.setNightLightTemperature(3000);
+        QVERIFY(!changed.isEmpty());
+        QVERIFY(!settings.nightLightError().isEmpty());
+        QCOMPARE(settings.nightLightTemperature(), NightLight::DefaultNightTemperature);
+        // A pause writes nothing, so it works, and the old error goes.
+        settings.toggleNightLightPause();
+        QVERIFY(settings.nightLightPaused());
+        QVERIFY(settings.nightLightError().isEmpty());
+    }
+
+    // The file can have another value than the program, which reads it one time.
+    void aChangeGoesIntoAFileWithAnotherValue()
+    {
+        writeFile("{");
+        auto owner = controller();
+        writeFile("{\"enabled\": true, \"schedule\": \"manual\", \"temperature\": \"warm\"}");
+        QVERIFY(!owner->nightLightEnabled());
+        owner->setNightLightEnabled(false);
+        owner->setNightLightTimes(QStringLiteral("07:00"), QStringLiteral("21:00"));
+        owner->setNightLightTemperature(NightLight::DefaultNightTemperature);
+        QVERIFY(owner->nightLightError().isEmpty());
+        const auto saved = savedSettings(configPath());
+        QCOMPARE(saved.value(QLatin1String("enabled")), QJsonValue(false));
+        QCOMPARE(saved.value(QLatin1String("schedule")).toString(), QStringLiteral("custom"));
+        QCOMPARE(saved.value(QLatin1String("temperature")).toInt(), NightLight::DefaultNightTemperature);
+    }
+
+    // The schedule "automatic" needs the location at the next start too.
+    void aLocationThatIsGoneFromTheFileDoesNotCount()
+    {
+        writeFile("{\"latitude\": 52.5, \"longitude\": 13.4}");
+        auto owner = controller();
+        QVERIFY(owner->nightLightHasLocation());
+        writeFile("{\"latitude\": 52.5}");
+        QVERIFY(!owner->nightLightHasLocation());
+        owner->setNightLightLocation(52.5, 13.4);
+        QVERIFY(owner->nightLightHasLocation());
+    }
+
+    void aWrongValueKeepsItsDefault()
+    {
+        writeFile("{\"temperature\": \"warm\", \"latitude\": \"north\", \"longitude\": 13.4, \"enabled\": true}");
+        auto owner = controller();
+        QCOMPARE(owner->nightLightTemperature(), NightLight::DefaultNightTemperature);
+        QVERIFY(!owner->nightLightHasLocation());
+        QVERIFY(owner->nightLightEnabled());
     }
 
     void pauseHoldsOneInhibitionUntilResumed()
@@ -392,6 +370,23 @@ private Q_SLOTS:
         settings.toggleNightLightPause();
         QVERIFY(!settings.nightLightPaused());
         QVERIFY(!settings.nightLightInhibited());
+        QVERIFY(settings.nightLightRunning());
+    }
+
+    void aManualPauseGetsTheEndOfTheSchedule()
+    {
+        auto owner = controller();
+        auto& settings = *owner;
+        m_now = QDateTime(QDate(2026, 5, 4), QTime(23, 0), QTimeZone::UTC);
+        settings.setNightLightSchedule(QStringLiteral("manual"));
+        settings.toggleNightLight();
+        settings.toggleNightLightPause();
+        settings.setNightLightSchedule(QStringLiteral("custom"));
+        QVERIFY(settings.nightLightPaused());
+        QVERIFY(!settings.nightLightRunning());
+        m_now = QDateTime(QDate(2026, 5, 5), QTime(19, 0), QTimeZone::UTC);
+        settings.refreshNightLight();
+        QVERIFY(!settings.nightLightPaused());
         QVERIFY(settings.nightLightRunning());
     }
 
@@ -487,10 +482,67 @@ private Q_SLOTS:
         QTRY_VERIFY(!settings.powerPending());
         QVERIFY(!settings.powerError().isEmpty());
         QCOMPARE(settings.powerProfile(), QStringLiteral("balanced"));
+        // The choice of the active profile needs no change, so the error is over.
+        settings.setPowerProfile(QStringLiteral("balanced"));
+        QVERIFY(settings.powerError().isEmpty());
         m_fixture->refusePowerWrite = false;
         settings.setPowerProfile(QStringLiteral("power-saver"));
         QTRY_COMPARE(settings.powerProfile(), QStringLiteral("power-saver"));
         QVERIFY(settings.powerError().isEmpty());
+    }
+
+    void aPowerRequestTellsItsEnd()
+    {
+        using PhosphorShellApp::PowerProfileError;
+        using Result = std::optional<std::expected<void, PowerProfileError>>;
+        int answers = 0;
+        auto owner = controller();
+        auto& settings = *owner;
+        const auto ask = [&settings, &answers](Result& result, const QString& profile) {
+            settings.requestPowerProfile(profile, [&result, &answers](std::expected<void, PowerProfileError> done) {
+                ++answers;
+                result = done;
+            });
+        };
+        Result early;
+        ask(early, QStringLiteral("performance"));
+        QVERIFY(early && early->error() == PowerProfileError::Unavailable);
+        QTRY_VERIFY(settings.powerAvailable());
+        Result unknown;
+        ask(unknown, QStringLiteral("turbo"));
+        QVERIFY(unknown && unknown->error() == PowerProfileError::NoProfile);
+        // The caller has the error. The panel shows only the errors of its own changes.
+        QVERIFY(settings.powerError().isEmpty());
+        m_fixture->delayPowerWrites = true;
+        Result first;
+        Result second;
+        ask(first, QStringLiteral("performance"));
+        ask(second, QStringLiteral("power-saver"));
+        QVERIFY(!first);
+        QVERIFY(second && second->error() == PowerProfileError::Busy);
+        QTRY_COMPARE(m_fixture->heldWrites.size(), 1);
+        // The next read does not decide about the answer.
+        m_fixture->delayPowerReads = true;
+        m_fixture->finishPowerWrite(m_fixture->heldWrites.constFirst(), false);
+        QTRY_VERIFY(first.has_value());
+        QVERIFY(first->has_value());
+        QCOMPARE(settings.powerProfile(), QStringLiteral("performance"));
+        Result refused;
+        ask(refused, QStringLiteral("balanced"));
+        QTRY_COMPARE(m_fixture->heldWrites.size(), 2);
+        m_fixture->finishPowerWrite(m_fixture->heldWrites.at(1), true);
+        QTRY_VERIFY(refused.has_value());
+        QVERIFY(refused->error() == PowerProfileError::Refused);
+        QVERIFY(settings.powerError().isEmpty());
+        Result gone;
+        ask(gone, QStringLiteral("balanced"));
+        QTRY_COMPARE(m_fixture->heldWrites.size(), 3);
+        QVERIFY(m_service->unregisterService(powerService));
+        QTRY_VERIFY(!settings.powerAvailable());
+        m_fixture->finishPowerWrite(m_fixture->heldWrites.at(2), false);
+        QTRY_VERIFY(gone.has_value());
+        QVERIFY(gone->error() == PowerProfileError::Unavailable);
+        QCOMPARE(answers, 6);
     }
 
     void duplicatePowerRequestsWaitForConfirmation()
