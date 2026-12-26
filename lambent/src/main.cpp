@@ -12,6 +12,7 @@
 #include "AppearanceTemplateFanout.h"
 #include "ColorModeController.h"
 #include "CommandLine.h"
+#include "CompositorProcess.h"
 #include "DesktopFollow.h"
 #include "StatusIconsController.h"
 #include <PhosphorControl/LocalizedContext.h>
@@ -418,6 +419,16 @@ int main(int argc, char* argv[])
     // notification with it. Same reverse-destruction placement as the
     // controllers above.
     PhosphorShellApp::NotificationController notificationController;
+    // The compositor tells the mistakes in its settings files. Its popup shows more of the text, as those of the shell.
+    const qint64 compositor = PhosphorShellApp::compositorProcessId();
+    if (compositor <= 0) {
+        qWarning() << "The process of the compositor is not known, so its messages count as those of an app";
+    }
+    notificationController.setSystemCheck(
+        [&notificationController, compositor](const QString& sender, std::function<void()> isSystem) {
+            PhosphorShellApp::askForProcess(QDBusConnection::sessionBus(), sender, compositor, &notificationController,
+                                            std::move(isSystem));
+        });
     // Do not disturb keeps its state over a restart. The event loop does not
     // run yet, so no popup shows before the state is known.
     notificationController.setStateFilePath(PhosphorPaths::appStateDir() + QStringLiteral("/notifications.json"));

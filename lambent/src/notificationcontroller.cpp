@@ -13,6 +13,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLoggingCategory>
+#include <QPointer>
 #include <QSaveFile>
 #include <QScopedValueRollback>
 #include <QTimer>
@@ -89,6 +90,39 @@ void NotificationController::attachServer()
     });
     for (auto* notification : m_server->notifications())
         onNotificationAdded(notification);
+}
+void NotificationController::setSystemCheck(SystemCheck check)
+{
+    m_systemCheck = std::move(check);
+}
+void NotificationController::checkSender(const QString& sender)
+{
+    if (sender.isEmpty() || !m_systemCheck || m_systemSenders.contains(sender))
+        return;
+    m_systemCheck(sender, [guard = QPointer(this), sender] {
+        if (guard)
+            guard->onSystemSender(sender);
+    });
+}
+void NotificationController::onSystemSender(const QString& sender)
+{
+    m_systemSenders.insert(sender);
+    // A slot can change the list, so each entry is looked up again.
+    QList<uint> ids;
+    for (const Entry& entry : std::as_const(m_entries)) {
+        if (entry.sender == sender && !entry.fromShell)
+            ids.append(entry.id);
+    }
+    for (const uint id : std::as_const(ids)) {
+        const int row = indexOf(id);
+        if (row < 0 || m_entries[row].sender != sender)
+            continue;
+        m_entries[row].fromShell = true;
+        Q_EMIT dataChanged(index(row), index(row), {PayloadRole});
+        // Its popup can be open.
+        if (const int now = indexOf(id); now >= 0 && m_entries[now].live)
+            Q_EMIT notificationUpdated(payload(m_entries[now]));
+    }
 }
 void NotificationController::setActivationTimeout(std::chrono::milliseconds timeout)
 {
@@ -190,6 +224,8 @@ NotificationController::Entry NotificationController::snapshot(Notification* n)
     e.appIcon = n->appIcon().isEmpty() ? n->desktopEntry() : n->appIcon();
     e.desktopEntry = n->desktopEntry();
     e.appKey = n->desktopEntry().isEmpty() ? e.appName : n->desktopEntry();
+    e.sender = n->sender();
+    e.fromShell = m_isShellSending || m_systemSenders.contains(e.sender);
     e.summary = n->summary();
     e.body = n->body();
     e.timestamp = n->timestamp();
@@ -366,8 +402,7 @@ void NotificationController::onNotificationAdded(Notification* notification)
     connect(notification, &Notification::changed, this, [this, notification] {
         refreshEntry(notification);
     });
-    Entry entry = snapshot(notification);
-    entry.fromShell = m_isShellSending;
+    const Entry entry = snapshot(notification);
     beginInsertRows({}, 0, 0);
     m_entries.prepend(entry);
     endInsertRows();
@@ -377,6 +412,7 @@ void NotificationController::onNotificationAdded(Notification* notification)
     // they are suppressed, and keeps a critical one for the end of the lock screen.
     if (entry.urgency == 2 || (!m_quiet.isOn() && !m_popupsSuppressed))
         Q_EMIT notificationArrived(payload(entry));
+    checkSender(entry.sender);
 }
 void NotificationController::refreshEntry(Notification* notification)
 {
@@ -384,16 +420,19 @@ void NotificationController::refreshEntry(Notification* notification)
     if (row < 0)
         return;
     const int urgency = m_entries[row].urgency;
+    const QString senderBefore = m_entries[row].sender;
     bool unread = m_entries[row].unread;
     m_entries[row] = snapshot(notification);
-    // A program can replace a message of the shell through the socket. It is then not of the shell.
-    m_entries[row].fromShell = m_isShellSending;
     // It became critical, so it is new for the user, also after the list showed it.
     unread = unread || (urgency < 2 && m_entries[row].urgency == 2);
     m_entries[row].unread = unread;
     Q_EMIT dataChanged(index(row), index(row));
+    const QString sender = m_entries[row].sender;
     Q_EMIT notificationUpdated(payload(m_entries[row]));
     changed();
+    // A progress message changes often, and its program is the same.
+    if (sender != senderBefore)
+        checkSender(sender);
 }
 void NotificationController::onNotificationClosed(uint id)
 {

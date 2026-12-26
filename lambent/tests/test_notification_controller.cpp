@@ -109,6 +109,7 @@ private Q_SLOTS:
     void anArrivalIsRetainedAndCountsAsUnread();
     void aClosedNotificationStaysInTheListAsNotLive();
     void aReplacementUpdatesInPlaceRatherThanStacking();
+    void aMessageOfTheCompositorIsFromTheSystem();
     void onlyAMessageOfTheShellIsFromTheShell();
     void dismissRemovesTheEntry();
     void clearEmptiesTheListAndTheBadge();
@@ -275,6 +276,71 @@ void TestNotificationController::aReplacementUpdatesInPlaceRatherThanStacking()
     QCOMPARE(m_controller->rowCount(), 1);
     QCOMPARE(m_controller->index(0, 0).data(NotificationController::SummaryRole).toString(),
              QStringLiteral("Copying 90%"));
+}
+
+// The compositor is another process. Its messages come over the bus, and only the check of the sender tells them.
+void TestNotificationController::aMessageOfTheCompositorIsFromTheSystem()
+{
+    struct Question
+    {
+        QString sender;
+        std::function<void()> isSystem;
+    };
+    std::vector<Question> questions;
+    m_controller->setSystemCheck([&questions](const QString& sender, std::function<void()> isSystem) {
+        questions.push_back({sender, std::move(isSystem)});
+    });
+    QSignalSpy arrived(m_controller.get(), &NotificationController::notificationArrived);
+    QSignalSpy updated(m_controller.get(), &NotificationController::notificationUpdated);
+    const auto last = [](const QSignalSpy& spy) {
+        return spy.isEmpty() ? QVariant() : spy.last().first().toMap().value(QStringLiteral("fromShell"));
+    };
+    const auto call = [this](const QString& sender) {
+        // The bus writes the sender into a message. The connection of this test has no bus, so the test gives it.
+        return m_server->Notify(QStringLiteral("Phosphor"), 0, {}, QStringLiteral("Mistake in a settings file"),
+                                QStringLiteral("config.json: a comma is missing."), {}, {}, -1, sender);
+    };
+    const uint id = call(QStringLiteral(":1.7"));
+    QVERIFY(id > 0);
+    QCOMPARE(last(arrived), QVariant(false));
+    QCOMPARE(questions.size(), std::size_t(1));
+    QCOMPARE(questions.front().sender, QStringLiteral(":1.7"));
+    QVERIFY(call(QStringLiteral(":1.8")) > 0);
+    QCOMPARE(questions.size(), std::size_t(2));
+
+    // The answer comes later. Only the messages of that sender change.
+    questions.front().isSystem();
+    QCOMPARE(updated.count(), 1);
+    QCOMPARE(updated.last().first().toMap().value(QStringLiteral("id")).toUInt(), id);
+    QCOMPARE(last(updated), QVariant(true));
+
+    // The next message counts at once, with no new question. That of the app never does.
+    QVERIFY(call(QStringLiteral(":1.7")) > 0);
+    QCOMPARE(last(arrived), QVariant(true));
+    QCOMPARE(questions.size(), std::size_t(2));
+    QVERIFY(call(QStringLiteral(":1.8")) > 0);
+    QCOMPARE(last(arrived), QVariant(false));
+
+    // A replacement by the compositor stays one of the system, and needs no question.
+    questions.clear();
+    const auto replace = [this](uint replaced, const QString& sender) {
+        return m_server->Notify(QStringLiteral("Phosphor"), replaced, {}, QStringLiteral("Mistake in a settings file"),
+                                QStringLiteral("config.json: a quote is missing."), {}, {}, -1, sender);
+    };
+    QCOMPARE(replace(id, QStringLiteral(":1.7")), id);
+    QCOMPARE(last(updated), QVariant(true));
+    // The same program replaces its message, so its question is not asked again.
+    const uint other = call(QStringLiteral(":1.9"));
+    QCOMPARE(questions.size(), std::size_t(1));
+    QCOMPARE(replace(other, QStringLiteral(":1.9")), other);
+    QCOMPARE(questions.size(), std::size_t(1));
+    // Another program takes the message over before the answer comes.
+    QCOMPARE(m_controller->sendWithOptions(QStringLiteral("Mistake in a settings file"), QStringLiteral("text"), {}, 1,
+                                           other, -1, NotificationController::Author::Client),
+             other);
+    updated.clear();
+    questions.front().isSystem();
+    QCOMPARE(updated.count(), 0);
 }
 
 // The popup of a message of the shell shows more text, so no app can claim to be the shell.
