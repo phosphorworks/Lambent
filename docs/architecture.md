@@ -54,7 +54,7 @@ The libraries are LGPL and own no policy. The shell process and its composition 
 | `AppearanceIpcTarget` | The IPC target `appearance` on the appearance socket |
 | `ShellIpcTarget` and its subclasses, `ShellScene` (`src/ipc/`) | The IPC targets of `lambentctl`, and their connection to the QML scene. See [IPC targets](#ipc-targets) |
 | `AppearanceTemplateFanout` | Renders external application templates from `~/.config/phosphor-works/templates.json` off the UI thread when the published appearance changes |
-| `AppearanceDBusService` | Publishes the committed appearance on session D-Bus (`org.phosphor_works.Appearance` at `/org/phosphor_works/Appearance`) |
+| `followAppearanceFile()` | Makes `AppearanceStore` take the edits of the user in `appearance.json`, and sends a notification for a mistake |
 | `PortalDesktopHost` | Owns the bus name and the object of the portal backend, and gives each call to the backend of its interface |
 | `FileChooserPortal`, `InhibitPortal`, `GlobalShortcutsPortal`, `ScreenshotPortal`, `SettingsPortal` | The portal backends: the file picker, idle inhibition, global shortcuts, screenshots and color picking, and `color-scheme` and `accent-color` |
 | `NotificationController` | The notification history: retained, bounded snapshots with read state, groups, replies, actions and Do not disturb, whose state and end time stay over a restart |
@@ -213,6 +213,10 @@ against them. `Spectrum` gives the stops as a coordinate. For a wallpaper palett
 grounds. A change of geometry rebuilds the surfaces. While the shell locks the session, the rebuild waits for the
 unlock. Other appearance changes apply live. The source watcher ignores saves of other settings files.
 
+The store follows `appearance.json` from the time when the scene is there (`followAppearanceFile()`). It takes no file
+while the session is locked, while the scene uses its lock, and during a preview. It reads the file after that. A
+mistake in the file keeps the values that it concerns, and one notification tells the reason.
+
 `PaletteStore`, `RetintController`, `PaletteGenerator`, `TemplateEngine` and `TemplateFanout` stay as library services.
 
 ## IPC targets
@@ -318,12 +322,10 @@ come from the next backend.
   frontend gets no answer from Lambent at once and asks the next backend. At a clean shutdown, only `Settings`
   answers while `SettingsPortal` announces the values that now apply.
 
-**External apps and scripts** can read templates or session D-Bus. `AppearanceTemplateFanout` follows
+**External apps and scripts** can read templates or the appearance socket. `AppearanceTemplateFanout` follows
 `AppearancePublisher` and runs `TemplateFanout` off the UI thread when `~/.config/phosphor-works/templates.json`
 exists. Worker runs serialize per instance and skip superseded commits. If the manifest file is absent, fan-out does
-nothing. `AppearanceDBusService` exposes `org.phosphor_works.Appearance` at `/org/phosphor_works/Appearance` with
-`Mode()`, `FocusStop()`, `Colors()`, `PaletteJson()`, and the `PaletteChanged(mode, colors)` signal. Preview edits stay
-unpublished until Apply.
+nothing. Preview edits stay unpublished until Apply.
 
 ## Rules for the code
 

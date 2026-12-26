@@ -196,14 +196,28 @@ open, each command that sets something fails with `BUSY`, because the user edits
 | `lambentctl call appearance.set edge bottom` | Changes one setting, such as `edge`, `uiFont`, `motion`, `density`, `dockEnabled` or `dockIconSize`. `lambentctl schema appearance` lists the settings. The error of a wrong value names the values that are possible. A text that looks like a number needs `--arg key=NAME --string value=2024` |
 | `lambentctl call appearance.setColorMode dark` | Sets the color mode: `dark`, `light` or `system` to follow the system. `system` fails with `UNAVAILABLE` when the settings portal does not answer. When no backend has a color scheme, the shell keeps the mode that it had |
 | `lambentctl call appearance.setPalette wallpaper` | Sets the palette: `spectrum`, `midnight`, `ember-bright`, `paper`, `fjord`, `ember`, `wallpaper` or `library`. `midnight`, `ember-bright`, `paper` and `fjord` also set the color mode that they are made for |
-| `lambentctl call appearance.setWallpaper /path/to/image.png` | Sets the wallpaper of every screen. The path must be absolute |
-| `lambentctl call appearance.applyPreset paper` | Sets the appearance to a preset: `phosphor`, `paper` or `ember` |
+| `lambentctl call appearance.setWallpaper /path/to/image.png` | Sets the wallpaper of every monitor. The path must be absolute. `--arg output=DP-1 --arg fit=center` sets it on one monitor |
+| `lambentctl call appearance.clearWallpaper` | Goes back to the wallpaper that the shell has while you chose none |
+| `lambentctl call appearance.wallpapers` | Prints the images that Appearance offers, and the monitors that show them |
+| `lambentctl call appearance.presets` | Prints the presets with their IDs |
+| `lambentctl call appearance.applyPreset paper` | Sets the appearance to a preset: `phosphor`, `paper`, `ember` or the ID of a saved one |
+| `lambentctl call appearance.savePreset Evening` | Saves the appearance as a preset, with the wallpapers and the bar. `--arg replace=true` replaces the preset with this name |
+| `lambentctl call appearance.removePreset ID` | Removes a saved preset |
+| `lambentctl call appearance.exportPreset ID /path/to/look.json` | Writes a preset into a file |
+| `lambentctl call appearance.importPreset /path/to/look.json` | Adds the preset in the file to the saved ones |
 | `lambentctl call appearance.moveWidget clock left 0` | Moves a widget of the bar. An empty region removes it |
+| `lambentctl call appearance.resetBarLayout` | Puts the widgets of the bar back to their first places |
 | `lambentctl call appearance.apply` | Saves the preview and closes Appearance. It fails when Appearance is not open |
 | `lambentctl call appearance.discard` | Closes Appearance with what was saved |
 
 `lambentctl call appearance.get` prints the saved appearance that other programs follow, and
-`lambentctl subscribe appearance.changed` prints each change of it.
+`lambentctl subscribe appearance.changed` prints each change of it. `lambentctl call appearance.settings` prints each
+saved setting, and `lambentctl subscribe appearance.settingsChanged` prints the names of those that changed.
+
+You can also edit `~/.config/phosphor-works/lambent/appearance.json`. The shell takes each save at once. A value that is
+not valid keeps the value from before, and the other changes count. A file that cannot be read changes nothing. In both
+cases, a notification tells the reason. At the start of the shell, there are no values from before, so it uses the
+defaults. The shell does not take the file while the session is locked or Appearance is open. It takes it after that.
 
 `lambentctl schema <target>` describes each function: what it does, its arguments with their values, its errors, and
 what it does while the session is locked.
@@ -229,15 +243,17 @@ These are the codes of the targets of Lambent:
 | `PASSWORD_REQUIRED` | The Wi-Fi network needs a password or a login that is not saved, or the saved one is not correct |
 | `NOT_PAIRED` | The Bluetooth device is not paired |
 | `NOT_CONFIRMED` | `bluetooth.forget` needs `true` as its second argument |
-| `CANCELED` | `network.disconnect` came before the network was connected |
+| `CANCELED` | `network.disconnect` came before the network was connected, or another wallpaper or the end of a preview came before the image was read |
 | `LOCATION_REQUIRED` | The schedule `automatic` of the night light has no location. Set it with `nightlight.setLocation` |
 | `NO_NOTIFICATION` | The list has no notification with this ID, or there is nothing to bring back |
 | `NO_PALETTE` | There is no saved palette for `appearance.setPalette library` |
+| `NO_PRESET` | No preset has this ID. `appearance.presets` prints them |
+| `ALREADY_EXISTS` | The name of the preset or the file exists. Set `replace` to `true` to replace it |
 | `NO_PREVIEW` | Appearance is not open, so `appearance.apply` has nothing to save |
 | `BUSY` | Appearance is open, the shell still reads an image, an app uses the file dialog, an action of the notification still starts, or another change of the radios, the network or the Bluetooth device waits for its answer |
-| `WRITE_FAILED` | The settings were not saved |
-| `UNAVAILABLE` | Something that the function needs is not there, such as a display, the audio service, the settings portal or a radio that is on. The system can also refuse a change of the light |
-| `NOT_SUPPORTED` | The compositor cannot lock the session, the app does not let its sound move, the media player cannot do the action, the app of the notification waits for no answer anymore, the action needs a text, or `radios.restore` has no earlier state |
+| `WRITE_FAILED` | The settings, the presets or the file of a preset were not saved |
+| `UNAVAILABLE` | Something that the function needs is not there, such as a display, a wallpaper of the preset, the audio service, the settings portal or a radio that is on. The system can also refuse a change of the light. The error also comes when the file of the saved presets cannot be read |
+| `NOT_SUPPORTED` | The compositor cannot lock the session, `appearance.removePreset` has the ID of a preset of the shell, the app does not let its sound move, the media player cannot do the action, the app of the notification waits for no answer anymore, the action needs a text, or `radios.restore` has no earlier state |
 | `CALL_FAILED` | The function failed for another reason, which the text tells |
 
 ### While the session is locked

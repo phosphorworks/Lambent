@@ -121,4 +121,8 @@ private:
 /// would leave none. @p scene must outlive @p engine.
 void holdReloadsWhileLocked(PhosphorShell::ShellEngine& engine, const ShellScene& scene);
 
+/// Runs @p work now, or after the reload of @p engine that waits. A reload closes each surface, also one that opened a
+/// moment before.
+void runAfterReload(PhosphorShell::ShellEngine& engine, std::function<void()> work);
+
 } // namespace PhosphorShellApp

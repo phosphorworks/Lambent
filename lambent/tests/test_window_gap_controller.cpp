@@ -10,6 +10,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QRegularExpression>
+#include <QSaveFile>
 #include <QTemporaryDir>
 #include <QTest>
 
@@ -687,6 +688,57 @@ private Q_SLOTS:
         QCOMPARE(gapOf(store), 12);
         QVERIFY(store.setValue(Gap, 20));
         QTRY_COMPARE(host.shownGap(), 20);
+    }
+    // The user makes a mistake in the file and then corrects it, with another gap. The store had the values of the user
+    // all the time, so the gap is an edit of the user as in each other save.
+    void aGapThatCorrectsAMistakeReachesTheCompositor()
+    {
+        QTemporaryDir dir;
+        const QString path = dir.filePath(QStringLiteral("appearance.json"));
+        FakePlacementSettings host;
+        QVERIFY(host.publish());
+        AppearanceStore store(path);
+        QVERIFY(store.setValue(Gap, 16));
+        store.followFile();
+        host.saved.insert(InnerGap, 16);
+        Shell shell(store, host);
+        QTRY_VERIFY(shell.available());
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        const QByteArray saved = file.readAll();
+        file.close();
+        breakFile(path);
+        QTRY_VERIFY(store.unreadable());
+        QVERIFY(!store.neverRead());
+        QByteArray edited = saved;
+        edited.replace("\"gap\": 16", "\"gap\": 24");
+        QVERIFY(edited != saved);
+        const auto save = [&path](const QByteArray& bytes) {
+            QSaveFile next(path);
+            return next.open(QIODevice::WriteOnly) && next.write(bytes) == bytes.size() && next.commit();
+        };
+        QVERIFY(save(edited));
+        QTRY_COMPARE(host.savedGap(), 24);
+        QCOMPARE(gapOf(store), 24);
+
+        // Another program changes the gap while the file has a mistake. The store takes it when it can save it.
+        breakFile(path);
+        QTRY_VERIFY(store.unreadable());
+        host.change(InnerGap, 30);
+        QTest::qWait(100);
+        QCOMPARE(gapOf(store), 24);
+        QVERIFY(save(edited));
+        QTRY_COMPARE(gapOf(store), 30);
+        QCOMPARE(host.savedGap(), 30);
+
+        // An edit while the compositor is away for a moment.
+        host.withdraw();
+        QTRY_VERIFY(!shell.available());
+        QVERIFY(save(saved));
+        QTRY_COMPARE(gapOf(store), 16);
+        QVERIFY(host.publish());
+        QTRY_COMPARE(host.savedGap(), 16);
+        QCOMPARE(gapOf(store), 16);
     }
     // A file that is gone gives no values, so the first change is the user's.
     void aChangeAfterTheBrokenFileIsGoneReachesTheCompositor()

@@ -99,6 +99,34 @@ Result: object. The appearance, or an empty object when the shell publishes none
 
 The function also works while the session is locked.
 
+#### appearance.settings
+
+```text
+lambentctl appearance settings
+```
+
+Gives each saved setting, without the values that the shell computes.
+
+Result: object. The settings by their names. colorMode is dark, light or system.
+
+While the session is locked, the call fails.
+
+#### appearance.setting
+
+```text
+lambentctl appearance setting <key>
+```
+
+Gives one saved setting.
+
+| Argument | Value | Description |
+| --- | --- | --- |
+| `key` | string; one of: accent, appsBadges, appsCounts, appsFocusPill, appsGrouping, appsIndicators, appsLines, appsLively, appsNames, appsScope, barInset, barLayout, colorMode, density, dockAutoHide, dockDownloads, dockEdge, dockEnabled, dockIconSize, dockMagnify, dockTrash, drawerFused, edge, focusStop, gap, glow, includedPalette, libraryPalette, libraryPaletteName, lockLayout, lockMedia, lockNotifications, material, media, monoFont, motion, notificationGrouping, notificationPreviews, palette, pinnedApps, radius, statsGpuId, statsInterval, statsMemoryUnit, statsMetrics, statsStyle, statusBatteryPercent, statusLimit, statusOrder, statusVisibility, surfaceTint, textScale, trayAttention, trayIcons, trayLimit, trayOrder, trayVisibility, uiFont, visualizer, wallpaperScheme, wallpapers | The setting. |
+
+Result: any value. The value of the setting.
+
+While the session is locked, the call fails.
+
 #### appearance.set
 
 ```text
@@ -183,21 +211,84 @@ The value is saved. The function also works while the session is locked.
 #### appearance.setWallpaper
 
 ```text
-lambentctl appearance setWallpaper <path>
+lambentctl appearance setWallpaper <path> [output] [fit]
 ```
 
-Sets the wallpaper of every screen, shortly after the answer. When Appearance opens before that, the wallpaper is a part of its preview.
+Sets the wallpaper, with the colors of the image for the wallpaper palette. It answers when the image is read. When Appearance opens before that, the wallpaper is a part of its preview.
 
 | Argument | Value | Description |
 | --- | --- | --- |
 | `path` | string | The absolute path of an image file. |
+| `output` | string; default "" | The monitor. An empty text means every monitor. |
+| `fit` | string; one of: fill, fit, stretch, center; default "fill" | How the image fills the monitor. |
 
 | Error | Meaning |
 | --- | --- |
 | `WRITE_FAILED` | The settings were not saved. |
 | `BUSY` | Appearance is open. |
+| `NO_OUTPUT` | No monitor has the name. |
+| `CANCELED` | Another change of the wallpaper, or the end of a preview, came before the image was read. |
+
+The value is saved. While the session is locked, the call fails. The answer can take 30 seconds.
+
+#### appearance.clearWallpaper
+
+```text
+lambentctl appearance clearWallpaper [output]
+```
+
+Goes back to the wallpaper that the shell has while the user chose none.
+
+| Argument | Value | Description |
+| --- | --- | --- |
+| `output` | string; default "" | The monitor. An empty text means every monitor. |
+
+| Error | Meaning |
+| --- | --- |
+| `WRITE_FAILED` | The settings were not saved. |
+| `BUSY` | Appearance is open. |
+| `NO_OUTPUT` | No monitor has the name. |
 
 The value is saved. While the session is locked, the call fails.
+
+#### appearance.wallpapers
+
+```text
+lambentctl appearance wallpapers
+```
+
+Lists the images that Appearance offers, and the monitors that show them.
+
+Result: array.
+
+| Field | Value | Description |
+| --- | --- | --- |
+| `path` | string | The path of the image. |
+| `outputs` | array | The connected monitors with this wallpaper. |
+
+While the session is locked, the call fails.
+
+#### appearance.presets
+
+```text
+lambentctl appearance presets
+```
+
+Lists the presets.
+
+Result: array.
+
+| Field | Value | Description |
+| --- | --- | --- |
+| `id` | string | The ID of the preset. |
+| `name` | string | The name that Appearance shows. |
+| `included` | boolean | True for a preset of the shell, false for a saved one. |
+
+| Error | Meaning |
+| --- | --- |
+| `UNAVAILABLE` | The file of the saved presets cannot be read. |
+
+While the session is locked, the call fails.
 
 #### appearance.applyPreset
 
@@ -205,16 +296,115 @@ The value is saved. While the session is locked, the call fails.
 lambentctl appearance applyPreset <id>
 ```
 
-Sets the appearance to a preset.
+Sets the appearance to a preset. A saved preset also sets its wallpapers and its bar.
 
 | Argument | Value | Description |
 | --- | --- | --- |
-| `id` | string; one of: phosphor, paper, ember | The preset. |
+| `id` | string | The preset, such as paper. appearance.presets lists the IDs. |
 
 | Error | Meaning |
 | --- | --- |
 | `WRITE_FAILED` | The settings were not saved. |
 | `BUSY` | Appearance is open. |
+| `NO_PRESET` | No preset has the ID. |
+| `UNAVAILABLE` | A wallpaper of the preset, or the file of the saved presets, cannot be read. |
+
+The value is saved. While the session is locked, the call fails. The answer can take 30 seconds.
+
+#### appearance.savePreset
+
+```text
+lambentctl appearance savePreset <name> [replace]
+```
+
+Saves the appearance as a preset, with the wallpapers and the bar.
+
+| Argument | Value | Description |
+| --- | --- | --- |
+| `name` | string | The name, up to 60 characters. |
+| `replace` | boolean; default false | Replaces the saved preset that has the name, and keeps its ID. |
+
+Result: object.
+
+| Field | Value | Description |
+| --- | --- | --- |
+| `id` | string | The ID of the preset. |
+
+| Error | Meaning |
+| --- | --- |
+| `WRITE_FAILED` | The settings were not saved. |
+| `BUSY` | Appearance is open. |
+| `ALREADY_EXISTS` | A saved preset has the name. |
+
+The value is saved. While the session is locked, the call fails.
+
+#### appearance.removePreset
+
+```text
+lambentctl appearance removePreset <id>
+```
+
+Removes a saved preset. The appearance does not change.
+
+| Argument | Value | Description |
+| --- | --- | --- |
+| `id` | string | The saved preset. |
+
+| Error | Meaning |
+| --- | --- |
+| `WRITE_FAILED` | The settings were not saved. |
+| `BUSY` | Appearance is open. |
+| `NO_PRESET` | No preset has the ID. |
+| `NOT_SUPPORTED` | The preset is a part of the shell. |
+
+The value is saved. While the session is locked, the call fails.
+
+#### appearance.exportPreset
+
+```text
+lambentctl appearance exportPreset <id> <path> [replace]
+```
+
+Writes a preset into a file.
+
+| Argument | Value | Description |
+| --- | --- | --- |
+| `id` | string | The preset. |
+| `path` | string | The absolute path of the file. |
+| `replace` | boolean; default false | Writes over a file that exists. |
+
+| Error | Meaning |
+| --- | --- |
+| `NO_PRESET` | No preset has the ID. |
+| `ALREADY_EXISTS` | The file exists. |
+| `WRITE_FAILED` | The file was not written. |
+
+While the session is locked, the call fails.
+
+#### appearance.importPreset
+
+```text
+lambentctl appearance importPreset <path> [replace]
+```
+
+Adds the preset in a file to the saved presets. The appearance does not change.
+
+| Argument | Value | Description |
+| --- | --- | --- |
+| `path` | string | The absolute path of the file. |
+| `replace` | boolean; default false | Replaces the saved preset that has the name, and keeps its ID. |
+
+Result: object.
+
+| Field | Value | Description |
+| --- | --- | --- |
+| `id` | string | The ID of the preset. |
+
+| Error | Meaning |
+| --- | --- |
+| `WRITE_FAILED` | The settings were not saved. |
+| `BUSY` | Appearance is open. |
+| `ALREADY_EXISTS` | A saved preset has the name. |
 
 The value is saved. While the session is locked, the call fails.
 
@@ -237,6 +427,21 @@ Moves a widget of the bar, or removes it.
 | `WRITE_FAILED` | The settings were not saved. |
 | `BUSY` | Appearance is open. |
 | `NO_WIDGET` | No widget has the ID. |
+
+The value is saved. While the session is locked, the call fails.
+
+#### appearance.resetBarLayout
+
+```text
+lambentctl appearance resetBarLayout
+```
+
+Puts the widgets of the bar back to their first places.
+
+| Error | Meaning |
+| --- | --- |
+| `WRITE_FAILED` | The settings were not saved. |
+| `BUSY` | Appearance is open. |
 
 The value is saved. While the session is locked, the call fails.
 
@@ -279,6 +484,20 @@ The appearance that other programs follow changed.
 | `appearance` | object | The new appearance, as get gives it. |
 
 This is an event. With `--initial`, the state comes from `appearance.get`.
+
+#### appearance.settingsChanged
+
+```text
+lambentctl subscribe appearance.settingsChanged
+```
+
+Saved settings changed.
+
+| Argument | Value | Description |
+| --- | --- | --- |
+| `keys` | array of string | The names of the settings that changed. |
+
+This is an event. With `--initial`, the state comes from `appearance.settings`.
 
 ### audio
 

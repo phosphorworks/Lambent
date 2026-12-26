@@ -327,8 +327,7 @@ target_link_libraries(test_appearance_ipc PRIVATE Qt6::Test Qt6::Gui PhosphorIpc
 add_test(NAME test_appearance_ipc COMMAND test_appearance_ipc)
 
 # End-to-end wallpaper palette generation (in-process PaletteGenerator with no
-# external matugen), async TemplateFanout rendering, and org.phosphor_works.Appearance
-# session D-Bus publication over a private dbus-daemon.
+# external matugen) and async TemplateFanout rendering.
 if(TARGET PhosphorShellPicker::PhosphorShellPickerQml)
     add_executable(test_appearance_fanout
         test_appearance_fanout.cpp
@@ -340,8 +339,6 @@ if(TARGET PhosphorShellPicker::PhosphorShellPickerQml)
         ${LAMBENT_SOURCE_DIR}/src/appearancefeed.cpp
         ${LAMBENT_SOURCE_DIR}/src/AppearanceTemplateFanout.h
         ${LAMBENT_SOURCE_DIR}/src/appearancetemplatefanout.cpp
-        ${LAMBENT_SOURCE_DIR}/src/AppearanceDBusService.h
-        ${LAMBENT_SOURCE_DIR}/src/appearancedbusservice.cpp
     )
     target_include_directories(test_appearance_fanout PRIVATE ${LAMBENT_SOURCE_DIR}/src)
     target_link_libraries(test_appearance_fanout
@@ -349,12 +346,9 @@ if(TARGET PhosphorShellPicker::PhosphorShellPickerQml)
             Qt6::Test
             Qt6::Core
             Qt6::Gui
-            Qt6::DBus
             PhosphorTheme::PhosphorTheme
             PhosphorShellPicker::PhosphorShellPickerQml
     )
-    target_compile_definitions(test_appearance_fanout PRIVATE
-        LAMBENT_DBUS_DAEMON="${LAMBENT_DBUS_DAEMON}" LAMBENT_TEST_BUS_CONFIG="${LAMBENT_TEST_BUS_CONFIG}")
     add_test(NAME test_appearance_fanout COMMAND test_appearance_fanout)
 endif()
 
@@ -1271,6 +1265,8 @@ add_executable(test_shell_ipc
     ${LAMBENT_SOURCE_DIR}/src/ipc/radiosipctarget.cpp
     ${LAMBENT_SOURCE_DIR}/src/ipc/StatusIpcTarget.h
     ${LAMBENT_SOURCE_DIR}/src/ipc/statusipctarget.cpp
+    ${LAMBENT_SOURCE_DIR}/src/AppearanceFile.h
+    ${LAMBENT_SOURCE_DIR}/src/appearancefile.cpp
     ${LAMBENT_SOURCE_DIR}/src/AppearanceIpcTarget.h
     ${LAMBENT_SOURCE_DIR}/src/AppearancePublisher.h
     ${LAMBENT_SOURCE_DIR}/src/BarController.h
@@ -1337,6 +1333,7 @@ target_link_libraries(test_shell_ipc
         Qt6::Gui
         Qt6::Qml
         Qt6::Quick
+        PhosphorFsLoader::PhosphorFsLoader
         PhosphorIdentity::PhosphorIdentity
         PhosphorIpc::PhosphorIpc
         PhosphorLayer::PhosphorLayer

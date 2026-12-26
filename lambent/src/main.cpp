@@ -6,8 +6,8 @@
 #include "ControlCenterController.h"
 #include "QuickSettingsController.h"
 #include "AirplaneController.h"
-#include "AppearanceDBusService.h"
 #include "AppearanceFeed.h"
+#include "AppearanceFile.h"
 #include "AppearanceIpcTarget.h"
 #include "AppearancePublisher.h"
 #include "AppearanceTemplateFanout.h"
@@ -521,11 +521,6 @@ int main(int argc, char* argv[])
     } else {
         qCInfo(lcShell) << "appearance socket:" << appearanceRouter.socketPath();
     }
-
-    // Session D-Bus publication (org.phosphor_works.Appearance) for external
-    // apps and scripts. Declared after appearancePublisher so reverse
-    // destruction tears it down before the publisher goes away.
-    PhosphorShellApp::AppearanceDBusService appearanceDBusService(&appearancePublisher);
 
     // Popout infrastructure, declared BEFORE the engine for the same
     // reverse-destruction reason as barController: the engine must die (and
@@ -1120,7 +1115,28 @@ int main(int argc, char* argv[])
         qCCritical(lcShell) << "Could not register portal bus name while LAMBENT_REQUIRE_PORTAL_BUS=1. Exiting.";
         return 1;
     }
-    appearanceDBusService.registerService();
+    // The scene is there now, so it can show a mistake that is in the file. After a restart in a locked session, only
+    // the compositor knows of the lock, so its first answer comes before that.
+    QTimer lockAnswer;
+    const auto followAppearance = [&lockAnswer, &shellScene, &engine, &notificationController] {
+        lockAnswer.stop();
+        PhosphorShellApp::followAppearanceFile(*PhosphorTheme::AppearanceStore::create(nullptr, nullptr), shellScene,
+                                               engine, notificationController);
+    };
+    if (!phosphorLive.available() || phosphorLive.sessionStatusKnown()) {
+        followAppearance();
+    } else {
+        QObject::connect(&phosphorLive, &PhosphorShellApp::PhosphorLiveController::sessionStatusChanged, &lockAnswer,
+                         [&lockAnswer, followAppearance] {
+                             if (lockAnswer.isActive()) {
+                                 followAppearance();
+                             }
+                         });
+        // A compositor that does not answer does not keep the file away.
+        QObject::connect(&lockAnswer, &QTimer::timeout, &lockAnswer, followAppearance);
+        lockAnswer.setSingleShot(true);
+        lockAnswer.start(5000);
+    }
     // Template fan-out (~/.config/phosphor-works/templates.json) starts only
     // after startup checks succeed, avoiding aborted-start workers and double
     // initial dispatch. Reverse destruction still tears it down before

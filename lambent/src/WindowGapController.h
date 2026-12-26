@@ -26,7 +26,7 @@ class PlacementSettings;
  * false and Appearance hides the control.
  *
  * A change that the compositor misses is only in this object. When the shell starts again before the compositor has it,
- * the value of the compositor counts.
+ * the value of the compositor counts. It counts too for a change that comes before the first compositor.
  */
 class WindowGapController final : public QObject
 {
@@ -65,13 +65,17 @@ private:
     QPointer<PhosphorTheme::AppearanceStore> m_store;
     QPointer<PlacementSettings> m_settings;
     bool m_available = false;
+    // The compositor had the value at some time since the start.
+    bool m_wasAvailable = false;
     // The last value of the store, to see its changes.
     int m_gap = 0;
     // The last value that the store saved.
     int m_savedGap = 0;
     bool m_editing = false;
-    // The store could not read its file, so its values are not the user's.
+    // The store cannot read its file.
     bool m_unreadable = false;
+    // It could not read the file since the start, so its values are not the user's.
+    bool m_neverRead = false;
     // The user applied a value, and the compositor did not confirm it yet.
     bool m_unsaved = false;
     // The saved value is on its way to the compositor, so it does not go out a second time.
