@@ -193,6 +193,8 @@ All notable changes to Lambent are documented in this file. The format is based 
 
 ### Changed
 
+- The popup of a message of the system has the button "Read full message" when its text does not fit in three lines. The
+  button opens the notification center with that message open. (phosphorworks/workspace#251)
 - The popup of a message of the system keeps its full time, and the next popups wait for its end. At most three messages
   of the system and the newest popup of an app wait. A critical message still comes at once and keeps its place for at
   least the time of a normal popup. The message of the system that it covers returns after it.
