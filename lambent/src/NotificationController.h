@@ -55,6 +55,9 @@ public:
     /// action opens: the window that received the click, and the app ID. The
     /// future finishes with the token, or with an empty string.
     using TokenSource = std::function<QFuture<QString>(QWindow* window, const QString& appId)>;
+    /// Finds out whether the program with the bus name @p sender belongs to the session itself, and calls @p isSystem
+    /// then, at once or later.
+    using SystemCheck = std::function<void(const QString& sender, std::function<void()> isSystem)>;
     /// The pause holder of an action that waits for its activation token.
     static constexpr QLatin1StringView kActivationPauseHolder{"activation"};
     /// How long an action waits for its activation token by default. Then it
@@ -70,6 +73,8 @@ public:
     /// For tests: how long the actions that start from now on wait for their
     /// activation token.
     void setActivationTimeout(std::chrono::milliseconds timeout);
+    /// With @p check, a message of the compositor counts as one of the shell. Without it, only the shell's own do.
+    void setSystemCheck(SystemCheck check);
     bool isServerActive() const;
     bool doNotDisturb() const
     {
@@ -166,7 +171,9 @@ private:
         QImage image;
         int urgency = 1;
         bool live = true, unread = true, transient = false, skipGrouping = false;
-        /// The shell itself wrote it. No name and no hint of a notification gives this.
+        /// The unique bus name of its program. It is empty for a message that this process sent.
+        QString sender;
+        /// The shell or the compositor wrote it. No name and no hint of a notification gives this.
         bool fromShell = false;
     };
     void attachServer();
@@ -174,6 +181,10 @@ private:
     void onNotificationClosed(uint id);
     void refreshEntry(PhosphorServiceNotifications::Notification* notification);
     Entry snapshot(PhosphorServiceNotifications::Notification* notification);
+    /// Asks for the program of @p sender, when it is not known.
+    void checkSender(const QString& sender);
+    /// The program of @p sender belongs to the session, so its messages are from the system.
+    void onSystemSender(const QString& sender);
     QVariantMap payload(const Entry& entry) const;
     uint notify(const QString& summary, const QString& body, const QString& icon, const QVariantMap& hints,
                 uint replacesId, int expireTimeoutMs, Author author);
@@ -199,6 +210,9 @@ private:
     bool m_popupsSuppressed = false;
     /// The shell itself sends a message now. The server reports it before Notify() returns.
     bool m_isShellSending = false;
+    SystemCheck m_systemCheck;
+    /// The bus names of the compositor. The bus never gives a name to a second program.
+    QSet<QString> m_systemSenders;
     PhosphorServiceNotifications::NotificationServer* m_server = nullptr;
     std::unique_ptr<PhosphorServiceNotifications::NotificationServer> m_ownedServer;
     std::unique_ptr<PhosphorServiceNotifications::NotificationModel> m_live;

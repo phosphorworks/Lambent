@@ -425,6 +425,18 @@ if(TARGET PhosphorServiceNotifications::PhosphorServiceNotifications)
     add_test(NAME test_notification_controller COMMAND test_notification_controller)
 endif()
 
+# The compositor as the sender of a message, over a private dbus-daemon.
+add_executable(test_compositor_process
+    test_compositor_process.cpp
+    ${LAMBENT_SOURCE_DIR}/src/CompositorProcess.h
+    ${LAMBENT_SOURCE_DIR}/src/compositorprocess.cpp
+)
+target_link_libraries(test_compositor_process PRIVATE Qt6::Test Qt6::Core Qt6::Gui Qt6::DBus Wayland::Client)
+target_include_directories(test_compositor_process PRIVATE ${LAMBENT_SOURCE_DIR}/src)
+target_compile_definitions(test_compositor_process PRIVATE
+    LAMBENT_DBUS_DAEMON="${LAMBENT_DBUS_DAEMON}" LAMBENT_TEST_BUS_CONFIG="${LAMBENT_TEST_BUS_CONFIG}")
+add_test(NAME test_compositor_process COMMAND test_compositor_process)
+
 # The switch with an end time, against a clock that the test moves.
 add_executable(test_timed_switch
     test_timed_switch.cpp

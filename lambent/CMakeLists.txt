@@ -111,6 +111,9 @@ add_executable(lambent
     # keeps its own snapshots (see the header).
     src/NotificationController.h
     src/notificationcontroller.cpp
+    # Tells a message of the compositor from the message of an app.
+    src/CompositorProcess.h
+    src/compositorprocess.cpp
     # A switch with an end time: do not disturb.
     src/TimedSwitch.h
     src/timedswitch.cpp
