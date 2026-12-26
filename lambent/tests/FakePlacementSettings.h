@@ -42,6 +42,7 @@ public:
     int silentReads = 0;
     int silentWrites = 0;
     int silentEnds = 0;
+    int silentPreviews = 0;
     /// Another program has a preview.
     bool isBusy = false;
     /// The host cannot write its file.
@@ -167,6 +168,11 @@ public:
     Q_INVOKABLE void preview(const QJsonObject& values)
     {
         ++calls;
+        if (silentPreviews > 0) {
+            --silentPreviews;
+            m_unanswered.push_back(deferReply());
+            return;
+        }
         if (isRefused() || !isTaken(values))
             return;
         if (isBusy) {

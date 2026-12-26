@@ -195,6 +195,35 @@ private Q_SLOTS:
         host.change(InnerGap, 14);
         QTRY_COMPARE(gapOf(store), 14);
     }
+    void aDraftShowsAfterTheUnlock_data()
+    {
+        QTest::addColumn<bool>("startsLocked");
+        QTest::newRow("locked at the start") << true;
+        QTest::newRow("locked later") << false;
+    }
+    void aDraftShowsAfterTheUnlock()
+    {
+        QFETCH(bool, startsLocked);
+        FakePlacementSettings host;
+        if (startsLocked)
+            host.lock();
+        QVERIFY(host.publish());
+        AppearanceStore store{QString()};
+        Shell shell(store, host);
+        QTRY_VERIFY(shell.available());
+        QVERIFY(store.beginPreview());
+        if (!startsLocked)
+            host.lock();
+        QTest::qWait(100);
+        QVERIFY(store.setValue(Gap, 24));
+        QTest::qWait(100);
+        QCOMPARE(host.shownGap(), 8);
+        host.unlock();
+        QTRY_COMPARE(host.shownGap(), 24);
+        QCOMPARE(gapOf(store), 24);
+        store.endPreview();
+        QTRY_COMPARE(host.shownGap(), 8);
+    }
     void aRefusedValueGoesBack_data()
     {
         QTest::addColumn<int>("maximum");
@@ -361,6 +390,23 @@ private Q_SLOTS:
             host.tell({QStringLiteral("zoneBorderColor")});
         // The event sends the draft before the timer does.
         QTRY_COMPARE_WITH_TIMEOUT(host.shownGap(), 24, tells ? 500 : 5000);
+        store.endPreview();
+        QTRY_COMPARE(host.shownGap(), 8);
+    }
+    void aDraftWithoutAnAnswerGoesOutAgain()
+    {
+        FakePlacementSettings host;
+        QVERIFY(host.publish());
+        AppearanceStore store{QString()};
+        Shell shell(store, host);
+        QTRY_VERIFY(shell.available());
+        host.silentPreviews = 1;
+        QVERIFY(store.beginPreview());
+        QVERIFY(store.setValue(Gap, 24));
+        QTRY_COMPARE(host.silentPreviews, 0);
+        QCOMPARE(host.shownGap(), 8);
+        // No event tells that the host can take it now, so the time limit of the call sends it again.
+        QTRY_COMPARE_WITH_TIMEOUT(host.shownGap(), 24, 15000);
         store.endPreview();
         QTRY_COMPARE(host.shownGap(), 8);
     }
