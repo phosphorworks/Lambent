@@ -758,6 +758,7 @@ int main(int argc, char* argv[])
             .colorMode = &colorMode,
             .quickSettings = &quickSettings,
             .power = &powerPolicy,
+            .airplane = &airplane,
             .fileChooser = &fileChooserPortal,
             .globalShortcuts = &globalShortcutsPortal,
             .publishedAppearance = &appearanceTarget,

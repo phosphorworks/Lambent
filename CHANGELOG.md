@@ -27,6 +27,13 @@ All notable changes to Lambent are documented in this file. The format is based 
 - `lambentctl call powerprofile.set performance` and `powerprofile.cycle` choose the power profile, and answer when the
   service has it. `battery.status` prints the state of the battery. `powerprofile.changed` and `battery.changed` tell
   each change. (phosphorworks/workspace#206)
+- `lambentctl call radios.setAirplaneMode true` and the other functions of `radios` turn Wi-Fi, Bluetooth and mobile
+  data on and off. They answer when the radios have the new state. (phosphorworks/workspace#206)
+- `lambentctl call network.connect SSID` connects to a Wi-Fi network that is saved or open. `network` also lists the
+  networks and the saved connections, searches and disconnects. No function takes a password.
+  (phosphorworks/workspace#206)
+- `lambentctl call bluetooth.connect ADDRESS` connects a paired device. `bluetooth` also lists the devices, searches,
+  disconnects, and trusts or removes a device. (phosphorworks/workspace#206)
 - `lambentctl call appearance.toggleColorMode` changes between dark and light. (phosphorworks/workspace#206)
 - The bar, Quick Settings and the lock screen show the player that you select in the media panel.
   (phosphorworks/workspace#205)

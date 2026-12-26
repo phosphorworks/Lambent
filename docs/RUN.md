@@ -121,6 +121,28 @@ for the volume and the microphone also show it on the screen for a short time, a
 change, and `powerprofile` and `battery` have the same event. All of these commands also work while the session is
 locked. A negative number needs `--` before the values, such as `nightlight.setLocation -- -33.9 18.4`.
 
+### Radios, network and Bluetooth
+
+Some of these commands can end a remote session, or disconnect a Bluetooth keyboard. Each command answers when the
+change is done, or with an error.
+
+| Command | What it does |
+| --- | --- |
+| `lambentctl call radios.setAirplaneMode true` | Turns each radio off. `false` sets each one as it was before |
+| `lambentctl call radios.setWifi false` | Turns Wi-Fi off. `radios.setBluetooth` and `radios.setWwan` do the same for Bluetooth and mobile data |
+| `lambentctl call radios.restore` | Sets the radios as they were before airplane mode, also after a change that failed |
+| `lambentctl call network.accessPoints` | Lists the Wi-Fi networks. `network.scan` searches first |
+| `lambentctl call network.connections` | Lists the saved connections of NetworkManager |
+| `lambentctl call network.connect SSID` | Connects to a Wi-Fi network that is saved or open. For another one, use the network panel. No command takes a password |
+| `lambentctl call network.disconnect` | Disconnects Wi-Fi. The computer joins no network by itself until you connect one |
+| `lambentctl call bluetooth.devices` | Lists the Bluetooth devices. `bluetooth.scan 20` searches for 20 seconds first |
+| `lambentctl call bluetooth.connect ADDRESS` | Connects a paired device. Pair a new one in the Bluetooth panel. `bluetooth.disconnect` disconnects it |
+| `lambentctl call bluetooth.setTrusted ADDRESS true` | Lets a device connect by itself |
+| `lambentctl call bluetooth.forget ADDRESS true` | Removes a device. Without `true`, it only tells the name |
+
+`radios.status`, `network.status` and `bluetooth.status` print the state, and each target has the event `changed`.
+`network.changed` tells no name of a network.
+
 ### Media players
 
 | Command | What it does |
@@ -194,17 +216,22 @@ These are the codes of the targets of Lambent:
 | `NO_OUTPUT` | No monitor has the name in `output` |
 | `NO_APP` | The shell does not know the app, or the app has no rule |
 | `NO_WIDGET` | The bar has no widget with this ID |
-| `NO_DEVICE` | No sound device or light has the ID, or there is no default one |
+| `NO_DEVICE` | No sound device, light or Bluetooth device has the ID, or there is no default one |
 | `NO_STREAM` | No app plays the stream with this ID |
 | `NO_PLAYER` | No media player has the ID, or there is none |
+| `NO_NETWORK` | The computer found no Wi-Fi network with this name, or the saved network has a password and the one that it found has none |
+| `PASSWORD_REQUIRED` | The Wi-Fi network needs a password or a login that is not saved, or the saved one is not correct |
+| `NOT_PAIRED` | The Bluetooth device is not paired |
+| `NOT_CONFIRMED` | `bluetooth.forget` needs `true` as its second argument |
+| `CANCELED` | `network.disconnect` came before the network was connected |
 | `LOCATION_REQUIRED` | The schedule `automatic` of the night light has no location. Set it with `nightlight.setLocation` |
 | `NO_NOTIFICATION` | The list has no notification with this ID, or there is nothing to bring back |
 | `NO_PALETTE` | There is no saved palette for `appearance.setPalette library` |
 | `NO_PREVIEW` | Appearance is not open, so `appearance.apply` has nothing to save |
-| `BUSY` | Appearance is open, the shell still reads an image, an app uses the file dialog, or an action of the notification still starts |
+| `BUSY` | Appearance is open, the shell still reads an image, an app uses the file dialog, an action of the notification still starts, or another change of the radios, the network or the Bluetooth device waits for its answer |
 | `WRITE_FAILED` | The settings were not saved |
-| `UNAVAILABLE` | Something that the function needs is not there, such as a display, the audio service or the settings portal. The system can also refuse a change of the light |
-| `NOT_SUPPORTED` | The compositor cannot lock the session, the app does not let its sound move, the media player cannot do the action, the app of the notification waits for no answer anymore, or the action needs a text |
+| `UNAVAILABLE` | Something that the function needs is not there, such as a display, the audio service, the settings portal or a radio that is on. The system can also refuse a change of the light |
+| `NOT_SUPPORTED` | The compositor cannot lock the session, the app does not let its sound move, the media player cannot do the action, the app of the notification waits for no answer anymore, the action needs a text, or `radios.restore` has no earlier state |
 | `CALL_FAILED` | The function failed for another reason, which the text tells |
 
 ### While the session is locked
@@ -217,6 +244,10 @@ Most functions fail with `SESSION_LOCKED` while the session is locked. These fun
 - every function of `audio`, without a display on the screen, except those for the sound of an app
 - every function of `brightness`, without a display on the screen
 - every function of `media`. `media.status` leaves out the track
+- every function of `nightlight`, `powerprofile` and `battery`
+- `radios.status` and `bluetooth.status`
+- `network.status`, `network.accessPoints`, `network.connections` and `bluetooth.devices`, without the names, the IDs
+  and the addresses
 - `globalshortcuts.status`, without the app and the text of an open dialog
 - `cheatsheet.toggleForScreen`, which returns `true` and shows nothing
 

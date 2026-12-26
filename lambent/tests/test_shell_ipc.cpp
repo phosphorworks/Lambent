@@ -5,12 +5,14 @@
 // target with the session unlocked, locked, and with a dialog open. The
 // controllers are the ones of the shell. Only the QML scene is a stand-in.
 
+#include "AirplaneController.h"
 #include "AppearanceIpcTarget.h"
 #include "AppearancePublisher.h"
 #include "AudioControl.h"
 #include "BarController.h"
 #include "ColorModeController.h"
 #include "FakeQuickSettings.h"
+#include "FakeRadios.h"
 #include "FakeServices.h"
 #include "FileChooserPortal.h"
 #include "GlobalShortcutsPortal.h"
@@ -44,9 +46,12 @@
 #include <PhosphorShellPicker/AppearanceLibrary.h>
 #include <PhosphorRegistry/IBarWidgetFactory.h>
 #include <PhosphorTheme/AppearanceStore.h>
+#include <PhosphorServiceNetwork/NetworkDevice.h>
+#include <PhosphorServiceNetwork/NetworkHost.h>
 
 #include <QDateTime>
 #include <QDBusConnection>
+#include <QDBusConnectionInterface>
 #include <QDBusMessage>
 #include <QDBusMetaType>
 #include <QDBusObjectPath>
@@ -346,6 +351,53 @@ private:
     QString m_id;
 };
 
+const QString kHeadphones = QStringLiteral("00:1A:7D:DA:71:13");
+const QString kNewKeyboard = QStringLiteral("00:1A:7D:DA:71:14");
+const QString kHeadphonesPath = RadioTestSupport::firstAdapter + QStringLiteral("/dev_00_1A_7D_DA_71_13");
+const QString kNewKeyboardPath = RadioTestSupport::firstAdapter + QStringLiteral("/dev_00_1A_7D_DA_71_14");
+
+/// NetworkManager and BlueZ with some networks and devices.
+class SampleRadios final : public RadioTestSupport::RadioFixture
+{
+public:
+    explicit SampleRadios(const QDBusConnection& connection)
+        : RadioFixture(connection)
+    {
+        const auto point = [this](const char* path, const QString& ssid, int strength, bool isSecured) {
+            points.insert(RadioTestSupport::networkPath + QLatin1String(path),
+                          {.ssid = ssid, .strength = strength, .isSecured = isSecured});
+        };
+        const QString home = QStringLiteral("Home");
+        const QString twin = QStringLiteral("Twin");
+        point("/AccessPoint/1", home, 40, true);
+        point("/AccessPoint/2", QStringLiteral("Cafe"), 60, false);
+        point("/AccessPoint/3", home, 80, true);
+        point("/AccessPoint/4", QStringLiteral("Office"), 50, true);
+        point("/AccessPoint/5", twin, 30, false);
+        point("/AccessPoint/6", QString(), 90, true);
+        const QString wifi = QStringLiteral("802-11-wireless");
+        profiles = {{.uuid = QStringLiteral("uuid-home"), .name = home, .type = wifi, .ssid = home, .isSecured = true},
+                    {.uuid = QStringLiteral("uuid-cable"),
+                     .name = QStringLiteral("Cable"),
+                     .type = QStringLiteral("802-3-ethernet"),
+                     .ssid = QString()},
+                    {.uuid = QStringLiteral("uuid-twin"), .name = twin, .type = wifi, .ssid = twin, .isSecured = true}};
+        activeProfiles = {QStringLiteral("uuid-cable")};
+        const auto device = [](const QString& address, const QString& name, const QString& icon, bool isPaired) {
+            return QVariantMap{
+                {QStringLiteral("Address"), address},
+                {QStringLiteral("Alias"), name},
+                {QStringLiteral("Icon"), icon},
+                {QStringLiteral("Paired"), isPaired},
+                {QStringLiteral("Adapter"), QVariant::fromValue(QDBusObjectPath(RadioTestSupport::firstAdapter))}};
+        };
+        devices = {
+            {kHeadphonesPath, device(kHeadphones, QStringLiteral("Headphones"), QStringLiteral("audio-headset"), true)},
+            {kNewKeyboardPath, device(kNewKeyboard, QStringLiteral("Keyboard"), QString(), false)}};
+        batteries = {{kHeadphonesPath, 70}};
+    }
+};
+
 /// The objects that main() makes, in its order, and a client.
 enum class Lights {
     All,
@@ -367,6 +419,10 @@ struct Shell
         , published(&publisher)
         , scene(std::make_unique<FakeScene>(&popouts))
     {
+        // A test that runs no event loop leaves the signals of its services in the queue. They would tell this
+        // shell that its own services are gone.
+        (void)QDBusConnection::sessionBus().interface()->isServiceRegistered(RadioTestSupport::manager);
+        QCoreApplication::processEvents();
         auto gamma = std::make_unique<QuickSettingsTestSupport::FakeGamma>();
         fakeGamma = gamma.get();
         auto light =
@@ -376,6 +432,10 @@ struct Shell
         profileBus.registerService(QuickSettingsTestSupport::powerService);
         quickSettings = std::make_unique<QuickSettingsController>(QDBusConnection::sessionBus(), std::move(light),
                                                                   nightLightFile());
+        radioBus.registerVirtualObject(QStringLiteral("/"), &fakeRadios, QDBusConnection::SubPath);
+        radioBus.registerService(RadioTestSupport::manager);
+        radioBus.registerService(RadioTestSupport::bluez);
+        airplane = std::make_unique<AirplaneController>();
         launcher.attachAppearanceStore(AppearanceStore::create(nullptr, nullptr));
         notifications.setStateFilePath(dir.filePath(QStringLiteral("state/notifications.json")));
         rules.setStateFilePath(dir.filePath(QStringLiteral("config/rules.json")));
@@ -406,6 +466,7 @@ struct Shell
                             .colorMode = &colorMode,
                             .quickSettings = quickSettings.get(),
                             .power = &power,
+                            .airplane = airplane.get(),
                             .fileChooser = &fileChooser,
                             .globalShortcuts = &shortcuts,
                             .publishedAppearance = &published,
@@ -421,9 +482,18 @@ struct Shell
             return false;
         }
         return QTest::qWaitFor([this] {
-            return client.state() == PhosphorIpc::IpcClient::State::Connected && launcher.knowsApp(kApp)
-                && media.playerCount() == 1 && media.playerAt(0)->canControl() && quickSettings->powerAvailable();
-        });
+                   return client.state() == PhosphorIpc::IpcClient::State::Connected && launcher.knowsApp(kApp)
+                       && media.playerCount() == 1 && media.playerAt(0)->canControl()
+                       && quickSettings->powerAvailable();
+               })
+            && QTest::qWaitFor([this] {
+                   // Each of them loads its objects in several steps.
+                   const QJsonArray networks = call(QStringLiteral("network.accessPoints")).result.toArray();
+                   return airplane->wwanAvailable() && airplane->bluetoothEnabled() && networks.size() == 4
+                       && networks.at(0).toObject().value(QStringLiteral("saved")).toBool()
+                       && call(QStringLiteral("network.connections")).result.toArray().size() == 3
+                       && call(QStringLiteral("bluetooth.devices")).result.toArray().size() == 2;
+               });
     }
 
     ~Shell()
@@ -431,6 +501,10 @@ struct Shell
         profileBus.unregisterService(QuickSettingsTestSupport::powerService);
         profileBus.unregisterObject(QStringLiteral("/"), QDBusConnection::UnregisterTree);
         QDBusConnection::disconnectFromBus(profileBus.name());
+        radioBus.unregisterService(RadioTestSupport::manager);
+        radioBus.unregisterService(RadioTestSupport::bluez);
+        radioBus.unregisterObject(QStringLiteral("/"), QDBusConnection::UnregisterTree);
+        QDBusConnection::disconnectFromBus(radioBus.name());
     }
 
     QString nightLightFile() const
@@ -456,6 +530,16 @@ struct Shell
             return subscribed.has_value();
         });
         return answered && !subscribed->isError() ? events : nullptr;
+    }
+
+    /// Starts a call. The reply comes later.
+    std::shared_ptr<std::optional<IpcReply>> begin(const QString& name, const QJsonArray& arguments = {})
+    {
+        auto reply = std::make_shared<std::optional<IpcReply>>();
+        client.call(name.section(u'.', 0, 0), name.section(u'.', 1), arguments, [reply](const IpcReply& r) {
+            *reply = r;
+        });
+        return reply;
     }
 
     /// The reply of `target.function`.
@@ -523,6 +607,9 @@ struct Shell
     QuickSettingsTestSupport::FakeGamma* fakeGamma = nullptr;
     std::unique_ptr<QuickSettingsController> quickSettings;
     PowerPolicyController power;
+    QDBusConnection radioBus = QDBusConnection::connectToBus(QDBusConnection::SessionBus, QStringLiteral("radios"));
+    SampleRadios fakeRadios{radioBus};
+    std::unique_ptr<AirplaneController> airplane;
     // The test runs on a bus of its own.
     FileChooserPortal fileChooser{QDBusConnection::sessionBus(), kPortal};
     GlobalShortcutsPortal shortcuts;
@@ -640,6 +727,13 @@ QList<Row> rows(const QString& image)
         {QStringLiteral("audio.setStreamOutput"), {QStringLiteral("71"), QStringLiteral("hdmi")}},
         {QStringLiteral("bar.activate"), {QStringLiteral("clock")}, refused, {}, true},
         {QStringLiteral("battery.status"), {}, allowed},
+        {QStringLiteral("bluetooth.status"), {}, allowed},
+        {QStringLiteral("bluetooth.devices"), {}, Lock::Reduced},
+        {QStringLiteral("bluetooth.scan"), {1}},
+        {QStringLiteral("bluetooth.connect"), {kHeadphones}},
+        {QStringLiteral("bluetooth.setTrusted"), {kHeadphones, true}},
+        {QStringLiteral("bluetooth.disconnect"), {kHeadphones}},
+        {QStringLiteral("bluetooth.forget"), {kHeadphones, true}},
         {QStringLiteral("brightness.list"), {}, allowed},
         {QStringLiteral("brightness.set"), {50, QString(), false}, allowed},
         {QStringLiteral("brightness.change"), {-10, QString(), false}, allowed},
@@ -700,6 +794,12 @@ QList<Row> rows(const QString& image)
         {QStringLiteral("media.setLoop"), {QStringLiteral("track")}, allowed},
         {QStringLiteral("media.setVolume"), {40, QStringLiteral("sample")}, allowed},
         {QStringLiteral("media.stop"), {}, allowed},
+        {QStringLiteral("network.status"), {}, Lock::Reduced},
+        {QStringLiteral("network.accessPoints"), {}, Lock::Reduced},
+        {QStringLiteral("network.connections"), {}, Lock::Reduced},
+        {QStringLiteral("network.scan"), {}},
+        {QStringLiteral("network.connect"), {QStringLiteral("Home")}},
+        {QStringLiteral("network.disconnect"), {}},
         {QStringLiteral("nightlight.status"), {}, allowed},
         {QStringLiteral("nightlight.setEnabled"), {true}, allowed},
         {QStringLiteral("nightlight.setPaused"), {true}, allowed},
@@ -744,6 +844,12 @@ QList<Row> rows(const QString& image)
         {QStringLiteral("powerprofile.status"), {}, allowed},
         {QStringLiteral("powerprofile.set"), {QStringLiteral("performance")}, allowed},
         {QStringLiteral("powerprofile.cycle"), {}, allowed},
+        {QStringLiteral("radios.status"), {}, allowed},
+        {QStringLiteral("radios.setAirplaneMode"), {true}},
+        {QStringLiteral("radios.restore"), {}},
+        {QStringLiteral("radios.setWifi"), {true}},
+        {QStringLiteral("radios.setBluetooth"), {true}},
+        {QStringLiteral("radios.setWwan"), {true}},
         // Appearance opens over another surface.
         {QStringLiteral("panels.show"), {QStringLiteral("appearance")}},
         {QStringLiteral("panels.toggle"), {QStringLiteral("appearance")}},
@@ -783,6 +889,9 @@ private:
 private Q_SLOTS:
     void initTestCase()
     {
+        // The network and Bluetooth services use the system bus, which is the
+        // bus of the test here.
+        qputenv("DBUS_SYSTEM_BUS_ADDRESS", qgetenv("DBUS_SESSION_BUS_ADDRESS"));
         PhosphorPaths::setAppDirectoryName(Lambent::APP_DIRECTORY_NAME);
         qDBusRegisterMetaType<QList<QVariantMap>>();
         const QString data = qEnvironmentVariable("XDG_DATA_HOME");
@@ -2510,6 +2619,485 @@ private Q_SLOTS:
         shell.power.applyBatterySnapshot(
             {.hasBattery = true, .onBattery = true, .discharging = true, .percentage = 3, .secondsToEmpty = 200});
         QCOMPARE(status(), state(true, true, false, 3, 200, unknown, "critical"));
+    }
+
+    void theRadios()
+    {
+        Shell shell;
+        QVERIFY(shell.start());
+        const auto events = shell.changesOf(QStringLiteral("radios"));
+        QVERIFY(events);
+        const auto state = [](bool airplaneMode, bool wifi, bool bluetooth, bool wwan, bool canRestore) {
+            const auto radio = [](bool enabled) {
+                return QJsonObject{{QStringLiteral("available"), true}, {QStringLiteral("enabled"), enabled}};
+            };
+            return QJsonObject{{QStringLiteral("airplaneMode"), airplaneMode},
+                               {QStringLiteral("wifi"), radio(wifi)},
+                               {QStringLiteral("bluetooth"), radio(bluetooth)},
+                               {QStringLiteral("wwan"), radio(wwan)},
+                               {QStringLiteral("restoreAvailable"), canRestore}};
+        };
+        const auto change = [](const QJsonObject& previous, const QJsonObject& now) {
+            return QJsonObject{{QStringLiteral("previous"), previous}, {QStringLiteral("state"), now}};
+        };
+        const QString status = QStringLiteral("radios.status");
+        const QString airplaneMode = QStringLiteral("radios.setAirplaneMode");
+        const QString restore = QStringLiteral("radios.restore");
+        const QJsonObject on = state(false, true, true, true, false);
+        const QJsonObject off = state(true, false, false, false, true);
+        QCOMPARE(shell.call(status).result.toObject(), on);
+        QCOMPARE(shell.call(restore).errorCode, QStringLiteral("NOT_SUPPORTED"));
+        // Nothing to change is no error.
+        QCOMPARE(shell.call(airplaneMode, {false}).result.toObject(), change(on, on));
+        QCOMPARE(shell.call(airplaneMode, {true}).result.toObject(), change(on, off));
+        QCOMPARE(shell.call(status).result.toObject(), off);
+        QTRY_VERIFY(events->contains(off));
+        QCOMPARE(shell.call(airplaneMode, {false}).result.toObject(), change(off, on));
+        QCOMPARE(shell.call(QStringLiteral("radios.setWwan"), {false}).result.toObject(),
+                 change(on, state(false, true, true, false, false)));
+
+        // A service that refuses, and one that does not answer.
+        shell.fakeRadios.denied = QStringLiteral("WirelessEnabled");
+        QCOMPARE(shell.call(QStringLiteral("radios.setWifi"), {false}).errorCode, QStringLiteral("CALL_FAILED"));
+        shell.fakeRadios.denied.clear();
+        shell.fakeRadios.delayed = true;
+        const auto first = shell.begin(QStringLiteral("radios.setBluetooth"), {false});
+        QTRY_COMPARE(shell.fakeRadios.held.size(), 1);
+        QCOMPARE(shell.call(QStringLiteral("radios.setWifi"), {false}).errorCode, QStringLiteral("BUSY"));
+        shell.airplane->setAnswerTime(100);
+        QTRY_VERIFY(first->has_value());
+        QCOMPARE((*first)->errorCode, QStringLiteral("CALL_FAILED"));
+        shell.fakeRadios.delayed = false;
+
+        shell.fakeRadios.property(RadioTestSupport::networkPath, QStringLiteral("WirelessEnabled"), false);
+        shell.fakeRadios.property(RadioTestSupport::networkPath, QStringLiteral("WirelessHardwareEnabled"), false);
+        QTRY_VERIFY(!shell.airplane->wifiHardwareEnabled());
+        const IpcReply blocked = shell.call(QStringLiteral("radios.setWifi"), {true});
+        QCOMPARE(blocked.errorCode, QStringLiteral("UNAVAILABLE"));
+        QVERIFY(blocked.errorMessage.contains(QLatin1String("switch")));
+        QVERIFY(!shell.fakeRadios.writes.contains(QStringLiteral("FORBIDDEN_GLOBAL_ENABLE")));
+    }
+
+    void theNetworks()
+    {
+        Shell shell;
+        QVERIFY(shell.start());
+        const auto events = shell.changesOf(QStringLiteral("network"));
+        QVERIFY(events);
+        const auto network = [](const char* ssid, int strength, bool secured, bool saved, bool connected) {
+            return QJsonObject{{QStringLiteral("ssid"), QLatin1String(ssid)},
+                               {QStringLiteral("strength"), strength},
+                               {QStringLiteral("secured"), secured},
+                               {QStringLiteral("saved"), saved},
+                               {QStringLiteral("connected"), connected}};
+        };
+        const QJsonArray networks{network("Home", 80, true, true, false), network("Cafe", 60, false, false, false),
+                                  network("Office", 50, true, false, false), network("Twin", 30, false, false, false)};
+        const QString accessPoints = QStringLiteral("network.accessPoints");
+        QCOMPARE(shell.call(accessPoints).result.toArray(), networks);
+        QCOMPARE(shell.call(QStringLiteral("network.scan")).result.toArray(), networks);
+        // A network that comes after the end of the search is in the list too.
+        shell.fakeRadios.newPoint = {.ssid = QStringLiteral("Library"), .strength = 10, .isSecured = false};
+        QJsonArray more = networks;
+        more.append(network("Library", 10, false, false, false));
+        QCOMPARE(shell.call(QStringLiteral("network.scan")).result.toArray(), more);
+        shell.fakeRadios.refused = {QStringLiteral("RequestScan")};
+        QCOMPARE(shell.call(QStringLiteral("network.scan")).errorCode, QStringLiteral("CALL_FAILED"));
+        shell.fakeRadios.refused.clear();
+
+        const QJsonArray connections = shell.call(QStringLiteral("network.connections")).result.toArray();
+        QCOMPARE(connections.size(), 3);
+        QCOMPARE(connections.at(1).toObject(),
+                 (QJsonObject{{QStringLiteral("id"), QStringLiteral("uuid-cable")},
+                              {QStringLiteral("name"), QStringLiteral("Cable")},
+                              {QStringLiteral("type"), QStringLiteral("802-3-ethernet")},
+                              {QStringLiteral("active"), true}}));
+        QCOMPARE(connections.at(0).toObject().value(QStringLiteral("active")), QJsonValue(false));
+        shell.fakeRadios.activeProfiles.clear();
+        QCOMPARE(shell.call(QStringLiteral("network.connections"))
+                     .result.toArray()
+                     .at(1)
+                     .toObject()
+                     .value(QStringLiteral("active")),
+                 QJsonValue(false));
+
+        // The session locks while the reply waits.
+        shell.fakeRadios.activeProfiles = {QStringLiteral("uuid-home")};
+        shell.fakeRadios.holdsReads = true;
+        const auto waiting = shell.begin(QStringLiteral("network.connections"));
+        QTRY_COMPARE(shell.fakeRadios.heldReads.size(), 1);
+        shell.setLocked(true);
+        shell.fakeRadios.releaseReads();
+        QTRY_VERIFY(waiting->has_value());
+        QCOMPARE((*waiting)->result.toArray().at(0).toObject(),
+                 (QJsonObject{{QStringLiteral("type"), QStringLiteral("802-11-wireless")},
+                              {QStringLiteral("active"), true}}));
+        shell.setLocked(false);
+
+        shell.fakeRadios.setConnectivity(2, QStringLiteral("802-11-wireless"));
+        QTRY_COMPARE(events->size(), 1);
+        QCOMPARE(events->at(0),
+                 (QJsonObject{{QStringLiteral("connectivity"), QStringLiteral("portal")},
+                              {QStringLiteral("connected"), true}}));
+
+        // While the session is locked, no answer has the name of a network.
+        QVERIFY(!shell.call(QStringLiteral("network.connect"), {QStringLiteral("Home")}).isError());
+        shell.setLocked(true);
+        QJsonObject nameless = shell.call(QStringLiteral("network.status")).result.toObject();
+        QCOMPARE(nameless.value(QStringLiteral("wifi")).toObject(), (QJsonObject{{QStringLiteral("strength"), 80}}));
+        for (const char* function : {"accessPoints", "connections"}) {
+            const QJsonArray entries =
+                shell.call(QStringLiteral("network.") + QLatin1String(function)).result.toArray();
+            QVERIFY(entries.size() >= 3);
+            for (const QJsonValue& entry : entries) {
+                QVERIFY(!entry.toObject().contains(QStringLiteral("ssid")));
+                QVERIFY(!entry.toObject().contains(QStringLiteral("name")));
+                QVERIFY(!entry.toObject().contains(QStringLiteral("id")));
+            }
+        }
+        shell.fakeRadios.refused = {QStringLiteral("GetAll")};
+        QCOMPARE(shell.call(QStringLiteral("network.connections")).errorCode, QStringLiteral("UNAVAILABLE"));
+        shell.fakeRadios.refused.clear();
+        shell.radioBus.unregisterService(RadioTestSupport::manager);
+        QTRY_COMPARE(shell.call(QStringLiteral("network.connections")).errorCode, QStringLiteral("UNAVAILABLE"));
+    }
+
+    void theConnectedWifiDeviceCounts()
+    {
+        Shell shell;
+        shell.fakeRadios.secondWifiState = RadioTestSupport::Disconnected;
+        QVERIFY(shell.start());
+        const auto wifi = [&shell] {
+            return shell.call(QStringLiteral("network.status")).result.toObject().value(QStringLiteral("wifi"));
+        };
+        QVERIFY(wifi().isNull());
+        // A search keeps its device, and the other one counts after it.
+        shell.fakeRadios.silent = {QStringLiteral("RequestScan")};
+        const auto search = shell.begin(QStringLiteral("network.scan"));
+        // Each Wi-Fi device searches.
+        QTRY_COMPARE(shell.fakeRadios.calls.size(), 2);
+        shell.fakeRadios.joinSecondWifi(shell.fakeRadios.points.firstKey());
+        QTRY_VERIFY(std::ranges::any_of(shell.airplane->network()->devices(), [](const auto* device) {
+            return device->state() == PhosphorServiceNetwork::NetworkDevice::Activated;
+        }));
+        QVERIFY(wifi().isNull());
+        shell.fakeRadios.finishSearch();
+        QTRY_VERIFY(search->has_value());
+        QVERIFY(!(*search)->isError());
+        QTRY_VERIFY(wifi().isObject());
+    }
+
+    void joiningANetwork()
+    {
+        Shell shell;
+        QVERIFY(shell.start());
+        const QString connect = QStringLiteral("network.connect");
+        const QString disconnect = QStringLiteral("network.disconnect");
+        const QString home = QStringLiteral("Home");
+        const auto ssid = [](const IpcReply& reply) {
+            return reply.result.toObject()
+                .value(QStringLiteral("wifi"))
+                .toObject()
+                .value(QStringLiteral("ssid"))
+                .toString();
+        };
+        QCOMPARE(shell.call(connect, {QString()}).errorCode, QStringLiteral("INVALID_ARG"));
+        QCOMPARE(shell.call(connect, {QStringLiteral("Nowhere")}).errorCode, QStringLiteral("NO_NETWORK"));
+        const IpcReply office = shell.call(connect, {QStringLiteral("Office")});
+        QCOMPARE(office.errorCode, QStringLiteral("PASSWORD_REQUIRED"));
+        QVERIFY(office.errorMessage.contains(QLatin1String("panels.show quick-settings network")));
+        // An open network with the name of a saved one that has a password.
+        QCOMPARE(shell.call(connect, {QStringLiteral("Twin")}).errorCode, QStringLiteral("NO_NETWORK"));
+        shell.fakeRadios.calls.clear();
+        QVERIFY(!shell.call(disconnect).isError());
+        QCOMPARE(shell.fakeRadios.calls, QStringList{});
+
+        QCOMPARE(ssid(shell.call(connect, {home})), home);
+        QCOMPARE(ssid(shell.call(QStringLiteral("network.status"))), home);
+        QCOMPARE(ssid(shell.call(connect, {home})), home);
+        QCOMPARE(shell.fakeRadios.calls, QStringList{QStringLiteral("ActivateConnection")});
+        QCOMPARE(ssid(shell.call(connect, {QStringLiteral("Cafe")})), QStringLiteral("Cafe"));
+        QCOMPARE(shell.fakeRadios.calls.constLast(), QStringLiteral("AddAndActivateConnection"));
+        QVERIFY(shell.call(disconnect).result.toObject().value(QStringLiteral("wifi")).isNull());
+
+        const auto wifiDevice = [&shell] {
+            const auto devices = shell.airplane->network()->devices();
+            return *std::ranges::find_if(devices, [](const auto* device) {
+                return device->dbusPath() == RadioTestSupport::wifiPath;
+            });
+        };
+        const auto wifiReaches = [&](uint state, uint reason = 0) {
+            shell.fakeRadios.setWifiState(state, reason);
+            return QTest::qWaitFor([&] {
+                return uint(wifiDevice()->state()) == state && uint(wifiDevice()->stateReason()) == reason;
+            });
+        };
+        // A disconnect ends a connect that waits.
+        shell.fakeRadios.isWifiSlow = true;
+        const auto waiting = shell.begin(connect, {home});
+        QTRY_COMPARE(shell.fakeRadios.calls.constLast(), QStringLiteral("ActivateConnection"));
+        QCOMPARE(shell.call(connect, {home}).errorCode, QStringLiteral("BUSY"));
+        QVERIFY(wifiReaches(RadioTestSupport::Prepare));
+        QVERIFY(!shell.call(disconnect).isError());
+        QTRY_VERIFY(waiting->has_value());
+        QCOMPARE((*waiting)->errorCode, QStringLiteral("CANCELED"));
+
+        // The session locks while the network connects.
+        const qsizetype beforeLock = shell.fakeRadios.calls.size();
+        const auto locked = shell.begin(connect, {home});
+        QTRY_COMPARE(shell.fakeRadios.calls.size(), beforeLock + 1);
+        shell.setLocked(true);
+        shell.fakeRadios.isWifiSlow = false;
+        shell.fakeRadios.joinWifi(home);
+        QTRY_VERIFY(locked->has_value());
+        QCOMPARE((*locked)->errorCode, QStringLiteral("SESSION_LOCKED"));
+        QVERIFY((*locked)->result.isUndefined() || (*locked)->result.isNull());
+        shell.setLocked(false);
+        QVERIFY(!shell.call(disconnect).isError());
+        shell.fakeRadios.isWifiSlow = true;
+
+        // The device still joins another network when the command comes.
+        for (const bool isDeactivating : {true, false}) {
+            QVERIFY(wifiReaches(RadioTestSupport::Prepare));
+            const qsizetype asked = shell.fakeRadios.calls.size();
+            const auto second = shell.begin(connect, {home});
+            QTRY_VERIFY(shell.fakeRadios.calls.size() > asked);
+            shell.fakeRadios.setStrength(RadioTestSupport::networkPath + QStringLiteral("/AccessPoint/2"),
+                                         isDeactivating ? 61 : 62);
+            if (isDeactivating)
+                shell.fakeRadios.setWifiState(110, 60);
+            shell.fakeRadios.setWifiState(RadioTestSupport::Disconnected, 60);
+            shell.fakeRadios.isWifiSlow = false;
+            shell.fakeRadios.joinWifi(home);
+            QTRY_VERIFY(second->has_value());
+            QCOMPARE(ssid(**second), home);
+            QVERIFY(!shell.call(disconnect).isError());
+            shell.fakeRadios.isWifiSlow = true;
+        }
+
+        // NetworkManager answers the canceled request after the next one came.
+        shell.fakeRadios.late = {QStringLiteral("ActivateConnection")};
+        const auto canceled = shell.begin(connect, {home});
+        QTRY_COMPARE(shell.fakeRadios.heldCalls.size(), 1);
+        QVERIFY(!shell.call(disconnect).isError());
+        QTRY_VERIFY(canceled->has_value());
+        QCOMPARE((*canceled)->errorCode, QStringLiteral("CANCELED"));
+        const auto next = shell.begin(connect, {home});
+        QTRY_COMPARE(shell.fakeRadios.heldCalls.size(), 2);
+        shell.fakeRadios.bus.send(shell.fakeRadios.heldCalls.at(0).createErrorReply(
+            QStringLiteral("org.freedesktop.DBus.Error.AccessDenied"), QStringLiteral("Fixture refusal")));
+        // The network from before fails before NetworkManager starts the new one.
+        shell.fakeRadios.setWifiState(RadioTestSupport::Prepare);
+        shell.fakeRadios.setWifiState(RadioTestSupport::Failed, 53);
+        shell.fakeRadios.setWifiState(RadioTestSupport::Disconnected);
+        QTest::qWait(100);
+        QVERIFY(!next->has_value());
+        shell.fakeRadios.bus.send(shell.fakeRadios.heldCalls.at(1).createReply(
+            QVariant::fromValue(QDBusObjectPath(RadioTestSupport::activePath + QStringLiteral("0")))));
+        shell.fakeRadios.late.clear();
+        shell.fakeRadios.isWifiSlow = false;
+        shell.fakeRadios.joinWifi(home);
+        QTRY_VERIFY(next->has_value());
+        QCOMPARE(ssid(**next), home);
+
+        // The disconnect comes while the device changes to another network.
+        QCOMPARE(ssid(shell.call(connect, {QStringLiteral("Cafe")})), QStringLiteral("Cafe"));
+        shell.fakeRadios.isWifiSlow = true;
+        const qsizetype beforeChange = shell.fakeRadios.calls.size();
+        const auto change = shell.begin(connect, {home});
+        QTRY_COMPARE(shell.fakeRadios.calls.size(), beforeChange + 1);
+        QVERIFY(wifiReaches(110, 60));
+        shell.fakeRadios.silent = {QStringLiteral("Disconnect")};
+        const auto stop = shell.begin(disconnect);
+        QTRY_COMPARE(shell.fakeRadios.calls.size(), beforeChange + 2);
+        shell.fakeRadios.silent.clear();
+        shell.fakeRadios.setWifiState(RadioTestSupport::Disconnected, 60);
+        shell.fakeRadios.setWifiState(RadioTestSupport::Prepare);
+        QTRY_VERIFY(stop->has_value());
+        QVERIFY(!(*stop)->isError());
+        QCOMPARE(shell.fakeRadios.calls.size(), beforeChange + 3);
+        QCOMPARE(shell.fakeRadios.wifiState, uint(RadioTestSupport::Disconnected));
+        QTRY_VERIFY(change->has_value());
+        QCOMPARE((*change)->errorCode, QStringLiteral("CANCELED"));
+
+        // No other network follows, and NetworkManager refuses the second request.
+        QVERIFY(wifiReaches(110, 60));
+        shell.fakeRadios.late = {QStringLiteral("Disconnect")};
+        shell.fakeRadios.heldCalls.clear();
+        const auto alone = shell.begin(disconnect);
+        QTRY_COMPARE(shell.fakeRadios.heldCalls.size(), 1);
+        QVERIFY(wifiReaches(RadioTestSupport::Disconnected, 60));
+        const auto refuse = [&shell](qsizetype index) {
+            shell.fakeRadios.bus.send(shell.fakeRadios.heldCalls.at(index).createErrorReply(
+                QStringLiteral("org.freedesktop.DBus.Error.AccessDenied"), QStringLiteral("Fixture refusal")));
+        };
+        refuse(0);
+        QTRY_VERIFY(alone->has_value());
+        QVERIFY(!(*alone)->isError());
+        // While the device is connected, the refusal is the answer.
+        QVERIFY(wifiReaches(RadioTestSupport::Prepare));
+        const auto denied = shell.begin(disconnect);
+        QTRY_COMPARE(shell.fakeRadios.heldCalls.size(), 2);
+        refuse(1);
+        QTRY_VERIFY(denied->has_value());
+        QCOMPARE((*denied)->errorCode, QStringLiteral("CALL_FAILED"));
+        shell.fakeRadios.late.clear();
+        QVERIFY(!shell.call(disconnect).isError());
+
+        // The answers of two kinds of requests come in the other order.
+        shell.fakeRadios.late = {QStringLiteral("ActivateConnection"), QStringLiteral("AddAndActivateConnection")};
+        shell.fakeRadios.heldCalls.clear();
+        const auto cafe = shell.begin(connect, {QStringLiteral("Cafe")});
+        QTRY_COMPARE(shell.fakeRadios.heldCalls.size(), 1);
+        QVERIFY(!shell.call(disconnect).isError());
+        QTRY_VERIFY(cafe->has_value());
+        const auto other = shell.begin(connect, {home});
+        QTRY_COMPARE(shell.fakeRadios.heldCalls.size(), 2);
+        refuse(1);
+        QTRY_VERIFY(other->has_value());
+        QCOMPARE((*other)->errorCode, QStringLiteral("CALL_FAILED"));
+        refuse(0);
+        shell.fakeRadios.late.clear();
+
+        const auto failing = [&](uint state, uint reason) {
+            const qsizetype before = shell.fakeRadios.calls.size();
+            const auto reply = shell.begin(connect, {home});
+            const bool asked = QTest::qWaitFor([&] {
+                return shell.fakeRadios.calls.size() > before;
+            });
+            shell.fakeRadios.setWifiState(RadioTestSupport::Prepare);
+            shell.fakeRadios.setWifiState(state, reason);
+            const bool answered = QTest::qWaitFor([&] {
+                return reply->has_value();
+            });
+            shell.fakeRadios.setWifiState(RadioTestSupport::Disconnected);
+            return asked && answered ? (*reply)->errorCode : QString();
+        };
+        QCOMPARE(failing(RadioTestSupport::Failed, 7), QStringLiteral("PASSWORD_REQUIRED"));
+        QCOMPARE(failing(RadioTestSupport::Failed, 53), QStringLiteral("CALL_FAILED"));
+        QCOMPARE(failing(RadioTestSupport::Disconnected, 0), QStringLiteral("CALL_FAILED"));
+        shell.fakeRadios.refused = {QStringLiteral("ActivateConnection")};
+        QCOMPARE(shell.call(connect, {home}).errorCode, QStringLiteral("CALL_FAILED"));
+
+        shell.fakeRadios.property(RadioTestSupport::networkPath, QStringLiteral("WirelessEnabled"), false);
+        QTRY_VERIFY(!shell.airplane->wifiEnabled());
+        for (const QString& function : {connect, disconnect, QStringLiteral("network.scan")}) {
+            const QJsonArray arguments = function == connect ? QJsonArray{home} : QJsonArray{};
+            QCOMPARE(shell.call(function, arguments).errorCode, QStringLiteral("UNAVAILABLE"));
+        }
+        shell.radioBus.unregisterService(RadioTestSupport::manager);
+        QTRY_COMPARE(shell.call(QStringLiteral("network.connections")).errorCode, QStringLiteral("UNAVAILABLE"));
+    }
+
+    void theBluetoothDevices()
+    {
+        Shell shell;
+        QVERIFY(shell.start());
+        const auto events = shell.changesOf(QStringLiteral("bluetooth"));
+        QVERIFY(events);
+        const auto device = [](bool trusted, bool connected) {
+            return QJsonObject{{QStringLiteral("address"), kHeadphones},
+                               {QStringLiteral("name"), QStringLiteral("Headphones")},
+                               {QStringLiteral("kind"), QStringLiteral("audio-headset")},
+                               {QStringLiteral("paired"), true},
+                               {QStringLiteral("trusted"), trusted},
+                               {QStringLiteral("connected"), connected},
+                               {QStringLiteral("battery"), 70}};
+        };
+        const QString devices = QStringLiteral("bluetooth.devices");
+        const QString connect = QStringLiteral("bluetooth.connect");
+        const QString disconnect = QStringLiteral("bluetooth.disconnect");
+        const QString trust = QStringLiteral("bluetooth.setTrusted");
+        const QString forget = QStringLiteral("bluetooth.forget");
+        const QJsonArray known = shell.call(devices).result.toArray();
+        QCOMPARE(known.at(0).toObject(), device(false, false));
+        QVERIFY(known.at(1).toObject().value(QStringLiteral("battery")).isNull());
+        QVERIFY(known.at(1).toObject().value(QStringLiteral("kind")).isNull());
+
+        QCOMPARE(shell.call(connect, {QStringLiteral("00:00:00:00:00:00")}).errorCode, QStringLiteral("NO_DEVICE"));
+        const IpcReply unpaired = shell.call(connect, {kNewKeyboard});
+        QCOMPARE(unpaired.errorCode, QStringLiteral("NOT_PAIRED"));
+        QVERIFY(unpaired.errorMessage.contains(QLatin1String("panels.show quick-settings bluetooth")));
+        QCOMPARE(shell.fakeRadios.calls, QStringList{});
+        QCOMPARE(shell.call(connect, {kHeadphones.toLower()}).result.toObject(), device(false, true));
+        QTRY_COMPARE(events->size(), 1);
+        QCOMPARE(events->at(0).value(QStringLiteral("connectedCount")), QJsonValue(1));
+        QCOMPARE(shell.call(trust, {kHeadphones, true}).result.toObject(), device(true, true));
+        QCOMPARE(shell.call(disconnect, {kHeadphones}).result.toObject(), device(true, false));
+        // A device that is not connected needs no change.
+        QCOMPARE(shell.call(disconnect, {kHeadphones}).result.toObject(), device(true, false));
+        QCOMPARE(shell.fakeRadios.calls, (QStringList{QStringLiteral("Connect"), QStringLiteral("Disconnect")}));
+
+        shell.fakeRadios.refused = {QStringLiteral("Connect"), QStringLiteral("RemoveDevice")};
+        QCOMPARE(shell.call(connect, {kHeadphones}).errorCode, QStringLiteral("CALL_FAILED"));
+        QCOMPARE(shell.call(forget, {kHeadphones, true}).errorCode, QStringLiteral("CALL_FAILED"));
+        shell.fakeRadios.refused.clear();
+        shell.fakeRadios.silent = {QStringLiteral("Connect")};
+        const auto waiting = shell.begin(connect, {kHeadphones});
+        QTRY_COMPARE(shell.fakeRadios.calls.constLast(), QStringLiteral("Connect"));
+        QCOMPARE(shell.call(trust, {kHeadphones, false}).errorCode, QStringLiteral("BUSY"));
+
+        QCOMPARE(shell.call(forget, {kNewKeyboard}).errorCode, QStringLiteral("NOT_CONFIRMED"));
+        QCOMPARE(shell.call(devices).result.toArray().size(), 2);
+        QCOMPARE(shell.call(forget, {kNewKeyboard, true}).result.toObject(),
+                 (QJsonObject{{QStringLiteral("address"), kNewKeyboard}}));
+        QCOMPARE(shell.call(devices).result.toArray().size(), 1);
+
+        shell.setLocked(true);
+        const QJsonObject nameless = shell.call(devices).result.toArray().at(0).toObject();
+        QVERIFY(!nameless.contains(QStringLiteral("address")));
+        QVERIFY(!nameless.contains(QStringLiteral("name")));
+        QCOMPARE(nameless.value(QStringLiteral("paired")), QJsonValue(true));
+        shell.setLocked(false);
+
+        // BlueZ stops before it answers the removal. The pairing can still be there.
+        shell.fakeRadios.silent = {QStringLiteral("RemoveDevice")};
+        shell.fakeRadios.devices.insert(kNewKeyboardPath, shell.fakeRadios.devices.value(kHeadphonesPath));
+        shell.fakeRadios.devices[kNewKeyboardPath].insert(QStringLiteral("Address"), kNewKeyboard);
+        shell.fakeRadios.addObject(kNewKeyboardPath, RadioTestSupport::bluetoothInterface,
+                                   shell.fakeRadios.devices.value(kNewKeyboardPath));
+        QTRY_COMPARE(shell.call(devices).result.toArray().size(), 2);
+        const qsizetype beforeRemoval = shell.fakeRadios.calls.size();
+        const auto removal = shell.begin(forget, {kNewKeyboard, true});
+        QTRY_COMPARE(shell.fakeRadios.calls.size(), beforeRemoval + 1);
+        QCOMPARE(shell.fakeRadios.calls.constLast(), QStringLiteral("RemoveDevice"));
+        shell.radioBus.unregisterService(RadioTestSupport::bluez);
+        QTRY_VERIFY(removal->has_value());
+        QCOMPARE((*removal)->errorCode, QStringLiteral("CALL_FAILED"));
+        // The device goes away while the connect waits.
+        QTRY_VERIFY(waiting->has_value());
+        QCOMPARE((*waiting)->errorCode, QStringLiteral("NO_DEVICE"));
+    }
+
+    void aSearchForBluetoothDevicesEnds()
+    {
+        Shell shell;
+        QVERIFY(shell.start());
+        const QString scan = QStringLiteral("bluetooth.scan");
+        QCOMPARE(shell.call(scan, {0}).errorCode, QStringLiteral("INVALID_ARG"));
+        QCOMPARE(shell.call(scan, {61}).errorCode, QStringLiteral("INVALID_ARG"));
+        shell.fakeRadios.refused = {QStringLiteral("StartDiscovery")};
+        QCOMPARE(shell.call(scan, {60}).errorCode, QStringLiteral("CALL_FAILED"));
+        shell.fakeRadios.refused.clear();
+
+        const auto reply = shell.begin(scan, {3});
+        // Only the adapter that is on searches.
+        QTRY_COMPARE(shell.fakeRadios.searches.size(), 1);
+        QVERIFY(!reply->has_value());
+        QCOMPARE(shell.call(scan, {1}).errorCode, QStringLiteral("BUSY"));
+        const QString owner = shell.fakeRadios.searches.constFirst();
+        QVERIFY(owner != QDBusConnection::systemBus().baseService());
+        QVERIFY(shell.radioBus.interface()->isServiceRegistered(owner));
+        QTRY_VERIFY_WITH_TIMEOUT(reply->has_value(), 10000);
+        QCOMPARE((*reply)->result.toArray().size(), 2);
+        // The end of its connection ends the search.
+        QTRY_VERIFY(!shell.radioBus.interface()->isServiceRegistered(owner));
+
+        shell.fakeRadios.property(RadioTestSupport::firstAdapter, QStringLiteral("Powered"), false);
+        QTRY_VERIFY(!shell.airplane->bluetoothEnabled());
+        QCOMPARE(shell.call(scan, {1}).errorCode, QStringLiteral("UNAVAILABLE"));
+        QCOMPARE(shell.call(QStringLiteral("bluetooth.connect"), {kHeadphones}).errorCode,
+                 QStringLiteral("UNAVAILABLE"));
     }
 
     void theColorModeChangesOver()

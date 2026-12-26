@@ -68,6 +68,7 @@ add_test(NAME test_quick_settings_controller COMMAND test_quick_settings_control
 
 add_executable(test_airplane_controller
     test_airplane_controller.cpp
+    FakeRadios.h
     ${LAMBENT_SOURCE_DIR}/src/AirplaneController.h
     ${LAMBENT_SOURCE_DIR}/src/airplanecontroller.cpp
 )
@@ -1245,6 +1246,7 @@ add_test(NAME test_whatsnew_panel COMMAND test_whatsnew_panel)
 add_executable(test_shell_ipc
     test_shell_ipc.cpp
     FakeQuickSettings.h
+    FakeRadios.h
     FakeServices.h
     ${LAMBENT_SOURCE_DIR}/src/IdleController.h
     ${LAMBENT_SOURCE_DIR}/src/InhibitPortal.h
@@ -1254,8 +1256,18 @@ add_executable(test_shell_ipc
     ${LAMBENT_SOURCE_DIR}/src/inhibitportal.cpp
     ${LAMBENT_SOURCE_DIR}/src/powerpolicycontroller.cpp
     ${LAMBENT_SOURCE_DIR}/src/quicksettingscontroller.cpp
+    ${LAMBENT_SOURCE_DIR}/src/AirplaneController.h
+    ${LAMBENT_SOURCE_DIR}/src/airplanecontroller.cpp
+    ${LAMBENT_SOURCE_DIR}/src/ipc/BluetoothIpcTarget.h
+    ${LAMBENT_SOURCE_DIR}/src/ipc/bluetoothipctarget.cpp
+    ${LAMBENT_SOURCE_DIR}/src/ipc/NetworkIpcTarget.h
+    ${LAMBENT_SOURCE_DIR}/src/ipc/networkipctarget.cpp
     ${LAMBENT_SOURCE_DIR}/src/ipc/PowerIpcTargets.h
     ${LAMBENT_SOURCE_DIR}/src/ipc/poweripctargets.cpp
+    ${LAMBENT_SOURCE_DIR}/src/ipc/RadiosIpcTarget.h
+    ${LAMBENT_SOURCE_DIR}/src/ipc/radiosipctarget.cpp
+    ${LAMBENT_SOURCE_DIR}/src/ipc/StatusIpcTarget.h
+    ${LAMBENT_SOURCE_DIR}/src/ipc/statusipctarget.cpp
     ${LAMBENT_SOURCE_DIR}/src/AppearanceIpcTarget.h
     ${LAMBENT_SOURCE_DIR}/src/AppearancePublisher.h
     ${LAMBENT_SOURCE_DIR}/src/BarController.h
@@ -1328,11 +1340,13 @@ target_link_libraries(test_shell_ipc
         PhosphorPaths::PhosphorPaths
         PhosphorPopout::PhosphorPopout
         PhosphorRegistry::PhosphorRegistry
+        PhosphorServiceBluetooth::PhosphorServiceBluetooth
         PhosphorServiceBrightness::PhosphorServiceBrightness
         PhosphorServiceClipboard::PhosphorServiceClipboard
         PhosphorServiceIconTheme::PhosphorServiceIconTheme
         PhosphorServiceIdle::PhosphorServiceIdle
         PhosphorServiceMpris::PhosphorServiceMpris
+        PhosphorServiceNetwork::PhosphorServiceNetwork
         PhosphorServiceNightLight::PhosphorServiceNightLight
         PhosphorServiceNotifications::PhosphorServiceNotifications
         PhosphorServicePipeWire::PhosphorServicePipeWire

@@ -1,144 +1,15 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "AirplaneController.h"
+#include "FakeRadios.h"
 
-#include <QDBusArgument>
-#include <QDBusMessage>
-#include <QDBusMetaType>
-#include <QDBusObjectPath>
-#include <QDBusVariant>
-#include <QDBusVirtualObject>
 #include <QProcess>
 #include <QTest>
-#include <QTimer>
 
 #include <memory>
 #include <utility>
 
-using Interfaces = QMap<QString, QVariantMap>;
-using Objects = QMap<QDBusObjectPath, Interfaces>;
-Q_DECLARE_METATYPE(Interfaces)
-Q_DECLARE_METATYPE(Objects)
-
-// Named, not anonymous: the test class below holds a RadioFixture, and a member of
-// internal-linkage type warns (-Wsubobject-linkage) once the unity build includes this file.
-namespace AirplaneTestSupport {
-const QString manager = QStringLiteral("org.freedesktop.NetworkManager");
-const QString networkPath = QStringLiteral("/org/freedesktop/NetworkManager");
-const QString bluez = QStringLiteral("org.bluez");
-const QString adapterInterface = QStringLiteral("org.bluez.Adapter1");
-const QString properties = QStringLiteral("org.freedesktop.DBus.Properties");
-const QString firstAdapter = QStringLiteral("/org/bluez/hci0");
-const QString secondAdapter = QStringLiteral("/org/bluez/hci1");
-
-class RadioFixture : public QDBusVirtualObject
-{
-public:
-    explicit RadioFixture(QDBusConnection connection)
-        : bus(std::move(connection))
-    {
-    }
-    QDBusConnection bus;
-    QVariantMap network{{QStringLiteral("NetworkingEnabled"), true},
-                        {QStringLiteral("WirelessEnabled"), true},
-                        {QStringLiteral("WirelessHardwareEnabled"), true},
-                        {QStringLiteral("WwanEnabled"), true},
-                        {QStringLiteral("WwanHardwareEnabled"), true}};
-    QMap<QString, QVariantMap> adapters{
-        {firstAdapter,
-         {{QStringLiteral("Address"), QStringLiteral("00:11:22:33:44:55")}, {QStringLiteral("Powered"), true}}},
-        {secondAdapter,
-         {{QStringLiteral("Address"), QStringLiteral("00:11:22:33:44:66")}, {QStringLiteral("Powered"), false}}}};
-    QStringList writes;
-    QString denied;
-    bool delayed = false;
-    QList<QDBusMessage> held;
-
-    QString introspect(const QString&) const override
-    {
-        return {};
-    }
-    void property(const QString& path, const QString& key, bool value)
-    {
-        const bool nm = path == networkPath;
-        if (nm)
-            network.insert(key, value);
-        else
-            adapters[path].insert(key, value);
-        auto signal = QDBusMessage::createSignal(path, properties, QStringLiteral("PropertiesChanged"));
-        signal << (nm ? manager : adapterInterface) << QVariantMap{{key, value}} << QStringList{};
-        bus.send(signal);
-    }
-    void addAdapter(const QString& path)
-    {
-        adapters.insert(
-            path,
-            {{QStringLiteral("Address"), QStringLiteral("00:11:22:33:44:77")}, {QStringLiteral("Powered"), true}});
-        auto signal =
-            QDBusMessage::createSignal(QStringLiteral("/"), QStringLiteral("org.freedesktop.DBus.ObjectManager"),
-                                       QStringLiteral("InterfacesAdded"));
-        signal << QVariant::fromValue(QDBusObjectPath(path))
-               << QVariant::fromValue(Interfaces{{adapterInterface, adapters.value(path)}});
-        bus.send(signal);
-    }
-    void finishWrite(const QDBusMessage& message)
-    {
-        const auto key = message.arguments().at(1).toString();
-        if (denied == key) {
-            bus.send(message.createErrorReply(QStringLiteral("org.freedesktop.DBus.Error.AccessDenied"),
-                                              QStringLiteral("Fixture refusal")));
-            return;
-        }
-        property(message.path(), key, qvariant_cast<QDBusVariant>(message.arguments().at(2)).variant().toBool());
-        bus.send(message.createReply());
-    }
-    void releaseWrites()
-    {
-        const auto requests = std::exchange(held, {});
-        for (const auto& request : requests)
-            finishWrite(request);
-    }
-    bool handleMessage(const QDBusMessage& message, const QDBusConnection&) override
-    {
-        QVariantList values;
-        if (message.member() == QLatin1String("GetAll")) {
-            if (message.path() == networkPath)
-                values << network;
-            else if (adapters.contains(message.path()))
-                values << adapters.value(message.path());
-            else {
-                const bool wifi = message.path().endsWith(QLatin1String("/1"));
-                values << QVariantMap{{QStringLiteral("DeviceType"), wifi ? 2u : 8u},
-                                      {QStringLiteral("Managed"), true}};
-            }
-        } else if (message.member() == QLatin1String("GetDevices")) {
-            values << QVariant::fromValue(
-                QList<QDBusObjectPath>{QDBusObjectPath(networkPath + QStringLiteral("/Devices/1")),
-                                       QDBusObjectPath(networkPath + QStringLiteral("/Devices/2"))});
-        } else if (message.member() == QLatin1String("GetManagedObjects")) {
-            Objects objects;
-            for (auto it = adapters.cbegin(); it != adapters.cend(); ++it)
-                objects.insert(QDBusObjectPath(it.key()), {{adapterInterface, it.value()}});
-            values << QVariant::fromValue(objects);
-        } else if (message.member() == QLatin1String("Set")) {
-            writes.append(message.arguments().at(1).toString());
-            if (delayed) {
-                message.setDelayedReply(true);
-                held.append(message);
-            } else {
-                finishWrite(message);
-            }
-            return true;
-        } else if (message.member() == QLatin1String("Enable")) {
-            writes.append(QStringLiteral("FORBIDDEN_GLOBAL_ENABLE"));
-        }
-        bus.send(message.createReply(values));
-        return true;
-    }
-};
-} // namespace AirplaneTestSupport
-
-using namespace AirplaneTestSupport;
+using namespace RadioTestSupport;
 
 class TestAirplaneController : public QObject
 {
@@ -151,8 +22,6 @@ class TestAirplaneController : public QObject
 private Q_SLOTS:
     void initTestCase()
     {
-        qDBusRegisterMetaType<Interfaces>();
-        qDBusRegisterMetaType<Objects>();
         // A private bus from the test bus config, not --session: that reads the
         // system's session.conf, which a build sandbox (Nix) does not have.
         m_daemon.start(QStringLiteral(LAMBENT_DBUS_DAEMON),
@@ -303,6 +172,90 @@ private Q_SLOTS:
         m_fixture->delayed = false;
         controller.restoreRadios();
         QTRY_VERIFY(!controller.pending());
+        QVERIFY(controller.wifiEnabled());
+    }
+    void aRequestTellsItsEnd()
+    {
+        using PhosphorShellApp::RadioError;
+        using Result = std::expected<void, RadioError>;
+        PhosphorShellApp::AirplaneController controller(*m_client);
+        QTRY_VERIFY(controller.wifiAvailable());
+        QTRY_VERIFY(controller.bluetoothEnabled());
+        QList<Result> results;
+        const auto done = [&results] {
+            return [&results](Result result) {
+                results.append(result);
+            };
+        };
+        controller.requestRestore(done());
+        QCOMPARE(results, QList<Result>{std::unexpected(RadioError::NothingToRestore)});
+        controller.requestAirplaneMode(true, done());
+        controller.requestWifi(true, done());
+        QCOMPARE(results.size(), 2);
+        QCOMPARE(results.at(1), Result(std::unexpected(RadioError::Busy)));
+        QTRY_COMPARE(results.size(), 3);
+        QVERIFY(results.at(2).has_value());
+        QVERIFY(controller.enabled());
+        // A service that does not answer.
+        m_fixture->delayed = true;
+        controller.setAnswerTime(200);
+        controller.requestAirplaneMode(false, done());
+        QTRY_COMPARE(results.size(), 4);
+        QCOMPARE(results.at(3), Result(std::unexpected(RadioError::Failed)));
+        QVERIFY(controller.restoreAvailable());
+        // The late error of the old request ends nothing.
+        controller.setAnswerTime(PhosphorShellApp::AirplaneController::kAnswerMs);
+        const auto old = std::exchange(m_fixture->held, {});
+        QVERIFY(!old.isEmpty());
+        controller.requestRestore(done());
+        QTRY_VERIFY(!m_fixture->held.isEmpty());
+        for (const auto& message : old)
+            m_service->send(message.createErrorReply(QStringLiteral("org.freedesktop.DBus.Error.AccessDenied"),
+                                                     QStringLiteral("Fixture refusal")));
+        QTest::qWait(50);
+        QCOMPARE(results.size(), 4);
+        QVERIFY(controller.pending());
+        m_fixture->delayed = false;
+        m_fixture->releaseWrites();
+        QTRY_COMPARE(results.size(), 5);
+        QVERIFY(results.at(4).has_value());
+    }
+    void aRequestCanFollowAtTheEndOfAnother()
+    {
+        PhosphorShellApp::AirplaneController controller(*m_client);
+        QTRY_VERIFY(controller.wifiAvailable());
+        QStringList ends;
+        bool isFollowed = false;
+        controller.requestWifi(false, [&ends](std::expected<void, PhosphorShellApp::RadioError>) {
+            ends.append(QStringLiteral("first"));
+        });
+        QVERIFY(controller.pending());
+        connect(&controller, &PhosphorShellApp::AirplaneController::changed, this, [&] {
+            if (isFollowed || controller.pending())
+                return;
+            isFollowed = true;
+            controller.requestWifi(true, [&ends](std::expected<void, PhosphorShellApp::RadioError>) {
+                ends.append(QStringLiteral("second"));
+            });
+        });
+        QTRY_COMPARE(ends, (QStringList{QStringLiteral("first"), QStringLiteral("second")}));
+        QVERIFY(controller.wifiEnabled());
+    }
+    void offAfterAFailedStartGoesBack()
+    {
+        PhosphorShellApp::AirplaneController controller(*m_client);
+        QTRY_VERIFY(controller.wifiAvailable());
+        QTRY_VERIFY(controller.bluetoothEnabled());
+        m_fixture->denied = QStringLiteral("Powered");
+        controller.setEnabled(true);
+        QTRY_VERIFY(!controller.pending());
+        QTRY_VERIFY(!controller.wifiEnabled());
+        m_fixture->denied.clear();
+        bool isDone = false;
+        controller.requestAirplaneMode(false, [&isDone](std::expected<void, PhosphorShellApp::RadioError> result) {
+            isDone = result.has_value();
+        });
+        QTRY_VERIFY(isDone);
         QVERIFY(controller.wifiEnabled());
     }
     void hardwareBlockedRadioCannotBeEnabled()

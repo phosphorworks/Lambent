@@ -8,6 +8,11 @@
 #include <QString>
 #include <QTimer>
 
+#include <cstdint>
+#include <expected>
+#include <functional>
+#include <optional>
+
 namespace PhosphorServiceNetwork {
 class NetworkHost;
 }
@@ -17,6 +22,24 @@ class BluetoothAdapter;
 }
 
 namespace PhosphorShellApp {
+
+/// Why a radio did not change.
+enum class RadioError : std::uint8_t {
+    /// The machine has no such radio, or its service does not run.
+    Unavailable,
+    /// A switch of the machine turns the radio off.
+    HardwareBlocked,
+    /// Another change waits for its answer.
+    Busy,
+    /// There is no earlier state to go back to.
+    NothingToRestore,
+    /// A service refused the change or did not confirm it. Other radios can
+    /// have changed. AirplaneController::error() has the text.
+    Failed,
+};
+/// Called one time, when the radios have the new state or after an error. It can
+/// be called before the request returns.
+using RadioDone = std::move_only_function<void(std::expected<void, RadioError>)>;
 
 // Coordinates the radios exposed by NetworkManager and BlueZ. It never
 // disables global networking, so wired connections stay available.
@@ -64,12 +87,42 @@ public:
     {
         return m_snapshot && !m_enabled && !m_pending;
     }
+    /// The states from before airplane mode are there. restoreAvailable() is
+    /// for the panel, which has the switch for this while airplane mode is on.
+    [[nodiscard]] bool canRestore() const
+    {
+        return m_snapshot && !m_pending;
+    }
     Q_INVOKABLE void refresh();
     Q_INVOKABLE void setEnabled(bool enabled);
     Q_INVOKABLE void setWifiEnabled(bool enabled);
     Q_INVOKABLE void setWwanEnabled(bool enabled);
     Q_INVOKABLE void setBluetoothEnabled(bool enabled);
     Q_INVOKABLE void restoreRadios();
+
+    // The services, for a caller that shows or changes more than the radios.
+    [[nodiscard]] PhosphorServiceNetwork::NetworkHost* network() const
+    {
+        return m_network;
+    }
+    [[nodiscard]] PhosphorServiceBluetooth::BluetoothHost* bluetooth() const
+    {
+        return m_bluetooth;
+    }
+
+    /// The time after which a change without a confirmation fails.
+    static constexpr int kAnswerMs = 10000;
+    // The functions above for a caller that needs the end of the change.
+    /// Another time than kAnswerMs, for a test.
+    void setAnswerTime(int ms)
+    {
+        m_timeout.setInterval(ms);
+    }
+    void requestAirplaneMode(bool enabled, RadioDone done);
+    void requestWifi(bool enabled, RadioDone done);
+    void requestWwan(bool enabled, RadioDone done);
+    void requestBluetooth(bool enabled, RadioDone done);
+    void requestRestore(RadioDone done);
 Q_SIGNALS:
     void changed();
 
@@ -77,11 +130,13 @@ private:
     void publish();
     void radiosChanged();
     void watchAdapter(PhosphorServiceBluetooth::BluetoothAdapter* adapter);
-    void begin(bool desiredMode);
+    void begin(bool desiredMode, RadioDone done = {});
+    void end(std::expected<void, RadioError> result);
     void write(const QString& key, bool value);
     void finishIfReady();
     void fail(const QString& message);
     void clearSnapshot();
+    std::optional<RadioError> refusal(bool isAvailable, bool isHardwareOn) const;
     bool radioValue(const QString& key) const;
     QString adapterKey(PhosphorServiceBluetooth::BluetoothAdapter* adapter) const;
 
@@ -89,6 +144,7 @@ private:
     PhosphorServiceNetwork::NetworkHost* m_network;
     PhosphorServiceBluetooth::BluetoothHost* m_bluetooth;
     QTimer m_timeout;
+    RadioDone m_done;
     QHash<QString, bool> m_targets;
     QHash<QString, bool> m_savedBluetooth;
     QByteArray m_published;
