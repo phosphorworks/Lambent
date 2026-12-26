@@ -462,8 +462,9 @@ void PowerPolicyController::watchDisplayDevice()
     m_displayDevice = m_upower ? m_upower->displayDevice() : nullptr;
     if (m_displayDevice) {
         using PhosphorServiceUPower::UPowerDevice;
-        for (auto sig : {&UPowerDevice::percentageChanged, &UPowerDevice::stateChanged, &UPowerDevice::isPresentChanged,
-                         &UPowerDevice::typeChanged}) {
+        for (auto sig :
+             {&UPowerDevice::percentageChanged, &UPowerDevice::stateChanged, &UPowerDevice::isPresentChanged,
+              &UPowerDevice::typeChanged, &UPowerDevice::timeToEmptyChanged, &UPowerDevice::timeToFullChanged}) {
             QObject::connect(m_displayDevice, sig, this, &PowerPolicyController::syncFromUPower);
         }
         const QString path = m_displayDevice->dbusPath();
@@ -575,6 +576,9 @@ void PowerPolicyController::syncFromUPower()
                 const auto st = m_displayDevice->state();
                 snap.discharging = (st == UPowerDevice::Discharging || st == UPowerDevice::Empty);
                 snap.warningLevel = m_upowerWarningLevel;
+                snap.charging = (st == UPowerDevice::Charging);
+                snap.secondsToEmpty = qMax(0, qRound(m_displayDevice->timeToEmpty()));
+                snap.secondsToFull = qMax(0, qRound(m_displayDevice->timeToFull()));
             }
         }
     }
@@ -588,6 +592,9 @@ void PowerPolicyController::applyBatterySnapshot(const BatterySnapshot& snapshot
         normalized.onBattery = false;
         normalized.discharging = false;
         normalized.warningLevel = BatteryWarningLevel::None;
+        normalized.charging = false;
+        normalized.secondsToEmpty = 0;
+        normalized.secondsToFull = 0;
     } else if (!normalized.onBattery) {
         normalized.discharging = false;
     }

@@ -115,6 +115,10 @@ public:
         bool discharging = false;
         double percentage = 100.0;
         BatteryWarningLevel warningLevel = BatteryWarningLevel::None;
+        bool charging = false;
+        /// 0: not known.
+        int secondsToEmpty = 0;
+        int secondsToFull = 0;
 
         bool operator==(const BatterySnapshot&) const noexcept = default;
     };

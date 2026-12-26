@@ -10,6 +10,7 @@
 #include "AudioControl.h"
 #include "BarController.h"
 #include "ColorModeController.h"
+#include "FakeQuickSettings.h"
 #include "FakeServices.h"
 #include "FileChooserPortal.h"
 #include "GlobalShortcutsPortal.h"
@@ -17,6 +18,8 @@
 #include "NotificationController.h"
 #include "OsdController.h"
 #include "PickerController.h"
+#include "PowerPolicyController.h"
+#include "QuickSettingsController.h"
 #include "ipc/AppearanceControlTarget.h"
 #include "ipc/PanelIpcTargets.h"
 #include "ipc/ShellIpc.h"
@@ -45,6 +48,7 @@
 #include <QDateTime>
 #include <QDBusConnection>
 #include <QDBusMessage>
+#include <QDBusMetaType>
 #include <QDBusObjectPath>
 #include <QDBusPendingCall>
 #include <QDir>
@@ -359,9 +363,19 @@ struct Shell
         , brightness(dir.filePath(QStringLiteral("sys")), QDBusConnection::sessionBus(), lights.service(),
                      which == Lights::NoSession ? QString() : QString::fromLatin1(FakeLights::kPath))
         , colorMode(AppearanceStore::create(nullptr, nullptr))
+        , power(dir.filePath(QStringLiteral("config/power-policy.json")), PowerPolicyController::SystemBackend{})
         , published(&publisher)
         , scene(std::make_unique<FakeScene>(&popouts))
     {
+        auto gamma = std::make_unique<QuickSettingsTestSupport::FakeGamma>();
+        fakeGamma = gamma.get();
+        auto light =
+            std::make_unique<PhosphorServiceNightLight::NightLight>(std::move(gamma), &QDateTime::currentDateTimeUtc);
+        light->setFadeDuration(0);
+        profileBus.registerVirtualObject(QStringLiteral("/"), &fakeProfiles, QDBusConnection::SubPath);
+        profileBus.registerService(QuickSettingsTestSupport::powerService);
+        quickSettings = std::make_unique<QuickSettingsController>(QDBusConnection::sessionBus(), std::move(light),
+                                                                  nightLightFile());
         launcher.attachAppearanceStore(AppearanceStore::create(nullptr, nullptr));
         notifications.setStateFilePath(dir.filePath(QStringLiteral("state/notifications.json")));
         rules.setStateFilePath(dir.filePath(QStringLiteral("config/rules.json")));
@@ -390,6 +404,8 @@ struct Shell
                             .notifications = &notifications,
                             .notificationRules = &rules,
                             .colorMode = &colorMode,
+                            .quickSettings = quickSettings.get(),
+                            .power = &power,
                             .fileChooser = &fileChooser,
                             .globalShortcuts = &shortcuts,
                             .publishedAppearance = &published,
@@ -406,8 +422,40 @@ struct Shell
         }
         return QTest::qWaitFor([this] {
             return client.state() == PhosphorIpc::IpcClient::State::Connected && launcher.knowsApp(kApp)
-                && media.playerCount() == 1 && media.playerAt(0)->canControl();
+                && media.playerCount() == 1 && media.playerAt(0)->canControl() && quickSettings->powerAvailable();
         });
+    }
+
+    ~Shell()
+    {
+        profileBus.unregisterService(QuickSettingsTestSupport::powerService);
+        profileBus.unregisterObject(QStringLiteral("/"), QDBusConnection::UnregisterTree);
+        QDBusConnection::disconnectFromBus(profileBus.name());
+    }
+
+    QString nightLightFile() const
+    {
+        return dir.filePath(QStringLiteral("config/nightlight.json"));
+    }
+
+    /// The events of `target.changed`, in their order.
+    std::shared_ptr<QList<QJsonObject>> changesOf(const QString& target)
+    {
+        auto events = std::make_shared<QList<QJsonObject>>();
+        QObject::connect(&client, &PhosphorIpc::IpcClient::eventReceived, &client,
+                         [events, target](qint64, const QString& from, const QString&, const QJsonArray& arguments) {
+                             if (from == target) {
+                                 events->append(arguments.at(0).toObject());
+                             }
+                         });
+        std::optional<IpcReply> subscribed;
+        client.subscribe(target, QStringLiteral("changed"), [&subscribed](const IpcReply& reply) {
+            subscribed = reply;
+        });
+        const bool answered = QTest::qWaitFor([&subscribed] {
+            return subscribed.has_value();
+        });
+        return answered && !subscribed->isError() ? events : nullptr;
     }
 
     /// The reply of `target.function`.
@@ -469,6 +517,12 @@ struct Shell
     NotificationController notifications;
     PhosphorShellNotifications::NotificationRulesModel rules;
     ColorModeController colorMode;
+    QDBusConnection profileBus =
+        QDBusConnection::connectToBus(QDBusConnection::SessionBus, QStringLiteral("power-profiles"));
+    QuickSettingsTestSupport::QuickSettingsFixture fakeProfiles{profileBus};
+    QuickSettingsTestSupport::FakeGamma* fakeGamma = nullptr;
+    std::unique_ptr<QuickSettingsController> quickSettings;
+    PowerPolicyController power;
     // The test runs on a bus of its own.
     FileChooserPortal fileChooser{QDBusConnection::sessionBus(), kPortal};
     GlobalShortcutsPortal shortcuts;
@@ -557,6 +611,7 @@ QList<Row> rows(const QString& image)
         {QStringLiteral("appearance.get"), {}, allowed},
         {QStringLiteral("appearance.set"), {QStringLiteral("edge"), QStringLiteral("top")}},
         {QStringLiteral("appearance.applyPreset"), {QStringLiteral("paper")}},
+        {QStringLiteral("appearance.toggleColorMode"), {}, allowed},
         {QStringLiteral("appearance.setColorMode"), {QStringLiteral("dark")}, allowed},
         {QStringLiteral("appearance.setPalette"), {QStringLiteral("fjord")}},
         {QStringLiteral("appearance.setWallpaper"), {image}},
@@ -584,6 +639,7 @@ QList<Row> rows(const QString& image)
         {QStringLiteral("audio.setStreamOutput"), {QStringLiteral("71")}},
         {QStringLiteral("audio.setStreamOutput"), {QStringLiteral("71"), QStringLiteral("hdmi")}},
         {QStringLiteral("bar.activate"), {QStringLiteral("clock")}, refused, {}, true},
+        {QStringLiteral("battery.status"), {}, allowed},
         {QStringLiteral("brightness.list"), {}, allowed},
         {QStringLiteral("brightness.set"), {50, QString(), false}, allowed},
         {QStringLiteral("brightness.change"), {-10, QString(), false}, allowed},
@@ -644,6 +700,14 @@ QList<Row> rows(const QString& image)
         {QStringLiteral("media.setLoop"), {QStringLiteral("track")}, allowed},
         {QStringLiteral("media.setVolume"), {40, QStringLiteral("sample")}, allowed},
         {QStringLiteral("media.stop"), {}, allowed},
+        {QStringLiteral("nightlight.status"), {}, allowed},
+        {QStringLiteral("nightlight.setEnabled"), {true}, allowed},
+        {QStringLiteral("nightlight.setPaused"), {true}, allowed},
+        {QStringLiteral("nightlight.toggle"), {}, allowed},
+        {QStringLiteral("nightlight.setTemperature"), {3200}, allowed},
+        {QStringLiteral("nightlight.setTimes"), {QStringLiteral("06:30"), QStringLiteral("21:00")}, allowed},
+        {QStringLiteral("nightlight.setLocation"), {52.5, 13.4}, allowed},
+        {QStringLiteral("nightlight.setSchedule"), {QStringLiteral("automatic")}, allowed},
         {QStringLiteral("notifications.send"), {QStringLiteral("Build"), QStringLiteral("done")}, allowed},
         {QStringLiteral("notifications.send"),
          {QStringLiteral("Build"), QStringLiteral("done"),
@@ -677,6 +741,9 @@ QList<Row> rows(const QString& image)
          true},
         {QStringLiteral("panels.toggle"), {QStringLiteral("notifications")}, refused, {}, true},
         {QStringLiteral("panels.toggle"), {QStringLiteral("whats-new"), QString(), output}, refused, {}, true},
+        {QStringLiteral("powerprofile.status"), {}, allowed},
+        {QStringLiteral("powerprofile.set"), {QStringLiteral("performance")}, allowed},
+        {QStringLiteral("powerprofile.cycle"), {}, allowed},
         // Appearance opens over another surface.
         {QStringLiteral("panels.show"), {QStringLiteral("appearance")}},
         {QStringLiteral("panels.toggle"), {QStringLiteral("appearance")}},
@@ -717,6 +784,7 @@ private Q_SLOTS:
     void initTestCase()
     {
         PhosphorPaths::setAppDirectoryName(Lambent::APP_DIRECTORY_NAME);
+        qDBusRegisterMetaType<QList<QVariantMap>>();
         const QString data = qEnvironmentVariable("XDG_DATA_HOME");
         QVERIFY(!data.isEmpty());
         QVERIFY(QDir(data).mkpath(QStringLiteral("applications")));
@@ -860,8 +928,7 @@ private Q_SLOTS:
                 QVERIFY2(!reply.isError(), qPrintable(row.name + reply.errorCode));
             }
             // Of the settings, only the color mode changes.
-            QVERIFY2(settingsFile() == before || row.name == QLatin1String("appearance.setColorMode"),
-                     qPrintable(row.name));
+            QVERIFY2(settingsFile() == before || row.name.endsWith(QLatin1String("ColorMode")), qPrintable(row.name));
         }
         QCOMPARE(setting("colorMode").toString(), QStringLiteral("dark"));
         QVERIFY(!shell.picker.openScreen().size());
@@ -1880,6 +1947,7 @@ private Q_SLOTS:
         for (const Row& row : rows(m_image)) {
             if (!row.name.startsWith(QLatin1String("appearance.set"))
                 && row.name != QLatin1String("appearance.applyPreset")
+                && row.name != QLatin1String("appearance.toggleColorMode")
                 && row.name != QLatin1String("appearance.moveWidget") && row.name != QLatin1String("dock.pin")
                 && row.name != QLatin1String("dock.unpin")) {
                 continue;
@@ -1889,7 +1957,7 @@ private Q_SLOTS:
             QVERIFY2(reply.errorCode == QLatin1String("BUSY"), qPrintable(row.name + reply.errorCode));
             QVERIFY2(reply.errorMessage.contains(QStringLiteral("Appearance is open")), qPrintable(reply.errorMessage));
         }
-        QCOMPARE(setters, 8);
+        QCOMPARE(setters, 9);
         QCOMPARE(settingsFile(), before);
         QCOMPARE(store->values(), preview);
         QVERIFY(!shell.call(QStringLiteral("appearance.discard")).isError());
@@ -2242,6 +2310,223 @@ private Q_SLOTS:
         shell.notifications.markAllRead();
         QTest::qWait(100);
         QCOMPARE(events.size(), 4);
+    }
+
+    void theNightLight()
+    {
+        Shell shell;
+        QVERIFY(shell.start());
+        const auto events = shell.changesOf(QStringLiteral("nightlight"));
+        QVERIFY(events);
+        const auto call = [&shell](const char* function, const QJsonArray& arguments = {}) {
+            return shell.call(QStringLiteral("nightlight.") + QLatin1String(function), arguments);
+        };
+        QJsonObject state{
+            {QStringLiteral("available"), true},
+            {QStringLiteral("enabled"), false},
+            {QStringLiteral("running"), false},
+            {QStringLiteral("paused"), false},
+            {QStringLiteral("temperature"), PhosphorServiceNightLight::NightLight::DefaultNightTemperature},
+            {QStringLiteral("schedule"), QStringLiteral("custom")},
+            {QStringLiteral("morning"), QStringLiteral("06:00")},
+            {QStringLiteral("evening"), QStringLiteral("18:00")},
+            {QStringLiteral("needsLocation"), false}};
+        QCOMPARE(call("status").result.toObject(), state);
+        const auto change = [&state](const char* key, const QJsonValue& value) {
+            state.insert(QLatin1String(key), value);
+        };
+        // Nothing to pause.
+        QCOMPARE(call("setPaused", {true}).errorCode, QStringLiteral("NOT_SUPPORTED"));
+        QCOMPARE(call("setPaused", {false}).result.toObject(), state);
+
+        change("schedule", QStringLiteral("manual"));
+        QCOMPARE(call("setSchedule", {QStringLiteral("manual")}).result.toObject(), state);
+        QTRY_COMPARE(events->size(), 1);
+        change("enabled", true);
+        change("running", true);
+        QCOMPARE(call("toggle").result.toObject(), state);
+        QVERIFY(shell.fakeGamma->active);
+        // One event for the change, and none for a command that changes nothing.
+        QCOMPARE(call("setEnabled", {true}).result.toObject(), state);
+        QTRY_COMPARE(events->size(), 2);
+        QCOMPARE(events->at(1), state);
+        change("paused", true);
+        change("running", false);
+        QCOMPARE(call("setPaused", {true}).result.toObject(), state);
+        change("paused", false);
+        change("running", true);
+        QCOMPARE(call("setPaused", {false}).result.toObject(), state);
+        change("temperature", 3200);
+        QCOMPARE(call("setTemperature", {3200}).result.toObject(), state);
+
+        // The schedule automatic needs a location, and the state does not tell it.
+        QCOMPARE(call("setSchedule", {QStringLiteral("automatic")}).errorCode, QStringLiteral("LOCATION_REQUIRED"));
+        QCOMPARE(call("status").result.toObject(), state);
+        QCOMPARE(call("setLocation", {52.5, 13.4}).result.toObject(), state);
+        QCOMPARE(call("setSchedule", {QStringLiteral("automatic")})
+                     .result.toObject()
+                     .value(QStringLiteral("schedule"))
+                     .toString(),
+                 QStringLiteral("automatic"));
+        const QJsonObject times =
+            call("setTimes", {QStringLiteral("07:30"), QStringLiteral("21:15")}).result.toObject();
+        QCOMPARE(times.value(QStringLiteral("schedule")).toString(), QStringLiteral("custom"));
+        QCOMPARE(times.value(QStringLiteral("morning")).toString(), QStringLiteral("07:30"));
+        QCOMPARE(times.value(QStringLiteral("evening")).toString(), QStringLiteral("21:15"));
+        // One event for each of the seven changes, in their order.
+        QTRY_VERIFY(!events->isEmpty() && events->constLast() == times);
+        QCOMPARE(events->size(), 7);
+        QCOMPARE(QuickSettingsTestSupport::savedSettings(shell.nightLightFile())
+                     .value(QStringLiteral("latitude"))
+                     .toDouble(),
+                 52.5);
+        for (const QJsonObject& event : *events) {
+            QVERIFY(!event.contains(QStringLiteral("latitude")));
+        }
+    }
+
+    void aNightLightThatCannotChange()
+    {
+        Shell shell;
+        QVERIFY(shell.start());
+        const auto refused = [&shell](const char* function, const QJsonArray& arguments, const char* argument) {
+            const IpcReply reply = shell.call(QStringLiteral("nightlight.") + QLatin1String(function), arguments);
+            return reply.errorCode == QLatin1String("INVALID_ARG")
+                && reply.errorDetail.value(QStringLiteral("argument")).toString() == QLatin1String(argument);
+        };
+        QVERIFY(refused("setTemperature", {900}, "kelvin"));
+        QVERIFY(refused("setSchedule", {QStringLiteral("sometimes")}, "name"));
+        QVERIFY(refused("setTimes", {QStringLiteral("25:00"), QStringLiteral("21:00")}, "morning"));
+        QVERIFY(refused("setTimes", {QStringLiteral("06:00"), QStringLiteral("evening")}, "evening"));
+        QVERIFY(refused("setTimes", {QStringLiteral("06:00"), QStringLiteral("06:00")}, "evening"));
+        QVERIFY(refused("setLocation", {91, 0}, "latitude"));
+        QVERIFY(refused("setLocation", {0, -181}, "longitude"));
+        QVERIFY(!QFile::exists(shell.nightLightFile()));
+
+        shell.fakeGamma->setAvailable(false);
+        QCOMPARE(shell.call(QStringLiteral("nightlight.toggle")).errorCode, QStringLiteral("UNAVAILABLE"));
+        QCOMPARE(shell.call(QStringLiteral("nightlight.setPaused"), {true}).errorCode, QStringLiteral("UNAVAILABLE"));
+        QVERIFY(!shell.quickSettings->nightLightEnabled());
+        shell.fakeGamma->setAvailable(true);
+
+        // A file with a mistake stays, and the night light too.
+        QVERIFY(QDir(shell.dir.path()).mkpath(QStringLiteral("config")));
+        QFile file(shell.nightLightFile());
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write("{");
+        file.close();
+        QCOMPARE(shell.call(QStringLiteral("nightlight.toggle")).errorCode, QStringLiteral("WRITE_FAILED"));
+        QVERIFY(!shell.quickSettings->nightLightEnabled());
+    }
+
+    void thePowerProfile()
+    {
+        Shell shell;
+        QVERIFY(shell.start());
+        const auto events = shell.changesOf(QStringLiteral("powerprofile"));
+        QVERIFY(events);
+        const auto profile = [](const IpcReply& reply) {
+            return reply.result.toObject().value(QStringLiteral("profile")).toString();
+        };
+        const QString status = QStringLiteral("powerprofile.status");
+        const QString set = QStringLiteral("powerprofile.set");
+        const QString cycle = QStringLiteral("powerprofile.cycle");
+        const QJsonObject before = shell.call(status).result.toObject();
+        QCOMPARE(before.value(QStringLiteral("available")).toBool(), true);
+        QCOMPARE(before.value(QStringLiteral("profiles")).toArray().size(), 3);
+        QVERIFY(before.value(QStringLiteral("degraded")).isNull());
+        QCOMPARE(profile(shell.call(status)), QStringLiteral("balanced"));
+        QCOMPARE(profile(shell.call(cycle)), QStringLiteral("performance"));
+        // The state is new when the command answers.
+        QCOMPARE(profile(shell.call(status)), QStringLiteral("performance"));
+        QCOMPARE(profile(shell.call(cycle)), QStringLiteral("power-saver"));
+        QCOMPARE(profile(shell.call(set, {QStringLiteral("power-saver")})), QStringLiteral("power-saver"));
+        QCOMPARE(shell.fakeProfiles.profileWrites.size(), 2);
+        QTRY_COMPARE(events->size(), 2);
+        QCOMPARE(shell.call(set, {QStringLiteral("turbo")}).errorCode, QStringLiteral("INVALID_ARG"));
+
+        // A second command while the first one waits.
+        shell.fakeProfiles.delayPowerWrites = true;
+        std::optional<IpcReply> first;
+        shell.client.call(QStringLiteral("powerprofile"), QStringLiteral("set"), {QStringLiteral("balanced")},
+                          [&first](const IpcReply& reply) {
+                              first = reply;
+                          });
+        QTRY_COMPARE(shell.fakeProfiles.heldWrites.size(), 1);
+        QCOMPARE(shell.call(cycle).errorCode, QStringLiteral("BUSY"));
+        QVERIFY(!first);
+        shell.fakeProfiles.finishPowerWrite(shell.fakeProfiles.heldWrites.constFirst(), true);
+        QTRY_VERIFY(first.has_value());
+        QCOMPARE(first->errorCode, QStringLiteral("UNAVAILABLE"));
+        QCOMPARE(profile(shell.call(status)), QStringLiteral("power-saver"));
+
+        shell.fakeProfiles.profiles = {QStringLiteral("power-saver"), QStringLiteral("balanced")};
+        shell.fakeProfiles.changed();
+        QTRY_COMPARE(shell.quickSettings->powerProfiles().size(), 2);
+        QCOMPARE(shell.call(set, {QStringLiteral("performance")}).errorCode, QStringLiteral("NOT_SUPPORTED"));
+        QVERIFY(shell.profileBus.unregisterService(QuickSettingsTestSupport::powerService));
+        QTRY_VERIFY(!shell.quickSettings->powerAvailable());
+        QCOMPARE(shell.call(set, {QStringLiteral("balanced")}).errorCode, QStringLiteral("UNAVAILABLE"));
+        QCOMPARE(shell.call(cycle).errorCode, QStringLiteral("UNAVAILABLE"));
+        QVERIFY(shell.call(status).result.toObject().value(QStringLiteral("profile")).isNull());
+    }
+
+    void theBattery()
+    {
+        Shell shell;
+        QVERIFY(shell.start());
+        const auto events = shell.changesOf(QStringLiteral("battery"));
+        QVERIFY(events);
+        const auto state = [](bool present, bool onBattery, bool charging, const QJsonValue& percent,
+                              const QJsonValue& toEmpty, const QJsonValue& toFull, const char* warning) {
+            return QJsonObject{{QStringLiteral("present"), present},
+                               {QStringLiteral("onBattery"), onBattery},
+                               {QStringLiteral("charging"), charging},
+                               {QStringLiteral("percent"), percent},
+                               {QStringLiteral("secondsToEmpty"), toEmpty},
+                               {QStringLiteral("secondsToFull"), toFull},
+                               {QStringLiteral("warning"), QLatin1String(warning)}};
+        };
+        const QJsonValue unknown(QJsonValue::Null);
+        const auto status = [&shell] {
+            return shell.call(QStringLiteral("battery.status")).result.toObject();
+        };
+        QCOMPARE(status(), state(false, false, false, unknown, unknown, unknown, "none"));
+        shell.power.setCriticalAction(PowerPolicyController::CriticalAction::Ignore);
+        shell.power.applyBatterySnapshot(
+            {.hasBattery = true, .percentage = 60.4, .charging = true, .secondsToFull = 1800});
+        QCOMPARE(status(), state(true, false, true, 60, unknown, 1800, "none"));
+        QTRY_COMPARE(events->size(), 1);
+        QCOMPARE(events->at(0), status());
+        // The same number of percent is no change.
+        shell.power.applyBatterySnapshot(
+            {.hasBattery = true, .percentage = 60.2, .charging = true, .secondsToFull = 1800});
+        QCOMPARE(status(), events->at(0));
+        shell.power.applyBatterySnapshot(
+            {.hasBattery = true, .onBattery = true, .discharging = true, .percentage = 12, .secondsToEmpty = 900});
+        QCOMPARE(status(), state(true, true, false, 12, 900, unknown, "low"));
+        QTRY_COMPARE(events->size(), 2);
+        QCOMPARE(events->at(1), status());
+        shell.power.applyBatterySnapshot(
+            {.hasBattery = true, .onBattery = true, .discharging = true, .percentage = 3, .secondsToEmpty = 200});
+        QCOMPARE(status(), state(true, true, false, 3, 200, unknown, "critical"));
+    }
+
+    void theColorModeChangesOver()
+    {
+        Shell shell;
+        QVERIFY(shell.start());
+        QVERIFY(!shell.call(QStringLiteral("appearance.setColorMode"), {QStringLiteral("dark")}).isError());
+        const QString toggle = QStringLiteral("appearance.toggleColorMode");
+        QCOMPARE(shell.call(toggle).result.toObject().value(QStringLiteral("mode")).toString(),
+                 QStringLiteral("light"));
+        QCOMPARE(setting("colorMode").toString(), QStringLiteral("light"));
+        QCOMPARE(shell.call(toggle).result.toObject().value(QStringLiteral("mode")).toString(), QStringLiteral("dark"));
+        // From system, the opposite of the mode that shows.
+        QVERIFY(AppearanceStore::create(nullptr, nullptr)->setColorMode(QStringLiteral("system"), false));
+        const bool isDark = shell.colorMode.effectiveDark();
+        QCOMPARE(shell.call(toggle).result.toObject().value(QStringLiteral("mode")).toString(),
+                 isDark ? QStringLiteral("light") : QStringLiteral("dark"));
     }
 
     // The page names are in the target and in the surface.

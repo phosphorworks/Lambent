@@ -279,6 +279,7 @@ public:
             {QStringLiteral("PowerSupply"), true},
             {QStringLiteral("State"), static_cast<uint>(state)},
             {QStringLiteral("Percentage"), percentage},
+            {QStringLiteral("TimeToFull"), qint64(1800)},
             {QStringLiteral("WarningLevel"), warningLevel},
         };
     }
@@ -1160,6 +1161,9 @@ private Q_SLOTS:
         QTRY_VERIFY_WITH_TIMEOUT(policy.hasBattery(), 2000);
         QVERIFY(!policy.isOnBattery());
         QVERIFY(!idle.isOnBattery());
+        QVERIFY(policy.batterySnapshot().charging);
+        QTRY_COMPARE(policy.batterySnapshot().secondsToFull, 1800);
+        QCOMPARE(policy.batterySnapshot().secondsToEmpty, 0);
 
         // Live UPower OnBattery + Discharging switches IdleController to battery profile immediately.
         fakeUPower.setOnBattery(true);

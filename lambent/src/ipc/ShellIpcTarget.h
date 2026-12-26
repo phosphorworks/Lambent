@@ -54,6 +54,8 @@ class LauncherController;
 class NotificationController;
 class OsdController;
 class PickerController;
+class PowerPolicyController;
+class QuickSettingsController;
 
 /// The objects of the process that the IPC targets drive. All of them must
 /// outlive the targets.
@@ -73,6 +75,8 @@ struct ShellIpcContext
     NotificationController* notifications = nullptr;
     PhosphorShellNotifications::NotificationRulesModel* notificationRules = nullptr;
     ColorModeController* colorMode = nullptr;
+    QuickSettingsController* quickSettings = nullptr;
+    PowerPolicyController* power = nullptr;
     FileChooserPortal* fileChooser = nullptr;
     GlobalShortcutsPortal* globalShortcuts = nullptr;
     AppearanceIpcTarget* publishedAppearance = nullptr;
@@ -100,6 +104,8 @@ constexpr auto NoStream = "NO_STREAM";
 constexpr auto NoPlayer = "NO_PLAYER";
 /// No notification has this ID, or there is none.
 constexpr auto NoNotification = "NO_NOTIFICATION";
+/// The automatic schedule of the night light has no location.
+constexpr auto LocationRequired = "LOCATION_REQUIRED";
 }
 
 /// A target of the shell's IPC socket (`lambentctl`).

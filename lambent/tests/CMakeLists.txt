@@ -55,6 +55,7 @@ endif()
 
 add_executable(test_quick_settings_controller
     test_quick_settings_controller.cpp
+    FakeQuickSettings.h
     ${LAMBENT_SOURCE_DIR}/src/QuickSettingsController.h
     ${LAMBENT_SOURCE_DIR}/src/quicksettingscontroller.cpp
 )
@@ -1243,7 +1244,18 @@ add_test(NAME test_whatsnew_panel COMMAND test_whatsnew_panel)
 # the shell and a stand-in for the QML scene.
 add_executable(test_shell_ipc
     test_shell_ipc.cpp
+    FakeQuickSettings.h
     FakeServices.h
+    ${LAMBENT_SOURCE_DIR}/src/IdleController.h
+    ${LAMBENT_SOURCE_DIR}/src/InhibitPortal.h
+    ${LAMBENT_SOURCE_DIR}/src/PowerPolicyController.h
+    ${LAMBENT_SOURCE_DIR}/src/QuickSettingsController.h
+    ${LAMBENT_SOURCE_DIR}/src/idlecontroller.cpp
+    ${LAMBENT_SOURCE_DIR}/src/inhibitportal.cpp
+    ${LAMBENT_SOURCE_DIR}/src/powerpolicycontroller.cpp
+    ${LAMBENT_SOURCE_DIR}/src/quicksettingscontroller.cpp
+    ${LAMBENT_SOURCE_DIR}/src/ipc/PowerIpcTargets.h
+    ${LAMBENT_SOURCE_DIR}/src/ipc/poweripctargets.cpp
     ${LAMBENT_SOURCE_DIR}/src/AppearanceIpcTarget.h
     ${LAMBENT_SOURCE_DIR}/src/AppearancePublisher.h
     ${LAMBENT_SOURCE_DIR}/src/BarController.h
@@ -1319,9 +1331,12 @@ target_link_libraries(test_shell_ipc
         PhosphorServiceBrightness::PhosphorServiceBrightness
         PhosphorServiceClipboard::PhosphorServiceClipboard
         PhosphorServiceIconTheme::PhosphorServiceIconTheme
+        PhosphorServiceIdle::PhosphorServiceIdle
         PhosphorServiceMpris::PhosphorServiceMpris
+        PhosphorServiceNightLight::PhosphorServiceNightLight
         PhosphorServiceNotifications::PhosphorServiceNotifications
         PhosphorServicePipeWire::PhosphorServicePipeWire
+        PhosphorServiceUPower::PhosphorServiceUPower
         PhosphorShell::PhosphorShell
         PhosphorShellFilePicker::PhosphorShellFilePicker
         PhosphorShellLauncher::PhosphorShellLauncher

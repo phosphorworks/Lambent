@@ -103,6 +103,24 @@ A volume is `null` until the audio service tells it. Each command that sets some
 for the volume and the microphone also show it on the screen for a short time, as a key does. For a silent script, add
 `--arg showOsd=false`.
 
+### Night light and power
+
+| Command | What it does |
+| --- | --- |
+| `lambentctl call nightlight.toggle` | Turns the night light on or off. `nightlight.setEnabled true` turns it on |
+| `lambentctl call nightlight.setPaused true` | Pauses the night light. With a schedule, the pause ends at the next change |
+| `lambentctl call nightlight.setTemperature 3400` | Sets the color temperature of the night, from 1000 to 6500 kelvin. A lower one is warmer |
+| `lambentctl call nightlight.setTimes 06:30 21:00` | Sets the end and the start of the night, and chooses the schedule `custom` |
+| `lambentctl call nightlight.setSchedule automatic` | Follows sunset and sunrise. It needs a location. `manual` runs the night light while it is on, and `custom` between two times |
+| `lambentctl call nightlight.setLocation 52.5 13.4` | Sets the latitude and the longitude for `automatic`. No command prints them |
+| `lambentctl call powerprofile.set performance` | Chooses a power profile: `power-saver`, `balanced` or `performance`. `powerprofile.cycle` chooses the next one |
+| `lambentctl call battery.status` | Prints the charge in percent, the time that is left in seconds and the warning of the shell |
+| `lambentctl call appearance.toggleColorMode` | Changes between dark and light |
+
+`nightlight.status` and `powerprofile.status` print the state. `lambentctl subscribe nightlight.changed` prints each
+change, and `powerprofile` and `battery` have the same event. All of these commands also work while the session is
+locked. A negative number needs `--` before the values, such as `nightlight.setLocation -- -33.9 18.4`.
+
 ### Media players
 
 | Command | What it does |
@@ -179,6 +197,7 @@ These are the codes of the targets of Lambent:
 | `NO_DEVICE` | No sound device or light has the ID, or there is no default one |
 | `NO_STREAM` | No app plays the stream with this ID |
 | `NO_PLAYER` | No media player has the ID, or there is none |
+| `LOCATION_REQUIRED` | The schedule `automatic` of the night light has no location. Set it with `nightlight.setLocation` |
 | `NO_NOTIFICATION` | The list has no notification with this ID, or there is nothing to bring back |
 | `NO_PALETTE` | There is no saved palette for `appearance.setPalette library` |
 | `NO_PREVIEW` | Appearance is not open, so `appearance.apply` has nothing to save |

@@ -756,6 +756,8 @@ int main(int argc, char* argv[])
             .notifications = &notificationController,
             .notificationRules = &notificationRules,
             .colorMode = &colorMode,
+            .quickSettings = &quickSettings,
+            .power = &powerPolicy,
             .fileChooser = &fileChooserPortal,
             .globalShortcuts = &globalShortcutsPortal,
             .publishedAppearance = &appearanceTarget,

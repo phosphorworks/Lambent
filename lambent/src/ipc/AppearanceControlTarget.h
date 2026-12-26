@@ -31,6 +31,7 @@ public:
     Q_INVOKABLE void set(const QString& key, const QVariant& value);
     Q_INVOKABLE void setPalette(const QString& name);
     Q_INVOKABLE void setColorMode(const QString& mode);
+    Q_INVOKABLE QJsonObject toggleColorMode();
     Q_INVOKABLE void setWallpaper(const QString& path);
     Q_INVOKABLE void applyPreset(const QString& id);
     Q_INVOKABLE void moveWidget(const QString& id, const QString& region, int index);

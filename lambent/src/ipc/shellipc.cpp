@@ -11,6 +11,7 @@
 #include "ipc/NotificationsIpcTarget.h"
 #include "ipc/PanelIpcTargets.h"
 #include "ipc/PortalIpcTargets.h"
+#include "ipc/PowerIpcTargets.h"
 #include "ipc/SessionIpcTargets.h"
 #include "ipc/SurfaceIpcTargets.h"
 
@@ -28,6 +29,7 @@ std::vector<std::unique_ptr<ShellIpcTarget>> registerShellIpcTargets(PhosphorIpc
     targets.push_back(std::make_unique<AppearanceControlTarget>(context));
     targets.push_back(std::make_unique<AudioIpcTarget>(context));
     targets.push_back(std::make_unique<BarIpcTarget>(context));
+    targets.push_back(std::make_unique<BatteryIpcTarget>(context));
     targets.push_back(std::make_unique<BrightnessIpcTarget>(context));
     targets.push_back(std::make_unique<CheatsheetIpcTarget>(context));
     targets.push_back(std::make_unique<DashboardIpcTarget>(context));
@@ -41,9 +43,11 @@ std::vector<std::unique_ptr<ShellIpcTarget>> registerShellIpcTargets(PhosphorIpc
     targets.push_back(std::make_unique<LauncherIpcTarget>(context));
     targets.push_back(std::make_unique<LockIpcTarget>(context));
     targets.push_back(std::make_unique<MediaIpcTarget>(context));
+    targets.push_back(std::make_unique<NightLightIpcTarget>(context));
     targets.push_back(std::make_unique<NotificationsIpcTarget>(context));
     targets.push_back(std::make_unique<OsdIpcTarget>(context));
     targets.push_back(std::make_unique<PanelsIpcTarget>(context));
+    targets.push_back(std::make_unique<PowerProfileIpcTarget>(context));
     for (const auto& target : targets) {
         if (!target->attach(router)) {
             qCCritical(lcShellIpc) << "the IPC target" << target->name() << "did not register";
