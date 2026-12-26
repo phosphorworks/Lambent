@@ -181,6 +181,8 @@ All notable changes to Lambent are documented in this file. The format is based 
 
 ### Changed
 
+- The popup of a message of Lambent itself, such as "Mistake in a settings file", shows up to three lines of its text.
+  The popup of an app, and of a message that `lambentctl call notifications.send` sends, keeps one line.
 - The frames of the bar and the panels read their decoration from the socket of the placement host
   (`phosphor-placement`) and not over D-Bus. A shell that starts while the session is locked gets the decoration after
   the unlock. (phosphorworks/workspace#200)

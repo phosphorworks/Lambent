@@ -109,6 +109,7 @@ private Q_SLOTS:
     void anArrivalIsRetainedAndCountsAsUnread();
     void aClosedNotificationStaysInTheListAsNotLive();
     void aReplacementUpdatesInPlaceRatherThanStacking();
+    void onlyAMessageOfTheShellIsFromTheShell();
     void dismissRemovesTheEntry();
     void clearEmptiesTheListAndTheBadge();
     void markAllReadClearsOnlyTheBadge();
@@ -274,6 +275,62 @@ void TestNotificationController::aReplacementUpdatesInPlaceRatherThanStacking()
     QCOMPARE(m_controller->rowCount(), 1);
     QCOMPARE(m_controller->index(0, 0).data(NotificationController::SummaryRole).toString(),
              QStringLiteral("Copying 90%"));
+}
+
+// The popup of a message of the shell shows more text, so no app can claim to be the shell.
+void TestNotificationController::onlyAMessageOfTheShellIsFromTheShell()
+{
+    QSignalSpy arrived(m_controller.get(), &NotificationController::notificationArrived);
+    QSignalSpy updated(m_controller.get(), &NotificationController::notificationUpdated);
+    const auto last = [](QSignalSpy& spy) {
+        return spy.isEmpty() ? QVariant() : spy.last().first().toMap().value(QStringLiteral("fromShell"));
+    };
+    const QString summary = QStringLiteral("Mistake in a settings file");
+    const QString body = QStringLiteral("appearance.json, line 4: a comma is missing.");
+
+    const uint id = m_controller->sendWithOptions(summary, body, {});
+    QCOMPARE(last(arrived), QVariant(true));
+    m_controller->send(summary, body);
+    QCOMPARE(last(arrived), QVariant(true));
+    m_controller->sendWithOptions(summary, body, {}, 1, 0, -1, NotificationController::Author::Client);
+    QCOMPARE(last(arrived), QVariant(false));
+
+    // An app with the name of the shell and with the hint.
+    auto message =
+        QDBusMessage::createMethodCall({}, QStringLiteral("/org/freedesktop/Notifications"),
+                                       QStringLiteral("org.freedesktop.Notifications"), QStringLiteral("Notify"));
+    const auto call = [&](uint replaces, const QString& text) {
+        message.setArguments({QStringLiteral("Phosphor"), replaces, QStringLiteral("notifications"), summary, text,
+                              QStringList{},
+                              QVariantMap{{QStringLiteral("fromShell"), true}, {QStringLiteral("urgency"), 1}}, -1});
+        auto pending = m_clientSide.asyncCall(message);
+        // The server is on this thread, so a blocking call would wait for itself.
+        const bool isAnswered = QTest::qWaitFor([&pending] {
+            return pending.isFinished();
+        });
+        return isAnswered ? pending.reply().arguments().value(0).toUInt() : 0u;
+    };
+    QVERIFY(call(0, body) > 0);
+    QCOMPARE(arrived.size(), 4);
+    QCOMPARE(last(arrived), QVariant(false));
+
+    // A program that replaces the message of the shell, also with the same text.
+    updated.clear();
+    QCOMPARE(m_controller->sendWithOptions(summary, body, {}, 2, id, -1, NotificationController::Author::Client), id);
+    QCOMPARE(last(updated), QVariant(false));
+    updated.clear();
+    QCOMPARE(m_controller->sendWithOptions(summary, body, {}, 1, id), id);
+    QCOMPARE(last(updated), QVariant(true));
+    // The bus of this test names no sender, so the server also lets this app replace it.
+    updated.clear();
+    QCOMPARE(call(id, QStringLiteral("Open this address")), id);
+    QTRY_VERIFY(!updated.isEmpty());
+    QCOMPARE(last(updated), QVariant(false));
+    // The next text of the shell is its own again.
+    updated.clear();
+    QCOMPARE(m_controller->sendWithOptions(summary, body, {}, 1, id), id);
+    QTRY_VERIFY(!updated.isEmpty());
+    QCOMPARE(last(updated), QVariant(true));
 }
 
 void TestNotificationController::dismissRemovesTheEntry()

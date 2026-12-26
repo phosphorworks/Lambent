@@ -2425,6 +2425,8 @@ private Q_SLOTS:
         };
         QCOMPARE(shell.notifications.rowCount(), 1);
         QCOMPARE(cell("urgency").toInt(), 2);
+        // Each program of the user can send one, so it is not a message of the shell.
+        QCOMPARE(cell("payload").toMap().value(QStringLiteral("fromShell")), QVariant(false));
         // The next one takes its place.
         const IpcReply second = send(QStringLiteral("two"), {{QStringLiteral("replacesId"), id}});
         QCOMPARE(second.result.toObject().value(QStringLiteral("id")).toInt(), id);

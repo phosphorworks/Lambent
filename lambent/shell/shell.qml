@@ -596,6 +596,8 @@ Item {
             // A binding and not a value in the props, because the setting can
             // change while the toast is open.
             hidePreview: !Appearance.notificationPreviews
+            // The controller knows this. No app can give it.
+            fromSystem: toastCard.notification?.fromShell === true
             timeoutProgress: transientDrawer.progress
             paused: transientDrawer.paused
             onHoveredChanged: transientDrawer.setPointer(toastCard, hovered)
