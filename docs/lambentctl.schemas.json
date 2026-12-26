@@ -2466,6 +2466,83 @@
         {
             "functions": [
                 {
+                    "description": "The size of the clipboard history. No function gives a text of it.",
+                    "lockClass": "refused",
+                    "name": "status",
+                    "params": [
+                    ],
+                    "returns": {
+                        "fields": [
+                            {
+                                "description": "The number of entries. A text that a password manager marks is never one of them.",
+                                "name": "count",
+                                "type": "integer"
+                            }
+                        ],
+                        "type": "object"
+                    }
+                },
+                {
+                    "description": "Opens the clipboard history in the launcher.",
+                    "errors": [
+                        {
+                            "code": "NO_OUTPUT",
+                            "description": "No monitor has the name."
+                        },
+                        {
+                            "code": "DIALOG_OPEN",
+                            "description": "A dialog is open."
+                        },
+                        {
+                            "code": "UNAVAILABLE",
+                            "description": "The shell shows no surfaces now."
+                        }
+                    ],
+                    "lockClass": "refused",
+                    "name": "show",
+                    "params": [
+                        {
+                            "default": "",
+                            "description": "The name of the monitor. An empty text is the focused one.",
+                            "name": "output",
+                            "optional": true,
+                            "type": "string"
+                        }
+                    ]
+                },
+                {
+                    "description": "Removes each entry of the clipboard history. This cannot be undone. The text that was copied last can still be pasted.",
+                    "effect": "saved",
+                    "errors": [
+                        {
+                            "code": "NOT_CONFIRMED",
+                            "description": "confirm is not true."
+                        },
+                        {
+                            "code": "WRITE_FAILED",
+                            "description": "The files of the history were not cleared."
+                        }
+                    ],
+                    "lockClass": "refused",
+                    "name": "clear",
+                    "params": [
+                        {
+                            "default": false,
+                            "description": "Must be true.",
+                            "name": "confirm",
+                            "optional": true,
+                            "type": "boolean"
+                        }
+                    ]
+                }
+            ],
+            "signals": [
+            ],
+            "target": "clipboard"
+        },
+        {
+            "functions": [
+                {
                     "description": "Lists the settings of the idle times, the battery and the bell.",
                     "lockClass": "refused",
                     "name": "list",
@@ -5933,6 +6010,136 @@
             "signals": [
             ],
             "target": "shell"
+        },
+        {
+            "functions": [
+                {
+                    "description": "The number of background apps in the tray.",
+                    "lockClass": "refused",
+                    "name": "status",
+                    "params": [
+                    ],
+                    "returns": {
+                        "fields": [
+                            {
+                                "description": "The number of apps. It is 0 when the bar has no tray and its panel is closed.",
+                                "name": "count",
+                                "type": "integer"
+                            }
+                        ],
+                        "type": "object"
+                    }
+                },
+                {
+                    "description": "The background apps in the order of the tray, also the ones that the user hides.",
+                    "lockClass": "refused",
+                    "name": "list",
+                    "params": [
+                    ],
+                    "returns": {
+                        "fields": [
+                            {
+                                "description": "Names the app for activate and menu, until the app ends.",
+                                "name": "key",
+                                "type": "string"
+                            },
+                            {
+                                "name": "title",
+                                "type": "string"
+                            },
+                            {
+                                "description": "active, passive or attention.",
+                                "name": "status",
+                                "type": "string"
+                            },
+                            {
+                                "description": "The app sends a menu that the shell shows. Without it, menu asks the app to show its own.",
+                                "name": "hasMenu",
+                                "type": "boolean"
+                            }
+                        ],
+                        "type": "array"
+                    }
+                },
+                {
+                    "description": "Activates an app, as a click on its icon does. An app that has only a menu opens it.",
+                    "errors": [
+                        {
+                            "code": "NO_TRAY_APP",
+                            "description": "The tray has no app with the key."
+                        },
+                        {
+                            "code": "DIALOG_OPEN",
+                            "description": "A dialog is open."
+                        },
+                        {
+                            "code": "UNAVAILABLE",
+                            "description": "The shell shows no surfaces now."
+                        }
+                    ],
+                    "lockClass": "refused",
+                    "name": "activate",
+                    "params": [
+                        {
+                            "description": "The key of the app. list gives it.",
+                            "name": "key",
+                            "type": "string"
+                        }
+                    ]
+                },
+                {
+                    "description": "Opens the menu of an app.",
+                    "errors": [
+                        {
+                            "code": "NO_TRAY_APP",
+                            "description": "The tray has no app with the key."
+                        },
+                        {
+                            "code": "NO_OUTPUT",
+                            "description": "No monitor has the name."
+                        },
+                        {
+                            "code": "DIALOG_OPEN",
+                            "description": "A dialog is open."
+                        },
+                        {
+                            "code": "UNAVAILABLE",
+                            "description": "The shell shows no surfaces now."
+                        }
+                    ],
+                    "lockClass": "refused",
+                    "name": "menu",
+                    "params": [
+                        {
+                            "description": "The key of the app. list gives it.",
+                            "name": "key",
+                            "type": "string"
+                        },
+                        {
+                            "default": "",
+                            "description": "The name of the monitor. An empty text is the focused one.",
+                            "name": "output",
+                            "optional": true,
+                            "type": "string"
+                        }
+                    ]
+                }
+            ],
+            "signals": [
+                {
+                    "description": "An app comes into the tray or leaves it.",
+                    "name": "changed",
+                    "params": [
+                        {
+                            "description": "The new state, as status gives it.",
+                            "name": "state",
+                            "type": "object"
+                        }
+                    ],
+                    "query": "status"
+                }
+            ],
+            "target": "tray"
         }
     ]
 }

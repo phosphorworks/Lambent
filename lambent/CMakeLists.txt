@@ -203,6 +203,8 @@ add_executable(lambent
     src/ipc/sessionipctargets.cpp
     src/ipc/SurfaceIpcTargets.h
     src/ipc/surfaceipctargets.cpp
+    src/ipc/TrayIpcTargets.h
+    src/ipc/trayipctargets.cpp
     src/ipc/AudioIpcTarget.h
     src/ipc/audioipctarget.cpp
     src/ipc/BrightnessIpcTarget.h

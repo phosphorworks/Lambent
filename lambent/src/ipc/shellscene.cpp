@@ -3,6 +3,7 @@
 
 #include "ipc/ShellScene.h"
 
+#include <PhosphorServiceSni/TrayItems.h>
 #include <PhosphorShell/ShellEngine.h>
 
 #include <QMetaMethod>
@@ -20,15 +21,16 @@ ShellScene::~ShellScene() = default;
 
 QList<QByteArrayView> ShellScene::functions()
 {
-    return {"showPanel",      "togglePanel",      "hidePanel",      "openLauncher", "openAppWindows",
-            "showCheatsheet", "toggleCheatsheet", "hideCheatsheet", "showOverview", "toggleOverview",
-            "hideOverview",   "closeDrawer",      "lockSession"};
+    return {"showPanel",      "togglePanel",      "hidePanel",      "openLauncher",    "openAppWindows",
+            "showCheatsheet", "toggleCheatsheet", "hideCheatsheet", "showOverview",    "toggleOverview",
+            "hideOverview",   "closeDrawer",      "lockSession",    "activateTrayApp", "showTrayMenu"};
 }
 
 void ShellScene::attach(QObject* scene)
 {
     if (m_scene != scene) {
         changeOpenSurface({});
+        changeTray(nullptr);
     }
     m_scene = scene;
     if (!scene) {
@@ -51,6 +53,7 @@ void ShellScene::detach(QObject* scene)
     if (m_scene == scene) {
         m_scene.clear();
         changeOpenSurface({});
+        changeTray(nullptr);
     }
 }
 
@@ -101,6 +104,26 @@ void ShellScene::changeOpenSurface(OpenSurface surface)
 bool ShellScene::lockInUse() const
 {
     return m_lockInUse;
+}
+
+void ShellScene::setTray(QObject* scene, QObject* tray)
+{
+    if (scene && m_scene == scene) {
+        changeTray(qobject_cast<PhosphorServiceSni::TrayItems*>(tray));
+    }
+}
+
+PhosphorServiceSni::TrayItems* ShellScene::tray() const
+{
+    return m_tray;
+}
+
+void ShellScene::changeTray(PhosphorServiceSni::TrayItems* tray)
+{
+    if (m_tray != tray) {
+        m_tray = tray;
+        Q_EMIT trayChanged();
+    }
 }
 
 void ShellScene::setCompositorLocked(bool locked)

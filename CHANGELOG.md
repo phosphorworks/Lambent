@@ -47,6 +47,9 @@ All notable changes to Lambent are documented in this file. The format is based 
 - `lambentctl call config.set idle.battery.lockTimeoutSec 300` and the other functions of `config` read and change the
   idle times, the battery policy and the bell. `config.validate` and `config.diagnostics` print the mistakes in the
   settings files, and `config.changed` tells each change. (phosphorworks/workspace#207)
+- `lambentctl call tray.list`, `tray.activate` and `tray.menu` reach the background apps in the tray, and `tray.changed`
+  tells their number. `clipboard.show` opens the clipboard history, and `clipboard.clear true` removes it. No command
+  prints a text of the clipboard. (phosphorworks/workspace#207)
 - `lambentctl call shell.status` prints the version of the shell and what it is connected to, and `shell.reload` loads
   the scene again. (phosphorworks/workspace#207)
 - The shell also follows the edits of `idle.json`, `power-policy.json`, `bell.json` and `notification-rules.json`, with
@@ -374,6 +377,8 @@ All notable changes to Lambent are documented in this file. The format is based 
 
 ### Fixed
 
+- Appearance no longer tells the background apps that there is a tray when the bar has none. An app that finds a tray can
+  close its window and leave nothing to open it again. (phosphorworks/workspace#207)
 - A change of the night light that cannot be saved changes nothing, and the Night light page of Quick Settings shows the
   reason. Before, the change was gone after the next start. (phosphorworks/workspace#206)
 - A pause of the night light also ends when the user changes from the manual schedule to another one: at the next change

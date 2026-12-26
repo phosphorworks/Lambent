@@ -294,6 +294,11 @@ PhosphorShellLauncher::WindowsProvider* LauncherController::windowsProvider() co
     return m_windows;
 }
 
+PhosphorServiceClipboard::ClipboardService* LauncherController::clipboard() const
+{
+    return m_clipboard;
+}
+
 PhosphorShell::PlacementMap* LauncherController::placementMap() const
 {
     return m_placement;

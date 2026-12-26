@@ -92,6 +92,7 @@ public:
     [[nodiscard]] PhosphorShellLauncher::EmojiProvider* emojiProvider() const;
     [[nodiscard]] PhosphorShellLauncher::WindowsProvider* windowsProvider() const;
     [[nodiscard]] PhosphorShell::PlacementMap* placementMap() const;
+    [[nodiscard]] PhosphorServiceClipboard::ClipboardService* clipboard() const;
     /// True for an app that is installed or that has a window. @p id is what
     /// AppStripModel takes: a desktop file ID, its last part, or the window
     /// class of the app.

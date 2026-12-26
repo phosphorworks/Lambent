@@ -243,6 +243,9 @@ is a file in this directory and a line in that function.
 - **Focused monitor**: `FocusedScreenProvider` gives the output of the focused window, then the one that Phosphor names
   (`activeOutput`), then the last output that had either, then the primary screen. A surface without a source opens
   there.
+- **Tray**: the scene gives `ShellScene` the `TrayItems` of `TrayModel` only while the bar or the drawer shows the tray.
+  The first use of `TrayModel` tells the apps that a tray is there, and an app can then close its window. So a target
+  must not make a tray of its own.
 - **Lock state**: the session is locked when the lock service of the scene or `session.status` of Phosphor says so.
 
 `test_shell_ipc` compares the tables with `docs/lambentctl.schemas.json`. The build makes the man page from that file and

@@ -19,6 +19,7 @@
 #include "ipc/SessionIpcTargets.h"
 #include "ipc/ShellControlTarget.h"
 #include "ipc/SurfaceIpcTargets.h"
+#include "ipc/TrayIpcTargets.h"
 
 #include <PhosphorIpc/IpcProtocol.h>
 #include <PhosphorIpc/IpcRouter.h>
@@ -38,6 +39,7 @@ std::vector<std::unique_ptr<ShellIpcTarget>> registerShellIpcTargets(PhosphorIpc
     targets.push_back(std::make_unique<BluetoothIpcTarget>(context));
     targets.push_back(std::make_unique<BrightnessIpcTarget>(context));
     targets.push_back(std::make_unique<CheatsheetIpcTarget>(context));
+    targets.push_back(std::make_unique<ClipboardIpcTarget>(context));
     targets.push_back(std::make_unique<ConfigIpcTarget>(context));
     targets.push_back(std::make_unique<DashboardIpcTarget>(context));
     targets.push_back(std::make_unique<DockIpcTarget>(context));
@@ -58,6 +60,7 @@ std::vector<std::unique_ptr<ShellIpcTarget>> registerShellIpcTargets(PhosphorIpc
     targets.push_back(std::make_unique<PowerProfileIpcTarget>(context));
     targets.push_back(std::make_unique<RadiosIpcTarget>(context));
     targets.push_back(std::make_unique<ShellControlTarget>(context));
+    targets.push_back(std::make_unique<TrayIpcTarget>(context));
     for (const auto& target : targets) {
         if (!target->attach(router)) {
             qCCritical(lcShellIpc) << "the IPC target" << target->name() << "did not register";
