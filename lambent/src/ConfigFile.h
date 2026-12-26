@@ -33,7 +33,7 @@ struct ConfigRule
         Integer,
         /// One of choices.
         Choice,
-        /// A text with maximum characters at most.
+        /// Text with at most maximum characters.
         Text,
     };
     /// The key. In a group, the group comes first: "battery.lockTimeoutSec".
