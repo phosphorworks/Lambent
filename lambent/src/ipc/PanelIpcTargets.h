@@ -47,13 +47,4 @@ private:
     void openAppearance(Action action, const QString& output);
 };
 
-/// `notifications`: sends a notification.
-class NotificationsIpcTarget final : public ShellIpcTarget
-{
-    Q_OBJECT
-public:
-    explicit NotificationsIpcTarget(const ShellIpcContext& context);
-    Q_INVOKABLE QJsonObject send(const QString& summary, const QString& body, const QVariantMap& options = {});
-};
-
 } // namespace PhosphorShellApp

@@ -14,6 +14,7 @@
 #include <QJsonObject>
 #include <QLoggingCategory>
 #include <QSaveFile>
+#include <QScopedValueRollback>
 #include <QTimer>
 #include <algorithm>
 #include <optional>
@@ -258,6 +259,20 @@ void NotificationController::setDoNotDisturbUntilTomorrow()
 {
     m_quiet.turnOn(TimedSwitch::tomorrow(m_quiet.now()));
 }
+bool NotificationController::saveDoNotDisturb(bool enabled, int minutes)
+{
+    if (minutes < 0 || minutes > kMaxDoNotDisturbMinutes)
+        return false;
+    const QDateTime until = enabled && minutes > 0 ? m_quiet.now().addSecs(qint64(minutes) * 60).toUTC() : QDateTime();
+    if (!saveState(enabled, until))
+        return false;
+    const QScopedValueRollback guard(m_isQuietSaved, true);
+    if (enabled)
+        m_quiet.turnOn(until);
+    else
+        m_quiet.turnOff();
+    return true;
+}
 void NotificationController::checkDoNotDisturb()
 {
     m_quiet.check();
@@ -268,7 +283,8 @@ void NotificationController::setClock(TimedSwitch::Clock clock)
 }
 void NotificationController::onQuietChanged()
 {
-    saveState();
+    if (!m_isQuietSaved)
+        saveState(m_quiet.isOn(), m_quiet.until());
     const bool quiet = m_quiet.isOn();
     const bool wasQuiet = std::exchange(m_wasQuiet, quiet);
     if (quiet && !wasQuiet)
@@ -296,21 +312,24 @@ void NotificationController::setStateFilePath(const QString& path)
     m_statePath = path;
     // The end passed while the shell did not run.
     if (saved.on && !m_quiet.isOn())
-        saveState();
+        saveState(false, {});
 }
-void NotificationController::saveState() const
+bool NotificationController::saveState(bool on, const QDateTime& until) const
 {
     if (m_statePath.isEmpty())
-        return;
-    QJsonObject state{{kVersionKey, kStateVersion}, {kEnabledKey, m_quiet.isOn()}};
-    if (m_quiet.until().isValid())
-        state.insert(kUntilKey, m_quiet.until().toString(Qt::ISODateWithMs));
+        return true;
+    QJsonObject state{{kVersionKey, kStateVersion}, {kEnabledKey, on}};
+    if (until.isValid())
+        state.insert(kUntilKey, until.toString(Qt::ISODateWithMs));
     const QByteArray bytes = QJsonDocument(state).toJson();
     QSaveFile file(m_statePath);
     if (!QDir().mkpath(QFileInfo(m_statePath).absolutePath()) || !file.open(QIODevice::WriteOnly)
-        || file.write(bytes) != bytes.size() || !file.commit())
+        || file.write(bytes) != bytes.size() || !file.commit()) {
         qCWarning(lcNotifications) << "Could not save the state of do not disturb:" << m_statePath
                                    << file.errorString();
+        return false;
+    }
+    return true;
 }
 void NotificationController::setPopupsSuppressed(bool suppressed)
 {
@@ -455,11 +474,11 @@ void NotificationController::invokeAction(uint id, const QString& key, const QSt
     markRead(id);
     m_server->invokeAction(id, key, token);
 }
-void NotificationController::activate(uint id, const QString& key, QWindow* window)
+bool NotificationController::activate(uint id, const QString& key, QWindow* window)
 {
     const int row = indexOf(id);
     if (row < 0 || !m_entries[row].live || m_activating.contains(id))
-        return;
+        return false;
     // The token lets the app that the action opens take focus. The click on
     // the notification is the last input event, so the request names it. The
     // app ID is the desktop entry, which the server keeps only when it is a
@@ -472,7 +491,7 @@ void NotificationController::activate(uint id, const QString& key, QWindow* wind
         request = m_activation->requestToken(window, appId);
     } else {
         invokeAction(id, key);
-        return;
+        return true;
     }
     const quint64 generation = ++m_activationGeneration;
     m_activating.insert(id, Activation{generation, request});
@@ -494,6 +513,7 @@ void NotificationController::activate(uint id, const QString& key, QWindow* wind
             it->request.cancel();
         finishActivation(id, generation, key, QString());
     });
+    return true;
 }
 void NotificationController::finishActivation(uint id, quint64 generation, const QString& key, const QString& token)
 {

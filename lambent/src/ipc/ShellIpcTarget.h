@@ -32,6 +32,9 @@ class MprisHost;
 namespace PhosphorPopout {
 class PopoutController;
 }
+namespace PhosphorShellNotifications {
+class NotificationRulesModel;
+}
 namespace PhosphorShellPicker {
 class AppearanceLibrary;
 }
@@ -68,6 +71,7 @@ struct ShellIpcContext
     PickerController* picker = nullptr;
     LauncherController* launcher = nullptr;
     NotificationController* notifications = nullptr;
+    PhosphorShellNotifications::NotificationRulesModel* notificationRules = nullptr;
     ColorModeController* colorMode = nullptr;
     FileChooserPortal* fileChooser = nullptr;
     GlobalShortcutsPortal* globalShortcuts = nullptr;
@@ -94,6 +98,8 @@ constexpr auto NoDevice = "NO_DEVICE";
 constexpr auto NoStream = "NO_STREAM";
 /// No media player has this ID, or there is none.
 constexpr auto NoPlayer = "NO_PLAYER";
+/// No notification has this ID, or there is none.
+constexpr auto NoNotification = "NO_NOTIFICATION";
 }
 
 /// A target of the shell's IPC socket (`lambentctl`).

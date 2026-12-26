@@ -754,6 +754,7 @@ int main(int argc, char* argv[])
             .picker = &pickerController,
             .launcher = &launcherController,
             .notifications = &notificationController,
+            .notificationRules = &notificationRules,
             .colorMode = &colorMode,
             .fileChooser = &fileChooserPortal,
             .globalShortcuts = &globalShortcutsPortal,

@@ -176,6 +176,8 @@ add_executable(lambent
     src/ipc/appearancecontroltarget.cpp
     src/ipc/DockIpcTarget.h
     src/ipc/dockipctarget.cpp
+    src/ipc/NotificationsIpcTarget.h
+    src/ipc/notificationsipctarget.cpp
     src/ipc/PanelIpcTargets.h
     src/ipc/panelipctargets.cpp
     src/ipc/PortalIpcTargets.h

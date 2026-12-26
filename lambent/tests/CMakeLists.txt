@@ -1282,6 +1282,8 @@ add_executable(test_shell_ipc
     ${LAMBENT_SOURCE_DIR}/src/ipc/audioipctarget.cpp
     ${LAMBENT_SOURCE_DIR}/src/ipc/AppearanceControlTarget.h
     ${LAMBENT_SOURCE_DIR}/src/ipc/DockIpcTarget.h
+    ${LAMBENT_SOURCE_DIR}/src/ipc/NotificationsIpcTarget.h
+    ${LAMBENT_SOURCE_DIR}/src/ipc/notificationsipctarget.cpp
     ${LAMBENT_SOURCE_DIR}/src/ipc/PanelIpcTargets.h
     ${LAMBENT_SOURCE_DIR}/src/ipc/PortalIpcTargets.h
     ${LAMBENT_SOURCE_DIR}/src/ipc/SessionIpcTargets.h
@@ -1323,6 +1325,7 @@ target_link_libraries(test_shell_ipc
         PhosphorShell::PhosphorShell
         PhosphorShellFilePicker::PhosphorShellFilePicker
         PhosphorShellLauncher::PhosphorShellLauncher
+        PhosphorShellNotifications::PhosphorShellNotificationsQml
         PhosphorShellPicker::PhosphorShellPickerQml
         PhosphorTheme::PhosphorTheme
         PhosphorWayland::PhosphorWayland

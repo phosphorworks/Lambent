@@ -8,6 +8,7 @@
 #include "ipc/BrightnessIpcTarget.h"
 #include "ipc/DockIpcTarget.h"
 #include "ipc/MediaIpcTarget.h"
+#include "ipc/NotificationsIpcTarget.h"
 #include "ipc/PanelIpcTargets.h"
 #include "ipc/PortalIpcTargets.h"
 #include "ipc/SessionIpcTargets.h"

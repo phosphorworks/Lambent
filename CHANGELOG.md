@@ -43,6 +43,9 @@ All notable changes to Lambent are documented in this file. The format is based 
   names the values that are possible. (phosphorworks/workspace#204)
 - `lambentctl call notifications.send` takes an icon, an urgency, a timeout and the ID of a notification to replace.
   (phosphorworks/workspace#204)
+- `lambentctl` lists, removes and brings back notifications, runs their actions, and sets do not disturb and the rules
+  of the apps. `notifications.changed` tells each change, without the text of a notification.
+  (phosphorworks/workspace#207)
 - `lambent --test-mode` adds the functions that only a test needs. (phosphorworks/workspace#204)
 - The shell also publishes its interface font on the IPC target `appearance` (`uiFont`). The text scale, the corner
   radius, the density and the animations are there too. Afterglow draws its window chrome with that font. The D-Bus

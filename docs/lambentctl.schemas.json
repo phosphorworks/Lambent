@@ -2523,9 +2523,439 @@
                         "description": "id is the ID of the notification.",
                         "type": "object"
                     }
+                },
+                {
+                    "description": "The number of notifications in the list, and do not disturb.",
+                    "lockClass": "allowed",
+                    "name": "status",
+                    "params": [
+                    ],
+                    "returns": {
+                        "fields": [
+                            {
+                                "name": "count",
+                                "type": "integer"
+                            },
+                            {
+                                "name": "unread",
+                                "type": "integer"
+                            },
+                            {
+                                "name": "doNotDisturb",
+                                "type": "boolean"
+                            },
+                            {
+                                "description": "The end in UTC, as ISO 8601. null when it is off or has no end.",
+                                "name": "doNotDisturbUntil",
+                                "type": "string"
+                            },
+                            {
+                                "description": "undoClear can bring notifications back.",
+                                "name": "canUndo",
+                                "type": "boolean"
+                            }
+                        ],
+                        "type": "object"
+                    }
+                },
+                {
+                    "description": "The notifications in the list. The newest one is first.",
+                    "lockClass": "refused",
+                    "name": "list",
+                    "params": [
+                        {
+                            "default": 20,
+                            "description": "The maximum number of notifications.",
+                            "maximum": 50,
+                            "minimum": 1,
+                            "name": "limit",
+                            "optional": true,
+                            "type": "integer"
+                        }
+                    ],
+                    "returns": {
+                        "fields": [
+                            {
+                                "name": "id",
+                                "type": "integer"
+                            },
+                            {
+                                "description": "The ID of the app for setRule.",
+                                "name": "app",
+                                "type": "string"
+                            },
+                            {
+                                "description": "The name of the app.",
+                                "name": "name",
+                                "type": "string"
+                            },
+                            {
+                                "name": "summary",
+                                "type": "string"
+                            },
+                            {
+                                "name": "body",
+                                "type": "string"
+                            },
+                            {
+                                "description": "In UTC, as ISO 8601.",
+                                "name": "time",
+                                "type": "string"
+                            },
+                            {
+                                "description": "low, normal or critical.",
+                                "name": "urgency",
+                                "type": "string"
+                            },
+                            {
+                                "name": "unread",
+                                "type": "boolean"
+                            },
+                            {
+                                "description": "key and label of each action. Empty when the app waits for no answer anymore.",
+                                "name": "actions",
+                                "type": "array"
+                            }
+                        ],
+                        "type": "array"
+                    }
+                },
+                {
+                    "description": "Turns do not disturb on or off. A critical notification always shows.",
+                    "effect": "saved",
+                    "errors": [
+                        {
+                            "code": "WRITE_FAILED",
+                            "description": "The change was not saved, and nothing changed."
+                        }
+                    ],
+                    "lockClass": "refused",
+                    "name": "setDoNotDisturb",
+                    "params": [
+                        {
+                            "description": "true turns it on.",
+                            "name": "enabled",
+                            "type": "boolean"
+                        },
+                        {
+                            "default": 0,
+                            "description": "It ends by itself after this time. 0 is no end.",
+                            "maximum": 1440,
+                            "minimum": 0,
+                            "name": "minutes",
+                            "optional": true,
+                            "type": "integer",
+                            "unit": "min"
+                        }
+                    ],
+                    "returns": {
+                        "description": "The new state.",
+                        "fields": [
+                            {
+                                "name": "count",
+                                "type": "integer"
+                            },
+                            {
+                                "name": "unread",
+                                "type": "integer"
+                            },
+                            {
+                                "name": "doNotDisturb",
+                                "type": "boolean"
+                            },
+                            {
+                                "description": "The end in UTC, as ISO 8601. null when it is off or has no end.",
+                                "name": "doNotDisturbUntil",
+                                "type": "string"
+                            },
+                            {
+                                "description": "undoClear can bring notifications back.",
+                                "name": "canUndo",
+                                "type": "boolean"
+                            }
+                        ],
+                        "type": "object"
+                    }
+                },
+                {
+                    "description": "Turns do not disturb off, or on with no end.",
+                    "effect": "saved",
+                    "errors": [
+                        {
+                            "code": "WRITE_FAILED",
+                            "description": "The change was not saved, and nothing changed."
+                        }
+                    ],
+                    "lockClass": "refused",
+                    "name": "toggleDoNotDisturb",
+                    "params": [
+                    ],
+                    "returns": {
+                        "description": "The new state.",
+                        "fields": [
+                            {
+                                "name": "count",
+                                "type": "integer"
+                            },
+                            {
+                                "name": "unread",
+                                "type": "integer"
+                            },
+                            {
+                                "name": "doNotDisturb",
+                                "type": "boolean"
+                            },
+                            {
+                                "description": "The end in UTC, as ISO 8601. null when it is off or has no end.",
+                                "name": "doNotDisturbUntil",
+                                "type": "string"
+                            },
+                            {
+                                "description": "undoClear can bring notifications back.",
+                                "name": "canUndo",
+                                "type": "boolean"
+                            }
+                        ],
+                        "type": "object"
+                    }
+                },
+                {
+                    "description": "Removes a notification from the list. undoClear brings it back.",
+                    "errors": [
+                        {
+                            "code": "NO_NOTIFICATION",
+                            "description": "The list has no notification with the ID, or it is empty."
+                        }
+                    ],
+                    "lockClass": "refused",
+                    "name": "dismiss",
+                    "params": [
+                        {
+                            "description": "The ID of the notification.",
+                            "maximum": 2147483647,
+                            "minimum": 1,
+                            "name": "id",
+                            "type": "integer"
+                        }
+                    ]
+                },
+                {
+                    "description": "Removes the newest notification from the list. undoClear brings it back.",
+                    "errors": [
+                        {
+                            "code": "NO_NOTIFICATION",
+                            "description": "The list has no notification with the ID, or it is empty."
+                        }
+                    ],
+                    "lockClass": "refused",
+                    "name": "dismissLatest",
+                    "params": [
+                    ],
+                    "returns": {
+                        "fields": [
+                            {
+                                "name": "id",
+                                "type": "integer"
+                            }
+                        ],
+                        "type": "object"
+                    }
+                },
+                {
+                    "description": "Marks each notification as read.",
+                    "lockClass": "refused",
+                    "name": "markAllRead",
+                    "params": [
+                    ]
+                },
+                {
+                    "description": "Removes each notification from the list. undoClear brings them back.",
+                    "lockClass": "refused",
+                    "name": "clear",
+                    "params": [
+                    ]
+                },
+                {
+                    "description": "Brings back what the last clear or dismiss removed.",
+                    "errors": [
+                        {
+                            "code": "NO_NOTIFICATION",
+                            "description": "There is nothing to bring back."
+                        }
+                    ],
+                    "lockClass": "refused",
+                    "name": "undoClear",
+                    "params": [
+                    ]
+                },
+                {
+                    "description": "Runs an action of a notification.",
+                    "errors": [
+                        {
+                            "code": "NO_NOTIFICATION",
+                            "description": "The list has no notification with the ID, or it is empty."
+                        },
+                        {
+                            "code": "NOT_SUPPORTED",
+                            "description": "The app waits for no answer anymore, or the action needs a text."
+                        },
+                        {
+                            "code": "BUSY",
+                            "description": "An action of the notification still starts."
+                        }
+                    ],
+                    "lockClass": "refused",
+                    "name": "invoke",
+                    "params": [
+                        {
+                            "description": "The ID of the notification.",
+                            "maximum": 2147483647,
+                            "minimum": 1,
+                            "name": "id",
+                            "type": "integer"
+                        },
+                        {
+                            "default": "default",
+                            "description": "The key of the action, from list. Most apps use default to open the notification.",
+                            "name": "action",
+                            "optional": true,
+                            "type": "string"
+                        }
+                    ]
+                },
+                {
+                    "description": "The rule of each app that has one.",
+                    "lockClass": "refused",
+                    "name": "rules",
+                    "params": [
+                    ],
+                    "returns": {
+                        "fields": [
+                            {
+                                "description": "The ID of the app.",
+                                "name": "app",
+                                "type": "string"
+                            },
+                            {
+                                "name": "name",
+                                "type": "string"
+                            },
+                            {
+                                "description": "The app shows no popup.",
+                                "name": "suppress",
+                                "type": "boolean"
+                            },
+                            {
+                                "description": "The time of the popup. -1 is the time of the app, and 0 is no limit.",
+                                "name": "timeout",
+                                "type": "integer",
+                                "unit": "ms"
+                            }
+                        ],
+                        "type": "array"
+                    }
+                },
+                {
+                    "description": "Sets the rule of an app. It replaces the rule that the app has.",
+                    "effect": "saved",
+                    "errors": [
+                        {
+                            "code": "WRITE_FAILED",
+                            "description": "The change was not saved, and nothing changed."
+                        },
+                        {
+                            "code": "CALL_FAILED",
+                            "description": "There are too many rules."
+                        }
+                    ],
+                    "lockClass": "refused",
+                    "name": "setRule",
+                    "params": [
+                        {
+                            "description": "The ID of the app, from list, or the name in its rule.",
+                            "name": "app",
+                            "type": "string"
+                        },
+                        {
+                            "description": "true shows no popup of the app.",
+                            "name": "suppress",
+                            "type": "boolean"
+                        },
+                        {
+                            "default": -1,
+                            "description": "The time of the popup. -1 is the time of the app, and 0 is no limit.",
+                            "maximum": 3600000,
+                            "minimum": -1,
+                            "name": "timeout",
+                            "optional": true,
+                            "type": "integer",
+                            "unit": "ms"
+                        }
+                    ],
+                    "returns": {
+                        "description": "The rule from before, or an empty object.",
+                        "fields": [
+                            {
+                                "description": "The ID of the app.",
+                                "name": "app",
+                                "type": "string"
+                            },
+                            {
+                                "name": "name",
+                                "type": "string"
+                            },
+                            {
+                                "description": "The app shows no popup.",
+                                "name": "suppress",
+                                "type": "boolean"
+                            },
+                            {
+                                "description": "The time of the popup. -1 is the time of the app, and 0 is no limit.",
+                                "name": "timeout",
+                                "type": "integer",
+                                "unit": "ms"
+                            }
+                        ],
+                        "type": "object"
+                    }
+                },
+                {
+                    "description": "Removes the rule of an app.",
+                    "effect": "saved",
+                    "errors": [
+                        {
+                            "code": "WRITE_FAILED",
+                            "description": "The change was not saved, and nothing changed."
+                        },
+                        {
+                            "code": "NO_APP",
+                            "description": "The app has no rule."
+                        }
+                    ],
+                    "lockClass": "refused",
+                    "name": "removeRule",
+                    "params": [
+                        {
+                            "description": "The ID of the app, or the name in its rule.",
+                            "name": "app",
+                            "type": "string"
+                        }
+                    ]
                 }
             ],
             "signals": [
+                {
+                    "description": "The list or do not disturb changed.",
+                    "name": "changed",
+                    "params": [
+                        {
+                            "description": "The same fields as status.",
+                            "name": "state",
+                            "type": "object"
+                        }
+                    ],
+                    "query": "status"
+                }
             ],
             "target": "notifications"
         },

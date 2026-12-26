@@ -3,7 +3,6 @@
 
 #include "ipc/PanelIpcTargets.h"
 
-#include "NotificationController.h"
 #include "PickerController.h"
 
 #include <PhosphorIpc/IpcProtocol.h>
@@ -13,8 +12,6 @@
 
 #include <algorithm>
 #include <array>
-#include <expected>
-#include <limits>
 #include <utility>
 
 namespace PhosphorShellApp {
@@ -98,69 +95,6 @@ IpcFunctionInfo opensPanel(const QString& name, const QString& description)
                                         "pages %1. status has settings, overflow and the ID of each status icon.")
                              .arg(PanelsIpcTarget::quickSettingsPages().join(QLatin1String(", "))),
           .defaultValue = QString()}});
-}
-
-/// What `options` of notifications.send can hold.
-struct NotificationOptions
-{
-    QString icon;
-    int urgency = 1;
-    int timeout = -1;
-    uint replacesId = 0;
-};
-
-const QStringList& urgencies()
-{
-    static const QStringList names{QStringLiteral("low"), QStringLiteral("normal"), QStringLiteral("critical")};
-    return names;
-}
-
-std::expected<qint64, QString> wholeNumber(const QString& name, const QVariant& value, qint64 maximum)
-{
-    // JSON has one type for all numbers. A text or a boolean is no number.
-    const int type = value.typeId();
-    const bool isNumber = type == QMetaType::Double || type == QMetaType::LongLong || type == QMetaType::Int
-        || type == QMetaType::ULongLong || type == QMetaType::UInt;
-    const double number = isNumber ? value.toDouble() : -1;
-    if (number < 0 || number > double(maximum) || number != double(qint64(number))) {
-        return std::unexpected(QStringLiteral("%1 must be a whole number from 0 to %2.").arg(name).arg(maximum));
-    }
-    return qint64(number);
-}
-
-std::expected<NotificationOptions, QString> readOptions(const QVariantMap& options)
-{
-    NotificationOptions read;
-    for (const auto& [name, value] : options.asKeyValueRange()) {
-        if (name == QLatin1StringView("icon")) {
-            if (value.typeId() != QMetaType::QString) {
-                return std::unexpected(QStringLiteral("icon must be a text."));
-            }
-            read.icon = value.toString();
-        } else if (name == QLatin1StringView("urgency")) {
-            read.urgency = int(urgencies().indexOf(value.toString()));
-            if (read.urgency < 0) {
-                return std::unexpected(
-                    QStringLiteral("urgency must be one of: %1.").arg(urgencies().join(QLatin1String(", "))));
-            }
-        } else if (name == QLatin1StringView("timeout")) {
-            const auto timeout = wholeNumber(name, value, std::numeric_limits<int>::max());
-            if (!timeout) {
-                return std::unexpected(timeout.error());
-            }
-            read.timeout = int(*timeout);
-        } else if (name == QLatin1StringView("replacesId")) {
-            const auto id = wholeNumber(name, value, std::numeric_limits<uint>::max());
-            if (!id) {
-                return std::unexpected(id.error());
-            }
-            read.replacesId = uint(*id);
-        } else {
-            return std::unexpected(
-                QStringLiteral("There is no option \"%1\". Use icon, urgency, timeout or replacesId.").arg(name));
-        }
-    }
-    return read;
 }
 
 } // namespace
@@ -324,37 +258,6 @@ void PanelsIpcTarget::openAppearance(Action action, const QString& output)
     fail(PhosphorIpc::ErrorCode::Unavailable,
          picker->screens().isEmpty() || error.isEmpty() ? QStringLiteral("No display is available for Appearance.")
                                                         : error);
-}
-
-NotificationsIpcTarget::NotificationsIpcTarget(const ShellIpcContext& context)
-    : ShellIpcTarget(
-          context, QStringLiteral("notifications"),
-          {{.name = QStringLiteral("send"),
-            .lockClass = IpcLockClass::Allowed,
-            .description = QStringLiteral("Sends a notification."),
-            .arguments = {{.name = QStringLiteral("summary"), .description = QStringLiteral("The title.")},
-                          {.name = QStringLiteral("body"),
-                           .description = QStringLiteral("The text below the title, or an empty text.")},
-                          {.name = QStringLiteral("options"),
-                           .description = QStringLiteral(
-                               "icon is the name or the path of an icon. urgency is low, normal or critical. timeout "
-                               "is the time of the popup in milliseconds, and 0 is no limit. replacesId is the ID of "
-                               "the notification that this one replaces."),
-                           .defaultValue = QJsonObject()}},
-            .result = {.description = QStringLiteral("id is the ID of the notification.")}}})
-{
-}
-
-QJsonObject NotificationsIpcTarget::send(const QString& summary, const QString& body, const QVariantMap& options)
-{
-    const auto read = readOptions(options);
-    if (!read) {
-        refuseArgument(QStringLiteral("options"), read.error());
-        return {};
-    }
-    const uint id = context().notifications->sendWithOptions(summary, body, read->icon, read->urgency, read->replacesId,
-                                                             read->timeout);
-    return {{QStringLiteral("id"), qint64(id)}};
 }
 
 } // namespace PhosphorShellApp

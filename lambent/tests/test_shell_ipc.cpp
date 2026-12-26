@@ -34,11 +34,15 @@
 #include <PhosphorServiceBrightness/BrightnessHost.h>
 #include <PhosphorServiceMpris/MprisHost.h>
 #include <PhosphorServiceMpris/MprisPlayer.h>
+#include <PhosphorServiceNotifications/NotificationModel.h>
+#include <PhosphorServiceNotifications/NotificationServer.h>
 #include <PhosphorShellLauncher/AppStripModel.h>
+#include <PhosphorShellNotifications/NotificationRulesModel.h>
 #include <PhosphorShellPicker/AppearanceLibrary.h>
 #include <PhosphorRegistry/IBarWidgetFactory.h>
 #include <PhosphorTheme/AppearanceStore.h>
 
+#include <QDateTime>
 #include <QDBusConnection>
 #include <QDBusMessage>
 #include <QDBusObjectPath>
@@ -59,11 +63,13 @@
 #include <QQuickItem>
 #include <QQuickWindow>
 #include <QRegularExpression>
+#include <QScopeGuard>
 #include <QScreen>
 #include <QSet>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QTimeZone>
 
 #include <algorithm>
 #include <memory>
@@ -357,6 +363,8 @@ struct Shell
         , scene(std::make_unique<FakeScene>(&popouts))
     {
         launcher.attachAppearanceStore(AppearanceStore::create(nullptr, nullptr));
+        notifications.setStateFilePath(dir.filePath(QStringLiteral("state/notifications.json")));
+        rules.setStateFilePath(dir.filePath(QStringLiteral("config/rules.json")));
         shortcuts.setSocketPathOverride(QString());
         osd.attachHost(&osdHost);
         shellScene.attach(scene.get());
@@ -380,6 +388,7 @@ struct Shell
                             .picker = &picker,
                             .launcher = &launcher,
                             .notifications = &notifications,
+                            .notificationRules = &rules,
                             .colorMode = &colorMode,
                             .fileChooser = &fileChooser,
                             .globalShortcuts = &shortcuts,
@@ -458,6 +467,7 @@ struct Shell
     PhosphorServiceBrightness::BrightnessHost brightness;
     LauncherController launcher;
     NotificationController notifications;
+    PhosphorShellNotifications::NotificationRulesModel rules;
     ColorModeController colorMode;
     // The test runs on a bus of its own.
     FileChooserPortal fileChooser{QDBusConnection::sessionBus(), kPortal};
@@ -639,6 +649,21 @@ QList<Row> rows(const QString& image)
          {QStringLiteral("Build"), QStringLiteral("done"),
           QJsonObject{{QStringLiteral("urgency"), QStringLiteral("low")}}},
          allowed},
+        {QStringLiteral("notifications.status"), {}, allowed},
+        {QStringLiteral("notifications.list"), {}},
+        {QStringLiteral("notifications.list"), {1}},
+        {QStringLiteral("notifications.setDoNotDisturb"), {true, 30}},
+        {QStringLiteral("notifications.toggleDoNotDisturb"), {}},
+        {QStringLiteral("notifications.markAllRead"), {}},
+        // The rows above sent two. No app waits for an answer to them.
+        {QStringLiteral("notifications.invoke"), {1}, refused, QStringLiteral("INVALID_ARG")},
+        {QStringLiteral("notifications.dismiss"), {1}},
+        {QStringLiteral("notifications.dismissLatest"), {}},
+        {QStringLiteral("notifications.undoClear"), {}},
+        {QStringLiteral("notifications.clear"), {}},
+        {QStringLiteral("notifications.setRule"), {kApp, true, 4000}},
+        {QStringLiteral("notifications.rules"), {}},
+        {QStringLiteral("notifications.removeRule"), {kApp}},
         {QStringLiteral("osd.show"), {QStringLiteral("volume"), 40}, refused},
         {QStringLiteral("osd.show"), {QStringLiteral("volume"), 40, true, output}, refused},
         {QStringLiteral("osd.showText"), {QStringLiteral("camera"), QStringLiteral("Saved")}, refused},
@@ -1958,6 +1983,265 @@ private Q_SLOTS:
         QCOMPARE(shell.notifications.rowCount(), 1);
         QCOMPARE(cell("summary").toString(), QStringLiteral("two"));
         QCOMPARE(cell("urgency").toInt(), 1);
+    }
+
+    void theListOfTheNotifications()
+    {
+        Shell shell;
+        QVERIFY(shell.start());
+        const auto call = [&shell](const char* name, const QJsonArray& arguments = {}) {
+            return shell.call(QStringLiteral("notifications.") + QLatin1StringView(name), arguments);
+        };
+        const auto summaries = [&call] {
+            QStringList names;
+            const QJsonArray entries = call("list").result.toArray();
+            for (const auto& entry : entries) {
+                names.append(entry.toObject().value(QStringLiteral("summary")).toString());
+            }
+            return names.join(u' ');
+        };
+        const auto send = [&call](const QString& summary, const QString& urgency = QStringLiteral("normal")) {
+            return call("send", {summary, QStringLiteral("text"), QJsonObject{{QStringLiteral("urgency"), urgency}}})
+                .result.toObject()
+                .value(QStringLiteral("id"));
+        };
+        QCOMPARE(call("list").result.toArray(), QJsonArray());
+        for (const char* name : {"dismissLatest", "undoClear"}) {
+            QCOMPARE(call(name).errorCode, QStringLiteral("NO_NOTIFICATION"));
+        }
+        QVERIFY(!call("clear").isError());
+
+        const QDateTime before = QDateTime::currentDateTimeUtc().addSecs(-1);
+        const QJsonValue one = send(QStringLiteral("one"), QStringLiteral("low"));
+        const QJsonValue two = send(QStringLiteral("two"));
+        send(QStringLiteral("three"), QStringLiteral("critical"));
+        const QJsonArray newest = call("list", {1}).result.toArray();
+        QCOMPARE(newest.size(), 1);
+        QJsonObject entry = newest.at(0).toObject();
+        const QDateTime time = QDateTime::fromString(entry.take(QStringLiteral("time")).toString(), Qt::ISODate);
+        QVERIFY(time.timeSpec() == Qt::UTC && time >= before);
+        entry.remove(QStringLiteral("id"));
+        QCOMPARE(entry,
+                 (QJsonObject{{QStringLiteral("app"), QStringLiteral("Phosphor")},
+                              {QStringLiteral("name"), QStringLiteral("Phosphor")},
+                              {QStringLiteral("summary"), QStringLiteral("three")},
+                              {QStringLiteral("body"), QStringLiteral("text")},
+                              {QStringLiteral("urgency"), QStringLiteral("critical")},
+                              {QStringLiteral("unread"), true},
+                              {QStringLiteral("actions"), QJsonArray()}}));
+        QCOMPARE(summaries(), QStringLiteral("three two one"));
+        for (const int limit : {0, 51}) {
+            QCOMPARE(call("list", {limit}).errorCode, QStringLiteral("INVALID_ARG"));
+        }
+
+        QVERIFY(!call("dismiss", {two}).isError());
+        QCOMPARE(summaries(), QStringLiteral("three one"));
+        QCOMPARE(call("dismiss", {two}).errorCode, QStringLiteral("NO_NOTIFICATION"));
+        QCOMPARE(call("dismiss", {-1}).errorCode, QStringLiteral("NO_NOTIFICATION"));
+        QVERIFY(!call("undoClear").isError());
+        QCOMPARE(summaries(), QStringLiteral("three two one"));
+        QVERIFY(!call("dismissLatest").isError());
+        QCOMPARE(summaries(), QStringLiteral("two one"));
+        QVERIFY(!call("markAllRead").isError());
+        QCOMPARE(call("status").result.toObject().value(QStringLiteral("unread")).toInt(-1), 0);
+        QVERIFY(!call("clear").isError());
+        QCOMPARE(summaries(), QString());
+        QVERIFY(!call("undoClear").isError());
+        QCOMPARE(summaries(), QStringLiteral("two one"));
+        QCOMPARE(call("invoke", {one}).errorCode, QStringLiteral("NOT_SUPPORTED"));
+    }
+
+    // The action goes to the app that sent the notification.
+    void anActionOfANotification()
+    {
+        Shell shell;
+        QVERIFY(shell.start());
+        auto* server = shell.notifications.liveModel()->server();
+        QVERIFY(server);
+        const uint id =
+            server->Notify(QStringLiteral("Mail"), 0, QString(), QStringLiteral("New"), QString(),
+                           {QStringLiteral("default"), QStringLiteral("Open"), QStringLiteral("read"),
+                            QStringLiteral("Mark as read"), QStringLiteral("inline-reply"), QStringLiteral("Reply")},
+                           {{QStringLiteral("desktop-entry"), QStringLiteral("org.example.Mail")}}, 0);
+        QStringList invoked;
+        connect(server, &PhosphorServiceNotifications::NotificationServer::ActionInvoked, server,
+                [&invoked](uint, const QString& key) {
+                    invoked.append(key);
+                });
+        const auto invoke = [&shell](const QJsonArray& arguments) {
+            return shell.call(QStringLiteral("notifications.invoke"), arguments);
+        };
+        const QJsonArray entries = shell.call(QStringLiteral("notifications.list")).result.toArray();
+        QCOMPARE(entries.at(0).toObject().value(QStringLiteral("app")).toString(), QStringLiteral("org.example.Mail"));
+        QCOMPARE(entries.at(0).toObject().value(QStringLiteral("name")).toString(), QStringLiteral("Mail"));
+        QCOMPARE(entries.at(0).toObject().value(QStringLiteral("actions")).toArray(),
+                 (QJsonArray{QJsonObject{{QStringLiteral("key"), QStringLiteral("default")},
+                                         {QStringLiteral("label"), QStringLiteral("Open")}},
+                             QJsonObject{{QStringLiteral("key"), QStringLiteral("read")},
+                                         {QStringLiteral("label"), QStringLiteral("Mark as read")}},
+                             QJsonObject{{QStringLiteral("key"), QStringLiteral("inline-reply")},
+                                         {QStringLiteral("label"), QStringLiteral("Reply")}}}));
+        // A reply needs its text. The refused call does not mark the notification as read.
+        QCOMPARE(invoke({qint64(id), QStringLiteral("inline-reply")}).errorCode, QStringLiteral("NOT_SUPPORTED"));
+        QCOMPARE(shell.notifications.unreadCount(), 1);
+        const IpcReply unknown = invoke({qint64(id), QStringLiteral("delete")});
+        QCOMPARE(unknown.errorCode, QStringLiteral("INVALID_ARG"));
+        QVERIFY2(unknown.errorMessage.contains(QLatin1String("default, read.")), qPrintable(unknown.errorMessage));
+        QCOMPARE(invoke({qint64(id) + 1}).errorCode, QStringLiteral("NO_NOTIFICATION"));
+        QCOMPARE(invoked, QStringList());
+        QVERIFY(!invoke({qint64(id)}).isError());
+        QTRY_COMPARE(invoked, QStringList{QStringLiteral("default")});
+    }
+
+    void doNotDisturbWithAnEnd()
+    {
+        Shell shell;
+        QVERIFY(shell.start());
+        const QDateTime now(QDate(2026, 3, 1), QTime(12, 0), QTimeZone::UTC);
+        shell.notifications.setClock([now] {
+            return now;
+        });
+        // "on until", or the error.
+        const auto call = [&shell](const char* name, const QJsonArray& arguments = {}) {
+            const IpcReply reply = shell.call(QStringLiteral("notifications.") + QLatin1StringView(name), arguments);
+            const QJsonObject state = reply.result.toObject();
+            return reply.isError() ? reply.errorCode
+                                   : (state.value(QStringLiteral("doNotDisturb")).toBool() ? QStringLiteral("on ")
+                                                                                           : QStringLiteral("off "))
+                    + state.value(QStringLiteral("doNotDisturbUntil")).toString(QStringLiteral("-"));
+        };
+        QCOMPARE(call("setDoNotDisturb", {true, 45}), QStringLiteral("on 2026-03-01T12:45:00Z"));
+        QCOMPARE(call("status"), QStringLiteral("on 2026-03-01T12:45:00Z"));
+        QCOMPARE(call("setDoNotDisturb", {true}), QStringLiteral("on -"));
+        QCOMPARE(call("toggleDoNotDisturb"), QStringLiteral("off -"));
+        QCOMPARE(call("toggleDoNotDisturb"), QStringLiteral("on -"));
+        QCOMPARE(call("setDoNotDisturb", {true, 1441}), QStringLiteral("INVALID_ARG"));
+        QCOMPARE(call("setDoNotDisturb", {true, -1}), QStringLiteral("INVALID_ARG"));
+        QCOMPARE(call("setDoNotDisturb", {false, 5}), QStringLiteral("INVALID_ARG"));
+        QCOMPARE(call("status"), QStringLiteral("on -"));
+
+        // A state that is not saved does not change.
+        const QString file = shell.dir.filePath(QStringLiteral("state/notifications.json"));
+        QFile saved(file);
+        QVERIFY(saved.open(QIODevice::ReadOnly));
+        const QByteArray bytes = saved.readAll();
+        QVERIFY(bytes.contains("\"doNotDisturb\": true"));
+        saved.close();
+        QVERIFY(QFile::remove(file) && QDir().mkpath(file));
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression(QStringLiteral("Could not save the state")));
+        QCOMPARE(call("setDoNotDisturb", {false}), QStringLiteral("WRITE_FAILED"));
+        QCOMPARE(call("status"), QStringLiteral("on -"));
+    }
+
+    void theRulesOfTheApps()
+    {
+        Shell shell;
+        QVERIFY(shell.start());
+        const auto call = [&shell](const char* name, const QJsonArray& arguments = {}) {
+            return shell.call(QStringLiteral("notifications.") + QLatin1StringView(name), arguments);
+        };
+        const auto rule = [](bool suppress, int timeout) {
+            return QJsonObject{{QStringLiteral("app"), kApp},
+                               {QStringLiteral("name"), kApp},
+                               {QStringLiteral("suppress"), suppress},
+                               {QStringLiteral("timeout"), timeout}};
+        };
+        QCOMPARE(call("rules").result.toArray(), QJsonArray());
+        QCOMPARE(call("setRule", {kApp, true}).result.toObject(), QJsonObject());
+        // It replaces the rule, also by another spelling of the ID, and gives the old one.
+        QCOMPARE(call("setRule", {QString(kApp.toLower() + QStringLiteral(".desktop")), false, 4000}).result.toObject(),
+                 rule(true, -1));
+        QCOMPARE(call("rules").result.toArray(), QJsonArray{rule(false, 4000)});
+        QCOMPARE(call("setRule", {QStringLiteral(" "), true}).errorCode, QStringLiteral("INVALID_ARG"));
+        QCOMPARE(call("setRule", {QString(200, u'a'), true}).errorCode, QStringLiteral("INVALID_ARG"));
+        QCOMPARE(call("setRule", {kApp, true, -2}).errorCode, QStringLiteral("INVALID_ARG"));
+        QCOMPARE(call("setRule", {kApp, true, 3600001}).errorCode, QStringLiteral("INVALID_ARG"));
+        QCOMPARE(call("removeRule", {QStringLiteral("other")}).errorCode, QStringLiteral("NO_APP"));
+
+        // The file cannot be written, so the rules stay. A link does that for root too.
+        const QString path = shell.dir.filePath(QStringLiteral("config/rules.json"));
+        QCOMPARE(shell.rules.stateFilePath(), path);
+        const QString real = shell.dir.filePath(QStringLiteral("real.json"));
+        QVERIFY(QFile::rename(path, real) && QFile::link(real, path));
+        QCOMPARE(call("setRule", {kApp, true}).errorCode, QStringLiteral("WRITE_FAILED"));
+        QCOMPARE(call("setRule", {QStringLiteral("other"), true}).errorCode, QStringLiteral("WRITE_FAILED"));
+        QCOMPARE(call("removeRule", {kApp}).errorCode, QStringLiteral("WRITE_FAILED"));
+        QCOMPARE(call("rules").result.toArray(), QJsonArray{rule(false, 4000)});
+        QVERIFY(QFile::remove(path) && QFile::rename(real, path));
+
+        // A file with a mistake stays, and the error tells what to do.
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        const QByteArray good = file.readAll();
+        file.close();
+        const auto write = [&file](const QByteArray& text) {
+            const bool isWritten = file.open(QIODevice::WriteOnly) && file.write(text) == text.size();
+            file.close();
+            return isWritten;
+        };
+        QVERIFY(write("{\"rules\": ["));
+        const IpcReply faulty = call("setRule", {kApp, true});
+        QCOMPARE(faulty.errorCode, QStringLiteral("WRITE_FAILED"));
+        QVERIFY2(faulty.errorMessage.contains(QLatin1String("Correct the file")), qPrintable(faulty.errorMessage));
+        QCOMPARE(call("rules").result.toArray(), QJsonArray{rule(false, 4000)});
+        QVERIFY(write(good));
+
+        // A name finds the rule that the panel made, and not a second one.
+        QVERIFY(shell.rules.addRule(QStringLiteral("org.example.Fox"), QStringLiteral("Fox")));
+        QCOMPARE(
+            call("setRule", {QStringLiteral("fox"), true}).result.toObject().value(QStringLiteral("app")).toString(),
+            QStringLiteral("org.example.Fox"));
+        QCOMPARE(call("rules").result.toArray().size(), 2);
+        QVERIFY(shell.rules.addRule(QStringLiteral("com.example.Fox"), QStringLiteral("Fox")));
+        const IpcReply twoApps = call("removeRule", {QStringLiteral("Fox")});
+        QCOMPARE(twoApps.errorCode, QStringLiteral("INVALID_ARG"));
+        QVERIFY2(twoApps.errorMessage.contains(QLatin1String("org.example.Fox")), qPrintable(twoApps.errorMessage));
+        QVERIFY(!call("removeRule", {QStringLiteral("com.example.Fox")}).isError());
+        QVERIFY(!call("removeRule", {QStringLiteral("Fox")}).isError());
+        QVERIFY(!call("removeRule", {kApp}).isError());
+        QCOMPARE(call("rules").result.toArray(), QJsonArray());
+    }
+
+    // No event has the text of a notification.
+    void theNotificationsTellTheirChanges()
+    {
+        Shell shell;
+        QVERIFY(shell.start());
+        QList<QJsonObject> events;
+        connect(&shell.client, &PhosphorIpc::IpcClient::eventReceived, &shell.client,
+                [&events](qint64, const QString&, const QString&, const QJsonArray& arguments) {
+                    events.append(arguments.at(0).toObject());
+                });
+        std::optional<IpcReply> subscribed;
+        shell.client.subscribe(QStringLiteral("notifications"), QStringLiteral("changed"),
+                               [&subscribed](const IpcReply& reply) {
+                                   subscribed = reply;
+                               });
+        QTRY_VERIFY(subscribed.has_value() && !subscribed->isError());
+        const auto state = [](int count, int unread, bool quiet, bool undo) {
+            return QJsonObject{{QStringLiteral("count"), count},
+                               {QStringLiteral("unread"), unread},
+                               {QStringLiteral("doNotDisturb"), quiet},
+                               {QStringLiteral("doNotDisturbUntil"), QJsonValue::Null},
+                               {QStringLiteral("canUndo"), undo}};
+        };
+        // By a command, by another program and by the panel.
+        QVERIFY(!shell.call(QStringLiteral("notifications.send"), {QStringLiteral("secret"), QString()}).isError());
+        QTRY_COMPARE(events, QList<QJsonObject>{state(1, 1, false, false)});
+        shell.notifications.liveModel()->server()->Notify(QStringLiteral("Mail"), 0, QString(),
+                                                          QStringLiteral("secret"), QString(), {}, {}, 0);
+        QTRY_COMPARE(events.size(), 2);
+        QCOMPARE(events.at(1), state(2, 2, false, false));
+        shell.notifications.setDoNotDisturb(true);
+        QTRY_COMPARE(events.size(), 3);
+        QCOMPARE(events.at(2), state(2, 2, true, false));
+        // The changes that come together are one event.
+        shell.notifications.clear();
+        QTRY_COMPARE(events.size(), 4);
+        QCOMPARE(events.at(3), state(0, 0, true, true));
+        shell.notifications.markAllRead();
+        QTest::qWait(100);
+        QCOMPARE(events.size(), 4);
     }
 
     // The page names are in the target and in the surface.

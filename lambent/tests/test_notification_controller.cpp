@@ -425,8 +425,8 @@ void TestNotificationController::aSecondClickWhileTheTokenIsPendingAsksOnce()
     const uint id = notifyResident(QStringLiteral("Twice"));
     QSignalSpy invoked(m_server.get(), &NotificationServer::ActionInvoked);
     QWindow window;
-    m_controller->activate(id, QStringLiteral("default"), &window);
-    m_controller->activate(id, QStringLiteral("default"), &window);
+    QVERIFY(m_controller->activate(id, QStringLiteral("default"), &window));
+    QVERIFY(!m_controller->activate(id, QStringLiteral("default"), &window));
     QCOMPARE(tokens->requests, 1);
 
     QVERIFY(tokens->answer(QStringLiteral("abc")));
