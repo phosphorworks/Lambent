@@ -11,6 +11,7 @@
 #include <PhosphorShellNotifications/NotificationRulesModel.h>
 
 #include <QDateTime>
+#include <QFileInfo>
 #include <QTimer>
 
 #include <algorithm>
@@ -566,11 +567,19 @@ void NotificationsIpcTarget::refuseRule(const QString& app, NotificationRulesMod
         fail(PhosphorIpc::ErrorCode::CallFailed,
              QStringLiteral("There can be at most %1 rules.").arg(NotificationRulesModel::kMaxRules));
         return;
-    case NotificationRulesModel::SaveError::FaultyFile:
+    case NotificationRulesModel::SaveError::FaultyFile: {
+        const QString name = QFileInfo(context().notificationRules->stateFilePath()).fileName();
+        const auto mistakes = context().notificationRules->checkFile();
+        QString reason = QStringLiteral("%1 has a value that this version does not know").arg(name);
+        if (!mistakes.isEmpty()) {
+            const auto& [line, text] = mistakes.constFirst();
+            reason = line > 0 ? QStringLiteral("%1, line %2: %3").arg(name).arg(line).arg(text)
+                              : QStringLiteral("%1: %2").arg(name, text);
+        }
         fail(PhosphorIpc::ErrorCode::WriteFailed,
-             QStringLiteral("The rules of the apps were not saved. Their file has a mistake or a value that this "
-                            "version does not know. Correct the file first."));
+             QStringLiteral("The rules of the apps were not saved. %1. Correct the file first.").arg(reason));
         return;
+    }
     case NotificationRulesModel::SaveError::NotSaved:
         fail(PhosphorIpc::ErrorCode::WriteFailed,
              QStringLiteral("The rules of the apps were not saved. The log of the shell has the reason."));

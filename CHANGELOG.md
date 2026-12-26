@@ -389,6 +389,8 @@ All notable changes to Lambent are documented in this file. The format is based 
 
 ### Fixed
 
+- A change of a setting or of the night light does not write over an empty file. It is refused, and the error names the
+  file. Before, every other setting of that file went to its default. (phosphorworks/workspace#251)
 - Appearance no longer tells the background apps that there is a tray when the bar has none. An app that finds a tray can
   close its window and leave nothing to open it again. (phosphorworks/workspace#207)
 - `lambentctl call notifications.invoke` and `tray.activate` bring the window of the app to the front, as a click does.
