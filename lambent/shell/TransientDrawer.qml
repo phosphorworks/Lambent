@@ -22,6 +22,9 @@ QtObject {
     // True while the pointer stops the time of the shown toast.
     readonly property bool paused: root._pointerItem !== null && (root._shownId === "toast" || root._shownId === "whats-new-toast") && root._duration > 0
 
+    // True while the pointer is on the shown toast, also on one with no limit.
+    readonly property bool pointed: root._pointerItem !== null && root._shownId === "toast"
+
     // The shown panel's time is over, and no toast comes back: close it.
     signal ended
     // The OSD's time is over: show @p spec again, for @p durationMs (0 for

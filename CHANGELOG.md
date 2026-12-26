@@ -193,6 +193,11 @@ All notable changes to Lambent are documented in this file. The format is based 
 
 ### Changed
 
+- The popup of a message of the system keeps its full time, and the next popups wait for its end. At most three messages
+  of the system and the newest popup of an app wait. A critical message still comes at once and keeps its place for at
+  least the time of a normal popup. The message of the system that it covers returns after it.
+  A critical popup of an app with a time from a rule also keeps its time and returns.
+  (phosphorworks/workspace#251)
 - The popup of a message of Lambent itself or of Phosphor, such as "Mistake in a settings file", shows up to three lines
   of its text. The process of the sender tells this, and not its name. (phosphorworks/workspace#251)
   The popup of an app, and of a message that `lambentctl call notifications.send` sends, keeps one line.

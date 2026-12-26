@@ -110,8 +110,9 @@ void NotificationController::onSystemSender(const QString& sender)
     // A slot can change the list, so each entry is looked up again.
     QList<uint> ids;
     for (const Entry& entry : std::as_const(m_entries)) {
+        // The newest entry is the first one, and the oldest message shows first.
         if (entry.sender == sender && !entry.fromShell)
-            ids.append(entry.id);
+            ids.prepend(entry.id);
     }
     for (const uint id : std::as_const(ids)) {
         const int row = indexOf(id);

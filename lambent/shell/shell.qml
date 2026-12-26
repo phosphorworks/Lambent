@@ -247,7 +247,10 @@ Item {
     onDrawerSpecChanged: HeapTrim.postpone()
     readonly property string drawerId: root.drawerSpec ? String(root.drawerSpec.id || "") : ""
     readonly property string drawerScreen: root.drawerSpec ? String(root.drawerSpec.screen || "") : ""
-    readonly property bool _transientDrawerOpen: root.drawerId === "osd" || root.drawerId === "toast" || root.drawerId === "whats-new-toast"
+    readonly property bool _transientDrawerOpen: root._isTransient(root.drawerId)
+    function _isTransient(id: string): bool {
+        return id === "osd" || id === "toast" || id === "whats-new-toast";
+    }
     readonly property var _whatsNew: typeof WhatsNew !== "undefined" ? WhatsNew : null
     property string _previousDrawerId: ""
     property bool _whatsNewToastChecked: false
@@ -675,8 +678,10 @@ Item {
         locked: root.sessionLocked
         centerOpen: root.drawerId === "notification"
         toastOpen: transientDrawer.toastShown
-        toastPaused: transientDrawer.paused
-        popupBlocked: Popouts.modalActive || (root.drawerId !== "" && !root._transientDrawerOpen) || root._barHosts.some(host => host.ownBodyOpen)
+        toastPaused: transientDrawer.pointed
+        // It reads only drawerId. _transientDrawerOpen changes a moment after it, and a toast that opens would block
+        // itself in that moment.
+        popupBlocked: Popouts.modalActive || (root.drawerId !== "" && !root._isTransient(root.drawerId)) || root._barHosts.some(host => host.ownBodyOpen)
         osdOpen: root.drawerId === "osd"
         rules: NotificationRulesRegistry
         onToastFlashRequested: (notification, timeoutMs) => {
