@@ -5,6 +5,7 @@
 
 #include <PhosphorIpc/IpcClient.h>
 
+#include <QFuture>
 #include <QHash>
 #include <QJsonArray>
 #include <QList>
@@ -239,6 +240,9 @@ public:
     Q_INVOKABLE bool setOverview(bool active);
     Q_INVOKABLE bool toggleOverview();
     Q_INVOKABLE bool requestLogout();
+    /// The activation token of a command, for the app @p appId. A click has an input event that shows the user acted. A
+    /// command has none, so the compositor makes its token. The text is empty when the compositor gives none.
+    [[nodiscard]] QFuture<QString> requestCommandToken(const QString& appId);
     [[nodiscard]] Q_INVOKABLE QVariantList mergeShortcutCatalog(const QVariantList& daemonRows) const;
 
     /// Normalizes a compositor combo string (e.g. "Super+Return") into

@@ -135,6 +135,8 @@ public:
     /// Returns false when nothing starts: the app waits for no answer anymore,
     /// or an action of this notification still waits for its token.
     Q_INVOKABLE bool activate(uint id, const QString& actionKey, QWindow* window);
+    /// The same for a command, which has no click. @p tokenSource gets no window.
+    bool activateForCommand(uint id, const QString& actionKey, const TokenSource& tokenSource);
     Q_INVOKABLE bool reply(uint id, const QString& text);
     Q_INVOKABLE void setExpiryPaused(uint id, bool paused, const QString& holder);
     Q_INVOKABLE void markRead(uint id);
@@ -204,6 +206,9 @@ private:
     /// Null when a test gives a token source.
     std::unique_ptr<PhosphorWayland::XdgActivation> m_activation;
     TokenSource m_tokenSource;
+    [[nodiscard]] bool canActivate(uint id) const;
+    [[nodiscard]] QString activationAppId(uint id) const;
+    void startActivation(uint id, const QString& key, QFuture<QString> request);
     /// An action that waits for its token.
     struct Activation
     {

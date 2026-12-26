@@ -15,6 +15,7 @@
 #include <QJsonObject>
 #include <QLoggingCategory>
 #include <QPointer>
+#include <QPromise>
 #include <QRect>
 #include <QRectF>
 #include <QSet>
@@ -22,6 +23,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <memory>
 #include <utility>
 
 namespace PhosphorShellApp {
@@ -1280,6 +1282,26 @@ void PhosphorLiveController::togglePortal(const QString& windowId)
         return;
     }
     m_client.call(QStringLiteral("windows"), QStringLiteral("togglePortal"), QJsonArray{windowId});
+}
+
+QFuture<QString> PhosphorLiveController::requestCommandToken(const QString& appId)
+{
+    if (!m_connected) {
+        return QtFuture::makeReadyValueFuture(QString());
+    }
+    const auto promise = std::make_shared<QPromise<QString>>();
+    promise->start();
+    const QFuture<QString> token = promise->future();
+    m_client.call(QStringLiteral("windows"), QStringLiteral("createActivationToken"), QJsonArray{appId},
+                  [promise](const PhosphorIpc::IpcReply& reply) {
+                      if (reply.isError()) {
+                          qCWarning(lcPhosphorLive)
+                              << "windows.createActivationToken failed:" << reply.errorCode << reply.errorMessage;
+                      }
+                      promise->addResult(reply.result.toString());
+                      promise->finish();
+                  });
+    return token;
 }
 
 void PhosphorLiveController::focusWindow(const QString& windowId)

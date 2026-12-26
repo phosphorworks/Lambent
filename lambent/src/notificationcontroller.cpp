@@ -483,25 +483,39 @@ void NotificationController::invokeAction(uint id, const QString& key, const QSt
     markRead(id);
     m_server->invokeAction(id, key, token);
 }
-bool NotificationController::activate(uint id, const QString& key, QWindow* window)
+bool NotificationController::canActivate(uint id) const
 {
     const int row = indexOf(id);
-    if (row < 0 || !m_entries[row].live || m_activating.contains(id))
+    return row >= 0 && m_entries[row].live && !m_activating.contains(id);
+}
+// The desktop entry, which the server keeps only when it is a desktop file ID. An empty one is not sent.
+QString NotificationController::activationAppId(uint id) const
+{
+    return m_entries[indexOf(id)].desktopEntry;
+}
+bool NotificationController::activate(uint id, const QString& key, QWindow* window)
+{
+    if (!canActivate(id))
         return false;
     // The token lets the app that the action opens take focus. The click on
-    // the notification is the last input event, so the request names it. The
-    // app ID is the desktop entry, which the server keeps only when it is a
-    // desktop file ID. An empty one is not sent.
-    const QString appId = m_entries[row].desktopEntry;
-    QFuture<QString> request;
-    if (m_tokenSource) {
-        request = m_tokenSource(window, appId);
-    } else if (m_activation->isSupported()) {
-        request = m_activation->requestToken(window, appId);
-    } else {
+    // the notification is the last input event, so the request names it.
+    if (m_tokenSource)
+        startActivation(id, key, m_tokenSource(window, activationAppId(id)));
+    else if (m_activation->isSupported())
+        startActivation(id, key, m_activation->requestToken(window, activationAppId(id)));
+    else
         invokeAction(id, key);
-        return true;
-    }
+    return true;
+}
+bool NotificationController::activateForCommand(uint id, const QString& key, const TokenSource& tokenSource)
+{
+    if (!canActivate(id))
+        return false;
+    startActivation(id, key, tokenSource(nullptr, activationAppId(id)));
+    return true;
+}
+void NotificationController::startActivation(uint id, const QString& key, QFuture<QString> request)
+{
     const quint64 generation = ++m_activationGeneration;
     m_activating.insert(id, Activation{generation, request});
     // The notification must not expire while the compositor answers.
@@ -522,7 +536,6 @@ bool NotificationController::activate(uint id, const QString& key, QWindow* wind
             it->request.cancel();
         finishActivation(id, generation, key, QString());
     });
-    return true;
 }
 void NotificationController::finishActivation(uint id, quint64 generation, const QString& key, const QString& token)
 {

@@ -379,6 +379,9 @@ All notable changes to Lambent are documented in this file. The format is based 
 
 - Appearance no longer tells the background apps that there is a tray when the bar has none. An app that finds a tray can
   close its window and leave nothing to open it again. (phosphorworks/workspace#207)
+- `lambentctl call notifications.invoke` and `tray.activate` bring the window of the app to the front, as a click does.
+  Before, a window that was open behind another one only asked for attention. It needs the function
+  `windows.createActivationToken` of Phosphor. (phosphorworks/workspace#207)
 - A change of the night light that cannot be saved changes nothing, and the Night light page of Quick Settings shows the
   reason. Before, the change was gone after the next start. (phosphorworks/workspace#206)
 - A pause of the night light also ends when the user changes from the manual schedule to another one: at the next change
