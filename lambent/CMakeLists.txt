@@ -67,6 +67,8 @@ add_executable(lambent
     src/windowgapcontroller.cpp
     src/QuickSettingsController.h
     src/quicksettingscontroller.cpp
+    src/TileSwitches.h
+    src/tileswitches.cpp
     src/StatusIconsController.h
     src/StatusIconsSource.h
     src/statusiconscontroller.cpp

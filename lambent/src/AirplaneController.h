@@ -79,6 +79,11 @@ public:
     {
         return m_error;
     }
+    /// Why the last change failed, as one short sentence for a message.
+    const QString& failureReason() const
+    {
+        return m_failureReason;
+    }
     bool wifiAvailable() const;
     bool wifiEnabled() const;
     bool wifiHardwareEnabled() const;
@@ -145,7 +150,7 @@ private:
     void end(std::expected<void, RadioError> result);
     void write(const QString& key, bool value);
     void finishIfReady();
-    void fail(const QString& message);
+    void fail(const QString& message, const QString& reason);
     void clearSnapshot();
     /// Finds the radios that changed. When no change of the shell runs, someone wants the new state.
     /// Returns the adapters that their service turned on after they appeared.
@@ -194,6 +199,7 @@ private:
     QHash<QString, bool> m_owed;
     QByteArray m_published;
     QString m_error;
+    QString m_failureReason;
     quint64 m_generation = 0;
     int m_calls = 0;
     int m_callMs = kCallMs;

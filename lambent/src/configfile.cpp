@@ -304,16 +304,17 @@ std::expected<void, ConfigFile::SaveError> ConfigFile::reset(QLatin1StringView p
 
 std::expected<void, ConfigFile::SaveError> ConfigFile::write(const QList<Change>& changes)
 {
-    const auto notSaved = [this](const QString& reason) {
+    const auto notSaved = [this](const QString& reason, bool isFileFaulty = false) {
         qCWarning(lcConfigFile) << "the settings file" << m_path << "was not written:" << reason;
-        return std::unexpected(SaveError{SaveError::Kind::NotSaved, reason});
+        return std::unexpected(SaveError{SaveError::Kind::NotSaved, reason, isFileFaulty});
     };
     const Read read = readFile();
     if (read.state != Read::State::Settings && read.state != Read::State::Missing) {
         const QString name = QFileInfo(m_path).fileName();
         return notSaved(read.mistake.line > 0
                             ? tr("%1, line %2: %3").arg(name).arg(read.mistake.line).arg(read.mistake.reason)
-                            : tr("%1: %2").arg(name, read.mistake.reason));
+                            : tr("%1: %2").arg(name, read.mistake.reason),
+                        true);
     }
     // The user edited the file, and the watch did not tell it yet. The mistakes of that edit need their message.
     const bool isEdited = m_watcher && read.state == Read::State::Settings && read.text != m_text;
@@ -329,7 +330,7 @@ std::expected<void, ConfigFile::SaveError> ConfigFile::write(const QList<Change>
     for (const auto& [path, value] : changes) {
         if (const QLatin1StringView group = groupOf(path);
             !group.isEmpty() && root.contains(group) && !root.value(group).isObject()) {
-            return notSaved(tr("%1: %2 must be an object").arg(QFileInfo(m_path).fileName(), group));
+            return notSaved(tr("%1: %2 must be an object").arg(QFileInfo(m_path).fileName(), group), true);
         }
         setRawValue(root, path, value);
     }

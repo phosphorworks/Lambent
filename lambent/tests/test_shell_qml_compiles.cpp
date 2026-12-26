@@ -300,6 +300,42 @@ private:
     int m_refreshCount = 0;
 };
 
+/// TileSwitches that change nothing.
+class TileProbe : public QObject
+{
+    Q_OBJECT
+    Q_PROPERTY(QString refusal MEMBER refusal NOTIFY refusalChanged)
+
+public:
+    Q_INVOKABLE void toggleDoNotDisturb()
+    {
+        calls.append(QStringLiteral("focus"));
+    }
+    Q_INVOKABLE void setTilesShown(QObject* panel, bool shown)
+    {
+        shownTiles.removeAll(panel);
+        if (shown)
+            shownTiles.append(panel);
+    }
+    Q_INVOKABLE void toggleNightLight()
+    {
+        calls.append(QStringLiteral("nightLight"));
+    }
+    Q_INVOKABLE void toggleDarkMode()
+    {
+        calls.append(QStringLiteral("darkMode"));
+    }
+    Q_INVOKABLE void toggleAirplaneMode()
+    {
+        calls.append(QStringLiteral("airplaneMode"));
+    }
+    QStringList calls;
+    QList<QObject*> shownTiles;
+    QString refusal;
+Q_SIGNALS:
+    void refusalChanged();
+};
+
 class TestShellQmlCompiles : public QObject
 {
     Q_OBJECT
@@ -580,11 +616,13 @@ void TestShellQmlCompiles::statsPagesHaveWorkingLiveBindings()
 void TestShellQmlCompiles::quickSettingsForwardsAppearanceFromForeignContext()
 {
     PhosphorShellApp::ControlCenterController controller;
+    TileProbe switches;
     QQmlEngine engine;
     auto* localized = new PhosphorControl::LocalizedContext(&engine);
     localized->setTranslationContext(QStringLiteral("phosphorshell"));
     engine.rootContext()->setContextObject(localized);
     engine.rootContext()->setContextProperty(QStringLiteral("ControlCenterRegistry"), &controller);
+    engine.rootContext()->setContextProperty(QStringLiteral("TileSwitches"), &switches);
     engine.rootContext()->setContextProperty(QStringLiteral("NotificationRegistry"),
                                              QVariantMap{{QStringLiteral("doNotDisturb"), false},
                                                          {QStringLiteral("serverActive"), false},
@@ -736,16 +774,55 @@ void TestShellQmlCompiles::quickSettingsForwardsAppearanceFromForeignContext()
     QCOMPARE(direct->property("detailPanelId").toString(), QString());
 
     QCOMPARE(direct->property("mediaPlayer").value<QObject*>(), player.get());
+    // The switches go to the shell, which tells why it refuses a change.
+    switches.calls.clear();
+    for (const char* const toggled : {"focusToggled", "nightLightToggled", "darkModeToggled", "airplaneToggled"})
+        QVERIFY(QMetaObject::invokeMethod(direct.get(), toggled));
+    QCOMPARE(switches.calls,
+             (QStringList{QStringLiteral("focus"), QStringLiteral("nightLight"), QStringLiteral("darkMode"),
+                          QStringLiteral("airplaneMode")}));
+    // It shows the message of the shell next to its tiles.
+    auto* directItem = qobject_cast<QQuickItem*>(direct.get());
+    QVERIFY(directItem);
+    // The host. An item with no parent stays hidden.
+    QQuickItem drawer;
+    directItem->setParentItem(&drawer);
+    QVERIFY(switches.shownTiles.contains(direct.get()));
+    switches.refusal = QStringLiteral("Could not turn on the night light. nightlight.json has a mistake.");
+    Q_EMIT switches.refusalChanged();
+    auto* message = namedItem(directItem, QStringLiteral("quickSettingsRefusal"));
+    QVERIFY(message);
+    QVERIFY(message->isVisible());
+    QCOMPARE(message->property("text").toString(), switches.refusal);
+    QVariant isOpened;
+    QVERIFY(QMetaObject::invokeMethod(direct.get(), "openPanel", Q_RETURN_ARG(QVariant, isOpened),
+                                      Q_ARG(QVariant, QStringLiteral("power"))));
+    // A page hides the tiles.
+    QVERIFY(!switches.shownTiles.contains(direct.get()));
+    QVERIFY(QMetaObject::invokeMethod(direct.get(), "closeDetail", Q_ARG(QVariant, QVariant())));
+    QVERIFY(switches.shownTiles.contains(direct.get()));
+    // The closing animation still shows them, but the panel is closed.
+    QVERIFY(direct->setProperty("isOpen", false));
+    QVERIFY(!switches.shownTiles.contains(direct.get()));
+    QVERIFY(direct->setProperty("isOpen", true));
+    QVERIFY(switches.shownTiles.contains(direct.get()));
+    directItem->setVisible(false);
+    QVERIFY(!switches.shownTiles.contains(direct.get()));
+    directItem->setVisible(true);
+    QVERIFY(switches.shownTiles.contains(direct.get()));
+    // The drawer hides its content with itself.
+    drawer.setVisible(false);
+    QVERIFY(!switches.shownTiles.contains(direct.get()));
+    drawer.setVisible(true);
+    directItem->setParentItem(nullptr);
     {
         // A window of the shell comes from C++, and the surface knows its monitor.
         QQuickWindow window;
-        auto* item = qobject_cast<QQuickItem*>(direct.get());
-        QVERIFY(item);
-        item->setParentItem(window.contentItem());
+        directItem->setParentItem(window.contentItem());
         QCOMPARE(direct->property("outputName").toString(), QStringLiteral("TEST-0"));
         window.setScreen(QGuiApplication::screens().at(1));
         QCOMPARE(direct->property("outputName").toString(), QStringLiteral("TEST-1"));
-        item->setParentItem(nullptr);
+        directItem->setParentItem(nullptr);
     }
     // The surface says which services are there.
     QVERIFY(direct->property("airplaneAvailable").toBool());
@@ -2502,6 +2579,66 @@ void TestShellQmlCompiles::aMessageOfTheSystemKeepsItsTime()
     QCOMPARE(end(), Ids{});
     QVERIFY(registry->setProperty("doNotDisturb", false));
     QVERIFY(surface->setProperty("_criticalHoldMs", 0));
+
+    // An answer of the shell to the user shows in do not disturb. It waits for a drawer, but not for the lock screen.
+    const auto answer = [&toast](int id) {
+        QVariantMap message = toast(id, true);
+        message.insert(QStringLiteral("answersUser"), true);
+        return message;
+    };
+    QVERIFY(registry->setProperty("doNotDisturb", true));
+    QCOMPARE(show(toast(240, true)), Ids{});
+    QCOMPARE(show(answer(241)), Ids{241});
+    QCOMPARE(end(), Ids{});
+    QVERIFY(registry->setProperty("doNotDisturb", false));
+    QVERIFY(surface->setProperty("popupBlocked", true));
+    QCOMPARE(show(toast(242, true)), Ids{});
+    QCOMPARE(show(answer(243)), Ids{});
+    QCOMPARE(waiting(), QSet<int>{243});
+    QVERIFY(surface->setProperty("popupBlocked", false));
+    QCoreApplication::processEvents();
+    QCOMPARE(shown(), Ids{243});
+    QCOMPARE(end(), Ids{});
+    QVERIFY(surface->setProperty("locked", true));
+    QCOMPARE(show(answer(244)), Ids{});
+    QVERIFY(surface->setProperty("locked", false));
+    QCoreApplication::processEvents();
+    QCOMPARE(shown(), Ids{});
+    // One that waits already also waits for a drawer.
+    QCOMPARE(show(toast(245, true)), Ids{245});
+    QCOMPARE(show(toast(246, true)), Ids{});
+    QCOMPARE(show(answer(247)), Ids{});
+    QVERIFY(surface->setProperty("popupBlocked", true));
+    QCOMPARE(waiting(), QSet<int>{247});
+    QCOMPARE(end(), Ids{});
+    QVERIFY(surface->setProperty("popupBlocked", false));
+    QCOMPARE(shown(), Ids{247});
+    // A start of do not disturb removes no answer, shown or waiting.
+    QCOMPARE(show(answer(248)), Ids{});
+    QVERIFY(registry->setProperty("doNotDisturb", true));
+    toastController.clear();
+    QCoreApplication::processEvents();
+    QCOMPARE(surface->property("activeToastId").toInt(), 247);
+    QCOMPARE(waiting(), QSet<int>{248});
+    QCOMPARE(end(), Ids{248});
+    // A program that replaces the answer shows nothing during do not disturb.
+    QSignalSpy replaced(surface.get(), SIGNAL(toastUpdateRequested(QVariant, int)));
+    toastController.update(answer(248));
+    QCoreApplication::processEvents();
+    QCOMPARE(replaced.count(), 1);
+    toastController.update(toast(248, false));
+    QCoreApplication::processEvents();
+    QCOMPARE(replaced.count(), 1);
+    QCOMPARE(surface->property("activeToastId").toInt(), 0);
+    QCOMPARE(end(), Ids{});
+    // Nor does a critical one that is critical no more, such as "Battery low" that becomes "Charging".
+    QCOMPARE(show(toast(249, false, 2)), Ids{249});
+    toastController.update(toast(249, false));
+    QCoreApplication::processEvents();
+    QCOMPARE(replaced.count(), 1);
+    QCOMPARE(surface->property("activeToastId").toInt(), 0);
+    QCOMPARE(end(), Ids{});
+    QVERIFY(registry->setProperty("doNotDisturb", false));
 
     // A rule hides one that waits.
     QCOMPARE(show(toast(90, true)), Ids{90});

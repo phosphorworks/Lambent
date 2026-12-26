@@ -109,6 +109,8 @@ private Q_SLOTS:
     void anArrivalIsRetainedAndCountsAsUnread();
     void aClosedNotificationStaysInTheListAsNotLive();
     void aReplacementUpdatesInPlaceRatherThanStacking();
+    void aRefusalTakesThePlaceOfTheLastOne();
+    void aRefusalShowsInDoNotDisturb();
     void aMessageOfTheCompositorIsFromTheSystem();
     void onlyAMessageOfTheShellIsFromTheShell();
     void dismissRemovesTheEntry();
@@ -276,6 +278,79 @@ void TestNotificationController::aReplacementUpdatesInPlaceRatherThanStacking()
     QCOMPARE(m_controller->rowCount(), 1);
     QCOMPARE(m_controller->index(0, 0).data(NotificationController::SummaryRole).toString(),
              QStringLiteral("Copying 90%"));
+}
+
+void TestNotificationController::aRefusalTakesThePlaceOfTheLastOne()
+{
+    QSignalSpy arrived(m_controller.get(), &NotificationController::notificationArrived);
+    QSignalSpy removed(m_controller.get(), &NotificationController::notificationRemoved);
+    const auto summaries = [this] {
+        QStringList all;
+        for (int row = 0; row < m_controller->rowCount(); ++row)
+            all.append(m_controller->index(row, 0).data(NotificationController::SummaryRole).toString());
+        return all;
+    };
+    const QString first = QStringLiteral("Could not sleep");
+    const QString second = QStringLiteral("Could not turn on the night light");
+    m_controller->tellRefusal(first, QStringLiteral("Package Updater is blocking it."));
+    QCOMPARE(arrived.count(), 1);
+    QCOMPARE(arrived.last().first().toMap().value(QStringLiteral("fromShell")), QVariant(true));
+
+    // Its popup still shows. It goes, and the next one has a popup of its own.
+    m_controller->tellRefusal(second, QStringLiteral("nightlight.json has a mistake."));
+    QCOMPARE(summaries(), QStringList{second});
+    QCOMPARE(removed.count(), 1);
+    QCOMPARE(arrived.count(), 2);
+
+    // The popup is gone. The list still has one message.
+    m_controller->dismissPopup(m_controller->index(0, 0).data(NotificationController::IdRole).toUInt());
+    QCOMPARE(summaries(), QStringList{second});
+    m_controller->tellRefusal(second, QStringLiteral("nightlight.json has a mistake."));
+    QCOMPARE(summaries(), QStringList{second});
+    QCOMPARE(arrived.count(), 3);
+
+    // The user removed it, and "Undo" does not bring it back next to the new one.
+    m_controller->clear();
+    m_controller->tellRefusal(first, {});
+    m_controller->undoClear();
+    QCOMPARE(summaries(), QStringList{first});
+    QCOMPARE(arrived.count(), 4);
+}
+
+void TestNotificationController::aRefusalShowsInDoNotDisturb()
+{
+    QSignalSpy arrived(m_controller.get(), &NotificationController::notificationArrived);
+    m_controller->setDoNotDisturb(true);
+    m_controller->send(QStringLiteral("News"), {});
+    QCOMPARE(arrived.count(), 0);
+    m_controller->tellRefusal(QStringLiteral("Could not sleep"), {});
+    QCOMPARE(arrived.count(), 1);
+    QCOMPARE(arrived.last().first().toMap().value(QStringLiteral("answersUser")), QVariant(true));
+    // The lock screen and an open notification center still stop it.
+    m_controller->setPopupsSuppressed(true);
+    m_controller->tellRefusal(QStringLiteral("Could not sleep"), {});
+    QCOMPARE(arrived.count(), 1);
+    // No program can claim it.
+    m_controller->setPopupsSuppressed(false);
+    QVERIFY(notify(QStringLiteral("Look"), {}, 0, -1, {}, {{QStringLiteral("answersUser"), true}}) != 0);
+    QCOMPARE(arrived.count(), 1);
+    // Also not with the ID of the message, over the socket of the shell or over the bus.
+    m_controller->clear();
+    m_controller->tellRefusal(QStringLiteral("Could not sleep"), {});
+    QCOMPARE(arrived.count(), 2);
+    const uint answer = m_controller->index(0, 0).data(NotificationController::IdRole).toUInt();
+    const uint replaced = m_controller->sendWithOptions(QStringLiteral("Look"), {}, {}, 1, answer, -1,
+                                                        NotificationController::Author::Client);
+    notify(QStringLiteral("Look here"), {}, replaced, -1, {});
+    QCOMPARE(arrived.count(), 2);
+    for (int row = 0; row < m_controller->rowCount(); ++row)
+        QVERIFY(m_controller->index(row, 0).data(NotificationController::SummaryRole)
+                != QStringLiteral("Could not sleep"));
+    // The next answer does not remove the message of the program.
+    const int rows = m_controller->rowCount();
+    m_controller->tellRefusal(QStringLiteral("Could not sleep"), {});
+    QCOMPARE(arrived.count(), 3);
+    QCOMPARE(m_controller->rowCount(), rows + 1);
 }
 
 // The compositor is another process. Its messages come over the bus, and only the check of the sender tells them.
@@ -833,8 +908,37 @@ void TestNotificationController::aStateThatCannotBeSavedStillWorks()
 
     QTest::ignoreMessage(QtWarningMsg,
                          QRegularExpression(QStringLiteral("Could not save the state of do not disturb")));
+    QSignalSpy notSaved(m_controller.get(), &NotificationController::doNotDisturbNotSaved);
     m_controller->setDoNotDisturb(true);
     QVERIFY(m_controller->doNotDisturb());
+    QCOMPARE(notSaved.count(), 1);
+    QCOMPARE(notSaved.last().first().toString(), dir.filePath(QStringLiteral("state/notifications.json")));
+    // No change, so nothing is lost.
+    m_controller->setDoNotDisturb(true);
+    QCOMPARE(notSaved.count(), 1);
+    // Each way of the user tells it.
+    for (const auto& change :
+         std::initializer_list<std::function<void()>>{[this] {
+                                                          m_controller->setDoNotDisturbFor(30);
+                                                      },
+                                                      [this] {
+                                                          m_controller->setDoNotDisturbUntilTomorrow();
+                                                      },
+                                                      [this] {
+                                                          m_controller->setDoNotDisturb(false);
+                                                      }}) {
+        notSaved.clear();
+        QTest::ignoreMessage(QtWarningMsg,
+                             QRegularExpression(QStringLiteral("Could not save the state of do not disturb")));
+        change();
+        QCOMPARE(notSaved.count(), 1);
+    }
+    // A command gets the answer itself.
+    notSaved.clear();
+    QTest::ignoreMessage(QtWarningMsg,
+                         QRegularExpression(QStringLiteral("Could not save the state of do not disturb")));
+    QVERIFY(!m_controller->saveDoNotDisturb(true, 0));
+    QCOMPARE(notSaved.count(), 0);
 }
 
 void TestNotificationController::noArrivalShowsWhenTheRestoredStateIsOn()

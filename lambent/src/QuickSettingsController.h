@@ -54,6 +54,8 @@ struct NightLightRefusal
     NightLightError error = NightLightError::NotSaved;
     /// The name of the file and its mistake, or what stopped the write. Only with NotSaved.
     QString reason = {};
+    /// The file has a mistake that only the user can remove.
+    bool isFileFaulty = false;
 };
 
 enum class PowerProfileError {

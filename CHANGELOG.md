@@ -20,6 +20,11 @@ All notable changes to Lambent are documented in this file. The format is based 
 - Restart and Shut down in the power menu of the lock screen ask the apps first too. A message then tells that an app has
   unsaved work, or that a program blocks the action. It has no names, because anybody can read the lock screen. The menu
   keeps its rows during a block. (phosphorworks/workspace#206)
+- When the night light, dark mode or airplane mode cannot change from its tile in Quick Settings, a message in the panel
+  tells the reason, such as a mistake in `nightlight.json`. A notification tells it when Quick Settings is closed.
+- When do not disturb cannot be saved, the shell tells it, because the change is lost at a restart.
+- A notification that the shell did not do what the user asked for, such as "Could not sleep", also shows during do not
+  disturb. The next one takes its place.
 - The window map can rename a workspace: with the pen button, or with F2 on a workspace. Enter keeps the name, and Escape
   discards it. (phosphorworks/workspace#229)
 - `lambentctl call audio.setVolume 40` and the other functions of `audio` read and change the volume, the microphone,
@@ -412,6 +417,7 @@ All notable changes to Lambent are documented in this file. The format is based 
 - Airplane mode stays on when a Bluetooth adapter comes on by itself after it appears. The adapter goes off again, and
   a new one is on after airplane mode.
 - A Bluetooth adapter that was away when airplane mode ended gets its state from before when it comes back.
+- During do not disturb, an update that makes a critical notification normal takes its popup away.
 - `lambentctl call panels.status` names the monitor of the open shortcut sheet. Before, the name was empty.
 - The Wallpaper page of Quick Settings shows the wallpaper of its own monitor, and "Choose wallpaper" opens that monitor.
   Before, it always showed the shared one.
