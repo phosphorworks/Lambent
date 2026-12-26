@@ -797,7 +797,7 @@ void TestShellQmlCompiles::detailPanelsForwardReturnFromForeignContext()
     QFile shellFile(shellPath);
     QVERIFY(shellFile.open(QIODevice::ReadOnly | QIODevice::Text));
     const auto shellSource = shellFile.readAll();
-    QCOMPARE(shellSource.count("root.toggleControlCenter(root._lastPanelSource)"), 1);
+    QCOMPARE(shellSource.count("root.toggleControlCenter(root._lastPanelSource, \"\", root.drawerScreen)"), 1);
     for (const auto& panelId : {QByteArray("network"), QByteArray("bluetooth"), QByteArray("audio"),
                                 QByteArray("battery"), QByteArray("systemmetrics")}) {
         QByteArray needle("ControlCenterRegistry.requestControlCenter(\"");

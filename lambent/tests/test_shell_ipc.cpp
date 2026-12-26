@@ -22,6 +22,8 @@
 #include "PickerController.h"
 #include "PowerPolicyController.h"
 #include "QuickSettingsController.h"
+#include "StatusIconsController.h"
+#include "StatusIconsSource.h"
 #include "ipc/AppearanceControlTarget.h"
 #include "ipc/PanelIpcTargets.h"
 #include "ipc/ShellIpc.h"
@@ -406,6 +408,42 @@ enum class Lights {
     NoSession,
 };
 
+/// The status icons of a computer that has Wi-Fi and sound.
+class FakeStatusIcons final : public StatusIconsSource
+{
+public:
+    [[nodiscard]] StatusIconsSnapshot snapshot() const override
+    {
+        StatusIconsSnapshot snapshot;
+        for (const QString& id : {QStringLiteral("wifi"), QStringLiteral("audio")}) {
+            StatusIconState state;
+            state.summary = id;
+            state.available = true;
+            snapshot.states.insert(id, state);
+        }
+        return snapshot;
+    }
+    bool toggle(const QString&) override
+    {
+        return false;
+    }
+    bool setVolume(int) override
+    {
+        return false;
+    }
+    bool selectOutput(const QString&) override
+    {
+        return false;
+    }
+    bool setPowerProfile(const QString&) override
+    {
+        return false;
+    }
+    void setAudioHost(PhosphorServicePipeWire::PipeWireHost*) override
+    {
+    }
+};
+
 struct Shell
 {
     explicit Shell(bool testMode = false, Lights which = Lights::All)
@@ -467,6 +505,7 @@ struct Shell
                             .quickSettings = quickSettings.get(),
                             .power = &power,
                             .airplane = airplane.get(),
+                            .statusIcons = &statusIcons,
                             .fileChooser = &fileChooser,
                             .globalShortcuts = &shortcuts,
                             .publishedAppearance = &published,
@@ -610,6 +649,8 @@ struct Shell
     QDBusConnection radioBus = QDBusConnection::connectToBus(QDBusConnection::SessionBus, QStringLiteral("radios"));
     SampleRadios fakeRadios{radioBus};
     std::unique_ptr<AirplaneController> airplane;
+    FakeStatusIcons statusSource;
+    StatusIconsController statusIcons{AppearanceStore::create(nullptr, nullptr), &statusSource};
     // The test runs on a bus of its own.
     FileChooserPortal fileChooser{QDBusConnection::sessionBus(), kPortal};
     GlobalShortcutsPortal shortcuts;
@@ -725,6 +766,7 @@ QList<Row> rows(const QString& image)
         {QStringLiteral("audio.setStreamMuted"), {QStringLiteral("71"), true}},
         {QStringLiteral("audio.setStreamOutput"), {QStringLiteral("71")}},
         {QStringLiteral("audio.setStreamOutput"), {QStringLiteral("71"), QStringLiteral("hdmi")}},
+        {QStringLiteral("bar.list"), {}, allowed},
         {QStringLiteral("bar.activate"), {QStringLiteral("clock")}, refused, {}, true},
         {QStringLiteral("battery.status"), {}, allowed},
         {QStringLiteral("bluetooth.status"), {}, allowed},
@@ -748,6 +790,7 @@ QList<Row> rows(const QString& image)
         {QStringLiteral("dashboard.toggle"), {}, refused, {}, true},
         {QStringLiteral("dashboard.toggle"), {output}, refused, {}, true},
         {QStringLiteral("dashboard.hide"), {}, allowed},
+        {QStringLiteral("dock.status"), {}},
         {QStringLiteral("dock.pin"), {kApp}},
         {QStringLiteral("dock.openApp"), {kApp}, refused, {}, true},
         {QStringLiteral("dock.unpin"), {kApp}},
@@ -780,6 +823,7 @@ QList<Row> rows(const QString& image)
         {QStringLiteral("launcher.toggle"), {}, refused, {}, true},
         {QStringLiteral("launcher.toggle"), {output}, refused, {}, true},
         {QStringLiteral("launcher.hide"), {}, allowed},
+        {QStringLiteral("launcher.filters"), {}, allowed},
         {QStringLiteral("lock.lock"), {}, allowed},
         {QStringLiteral("media.list"), {}, allowed},
         {QStringLiteral("media.status"), {}, Lock::Reduced},
@@ -832,6 +876,9 @@ QList<Row> rows(const QString& image)
         {QStringLiteral("osd.show"), {QStringLiteral("volume"), 40, true, output}, refused},
         {QStringLiteral("osd.showText"), {QStringLiteral("camera"), QStringLiteral("Saved")}, refused},
         {QStringLiteral("osd.showText"), {QStringLiteral("camera"), QStringLiteral("Saved"), output}, refused},
+        {QStringLiteral("panels.list"), {}, allowed},
+        {QStringLiteral("panels.status"), {}, allowed},
+        {QStringLiteral("panels.show"), {QStringLiteral("clock")}, refused, {}, true},
         {QStringLiteral("panels.show"), {QStringLiteral("power")}, refused, {}, true},
         {QStringLiteral("panels.show"), {QStringLiteral("status"), QStringLiteral("wifi")}, refused, {}, true},
         {QStringLiteral("panels.show"),
@@ -1698,6 +1745,184 @@ private Q_SLOTS:
             QCOMPARE(shell.call(QStringLiteral("bar.activate"), {id}).errorCode, QString());
             QCOMPARE(activated.takeLast().at(1).value<QQuickItem*>(), widgets.value(screen->name()));
         }
+        // The call names the monitor.
+        for (QScreen* screen : screens) {
+            QCOMPARE(shell.call(QStringLiteral("bar.activate"), {id, screen->name()}).errorCode, QString());
+            QCOMPARE(activated.takeLast().at(1).value<QQuickItem*>(), widgets.value(screen->name()));
+        }
+        // The bar of that monitor does not have it.
+        windows.pop_back();
+        QCOMPARE(shell.call(QStringLiteral("bar.activate"), {id, screens.constLast()->name()}).errorCode,
+                 QStringLiteral("NO_WIDGET"));
+        QCOMPARE(activated.count(), 0);
+    }
+
+    void theWidgetsOfEachBar()
+    {
+        Shell shell;
+        QVERIFY(shell.start());
+        auto* store = AppearanceStore::create(nullptr, nullptr);
+        // Two groups in one region, and a widget that this shell does not have.
+        const QVariantMap layout{{QStringLiteral("left"),
+                                  QVariantList{QVariantList{QStringLiteral("launcher"), QStringLiteral("none-such")},
+                                               QVariantList{QStringLiteral("clock")}}},
+                                 {QStringLiteral("center"), QVariantList{}},
+                                 {QStringLiteral("right"), QVariantList{QVariantList{QStringLiteral("power")}}}};
+        QVERIFY(store->setValue(QStringLiteral("barLayout"), layout));
+        QJsonArray expected;
+        const QList<QScreen*> screens = QGuiApplication::screens();
+        for (const QScreen* screen : screens) {
+            const auto add = [&](const char* id, const char* region, int index) {
+                expected.append(QJsonObject{{QStringLiteral("id"), QLatin1String(id)},
+                                            {QStringLiteral("region"), QLatin1String(region)},
+                                            {QStringLiteral("index"), index},
+                                            {QStringLiteral("output"), screen->name()}});
+            };
+            add("launcher", "left", 0);
+            add("clock", "left", 2);
+            add("power", "right", 0);
+        }
+        QCOMPARE(shell.call(QStringLiteral("bar.list")).result.toArray(), expected);
+        shell.shellScene.detach(shell.scene.get());
+        QCOMPARE(shell.call(QStringLiteral("bar.list")).result.toArray(), QJsonArray());
+    }
+
+    void theDockTellsItsState()
+    {
+        Shell shell;
+        QVERIFY(shell.start());
+        const auto events = shell.changesOf(QStringLiteral("dock"));
+        QVERIFY(events);
+        QJsonObject state{{QStringLiteral("enabled"), false},
+                          {QStringLiteral("edge"), QStringLiteral("bottom")},
+                          {QStringLiteral("pinned"), QJsonArray()}};
+        QCOMPARE(shell.call(QStringLiteral("dock.status")).result.toObject(), state);
+        QVERIFY(!shell.call(QStringLiteral("dock.pin"), {kApp}).isError());
+        state[QStringLiteral("pinned")] = QJsonArray{kApp};
+        QTRY_COMPARE(events->size(), 1);
+        QCOMPARE(events->constLast(), state);
+        auto* store = AppearanceStore::create(nullptr, nullptr);
+        QVERIFY(store->setValue(QStringLiteral("dockEnabled"), true));
+        QVERIFY(store->setValue(QStringLiteral("dockEdge"), QStringLiteral("left")));
+        state[QStringLiteral("enabled")] = true;
+        state[QStringLiteral("edge")] = QStringLiteral("left");
+        QTRY_COMPARE(events->size(), 2);
+        QCOMPARE(events->constLast(), state);
+        QCOMPARE(shell.call(QStringLiteral("dock.status")).result.toObject(), state);
+        // Another setting is no change of the dock.
+        QVERIFY(store->setValue(QStringLiteral("glow"), false));
+        QVERIFY(store->setValue(QStringLiteral("dockEnabled"), false));
+        QTRY_COMPARE(events->size(), 3);
+        QCOMPARE(events->constLast().value(QStringLiteral("enabled")).toBool(), false);
+    }
+
+    void theFiltersOfTheLauncher()
+    {
+        Shell shell;
+        QVERIFY(shell.start());
+        const QJsonObject known = shell.call(QStringLiteral("launcher.filters")).result.toObject();
+        const QJsonArray filters = known.value(QStringLiteral("filters")).toArray();
+        const QJsonArray categories = known.value(QStringLiteral("categories")).toArray();
+        QVERIFY(filters.contains(QStringLiteral("apps")));
+        QVERIFY(filters.contains(QStringLiteral("emoji")));
+        QCOMPARE(categories.first().toString(), QStringLiteral("recent"));
+        QVERIFY(categories.size() > 5);
+        for (const auto& filter : filters) {
+            QVERIFY(!shell.call(QStringLiteral("launcher.open"), {QString(), filter}).isError());
+        }
+        for (const auto& category : categories) {
+            QVERIFY(
+                !shell.call(QStringLiteral("launcher.open"), {QString(), QStringLiteral("emoji"), category}).isError());
+        }
+        QCOMPARE(shell.scene->calls.size(), filters.size() + categories.size());
+        // The error lists the values.
+        const IpcReply reply = shell.call(QStringLiteral("launcher.open"), {QString(), QStringLiteral("none-such")});
+        QVERIFY2(reply.errorMessage.contains(QStringLiteral("emoji")), qPrintable(reply.errorMessage));
+    }
+
+    // Each panel and each page that the list has opens.
+    void eachPanelOfTheListOpens()
+    {
+        Shell shell;
+        QVERIFY(shell.start());
+        QStringList ids;
+        const QJsonArray panels = shell.call(QStringLiteral("panels.list")).result.toArray();
+        for (const auto& entry : panels) {
+            const QString id = entry.toObject().value(QStringLiteral("id")).toString();
+            ids.append(id);
+            QJsonArray pages = entry.toObject().value(QStringLiteral("pages")).toArray();
+            if (id == QLatin1String("status")) {
+                // Each icon has a page, also one that this computer does not have.
+                QJsonArray expected{QStringLiteral("settings"), QStringLiteral("overflow")};
+                const QVariantList order = setting("statusOrder").toList();
+                QCOMPARE(order.size(), 9);
+                for (const QVariant& icon : order) {
+                    expected.append(icon.toString());
+                }
+                QCOMPARE(pages, expected);
+            } else if (id != QLatin1String("quick-settings")) {
+                QVERIFY2(pages.isEmpty(), qPrintable(id));
+            }
+            pages.append(QString());
+            for (const auto& page : std::as_const(pages)) {
+                const IpcReply reply = shell.call(QStringLiteral("panels.show"), {id, page});
+                QVERIFY2(!reply.isError(), qPrintable(id + u'/' + page.toString() + reply.errorMessage));
+            }
+        }
+        QCOMPARE(ids,
+                 (QStringList{QStringLiteral("quick-settings"), QStringLiteral("power"), QStringLiteral("status"),
+                              QStringLiteral("whats-new"), QStringLiteral("notifications"), QStringLiteral("network"),
+                              QStringLiteral("bluetooth"), QStringLiteral("audio"), QStringLiteral("battery"),
+                              QStringLiteral("media"), QStringLiteral("clock"), QStringLiteral("tray"),
+                              QStringLiteral("systemmetrics"), QStringLiteral("appearance")}));
+        QVERIFY(shell.scene->calls.contains(QStringLiteral("show systemmetrics//")));
+        QVERIFY(shell.scene->calls.contains(QStringLiteral("show notification//")));
+    }
+
+    void theOpenPanel()
+    {
+        Shell shell;
+        QVERIFY(shell.start());
+        const auto events = shell.changesOf(QStringLiteral("panels"));
+        QVERIFY(events);
+        const auto state = [](const char* open, const char* page = "", const char* output = "") {
+            return QJsonObject{{QStringLiteral("open"), QLatin1String(open)},
+                               {QStringLiteral("page"), QLatin1String(page)},
+                               {QStringLiteral("output"), QLatin1String(output)}};
+        };
+        const auto status = [&shell] {
+            return shell.call(QStringLiteral("panels.status")).result.toObject();
+        };
+        const auto tell = [&shell](const char* id, const char* page = "", const char* output = "") {
+            shell.shellScene.setOpenSurface(shell.scene.get(), QLatin1String(id), QLatin1String(page),
+                                            QLatin1String(output));
+        };
+        QCOMPARE(status(), state(""));
+        tell("controlcenter", "audio", "A");
+        QTRY_COMPARE(events->size(), 1);
+        QCOMPARE(events->constLast(), state("quick-settings", "audio", "A"));
+        QCOMPARE(status(), state("quick-settings", "audio", "A"));
+        // A drawer has another name in the scene.
+        const std::array names{std::pair{"notification", "notifications"},
+                               std::pair{"status-icons", "status"},
+                               std::pair{"appstrip-windows", "app-windows"},
+                               std::pair{"appstrip-more", "more-apps"},
+                               std::pair{"launcher", "launcher"},
+                               std::pair{"cheatsheet", "cheatsheet"},
+                               std::pair{"dashboard", "dashboard"},
+                               std::pair{"appearance", "appearance"},
+                               std::pair{"clock", "clock"}};
+        for (const auto& [drawer, id] : names) {
+            tell(drawer);
+            QCOMPARE(status(), state(id));
+        }
+        // An object that is not the scene changes nothing, and nothing is open without a scene.
+        QObject other;
+        shell.shellScene.setOpenSurface(&other, QStringLiteral("power"), QString(), QString());
+        QCOMPARE(status(), state("clock"));
+        shell.shellScene.detach(shell.scene.get());
+        QCOMPARE(status(), state(""));
+        QTRY_COMPARE(events->constLast(), state(""));
     }
 
     // After a reload that fails while this process holds the lock, no scene tells it.
@@ -1933,6 +2158,9 @@ private Q_SLOTS:
         row("panels.show", {QStringLiteral("quick-settings"), bad}, "page");
         row("panels.show", {QStringLiteral("status"), bad}, "page");
         row("panels.toggle", {QStringLiteral("status"), bad}, "page");
+        row("panels.show", {QStringLiteral("network"), QStringLiteral("wifi")}, "page");
+        row("launcher.open", {QString(), bad}, "filter");
+        row("launcher.open", {QString(), QStringLiteral("emoji"), bad}, "category");
         row("filepicker.saveFiles", {QString(), QJsonArray{QStringLiteral("../a")}, QString()}, "files");
         row("osd.showText", {QStringLiteral("camera"), QStringLiteral(" ")}, "text");
         row("osd.show", {bad, 1}, "kind");
@@ -2087,6 +2315,7 @@ private Q_SLOTS:
             {"dashboard.show", {bad}},
             {"dashboard.toggle", {bad}},
             {"panels.show", {QStringLiteral("power"), QString(), bad}},
+            {"bar.activate", {QStringLiteral("clock"), bad}},
             {"panels.toggle", {QStringLiteral("appearance"), QString(), bad}},
         };
         for (const auto& [name, arguments] : calls) {
@@ -3422,14 +3651,26 @@ Item {
                                  "openLauncherWith", "toggleLauncher", "closeDrawer"}) {
             QVERIFY2(take(QString::fromLatin1(name), 4), name);
         }
-        for (const char* name :
-             {"showPanel", "togglePanel", "outputFor", "drawerHasScreen", "shows", "hidePanel", "openLauncher"}) {
+        for (const char* name : {"findOpenSurface", "openPageOf", "showPanel", "togglePanel", "outputFor",
+                                 "drawerHasScreen", "shows", "hidePanel", "openLauncher"}) {
             QVERIFY2(take(QString::fromLatin1(name), 8), name);
+        }
+        for (const char* name : {"onPopoutOpened", "onPopoutClosed", "onControlCenterRequested"}) {
+            QVERIFY2(take(QString::fromLatin1(name), 8), name);
+        }
+        // toggleWidgetPanel() of this scene takes each ID, and the one of the shell only these.
+        const qsizetype panelsAt = source.indexOf(QStringLiteral("readonly property var widgetPanels: ({"));
+        QVERIFY(panelsAt >= 0);
+        const QString widgetPanels =
+            source.mid(panelsAt, source.indexOf(QStringLiteral("\n    })"), panelsAt) - panelsAt);
+        for (const char* id : {"network", "bluetooth", "audio", "battery", "media", "clock", "tray", "systemmetrics"}) {
+            QVERIFY2(widgetPanels.contains(u'"' + QLatin1String(id) + QStringLiteral("\": {")), id);
         }
         functions.replace(QStringLiteral("ipcScene."), QStringLiteral("root."));
         QQmlEngine engine;
         QQmlComponent component(&engine);
-        component.setData(QStringLiteral(R"(
+        component.setData(
+            QStringLiteral(R"(
 import QtQuick
 Item {
     id: root
@@ -3448,7 +3689,22 @@ Item {
     onDrawerSpecChanged: page = root.drawerSpec ? String(root.drawerSpec.props.initialPanel || "") : ""
     property alias _quickSettingsPage: root.page
     readonly property bool _transientDrawerOpen: root.drawerId === "osd" || root.drawerId === "toast"
-    readonly property var popouts: ({ "modalActive": root.modal })
+    property string sheet: ""
+    readonly property var popouts: ({ "modalActive": root.modal, "isOpen": id => root.sheet === id })
+    property string polkitHandle: ""
+    property var polkitRequest: null
+    property string _openModal: ""
+    property string _dashboardScreen: "C"
+    property bool nativeOverviewAvailable: true
+    property bool overview: false
+    property string picker: ""
+    readonly property var live: ({ "overviewActive": root.overview })
+    readonly property var pickerRegistry: ({
+        "openScreen": root.picker,
+        "screens": ["A", "B"].filter(name => name !== root.gone).map(name => ({ "value": name }))
+    })
+    readonly property var cheatsheet: ({ "openScreen": "D" })
+    readonly property string open: root.findOpenSurface().join("/")
     function named(name) {
         return { "name": name, "geometry": Qt.rect(0, 0, 100, 100) };
     }
@@ -3476,11 +3732,13 @@ Item {
     }
 %1}
 )")
-                              .arg(functions.replace(QStringLiteral("Popouts."), QStringLiteral("root.popouts."))
-                                       .replace(QStringLiteral("ControlCenterRegistry."), QStringLiteral("root.bar."))
-                                       .replace(QStringLiteral("BarRegistry."), QStringLiteral("root.bar.")))
-                              .toUtf8(),
-                          QUrl(QStringLiteral("qrc:/panels-test.qml")));
+                .arg(functions.replace(QStringLiteral("Popouts."), QStringLiteral("root.popouts."))
+                         .replace(QStringLiteral("ControlCenterRegistry."), QStringLiteral("root.bar."))
+                         .replace(QStringLiteral("BarRegistry."), QStringLiteral("root.bar."))
+                         .replace(QStringLiteral("CompositorLive."), QStringLiteral("root.live."))
+                         .replace(QStringLiteral("PickerRegistry."), QStringLiteral("root.pickerRegistry.")))
+                .toUtf8(),
+            QUrl(QStringLiteral("qrc:/panels-test.qml")));
         const std::unique_ptr<QObject> scene(component.create());
         QVERIFY2(scene, qPrintable(component.errorString()));
         const auto call = [&scene](const char* function, const QString& id, const QString& page = {},
@@ -3554,7 +3812,9 @@ Item {
         // The monitor of the open panel goes. The panel opens on another one.
         QVERIFY(focus("B"));
         QVERIFY(call("showPanel", center, audio));
+        QCOMPARE(scene->property("open").toString(), QStringLiteral("controlcenter/audio/B"));
         QVERIFY(scene->setProperty("gone", QStringLiteral("B")));
+        QCOMPARE(scene->property("open").toString(), QStringLiteral("//"));
         QVERIFY(focus("A"));
         QVERIFY(call("showPanel", center, audio));
         QCOMPARE(drawer(), QStringLiteral("controlcenter/A/audio"));
@@ -3566,8 +3826,52 @@ Item {
         QVERIFY(call("togglePanel", center, audio));
         QCOMPARE(drawer(), QStringLiteral("//"));
 
-        // A hide takes only its own panel, and an empty ID each one.
+        // What panels.status tells follows each part.
+        const auto open = [&scene] {
+            return scene->property("open").toString();
+        };
+        QCOMPARE(open(), QStringLiteral("//"));
         QVERIFY(focus("A"));
+        QVERIFY(call("showPanel", center, audio));
+        QCOMPARE(open(), QStringLiteral("controlcenter/audio/A"));
+        QVERIFY(scene->setProperty("page", QStringLiteral("network")));
+        QCOMPARE(open(), QStringLiteral("controlcenter/network/A"));
+        QVERIFY(call("showPanel", QStringLiteral("clock")));
+        QCOMPARE(open(), QStringLiteral("clock//A"));
+        QVERIFY(scene->setProperty("picker", QStringLiteral("B")));
+        QCOMPARE(open(), QStringLiteral("appearance//B"));
+        QVERIFY(scene->setProperty("overview", true));
+        QCOMPARE(open(), QStringLiteral("dashboard//"));
+        const auto popout = [&scene](const char* handler, const QString& id) {
+            return QMetaObject::invokeMethod(scene.get(), handler, id, QStringLiteral("handle"));
+        };
+        QVERIFY(scene->setProperty("sheet", QStringLiteral("dashboard")));
+        QVERIFY(popout("onPopoutOpened", QStringLiteral("dashboard")));
+        QCOMPARE(open(), QStringLiteral("dashboard//C"));
+        QVERIFY(scene->setProperty("sheet", QStringLiteral("cheatsheet")));
+        QVERIFY(popout("onPopoutOpened", QStringLiteral("cheatsheet")));
+        QCOMPARE(open(), QStringLiteral("cheatsheet//D"));
+        // The end of another one, and a dialog above it, change nothing.
+        QVERIFY(popout("onPopoutClosed", QStringLiteral("dashboard")));
+        QVERIFY(popout("onPopoutOpened", QStringLiteral("polkit")));
+        QCOMPARE(open(), QStringLiteral("cheatsheet//D"));
+        QVERIFY(scene->setProperty("sheet", QString()));
+        QVERIFY(popout("onPopoutClosed", QStringLiteral("cheatsheet")));
+        QVERIFY(scene->setProperty("overview", false));
+        QVERIFY(scene->setProperty("picker", QString()));
+        QCOMPARE(open(), QStringLiteral("clock//A"));
+        QVERIFY(scene->setProperty(
+            "drawerSpec",
+            QVariantMap{{QStringLiteral("id"), QStringLiteral("osd")}, {QStringLiteral("props"), QVariantMap()}}));
+        QCOMPARE(open(), QStringLiteral("//"));
+
+        // Back in a panel goes to Quick Settings on the same monitor.
+        QVERIFY(focus("A"));
+        QVERIFY(call("showPanel", QStringLiteral("network"), QString(), QStringLiteral("B")));
+        QVERIFY(QMetaObject::invokeMethod(scene.get(), "onControlCenterRequested", QString()));
+        QCOMPARE(drawer(), QStringLiteral("controlcenter/B/"));
+
+        // A hide takes only its own panel, and an empty ID each one.
         QVERIFY(call("showPanel", QStringLiteral("power")));
         QVERIFY(hide(center));
         QCOMPARE(drawer(), QStringLiteral("power/A/"));
@@ -3613,6 +3917,8 @@ Item {
         QVERIFY(source.contains("onLockInUseChanged: ShellScene.setLockInUse(ipcScene, root.lockInUse)"));
         QVERIFY(scene.contains("ShellScene.setLockInUse(ipcScene, root.lockInUse);"));
         QVERIFY(source.contains("readonly property bool lockInUse: sessionCoordinator.lockInUse"));
+        QVERIFY(scene.contains("ipcScene.tellOpenSurface();"));
+        QVERIFY(scene.contains("onOpenSurfaceChanged: ipcScene.tellOpenSurface()"));
         // A target in QML would end with the scene, and have no lock class.
         QVERIFY(!source.contains("IpcTarget {"));
     }

@@ -34,6 +34,12 @@ All notable changes to Lambent are documented in this file. The format is based 
   (phosphorworks/workspace#206)
 - `lambentctl call bluetooth.connect ADDRESS` connects a paired device. `bluetooth` also lists the devices, searches,
   disconnects, and trusts or removes a device. (phosphorworks/workspace#206)
+- `lambentctl call panels.status` prints the open panel, its page and its monitor, and `panels.changed` tells each
+  change. `panels.list` prints the panels and their pages. The panels of the network, Bluetooth, the sound, the battery,
+  the media, the clock, the tray and the system metrics have an ID too. (phosphorworks/workspace#207)
+- `lambentctl call bar.list` prints the widgets of each bar, and `bar.activate` takes the monitor. `dock.status` and
+  `dock.changed` tell the state of the dock. `launcher.filters` prints the filters and the groups of emoji.
+  (phosphorworks/workspace#207)
 - `lambentctl call appearance.toggleColorMode` changes between dark and light. (phosphorworks/workspace#206)
 - The bar, Quick Settings and the lock screen show the player that you select in the media panel.
   (phosphorworks/workspace#205)

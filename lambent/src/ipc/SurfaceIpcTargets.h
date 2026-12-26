@@ -4,6 +4,8 @@
 
 #include "ipc/ShellIpcTarget.h"
 
+#include <QJsonArray>
+
 namespace PhosphorShellApp {
 
 /// `bar`: the widgets of the bar.
@@ -12,7 +14,8 @@ class BarIpcTarget final : public ShellIpcTarget
     Q_OBJECT
 public:
     explicit BarIpcTarget(const ShellIpcContext& context);
-    Q_INVOKABLE void activate(const QString& id);
+    [[nodiscard]] Q_INVOKABLE QJsonArray list() const;
+    Q_INVOKABLE void activate(const QString& id, const QString& output = {});
 };
 
 /// `cheatsheet`: the sheet of the shortcuts.

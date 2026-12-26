@@ -1250,11 +1250,46 @@
         {
             "functions": [
                 {
+                    "description": "The widgets of each bar.",
+                    "lockClass": "allowed",
+                    "name": "list",
+                    "params": [
+                    ],
+                    "returns": {
+                        "fields": [
+                            {
+                                "name": "id",
+                                "type": "string"
+                            },
+                            {
+                                "description": "left, center or right.",
+                                "name": "region",
+                                "type": "string"
+                            },
+                            {
+                                "description": "The place in the region from 0, as appearance.moveWidget takes it.",
+                                "name": "index",
+                                "type": "integer"
+                            },
+                            {
+                                "description": "The name of the monitor of the bar.",
+                                "name": "output",
+                                "type": "string"
+                            }
+                        ],
+                        "type": "array"
+                    }
+                },
+                {
                     "description": "Activates a widget of the bar, as a click on it does.",
                     "errors": [
                         {
                             "code": "DIALOG_OPEN",
                             "description": "Another dialog is open."
+                        },
+                        {
+                            "code": "NO_OUTPUT",
+                            "description": "No monitor has the name."
                         },
                         {
                             "code": "UNAVAILABLE",
@@ -1269,8 +1304,15 @@
                     "name": "activate",
                     "params": [
                         {
-                            "description": "The ID of the widget, such as clock.",
+                            "description": "The ID of the widget, such as clock. list gives them.",
                             "name": "id",
+                            "type": "string"
+                        },
+                        {
+                            "default": "",
+                            "description": "The name of the monitor. An empty text is the focused one.",
+                            "name": "output",
+                            "optional": true,
                             "type": "string"
                         }
                     ]
@@ -2098,6 +2140,33 @@
         {
             "functions": [
                 {
+                    "description": "The dock and the apps that are pinned.",
+                    "lockClass": "refused",
+                    "name": "status",
+                    "params": [
+                    ],
+                    "returns": {
+                        "fields": [
+                            {
+                                "description": "The shell shows the dock.",
+                                "name": "enabled",
+                                "type": "boolean"
+                            },
+                            {
+                                "description": "bottom, top, left or right.",
+                                "name": "edge",
+                                "type": "string"
+                            },
+                            {
+                                "description": "The IDs of the apps, in their order. The app strip of the bar has them too.",
+                                "name": "pinned",
+                                "type": "array"
+                            }
+                        ],
+                        "type": "object"
+                    }
+                },
+                {
                     "description": "Pins an app.",
                     "effect": "saved",
                     "errors": [
@@ -2179,6 +2248,18 @@
                 }
             ],
             "signals": [
+                {
+                    "description": "The dock goes on or off or to another edge, or the pinned apps change.",
+                    "name": "changed",
+                    "params": [
+                        {
+                            "description": "The new state, as status gives it.",
+                            "name": "state",
+                            "type": "object"
+                        }
+                    ],
+                    "query": "status"
+                }
             ],
             "target": "dock"
         },
@@ -2504,14 +2585,14 @@
                         },
                         {
                             "default": "",
-                            "description": "The kind of result that the launcher shows, such as emoji. An empty text is every kind.",
+                            "description": "The kind of result that the launcher shows, such as emoji. An empty text is every kind. filters lists them.",
                             "name": "filter",
                             "optional": true,
                             "type": "string"
                         },
                         {
                             "default": "",
-                            "description": "The group of emoji to start with. An empty text is the recent ones.",
+                            "description": "The group of emoji to start with. An empty text is the recent ones. filters lists them.",
                             "name": "category",
                             "optional": true,
                             "type": "string"
@@ -2559,6 +2640,26 @@
                     "name": "hide",
                     "params": [
                     ]
+                },
+                {
+                    "description": "The filters and the groups of emoji that open takes.",
+                    "lockClass": "allowed",
+                    "name": "filters",
+                    "params": [
+                    ],
+                    "returns": {
+                        "fields": [
+                            {
+                                "name": "filters",
+                                "type": "array"
+                            },
+                            {
+                                "name": "categories",
+                                "type": "array"
+                            }
+                        ],
+                        "type": "object"
+                    }
                 }
             ],
             "signals": [
@@ -4514,6 +4615,33 @@
         {
             "functions": [
                 {
+                    "description": "The surface that the user opened. A display and a popup do not count.",
+                    "lockClass": "allowed",
+                    "name": "status",
+                    "params": [
+                    ],
+                    "returns": {
+                        "fields": [
+                            {
+                                "description": "The ID of the panel, or launcher, cheatsheet, dashboard, app-windows or more-apps. An empty text when nothing is open.",
+                                "name": "open",
+                                "type": "string"
+                            },
+                            {
+                                "description": "An empty text for a panel with no pages, and for the first page of quick-settings.",
+                                "name": "page",
+                                "type": "string"
+                            },
+                            {
+                                "description": "The name of the monitor. An empty text for the overview of Phosphor, which is on every monitor.",
+                                "name": "output",
+                                "type": "string"
+                            }
+                        ],
+                        "type": "object"
+                    }
+                },
+                {
                     "description": "Opens a panel. A panel that is open stays open.",
                     "errors": [
                         {
@@ -4540,6 +4668,14 @@
                                 "status",
                                 "whats-new",
                                 "notifications",
+                                "network",
+                                "bluetooth",
+                                "audio",
+                                "battery",
+                                "media",
+                                "clock",
+                                "tray",
+                                "systemmetrics",
                                 "appearance"
                             ],
                             "name": "id",
@@ -4588,6 +4724,14 @@
                                 "status",
                                 "whats-new",
                                 "notifications",
+                                "network",
+                                "bluetooth",
+                                "audio",
+                                "battery",
+                                "media",
+                                "clock",
+                                "tray",
+                                "systemmetrics",
                                 "appearance"
                             ],
                             "name": "id",
@@ -4623,6 +4767,14 @@
                                 "status",
                                 "whats-new",
                                 "notifications",
+                                "network",
+                                "bluetooth",
+                                "audio",
+                                "battery",
+                                "media",
+                                "clock",
+                                "tray",
+                                "systemmetrics",
                                 "appearance",
                                 ""
                             ],
@@ -4631,9 +4783,42 @@
                             "type": "string"
                         }
                     ]
+                },
+                {
+                    "description": "The panels that show takes, with their pages.",
+                    "lockClass": "allowed",
+                    "name": "list",
+                    "params": [
+                    ],
+                    "returns": {
+                        "fields": [
+                            {
+                                "name": "id",
+                                "type": "string"
+                            },
+                            {
+                                "description": "Empty for a panel with no pages.",
+                                "name": "pages",
+                                "type": "array"
+                            }
+                        ],
+                        "type": "array"
+                    }
                 }
             ],
             "signals": [
+                {
+                    "description": "A panel opens or closes, or shows another page or monitor.",
+                    "name": "changed",
+                    "params": [
+                        {
+                            "description": "The new state, as status gives it.",
+                            "name": "state",
+                            "type": "object"
+                        }
+                    ],
+                    "query": "status"
+                }
             ],
             "target": "panels"
         },

@@ -766,21 +766,42 @@ This is an event. With `--initial`, the state comes from `audio.status`.
 
 ### bar
 
+#### bar.list
+
+```text
+lambentctl bar list
+```
+
+The widgets of each bar.
+
+Result: array.
+
+| Field | Value | Description |
+| --- | --- | --- |
+| `id` | string |  |
+| `region` | string | left, center or right. |
+| `index` | integer | The place in the region from 0, as appearance.moveWidget takes it. |
+| `output` | string | The name of the monitor of the bar. |
+
+The function also works while the session is locked.
+
 #### bar.activate
 
 ```text
-lambentctl bar activate <id>
+lambentctl bar activate <id> [output]
 ```
 
 Activates a widget of the bar, as a click on it does.
 
 | Argument | Value | Description |
 | --- | --- | --- |
-| `id` | string | The ID of the widget, such as clock. |
+| `id` | string | The ID of the widget, such as clock. list gives them. |
+| `output` | string; default "" | The name of the monitor. An empty text is the focused one. |
 
 | Error | Meaning |
 | --- | --- |
 | `DIALOG_OPEN` | Another dialog is open. |
+| `NO_OUTPUT` | No monitor has the name. |
 | `UNAVAILABLE` | The shell shows no surfaces now. |
 | `NO_WIDGET` | The bar has no such widget that a click activates. |
 
@@ -1253,6 +1274,24 @@ The function also works while the session is locked.
 
 ### dock
 
+#### dock.status
+
+```text
+lambentctl dock status
+```
+
+The dock and the apps that are pinned.
+
+Result: object.
+
+| Field | Value | Description |
+| --- | --- | --- |
+| `enabled` | boolean | The shell shows the dock. |
+| `edge` | string | bottom, top, left or right. |
+| `pinned` | array | The IDs of the apps, in their order. The app strip of the bar has them too. |
+
+While the session is locked, the call fails.
+
 #### dock.pin
 
 ```text
@@ -1312,6 +1351,20 @@ Opens the panel with the windows of an app.
 | `UNAVAILABLE` | The shell shows no surfaces now. |
 
 While the session is locked, the call fails.
+
+#### dock.changed
+
+```text
+lambentctl subscribe dock.changed
+```
+
+The dock goes on or off or to another edge, or the pinned apps change.
+
+| Argument | Value | Description |
+| --- | --- | --- |
+| `state` | object | The new state, as status gives it. |
+
+This is an event. With `--initial`, the state comes from `dock.status`.
 
 ### filepicker
 
@@ -1509,8 +1562,8 @@ Opens the launcher with a search.
 | Argument | Value | Description |
 | --- | --- | --- |
 | `query` | string; default "" | The text of the search. |
-| `filter` | string; default "" | The kind of result that the launcher shows, such as emoji. An empty text is every kind. |
-| `category` | string; default "" | The group of emoji to start with. An empty text is the recent ones. |
+| `filter` | string; default "" | The kind of result that the launcher shows, such as emoji. An empty text is every kind. filters lists them. |
+| `category` | string; default "" | The group of emoji to start with. An empty text is the recent ones. filters lists them. |
 | `output` | string; default "" | The name of the monitor. An empty text is the focused one. |
 
 | Error | Meaning |
@@ -1548,6 +1601,23 @@ lambentctl launcher hide
 ```
 
 Closes the launcher.
+
+The function also works while the session is locked.
+
+#### launcher.filters
+
+```text
+lambentctl launcher filters
+```
+
+The filters and the groups of emoji that open takes.
+
+Result: object.
+
+| Field | Value | Description |
+| --- | --- | --- |
+| `filters` | array |  |
+| `categories` | array |  |
 
 The function also works while the session is locked.
 
@@ -2633,6 +2703,24 @@ While the session is locked, the call fails.
 
 ### panels
 
+#### panels.status
+
+```text
+lambentctl panels status
+```
+
+The surface that the user opened. A display and a popup do not count.
+
+Result: object.
+
+| Field | Value | Description |
+| --- | --- | --- |
+| `open` | string | The ID of the panel, or launcher, cheatsheet, dashboard, app-windows or more-apps. An empty text when nothing is open. |
+| `page` | string | An empty text for a panel with no pages, and for the first page of quick-settings. |
+| `output` | string | The name of the monitor. An empty text for the overview of Phosphor, which is on every monitor. |
+
+The function also works while the session is locked.
+
 #### panels.show
 
 ```text
@@ -2643,7 +2731,7 @@ Opens a panel. A panel that is open stays open.
 
 | Argument | Value | Description |
 | --- | --- | --- |
-| `id` | string; one of: quick-settings, power, status, whats-new, notifications, appearance | The panel. |
+| `id` | string; one of: quick-settings, power, status, whats-new, notifications, network, bluetooth, audio, battery, media, clock, tray, systemmetrics, appearance | The panel. |
 | `page` | string; default "" | The page of the panel. An empty text is the first one. quick-settings has the pages network, bluetooth, audio, microphone, nightlight, power, airplane, darkmode, wallpaper, battery. status has settings, overflow and the ID of each status icon. |
 | `output` | string; default "" | The name of the monitor. An empty text is the focused one. |
 
@@ -2665,7 +2753,7 @@ Opens a panel, or closes it when it is open. An open panel on another monitor or
 
 | Argument | Value | Description |
 | --- | --- | --- |
-| `id` | string; one of: quick-settings, power, status, whats-new, notifications, appearance | The panel. |
+| `id` | string; one of: quick-settings, power, status, whats-new, notifications, network, bluetooth, audio, battery, media, clock, tray, systemmetrics, appearance | The panel. |
 | `page` | string; default "" | The page of the panel. An empty text is the first one. quick-settings has the pages network, bluetooth, audio, microphone, nightlight, power, airplane, darkmode, wallpaper, battery. status has settings, overflow and the ID of each status icon. |
 | `output` | string; default "" | The name of the monitor. An empty text is the focused one. |
 
@@ -2687,9 +2775,40 @@ Closes a panel. notifications also closes each popup. With changes that are not 
 
 | Argument | Value | Description |
 | --- | --- | --- |
-| `id` | string; one of: quick-settings, power, status, whats-new, notifications, appearance, ; default "" | The panel. An empty text is the open panel of the bar and Appearance. |
+| `id` | string; one of: quick-settings, power, status, whats-new, notifications, network, bluetooth, audio, battery, media, clock, tray, systemmetrics, appearance, ; default "" | The panel. An empty text is the open panel of the bar and Appearance. |
 
 The function also works while the session is locked.
+
+#### panels.list
+
+```text
+lambentctl panels list
+```
+
+The panels that show takes, with their pages.
+
+Result: array.
+
+| Field | Value | Description |
+| --- | --- | --- |
+| `id` | string |  |
+| `pages` | array | Empty for a panel with no pages. |
+
+The function also works while the session is locked.
+
+#### panels.changed
+
+```text
+lambentctl subscribe panels.changed
+```
+
+A panel opens or closes, or shows another page or monitor.
+
+| Argument | Value | Description |
+| --- | --- | --- |
+| `state` | object | The new state, as status gives it. |
+
+This is an event. With `--initial`, the state comes from `panels.status`.
 
 ### powerprofile
 

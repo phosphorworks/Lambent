@@ -759,6 +759,7 @@ int main(int argc, char* argv[])
             .quickSettings = &quickSettings,
             .power = &powerPolicy,
             .airplane = &airplane,
+            .statusIcons = &statusIcons,
             .fileChooser = &fileChooserPortal,
             .globalShortcuts = &globalShortcutsPortal,
             .publishedAppearance = &appearanceTarget,
