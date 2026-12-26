@@ -113,8 +113,8 @@ public:
     /// bar.activate`, and for a harness that cannot inject pointer input.
     /// False when no live widget carries the id or the id is not a trigger.
     Q_INVOKABLE bool activateWidget(const QString& id);
-    /// True when activateWidget() has a widget to press.
-    [[nodiscard]] bool hasTrigger(const QString& id) const;
+    /// True when activateWidget() has a widget to press, on the monitor @p screenName or on any one without a name.
+    [[nodiscard]] bool hasTrigger(const QString& id, const QString& screenName = {}) const;
     bool activateWidgetForScreen(const QString& id, const QString& screenName);
 
     /// Gives the screen for an item that has none. Without it, screenOf() uses

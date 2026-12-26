@@ -9,9 +9,13 @@
 #include <PhosphorIpc/IpcProtocol.h>
 #include <PhosphorLayer/IScreenProvider.h>
 #include <PhosphorPopout/PopoutController.h>
+#include <PhosphorTheme/AppearanceStore.h>
 
 #include <QJsonArray>
+#include <QJsonObject>
 #include <QScreen>
+
+#include <array>
 
 namespace PhosphorShellApp {
 
@@ -78,24 +82,77 @@ QList<IpcErrorInfo> osdErrors()
 BarIpcTarget::BarIpcTarget(const ShellIpcContext& context)
     : ShellIpcTarget(
           context, QStringLiteral("bar"),
-          {{.name = QStringLiteral("activate"),
+          {{.name = QStringLiteral("list"),
+            .lockClass = IpcLockClass::Allowed,
+            .description = QStringLiteral("The widgets of each bar."),
+            .result = {.type = QStringLiteral("array"),
+                       .fields = {{.name = QStringLiteral("id"), .type = QStringLiteral("string")},
+                                  {.name = QStringLiteral("region"),
+                                   .description = QStringLiteral("left, center or right."),
+                                   .type = QStringLiteral("string")},
+                                  {.name = QStringLiteral("index"),
+                                   .description = QStringLiteral("The place in the region from 0, as "
+                                                                 "appearance.moveWidget takes it."),
+                                   .type = QStringLiteral("integer")},
+                                  {.name = QStringLiteral("output"),
+                                   .description = QStringLiteral("The name of the monitor of the bar."),
+                                   .type = QStringLiteral("string")}}}},
+           {.name = QStringLiteral("activate"),
             .lockClass = IpcLockClass::Refused,
             .description = QStringLiteral("Activates a widget of the bar, as a click on it does."),
             .arguments = {{.name = QStringLiteral("id"),
-                           .description = QStringLiteral("The ID of the widget, such as clock.")}},
+                           .description = QStringLiteral("The ID of the widget, such as clock. list gives them.")},
+                          {.name = QStringLiteral("output"),
+                           .description = QStringLiteral("The name of the monitor. An empty text is the focused one."),
+                           .defaultValue = QString()}},
             .errors = {dialogOpenError(),
+                       {.code = QString::fromLatin1(PhosphorIpc::ErrorCode::NoOutput),
+                        .description = QStringLiteral("No monitor has the name.")},
                        unavailableError(),
                        {.code = QString::fromLatin1(ShellErrorCode::NoWidget),
                         .description = QStringLiteral("The bar has no such widget that a click activates.")}}}})
 {
 }
 
-void BarIpcTarget::activate(const QString& id)
+QJsonArray BarIpcTarget::list() const
 {
-    if (sceneMissing()) {
+    static const std::array kRegions{QStringLiteral("left"), QStringLiteral("center"), QStringLiteral("right")};
+    QJsonArray widgets;
+    if (!context().scene->hasScene()) {
+        return widgets;
+    }
+    const QVariantMap layout = context().appearance->values().value(QStringLiteral("barLayout")).toMap();
+    const QStringList known = context().bar->factoryIds();
+    const QList<QScreen*> screens = context().screens->screens();
+    for (const QScreen* screen : screens) {
+        for (const QString& region : kRegions) {
+            // The groups are only for the eye. The index counts the widgets.
+            int index = 0;
+            const QVariantList groups = layout.value(region).toList();
+            for (const QVariant& group : groups) {
+                const QStringList ids = group.toStringList();
+                for (const QString& id : ids) {
+                    // The bar leaves out a widget that it does not have.
+                    if (known.contains(id)) {
+                        widgets.append(QJsonObject{{QStringLiteral("id"), id},
+                                                   {QStringLiteral("region"), region},
+                                                   {QStringLiteral("index"), index},
+                                                   {QStringLiteral("output"), screen->name()}});
+                    }
+                    ++index;
+                }
+            }
+        }
+    }
+    return widgets;
+}
+
+void BarIpcTarget::activate(const QString& id, const QString& output)
+{
+    if (sceneMissing() || !acceptOutput(output)) {
         return;
     }
-    if (!context().bar->hasTrigger(id)) {
+    if (!context().bar->hasTrigger(id, output)) {
         fail(ShellErrorCode::NoWidget, QStringLiteral("The bar has no widget \"%1\" to activate.").arg(id));
         return;
     }
@@ -105,7 +162,12 @@ void BarIpcTarget::activate(const QString& id)
         auto* popouts = context().popouts;
         popouts->close(popouts->handleFor(QStringLiteral("dashboard")));
     }
-    if (!dialogBlocks()) {
+    if (dialogBlocks()) {
+        return;
+    }
+    if (!output.isEmpty()) {
+        context().bar->activateWidgetForScreen(id, output);
+    } else {
         // Every bar has the widget, so take the one on the focused monitor.
         const QScreen* focused = context().screens->focused();
         if (!focused || !context().bar->activateWidgetForScreen(id, focused->name())) {

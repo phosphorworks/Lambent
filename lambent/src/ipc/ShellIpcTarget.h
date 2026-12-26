@@ -57,6 +57,7 @@ class OsdController;
 class PickerController;
 class PowerPolicyController;
 class QuickSettingsController;
+class StatusIconsController;
 
 /// The objects of the process that the IPC targets drive. All of them must
 /// outlive the targets.
@@ -79,6 +80,7 @@ struct ShellIpcContext
     QuickSettingsController* quickSettings = nullptr;
     PowerPolicyController* power = nullptr;
     AirplaneController* airplane = nullptr;
+    StatusIconsController* statusIcons = nullptr;
     FileChooserPortal* fileChooser = nullptr;
     GlobalShortcutsPortal* globalShortcuts = nullptr;
     AppearanceIpcTarget* publishedAppearance = nullptr;

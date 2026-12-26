@@ -1248,6 +1248,9 @@ add_executable(test_shell_ipc
     FakeQuickSettings.h
     FakeRadios.h
     FakeServices.h
+    ${LAMBENT_SOURCE_DIR}/src/StatusIconsController.h
+    ${LAMBENT_SOURCE_DIR}/src/StatusIconsSource.h
+    ${LAMBENT_SOURCE_DIR}/src/statusiconscontroller.cpp
     ${LAMBENT_SOURCE_DIR}/src/IdleController.h
     ${LAMBENT_SOURCE_DIR}/src/InhibitPortal.h
     ${LAMBENT_SOURCE_DIR}/src/PowerPolicyController.h

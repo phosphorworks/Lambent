@@ -8,6 +8,8 @@ import Phosphor.Shell
 Item {
     id: root
     property bool locked: false
+    // The monitor of the sheet that opened last.
+    property string openScreen: ""
     onLockedChanged: if (locked)
         hide()
 
@@ -19,6 +21,7 @@ Item {
             implicitWidth: Screen.width
             implicitHeight: Screen.height
             screenName: Screen.name
+            onScreenNameChanged: root.openScreen = sheet.screenName
             map: screenName ? PlacementMap.forScreen(screenName) : null
             readonly property bool _compositorConnected: typeof CompositorLive !== "undefined" && CompositorLive !== null && CompositorLive.connected
             readonly property var _compositorRows: _compositorConnected && CompositorLive.shortcutRows ? CompositorLive.shortcutRows : []

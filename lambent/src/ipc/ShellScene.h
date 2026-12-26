@@ -22,6 +22,18 @@ Q_DECLARE_LOGGING_CATEGORY(lcShellIpc)
 
 namespace PhosphorShellApp {
 
+/// The surface that the user opened. Each text is empty when there is none.
+struct OpenSurface
+{
+    /// The ID of the drawer in the scene, or cheatsheet, dashboard or appearance.
+    QString id;
+    QString page;
+    /// The name of the monitor. It is empty for the overview of the compositor, which is on every one.
+    QString output;
+
+    bool operator==(const OpenSurface&) const = default;
+};
+
 /// What the IPC targets know of the QML scene, and how they reach it.
 ///
 /// The targets belong to the process. The scene goes away and comes back when
@@ -59,6 +71,9 @@ public:
     /// and no other request waits, which can be later than the end of the lock.
     Q_INVOKABLE void setLockInUse(QObject* scene, bool inUse);
     [[nodiscard]] bool lockInUse() const;
+    /// The surface that is open in @p scene. Nothing is open without a scene.
+    Q_INVOKABLE void setOpenSurface(QObject* scene, const QString& id, const QString& page, const QString& output);
+    [[nodiscard]] const OpenSurface& openSurface() const;
     /// The lock state of the compositor, where it tells one. The session is
     /// locked when either of them says so, or when this process holds the lock
     /// of the session: after a reload that fails there is no scene to ask.
@@ -83,14 +98,17 @@ public:
 
 Q_SIGNALS:
     void lockInUseChanged();
+    void openSurfaceChanged();
     /// isLocked() has another value.
     void lockedChanged();
 
 private:
     void tellLocked();
+    void changeOpenSurface(OpenSurface surface);
 
     QPointer<QObject> m_scene;
     std::move_only_function<bool() const> m_holdsLock;
+    OpenSurface m_openSurface;
     bool m_sceneLocked = false;
     bool m_lockInUse = false;
     bool m_compositorLocked = false;

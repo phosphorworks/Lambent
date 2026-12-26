@@ -48,8 +48,37 @@ Item {
             ShellScene.attach(ipcScene);
             ShellScene.setSceneLocked(ipcScene, root.sessionLocked);
             ShellScene.setLockInUse(ipcScene, root.lockInUse);
+            ipcScene.tellOpenSurface();
         }
         Component.onDestruction: ShellScene.detach(ipcScene)
+
+        // What the user opened: its ID, its page and its output. Appearance
+        // and the modal surfaces are above a drawer.
+        readonly property list<string> openSurface: ipcScene.findOpenSurface()
+        onOpenSurfaceChanged: ipcScene.tellOpenSurface()
+
+        function tellOpenSurface(): void {
+            ShellScene.setOpenSurface(ipcScene, ipcScene.openSurface[0], ipcScene.openSurface[1], ipcScene.openSurface[2]);
+        }
+        function findOpenSurface(): list<string> {
+            if (root._openModal === "cheatsheet")
+                return ["cheatsheet", "", cheatsheet.openScreen];
+            if (root._openModal === "dashboard")
+                return ["dashboard", "", root._dashboardScreen];
+            if (root.nativeOverviewAvailable && CompositorLive.overviewActive)
+                return ["dashboard", "", ""];
+            if (PickerRegistry.openScreen !== "")
+                return ["appearance", "", PickerRegistry.openScreen];
+            if (root.drawerId === "" || root._transientDrawerOpen)
+                return ["", "", ""];
+            // No bar shows the drawer while its monitor is gone.
+            if (root.drawerScreen !== "" && !PickerRegistry.screens.some(screen => screen.value === root.drawerScreen))
+                return ["", "", ""];
+            return [root.drawerId, ipcScene.openPageOf(root.drawerId), root.drawerScreen];
+        }
+        function openPageOf(id: string): string {
+            return id === "status-icons" ? statusSurfaces.openPage : id === "controlcenter" ? root._quickSettingsPage : "";
+        }
 
         // Opens the drawer @p id. One that is open already stays as it is,
         // unless the call names another page or another output.
@@ -91,8 +120,7 @@ Item {
         function shows(id: string, page: string, output: string): bool {
             if (root.drawerId !== id || !ipcScene.drawerHasScreen() || (output !== "" && root.drawerScreen !== output))
                 return false;
-            const openPage = id === "status-icons" ? statusSurfaces.openPage : id === "controlcenter" ? root._quickSettingsPage : "";
-            return page === "" || page === openPage;
+            return page === "" || page === ipcScene.openPageOf(id);
         }
         // An empty id is the drawer that the user opened.
         function hidePanel(id: string): bool {
@@ -700,7 +728,7 @@ Item {
             root.openQuickSettingsPanel(panelId);
         }
         function onControlCenterRequested(panelId: string): void {
-            root.toggleControlCenter(root._lastPanelSource);
+            root.toggleControlCenter(root._lastPanelSource, "", root.drawerScreen);
         }
     }
 
@@ -1294,9 +1322,19 @@ Item {
     property string polkitHandle: ""
     property var polkitRequest: null
 
+    // The cheatsheet or the overview of the shell, while one of them is open.
+    property string _openModal: ""
+    property string _dashboardScreen: ""
+
     Connections {
         target: Popouts
+        function onPopoutOpened(popoutId: string, handle: string): void {
+            if (popoutId === "cheatsheet" || popoutId === "dashboard")
+                root._openModal = popoutId;
+        }
         function onPopoutClosed(popoutId: string, handle: string): void {
+            if (popoutId === root._openModal && !Popouts.isOpen(popoutId))
+                root._openModal = "";
             if (popoutId !== "polkit" || handle !== root.polkitHandle)
                 return;
             const request = root.polkitRequest;
@@ -1419,6 +1457,7 @@ Item {
             implicitWidth: Screen.width
             implicitHeight: Screen.height
             screenName: Screen.name || ""
+            onScreenNameChanged: root._dashboardScreen = stageOverview.screenName
             workspaces: Workspaces
             surfaceEffects: ShellEffects
             mapFor: index => Screen.name ? PlacementMap.forScreenDesktop(Screen.name, index) : null

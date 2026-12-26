@@ -2,9 +2,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
-#include "ipc/ShellIpcTarget.h"
+#include "ipc/StatusIpcTarget.h"
 
-#include <QVariantMap>
+#include <QJsonArray>
+#include <QJsonObject>
 
 namespace PhosphorShellApp {
 
@@ -22,11 +23,12 @@ public:
                           const QString& output = {});
     Q_INVOKABLE void toggle(const QString& output = {});
     Q_INVOKABLE void hide();
+    [[nodiscard]] Q_INVOKABLE QJsonObject filters() const;
 };
 
 /// `panels`: every other panel that the user opens, by its ID. Appearance is a
 /// window of its own, and PickerController opens it.
-class PanelsIpcTarget final : public ShellIpcTarget
+class PanelsIpcTarget final : public StatusIpcTarget
 {
     Q_OBJECT
 public:
@@ -34,6 +36,8 @@ public:
     Q_INVOKABLE void show(const QString& id, const QString& page = {}, const QString& output = {});
     Q_INVOKABLE void toggle(const QString& id, const QString& page = {}, const QString& output = {});
     Q_INVOKABLE void hide(const QString& id = {});
+    [[nodiscard]] Q_INVOKABLE QJsonArray list() const;
+    [[nodiscard]] QJsonObject status() const override;
 
     /// The pages of quick settings, as QuickSettingsSurface.qml has them.
     [[nodiscard]] static const QStringList& quickSettingsPages();

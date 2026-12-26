@@ -27,6 +27,9 @@ QList<QByteArrayView> ShellScene::functions()
 
 void ShellScene::attach(QObject* scene)
 {
+    if (m_scene != scene) {
+        changeOpenSurface({});
+    }
     m_scene = scene;
     if (!scene) {
         return;
@@ -47,6 +50,7 @@ void ShellScene::detach(QObject* scene)
 {
     if (m_scene == scene) {
         m_scene.clear();
+        changeOpenSurface({});
     }
 }
 
@@ -72,6 +76,26 @@ void ShellScene::setLockInUse(QObject* scene, bool inUse)
     Q_EMIT lockInUseChanged();
     // The process can hold the lock for longer than the scene is locked.
     tellLocked();
+}
+
+void ShellScene::setOpenSurface(QObject* scene, const QString& id, const QString& page, const QString& output)
+{
+    if (scene && m_scene == scene) {
+        changeOpenSurface({.id = id, .page = page, .output = output});
+    }
+}
+
+const OpenSurface& ShellScene::openSurface() const
+{
+    return m_openSurface;
+}
+
+void ShellScene::changeOpenSurface(OpenSurface surface)
+{
+    if (m_openSurface != surface) {
+        m_openSurface = std::move(surface);
+        Q_EMIT openSurfaceChanged();
+    }
 }
 
 bool ShellScene::lockInUse() const

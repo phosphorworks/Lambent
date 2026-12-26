@@ -201,11 +201,15 @@ QQuickItem* BarController::createWidgetFor(const QString& id, QQuickItem* parent
     return widget;
 }
 
-bool BarController::hasTrigger(const QString& id) const
+bool BarController::hasTrigger(const QString& id, const QString& screenName) const
 {
     const auto widgets = m_triggers.values(id);
-    return std::any_of(widgets.cbegin(), widgets.cend(), [](const auto& widget) {
-        return !widget.isNull();
+    return std::ranges::any_of(widgets, [this, &screenName](const QPointer<QQuickItem>& widget) {
+        if (widget.isNull() || screenName.isEmpty()) {
+            return !widget.isNull();
+        }
+        const QScreen* screen = screenOf(widget.data());
+        return screen && screen->name() == screenName;
     });
 }
 

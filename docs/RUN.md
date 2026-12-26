@@ -51,11 +51,17 @@ such as `--arg output=DP-1`. `show` leaves an open surface open, `toggle` closes
 
 | Command | What it does |
 | --- | --- |
-| `lambentctl call panels.toggle power` | Opens or closes a panel: `quick-settings`, `power`, `status`, `whats-new`, `notifications` or `appearance` |
+| `lambentctl call panels.toggle power` | Opens or closes a panel. The panels are `quick-settings`, `power`, `status`, `whats-new`, `notifications`, `network`, `bluetooth`, `audio`, `battery`, `media`, `clock`, `tray`, `systemmetrics` and `appearance` |
 | `lambentctl call panels.show quick-settings audio` | Opens a page of a panel. `quick-settings` has the pages `network`, `bluetooth`, `audio`, `microphone`, `nightlight`, `power`, `airplane`, `darkmode`, `wallpaper` and `battery`. `status` has `settings`, `overflow` and the ID of each status icon |
 | `lambentctl call panels.hide` | Closes the open panel and Appearance. With an ID, it closes only that panel. Appearance with changes that are not saved asks first. `notifications` also closes each popup |
+| `lambentctl call panels.list` | Prints the panels with their pages |
+| `lambentctl call panels.status` | Prints the open panel, its page and its monitor. `launcher`, `cheatsheet` and `dashboard` count too. `lambentctl subscribe panels.changed` follows them |
 | `lambentctl call launcher.toggle` | Opens or closes the launcher |
 | `lambentctl call launcher.open --arg filter=emoji` | Opens the launcher with a search: `query`, `filter` and `category` |
+| `lambentctl call launcher.filters` | Prints the values of `filter` and `category` |
+| `lambentctl call bar.list` | Prints the widgets of each bar, with the region and the place in it |
+| `lambentctl call bar.activate clock` | Activates a widget of the bar, as a click on it does |
+| `lambentctl call dock.status` | Prints if the dock shows, its edge and the pinned apps |
 | `lambentctl call dashboard.toggle` | Opens or closes the overview. Phosphor shows its own overview, on every monitor |
 | `lambentctl call cheatsheet.toggle` | Opens or closes the sheet of the shortcuts |
 
