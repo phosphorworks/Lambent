@@ -265,6 +265,8 @@ Item {
     onDrawerIdChanged: {
         const previous = root._previousDrawerId;
         root._previousDrawerId = root.drawerId;
+        if (root.drawerId !== "notification")
+            root._fullMessageId = 0;
         if (previous === "whats-new" && root.drawerId !== "whats-new" && root._whatsNew)
             root._whatsNew.reloadState();
         if (root.drawerId === "" && !root._whatsNewToastChecked)
@@ -655,6 +657,7 @@ Item {
                 toastCard.dismissRequested(id);
             }
             onOpenInboxRequested: root.toggleWidgetPanel("notification", null)
+            onFullMessageRequested: id => root.openFullMessage(id)
             onDismissRequested: id => {
                 notificationSurfaces.handleCritical(id);
                 if (id > 0)
@@ -922,6 +925,7 @@ Item {
 
         NotificationPanel {
             rulesModel: NotificationRulesRegistry
+            openId: root._fullMessageId
             onCloseRequested: root.closeDrawer()
         }
     }
@@ -1041,6 +1045,18 @@ Item {
             }
             onCloseRequested: root.closeDrawer()
         }
+    }
+
+    // The notification center opens with the message of this ID open.
+    property int _fullMessageId: 0
+
+    function openFullMessage(id: int): void {
+        root._fullMessageId = id;
+        // The user reads all of a critical message there, so its popup does not come back.
+        if (root.toggleWidgetPanel("notification", null))
+            notificationSurfaces.handleCritical(id);
+        else
+            root._fullMessageId = 0;
     }
 
     function toggleWidgetPanel(id: string, source: Item, screenName = ""): bool {

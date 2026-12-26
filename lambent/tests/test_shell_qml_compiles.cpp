@@ -1543,8 +1543,9 @@ void TestShellQmlCompiles::aToastUnderAnOsdKeepsItsNotification()
     QVERIFY(shellFile.open(QIODevice::ReadOnly | QIODevice::Text));
     const QByteArray shellSource = shellFile.readAll();
     for (const QByteArray& needle :
-         {QByteArray("toastOpen: transientDrawer.toastShown"), QByteArray("toastPaused: transientDrawer.pointed"),
-          QByteArray("notificationSurfaces.handleCritical(id);"),
+         {QByteArray("openId: root._fullMessageId"), QByteArray("toastOpen: transientDrawer.toastShown"),
+          QByteArray("toastPaused: transientDrawer.pointed"),
+          QByteArray("onDismissRequested: id => {\n                notificationSurfaces.handleCritical(id);"),
           QByteArray("root._barHosts.some(host => host.ownBodyOpen)"), QByteArray("osdOpen: root.drawerId === \"osd\""),
           QByteArray("if (!transientDrawer.replaceHeld(spec, duration))"),
           QByteArray("root._showTransient(spec, durationMs);\n            if (root.drawerId "
@@ -2610,7 +2611,8 @@ void TestShellQmlCompiles::anOpenToastFollowsThePreviewSetting()
     QString blocks;
     for (const QString& start :
          {QStringLiteral("    function _transientSpec("), QStringLiteral("    function _toastSpec("),
-          QStringLiteral("    function _toastDuration("),
+          QStringLiteral("    function _toastDuration("), QStringLiteral("    function openFullMessage("),
+          QStringLiteral("    onDrawerIdChanged: {"),
           QStringLiteral("    Component {\n        id: toastDrawerComponent\n")}) {
         const QString text = block(start);
         QVERIFY2(!text.isEmpty(), qPrintable(start));
@@ -2628,7 +2630,23 @@ Item {
     property string drawerId: ""
     property Item card: null
     function closeDrawer() {}
-    function toggleWidgetPanel(id, source) {}
+    property int _fullMessageId: 0
+    // What the notification center gets as openId. It opens a message only when this changes.
+    property string openIds: ""
+    on_FullMessageIdChanged: openIds += _fullMessageId + " "
+    property string opened: ""
+    property bool refuses: false
+    property string _previousDrawerId: ""
+    property var _whatsNew: null
+    property bool _whatsNewToastChecked: true
+    function _checkStartupWhatsNewToast() {}
+    function toggleWidgetPanel(id, source) {
+        if (root.refuses)
+            return false;
+        root.drawerId = id;
+        root.opened = id + " " + root._fullMessageId;
+        return true;
+    }
     function _showTransient(spec, durationMs) {
         transientDrawer.flash(spec, durationMs, null);
         root.drawerId = spec.id;
@@ -2706,6 +2724,30 @@ Item {
     card = shell->property("card").value<QQuickItem*>();
     QVERIFY(card);
     QCOMPARE(card->property("fromSystem").toBool(), true);
+
+    // The button for the rest of the text opens the center with this message.
+    QVERIFY(QMetaObject::invokeMethod(card, "fullMessageRequested", Q_ARG(int, 52)));
+    QCOMPARE(shell->property("opened").toString(), QStringLiteral("notification 52"));
+    QCOMPARE(shell->property("_fullMessageId").toInt(), 52);
+    // The user read all of it, so its popup does not come back. It holds no pause any more.
+    const auto calls = registry->property("pausedCalls").value<QJSValue>().toVariant().toList();
+    const QVariantMap released{{QStringLiteral("id"), 52},
+                               {QStringLiteral("paused"), false},
+                               {QStringLiteral("holder"), QStringLiteral("toast-critical")}};
+    QVERIFY(calls.contains(QVariant(released)));
+    // After the center closes or another panel replaces it, the next center opens no message.
+    for (const auto& next : {QString(), QStringLiteral("clock")}) {
+        QVERIFY(QMetaObject::invokeMethod(card, "fullMessageRequested", Q_ARG(int, 52)));
+        QCOMPARE(shell->property("_fullMessageId").toInt(), 52);
+        QVERIFY(shell->setProperty("drawerId", next));
+        QCOMPARE(shell->property("_fullMessageId").toInt(), 0);
+    }
+    // The same message opens again each time, because the value goes back to 0 in between.
+    QVERIFY(shell->property("openIds").toString().endsWith(QLatin1String("52 0 52 0 ")));
+    // The center did not open, so the next one does not show this message.
+    QVERIFY(shell->setProperty("refuses", true));
+    QVERIFY(QMetaObject::invokeMethod(card, "fullMessageRequested", Q_ARG(int, 52)));
+    QCOMPARE(shell->property("_fullMessageId").toInt(), 0);
 
     shell.reset();
     QStringList messages;
