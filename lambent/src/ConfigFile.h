@@ -76,6 +76,8 @@ public:
         };
         Kind kind = Kind::NotSaved;
         QString reason;
+        /// The file has a mistake that only the user can remove.
+        bool isFileFaulty = false;
     };
 
     /// Reads the file. @p rules must outlive this object. An empty @p path keeps the settings only in memory.

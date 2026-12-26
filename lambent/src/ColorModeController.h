@@ -34,6 +34,8 @@ public:
     ColorModeController(PhosphorTheme::AppearanceStore* store, const QDBusConnection& bus, const QString& service,
                         QObject* parent = nullptr);
     QString mode() const;
+    /// The file with the color mode has a mistake or cannot be read, so no change is saved.
+    bool isFileFaulty() const;
     bool systemAvailable() const
     {
         return m_reachable;

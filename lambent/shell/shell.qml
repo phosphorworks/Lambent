@@ -522,6 +522,7 @@ Item {
 
             paneContent: Component {
                 QuickSettingsSurface {
+                    isOpen: bar.paneOpen
                     decoration: ShellChrome.decorationComponent
                     onCloseRequested: root.closeDrawer()
                 }
@@ -744,6 +745,7 @@ Item {
             id: quickSettings
             // A drawer that opens again before it is closed keeps its item.
             onOpenRevisionChanged: root._quickSettings = quickSettings
+            isOpen: root.drawerId === "controlcenter" && (root.drawerScreen === "" || root.drawerScreen === quickSettings.outputName)
             Component.onCompleted: root._quickSettings = quickSettings
             decoration: ShellChrome.decorationComponent
             onCloseRequested: root.closeDrawer()
@@ -1434,7 +1436,7 @@ Item {
         popouts: Popouts
         screenNamed: name => BarRegistry.screenNamed(name)
         onOpening: root.closeDrawer()
-        onFailed: (title, reason) => NotificationRegistry.send(title, reason)
+        onFailed: (title, reason) => NotificationRegistry.tellRefusal(title, reason)
     }
 
     function openPolkitPrompt(): void {

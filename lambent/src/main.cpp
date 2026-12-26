@@ -51,6 +51,7 @@
 #include "SettingsFiles.h"
 #include "SystemBellController.h"
 #include "NotificationController.h"
+#include "TileSwitches.h"
 #include "ToastController.h"
 #include "WhatsNewController.h"
 #include "WindowEntries.h"
@@ -183,8 +184,8 @@ int main(int argc, char* argv[])
     // The surfaces the shell decorates, before ShellChrome parses the
     // tree of the placement host and drops an override at a path it does not know.
     PhosphorShellApp::registerShellDecorationSurfaces();
-    PhosphorTheme::AppearanceStore::setSingletonPath(PhosphorPaths::appConfigDir()
-                                                     + QStringLiteral("/appearance.json"));
+    const QString appearanceFile = PhosphorPaths::appConfigDir() + QStringLiteral("/appearance.json");
+    PhosphorTheme::AppearanceStore::setSingletonPath(appearanceFile);
     PhosphorShellPicker::AppearanceLibrary::setSingletonDirectory(PhosphorPaths::appDataDir()
                                                                   + QStringLiteral("/appearance"));
 
@@ -456,6 +457,8 @@ int main(int argc, char* argv[])
     PhosphorShellApp::AppearanceFeed appearanceFeed(PhosphorTheme::AppearanceStore::create(nullptr, nullptr),
                                                     &appearancePublisher, &PhosphorDesign::uiFontFamily);
     PhosphorShellApp::ColorModeController colorMode(PhosphorTheme::AppearanceStore::create(nullptr, nullptr));
+    PhosphorShellApp::TileSwitches tileSwitches(quickSettings, colorMode, airplane, notificationController,
+                                                appearanceFile);
     // The settings of the compositor's placement host, for the gap and for the chrome.
     PhosphorShellApp::PlacementSettings placementSettings(PhosphorShellApp::PlacementSettings::defaultSocketPath());
     PhosphorShellApp::WindowGapController windowGap(PhosphorTheme::AppearanceStore::create(nullptr, nullptr),
@@ -1009,18 +1012,20 @@ int main(int argc, char* argv[])
     // controller IS the model, so the panel binds it directly as
     // `model: NotificationRegistry` and reads serverActive / unreadCount
     // off the same object.
-    engine.addEngineHook([&quickSettings, &airplane, &colorMode, &windowGap, &statusIcons](QQmlEngine* qmlEngine) {
-        auto* localized = new PhosphorControl::LocalizedContext(qmlEngine);
-        localized->setTranslationContext(QStringLiteral("phosphorshell"));
-        qmlEngine->rootContext()->setContextObject(localized);
-        qmlEngine->rootContext()->setContextProperty(QStringLiteral("Airplane"), &airplane);
-        qmlEngine->rootContext()->setContextProperty(QStringLiteral("ColorMode"), &colorMode);
-        qmlEngine->rootContext()->setContextProperty(QStringLiteral("WindowGap"), &windowGap);
-        qmlEngine->rootContext()->setContextProperty(QStringLiteral("QuickSettings"), &quickSettings);
-        qmlEngine->rootContext()->setContextProperty(QStringLiteral("StatusIcons"), &statusIcons);
-        statusIcons.setAudioHost(qmlEngine->singletonInstance<PhosphorServicePipeWire::PipeWireHost*>(
-            "Phosphor.Service.PipeWire", "PipeWireHost"));
-    });
+    engine.addEngineHook(
+        [&quickSettings, &airplane, &colorMode, &tileSwitches, &windowGap, &statusIcons](QQmlEngine* qmlEngine) {
+            auto* localized = new PhosphorControl::LocalizedContext(qmlEngine);
+            localized->setTranslationContext(QStringLiteral("phosphorshell"));
+            qmlEngine->rootContext()->setContextObject(localized);
+            qmlEngine->rootContext()->setContextProperty(QStringLiteral("Airplane"), &airplane);
+            qmlEngine->rootContext()->setContextProperty(QStringLiteral("ColorMode"), &colorMode);
+            qmlEngine->rootContext()->setContextProperty(QStringLiteral("WindowGap"), &windowGap);
+            qmlEngine->rootContext()->setContextProperty(QStringLiteral("QuickSettings"), &quickSettings);
+            qmlEngine->rootContext()->setContextProperty(QStringLiteral("TileSwitches"), &tileSwitches);
+            qmlEngine->rootContext()->setContextProperty(QStringLiteral("StatusIcons"), &statusIcons);
+            statusIcons.setAudioHost(qmlEngine->singletonInstance<PhosphorServicePipeWire::PipeWireHost*>(
+                "Phosphor.Service.PipeWire", "PipeWireHost"));
+        });
     // The host of the scene, which the status icons connect.
     engine.addEngineHook([&audioControl](QQmlEngine* qmlEngine) {
         audioControl.setHost(qmlEngine->singletonInstance<PhosphorServicePipeWire::PipeWireHost*>(

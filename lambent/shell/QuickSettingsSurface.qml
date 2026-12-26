@@ -14,7 +14,15 @@ ControlCenter {
     property int openRevision: 0
     onInitialPanelChanged: root._showInitialPanel()
     onOpenRevisionChanged: root._showInitialPanel()
-    Component.onCompleted: root._showInitialPanel()
+    // The host sets it. It is false from the start of the closing animation, in which the item still shows.
+    property bool isOpen: true
+    // The message of a refused tile shows only next to the tiles.
+    readonly property bool _showsTiles: root.isOpen && root.visible && root.detailTileId === "" && root.detailPanelId === ""
+    on_ShowsTilesChanged: TileSwitches.setTilesShown(root, root._showsTiles)
+    Component.onCompleted: {
+        root._showInitialPanel();
+        TileSwitches.setTilesShown(root, root._showsTiles);
+    }
     function _showInitialPanel(): void {
         if (root.initialPanel)
             root.openPanel(root.initialPanel);
@@ -134,11 +142,9 @@ ControlCenter {
     batterySummary: batteryAvailable && Number.isFinite(power.displayDevice.percentage) ? i18n("%1%").arg(Math.round(Math.max(0, Math.min(100, power.displayDevice.percentage)))) : i18n("Battery")
     batteryTime: batteryMinutes <= 0 ? "" : batteryMinutes < 60 ? i18n("%1 min").arg(batteryMinutes) : i18n("%1 h %2 min").arg(Math.floor(batteryMinutes / 60)).arg(batteryMinutes % 60)
     powerProfile: QuickSettings.powerProfile
-    onFocusToggled: NotificationRegistry.doNotDisturb = !NotificationRegistry.doNotDisturb
-    onNightLightToggled: QuickSettings.toggleNightLight()
-    onDarkModeToggled: ColorMode.setMode(ColorMode.effectiveDark ? "light" : "dark")
-    onAirplaneToggled: {
-        if (!Airplane.pending)
-            Airplane.setEnabled(!Airplane.enabled);
-    }
+    onFocusToggled: TileSwitches.toggleDoNotDisturb()
+    refusal: TileSwitches.refusal
+    onNightLightToggled: TileSwitches.toggleNightLight()
+    onDarkModeToggled: TileSwitches.toggleDarkMode()
+    onAirplaneToggled: TileSwitches.toggleAirplaneMode()
 }

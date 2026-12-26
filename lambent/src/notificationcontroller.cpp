@@ -227,6 +227,7 @@ NotificationController::Entry NotificationController::snapshot(Notification* n)
     e.appKey = n->desktopEntry().isEmpty() ? e.appName : n->desktopEntry();
     e.sender = n->sender();
     e.fromShell = m_isShellSending || m_systemSenders.contains(e.sender);
+    e.answersUser = m_isTellingRefusal;
     e.summary = n->summary();
     e.body = n->body();
     e.timestamp = n->timestamp();
@@ -270,6 +271,7 @@ QVariantMap NotificationController::payload(const Entry& e) const
             {QStringLiteral("unread"), e.unread},
             {QStringLiteral("transient"), e.transient},
             {QStringLiteral("fromShell"), e.fromShell},
+            {QStringLiteral("answersUser"), e.answersUser},
             {QStringLiteral("imageSource"), image},
             {QStringLiteral("imageWidth"), e.image.width()},
             {QStringLiteral("imageHeight"), e.image.height()},
@@ -281,21 +283,28 @@ QVariantMap NotificationController::payload(const Entry& e) const
 }
 void NotificationController::setDoNotDisturb(bool enabled)
 {
-    if (enabled)
-        m_quiet.turnOn();
+    changeQuiet(enabled);
+}
+void NotificationController::changeQuiet(bool on, const QDateTime& until)
+{
+    m_isQuietLost = false;
+    if (on)
+        m_quiet.turnOn(until);
     else
         m_quiet.turnOff();
+    if (std::exchange(m_isQuietLost, false))
+        Q_EMIT doNotDisturbNotSaved(m_statePath);
 }
 bool NotificationController::setDoNotDisturbFor(int minutes)
 {
     if (minutes < 1 || minutes > kMaxDoNotDisturbMinutes)
         return false;
-    m_quiet.turnOn(m_quiet.now().addSecs(qint64(minutes) * 60));
+    changeQuiet(true, m_quiet.now().addSecs(qint64(minutes) * 60));
     return true;
 }
 void NotificationController::setDoNotDisturbUntilTomorrow()
 {
-    m_quiet.turnOn(TimedSwitch::tomorrow(m_quiet.now()));
+    changeQuiet(true, TimedSwitch::tomorrow(m_quiet.now()));
 }
 bool NotificationController::saveDoNotDisturb(bool enabled, int minutes)
 {
@@ -322,7 +331,7 @@ void NotificationController::setClock(TimedSwitch::Clock clock)
 void NotificationController::onQuietChanged()
 {
     if (!m_isQuietSaved)
-        saveState(m_quiet.isOn(), m_quiet.until());
+        m_isQuietLost = !saveState(m_quiet.isOn(), m_quiet.until());
     const bool quiet = m_quiet.isOn();
     const bool wasQuiet = std::exchange(m_wasQuiet, quiet);
     if (quiet && !wasQuiet)
@@ -382,6 +391,32 @@ uint NotificationController::send(const QString& summary, const QString& body)
 {
     return notify(summary, body, QStringLiteral("notifications"), {}, 0, -1, Author::Shell);
 }
+uint NotificationController::tellRefusal(const QString& title, const QString& reason)
+{
+    // A new message and no update: an update shows no popup when the one from before is gone or covered.
+    withdrawRefusal(m_refusal);
+    const QScopedValueRollback telling(m_isTellingRefusal, true);
+    m_refusal = send(title, reason);
+    return m_refusal;
+}
+void NotificationController::withdrawRefusal(uint id)
+{
+    if (id == 0 || id != m_refusal)
+        return;
+    m_refusal = 0;
+    bool isRemoved = m_undo.removeIf([id](const Entry& entry) {
+        return entry.id == id;
+    }) > 0;
+    if (const int row = indexOf(id); row >= 0) {
+        beginRemoveRows({}, row, row);
+        m_entries.removeAt(row);
+        endRemoveRows();
+        isRemoved = true;
+    }
+    m_server->dismissNotification(id);
+    if (isRemoved)
+        changed();
+}
 uint NotificationController::sendWithOptions(const QString& summary, const QString& body, const QString& icon,
                                              int urgency, uint replacesId, int expireTimeoutMs, Author author)
 {
@@ -409,9 +444,9 @@ void NotificationController::onNotificationAdded(Notification* notification)
     endInsertRows();
     trim();
     changed();
-    // Do not disturb does not stop a critical one. The host shows no popup while
+    // Do not disturb does not stop a critical one or an answer to the user. The host shows no popup while
     // they are suppressed, and keeps a critical one for the end of the lock screen.
-    if (entry.urgency == 2 || (!m_quiet.isOn() && !m_popupsSuppressed))
+    if (entry.urgency == 2 || ((entry.answersUser || !m_quiet.isOn()) && !m_popupsSuppressed))
         Q_EMIT notificationArrived(payload(entry));
     checkSender(entry.sender);
 }
@@ -420,6 +455,9 @@ void NotificationController::refreshEntry(Notification* notification)
     const int row = indexOf(notification->id());
     if (row < 0)
         return;
+    // tellRefusal() never updates its message, so a program wrote this one.
+    if (notification->id() == m_refusal)
+        m_refusal = 0;
     const int urgency = m_entries[row].urgency;
     const QString senderBefore = m_entries[row].sender;
     bool unread = m_entries[row].unread;

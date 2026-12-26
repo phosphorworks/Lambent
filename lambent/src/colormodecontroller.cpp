@@ -112,6 +112,11 @@ bool ColorModeController::followsSystem() const
 {
     return m_store && m_store->values().value(QStringLiteral("followSystemColorScheme")).toBool();
 }
+bool ColorModeController::isFileFaulty() const
+{
+    return m_store && m_store->unreadable();
+}
+
 QString ColorModeController::mode() const
 {
     if (followsSystem())

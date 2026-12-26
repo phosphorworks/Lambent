@@ -237,7 +237,8 @@ std::expected<void, NightLightRefusal> QuickSettingsController::saveNightConfig(
     }
     if (const auto saved = m_nightConfig.save(changes); !saved) {
         if (saved.error().kind == ConfigFile::SaveError::Kind::NotSaved)
-            return std::unexpected(NightLightRefusal{.reason = saved.error().reason});
+            return std::unexpected(
+                NightLightRefusal{.reason = saved.error().reason, .isFileFaulty = saved.error().isFileFaulty});
         return std::unexpected(NightLightRefusal{change.temperature    ? NightLightError::Temperature
                                                      : change.times    ? NightLightError::Times
                                                      : change.location ? NightLightError::Location

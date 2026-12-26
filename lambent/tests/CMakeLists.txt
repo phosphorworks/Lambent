@@ -435,6 +435,47 @@ if(TARGET PhosphorServiceNotifications::PhosphorServiceNotifications)
     )
     target_include_directories(test_notification_controller PRIVATE ${LAMBENT_SOURCE_DIR}/src)
     add_test(NAME test_notification_controller COMMAND test_notification_controller)
+
+    # The switches on the first page of Quick Settings, and the message of a refused change.
+    add_executable(test_tile_switches
+        test_tile_switches.cpp
+        FakeQuickSettings.h
+        FakeRadios.h
+        ${LAMBENT_SOURCE_DIR}/src/TileSwitches.h
+        ${LAMBENT_SOURCE_DIR}/src/tileswitches.cpp
+        ${LAMBENT_SOURCE_DIR}/src/AirplaneController.h
+        ${LAMBENT_SOURCE_DIR}/src/airplanecontroller.cpp
+        ${LAMBENT_SOURCE_DIR}/src/ColorModeController.h
+        ${LAMBENT_SOURCE_DIR}/src/colormodecontroller.cpp
+        ${LAMBENT_SOURCE_DIR}/src/ConfigFile.h
+        ${LAMBENT_SOURCE_DIR}/src/configfile.cpp
+        ${LAMBENT_SOURCE_DIR}/src/NotificationController.h
+        ${LAMBENT_SOURCE_DIR}/src/notificationcontroller.cpp
+        ${LAMBENT_SOURCE_DIR}/src/QuickSettingsController.h
+        ${LAMBENT_SOURCE_DIR}/src/quicksettingscontroller.cpp
+        ${LAMBENT_SOURCE_DIR}/src/TimedSwitch.h
+        ${LAMBENT_SOURCE_DIR}/src/timedswitch.cpp
+    )
+    target_link_libraries(test_tile_switches
+        PRIVATE
+            Qt6::Test
+            Qt6::Core
+            Qt6::Gui
+            Qt6::DBus
+            PhosphorFsLoader::PhosphorFsLoader
+            PhosphorPaths::PhosphorPaths
+            PhosphorServiceBluetooth::PhosphorServiceBluetooth
+            PhosphorServiceIconTheme::PhosphorServiceIconTheme
+            PhosphorServiceNetwork::PhosphorServiceNetwork
+            PhosphorServiceNightLight::PhosphorServiceNightLight
+            PhosphorServiceNotifications::PhosphorServiceNotifications
+            PhosphorTheme::PhosphorTheme
+            PhosphorWayland::PhosphorWayland
+    )
+    target_include_directories(test_tile_switches PRIVATE ${LAMBENT_SOURCE_DIR}/src)
+    target_compile_definitions(test_tile_switches PRIVATE
+        LAMBENT_DBUS_DAEMON="${LAMBENT_DBUS_DAEMON}" LAMBENT_TEST_BUS_CONFIG="${LAMBENT_TEST_BUS_CONFIG}")
+    add_test(NAME test_tile_switches COMMAND test_tile_switches)
 endif()
 
 # The compositor as the sender of a message, over a private dbus-daemon.

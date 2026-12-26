@@ -122,6 +122,11 @@ public:
     QHash<int, QByteArray> roleNames() const override;
     PhosphorServiceNotifications::NotificationModel* liveModel() const;
     Q_INVOKABLE uint send(const QString& summary, const QString& body);
+    /// Tells the user that the shell did not do what they asked for, and why. It answers the user, so it also shows
+    /// during do not disturb. The next refusal takes the place of this one, so there is one message at a time.
+    Q_INVOKABLE uint tellRefusal(const QString& title, const QString& reason);
+    /// Takes the message with @p id away, when it is still the last refusal and not a message of a program.
+    void withdrawRefusal(uint id);
     /// Who wrote a message that sendWithOptions() sends. The popup of a message of
     /// the shell shows more of its text.
     enum class Author {
@@ -156,6 +161,8 @@ Q_SIGNALS:
     void dismissAllArrivals();
     void entriesChanged();
     void doNotDisturbChanged();
+    /// The user changed do not disturb, but the file at @p path does not have it. So it is lost at a restart.
+    void doNotDisturbNotSaved(const QString& path);
     void popupsSuppressedChanged();
     void serverActiveChanged();
     void countChanged();
@@ -175,6 +182,8 @@ private:
         QString sender;
         /// The shell or the compositor wrote it. No name and no hint of a notification gives this.
         bool fromShell = false;
+        /// tellRefusal() sent it.
+        bool answersUser = false;
     };
     void attachServer();
     void onNotificationAdded(PhosphorServiceNotifications::Notification* notification);
@@ -194,6 +203,8 @@ private:
     void removeEntries(const QList<uint>& ids);
     void trim();
     void onQuietChanged();
+    /// Turns do not disturb on or off for the user, and tells when it cannot be saved.
+    void changeQuiet(bool on, const QDateTime& until = {});
     /// Writes the state to the file. True also when there is no file to write.
     bool saveState(bool on, const QDateTime& until) const;
     void finishActivation(uint id, quint64 generation, const QString& key, const QString& token);
@@ -207,7 +218,11 @@ private:
     bool m_wasQuiet = false;
     /// saveDoNotDisturb() has written the state that comes.
     bool m_isQuietSaved = false;
+    /// The last change of do not disturb is not in the file.
+    bool m_isQuietLost = false;
     bool m_popupsSuppressed = false;
+    uint m_refusal = 0; ///< The message of the last tellRefusal().
+    bool m_isTellingRefusal = false;
     /// The shell itself sends a message now. The server reports it before Notify() returns.
     bool m_isShellSending = false;
     SystemCheck m_systemCheck;

@@ -246,9 +246,9 @@ Item {
         return isOpen && !root._isCritical(root._active.notification) && (root._hasTimedWaiting() ? root._showWaiting() : root._showCritical());
     }
 
-    // Ends the wait of the toast with @p id, and with 0 that of all. With @p keepsCritical, the critical ones stay.
-    function _dropWaiting(id: int, keepsCritical = false): void {
-        const isIt = entry => (id === 0 || Number(entry.notification.id ?? 0) === id) && !(keepsCritical && root._isCritical(entry.notification));
+    // Ends the wait of the toast with @p id, and with 0 that of all. The ones that @p isKept accepts stay.
+    function _dropWaiting(id: int, isKept = notification => false): void {
+        const isIt = entry => (id === 0 || Number(entry.notification.id ?? 0) === id) && !isKept(entry.notification);
         const dropped = root._waiting.filter(isIt);
         root._replaced = root._replaced.filter(entry => !isIt(entry));
         if (dropped.length === 0)
@@ -258,13 +258,14 @@ Item {
             root._pauseWaiting(entry, false);
     }
 
-    // The user sees the messages in the center, and the lock screen and a drawer end the toasts.
+    // The user sees the messages in the center, and the lock screen and a drawer end the toasts. An answer to the user
+    // waits for the drawer.
     onLockedChanged: if (root.locked)
         root._dropWaiting(0)
     onCenterOpenChanged: if (root.centerOpen)
         root._dropWaiting(0)
     onPopupBlockedChanged: if (root.popupBlocked)
-        root._dropWaiting(0)
+        root._dropWaiting(0, notification => notification.answersUser === true)
 
     // The notification of the shown toast does not expire before the end of the toast, when a rule or the shell sets
     // the time of the toast.
@@ -371,6 +372,11 @@ Item {
         return Number(notification?.urgency ?? 1) >= 2;
     }
 
+    // Do not disturb does not stop a critical one, or an answer of the shell to what the user just did.
+    function _passesQuiet(notification: var): bool {
+        return root._isCritical(notification) || notification?.answersUser === true;
+    }
+
     // True for a notification that stays until the user acts: a critical one,
     // when no rule of the user gives it a time. A time of 0 is no limit.
     function _stays(notification: var, ruleTimeoutMs: int): bool {
@@ -450,8 +456,7 @@ Item {
 
         // Untyped parameters so C++ QMetaObject::invokeMethod(..., Q_ARG(QVariant, ...)) matches.
         function show(notification) {
-            // Do not disturb does not stop a critical one.
-            if (root.centerOpen || (NotificationRegistry.doNotDisturb && !root._isCritical(notification))) {
+            if (root.centerOpen || (NotificationRegistry.doNotDisturb && !root._passesQuiet(notification))) {
                 // The user sees it in the notification center.
                 if (root.centerOpen && Number(notification?.id ?? 0) > 0)
                     root._setHandled(Number(notification.id));
@@ -468,8 +473,13 @@ Item {
             const id = Number(notification?.id ?? 0);
             if (root.locked || root.popupBlocked) {
                 // A critical one waits for the drawer.
-                if (id > 0 && root._stays(notification, timeoutMs))
+                if (id > 0 && root._stays(notification, timeoutMs)) {
                     root._keepCritical(notification);
+                } else if (!root.locked && notification?.answersUser === true) {
+                    // An answer to the user that came late waits for the drawer too.
+                    root._wait(notification, timeoutMs, false);
+                    root._trimWaiting();
+                }
                 return -1;
             }
             // One with no limit would hide the critical ones, so it comes after them.
@@ -492,8 +502,7 @@ Item {
         function _updateWaiting(notification, id) {
             const entry = root._waiting.find(other => Number(other.notification.id ?? 0) === id);
             const verdict = root.rules && typeof root.rules.evaluate === "function" ? root.rules.evaluate(notification) : null;
-            // Do not disturb leaves only critical ones in the line.
-            const isQuiet = NotificationRegistry.doNotDisturb && !root._isCritical(notification);
+            const isQuiet = NotificationRegistry.doNotDisturb && !root._passesQuiet(notification);
             if (verdict?.suppress || isQuiet) {
                 root._dropWaiting(id);
                 return;
@@ -541,6 +550,12 @@ Item {
                 root._yield();
                 root._trimWaiting();
             } else if (id > 0 && id === root.activeToastId) {
+                // Do not disturb let the shown one through, but not the new one: a program replaced an answer of the
+                // shell, or a critical notification is critical no more.
+                if (NotificationRegistry.doNotDisturb && root._passesQuiet(root._active?.notification) && !root._passesQuiet(notification)) {
+                    dismiss(id);
+                    return;
+                }
                 let timeoutMs = -1;
                 if (root.rules && typeof root.rules.evaluate === "function") {
                     const verdict = root.rules.evaluate(notification);
@@ -611,8 +626,8 @@ Item {
             if (root.centerOpen)
                 root.handleAllCritical();
             const isQuiet = !root.centerOpen && !root.locked;
-            root._dropWaiting(0, isQuiet);
-            if (isQuiet && root._activeCritical)
+            root._dropWaiting(0, notification => isQuiet && root._passesQuiet(notification));
+            if (isQuiet && (root._activeCritical || root._passesQuiet(root._active?.notification)))
                 return;
             root.activeToastId = 0;
             root._activeTimeoutMs = -1;
