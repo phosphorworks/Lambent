@@ -58,8 +58,8 @@ ctest --test-dir build -R <name>         # one test
 ## Rules
 
 - Lambent is built for the Phosphor compositor and never runs on KWin. It also runs under other `wlr-layer-shell`
-  compositors (such as `labwc` or `sway`) for standalone testing. It uses wlr-layer-shell, standard Wayland
-  protocols, Phosphor IPC over `PHOSPHOR_SOCKET`, and `org.phosphor_works.Placement` (`PlacementMap`,
+  compositors (such as `labwc` or `sway`) for standalone testing. It uses wlr-layer-shell, standard Wayland protocols,
+  Phosphor IPC over `PHOSPHOR_SOCKET`, and the host-neutral placement socket (`phosphor-placement`) (`PlacementMap`,
   `ShortcutCatalog`, the chrome's decoration tree). Nothing talks to `org.kde.KWin`, reads `kwinrc` or uses a
   KWin-only protocol. Night light uses phosphor-service-nightlight on wlr-gamma-control, with Lambent's settings in
   `~/.config/phosphor-works/lambent/nightlight.json`. Blur behind a surface uses ext-background-effect-v1 through
