@@ -164,6 +164,8 @@ void WindowGapController::preview()
                             m_isBusy = PlacementSettings::isBusy(reply);
                             if (m_isBusy)
                                 m_busyRetry.start();
+                            // The answer that did not come in time can be BUSY too.
+                            retryAfterTimeout(reply);
                         });
 }
 void WindowGapController::endPreview()
