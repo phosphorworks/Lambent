@@ -824,6 +824,223 @@ The battery has another state.
 
 This is an event. With `--initial`, the state comes from `battery.status`.
 
+### bluetooth
+
+#### bluetooth.status
+
+```text
+lambentctl bluetooth status
+```
+
+The state of Bluetooth.
+
+Result: object.
+
+| Field | Value | Description |
+| --- | --- | --- |
+| `available` | boolean | The computer has Bluetooth. |
+| `enabled` | boolean |  |
+| `discovering` | boolean | A search for devices runs. |
+| `connectedCount` | integer | The number of connected devices. |
+
+The function also works while the session is locked.
+
+#### bluetooth.devices
+
+```text
+lambentctl bluetooth devices
+```
+
+The paired devices, and the ones that a search found.
+
+Result: array.
+
+| Field | Value | Description |
+| --- | --- | --- |
+| `address` | string; not in a reduced answer | The address, such as 00:1A:7D:DA:71:13. |
+| `name` | string; not in a reduced answer |  |
+| `kind` | string | The kind as BlueZ tells it, such as audio-headset. null: not known. |
+| `paired` | boolean |  |
+| `trusted` | boolean | The device can connect by itself. |
+| `connected` | boolean |  |
+| `battery` | integer in % | null: not known. |
+
+While the session is locked, the function does less.
+
+#### bluetooth.scan
+
+```text
+lambentctl bluetooth scan [seconds]
+```
+
+Searches for devices, and answers when the time is over.
+
+| Argument | Value | Description |
+| --- | --- | --- |
+| `seconds` | integer in s; from 1 to 60; default 10 | How long the search runs. |
+
+Result: array. The devices, as devices gives them.
+
+| Field | Value | Description |
+| --- | --- | --- |
+| `address` | string; not in a reduced answer | The address, such as 00:1A:7D:DA:71:13. |
+| `name` | string; not in a reduced answer |  |
+| `kind` | string | The kind as BlueZ tells it, such as audio-headset. null: not known. |
+| `paired` | boolean |  |
+| `trusted` | boolean | The device can connect by itself. |
+| `connected` | boolean |  |
+| `battery` | integer in % | null: not known. |
+
+| Error | Meaning |
+| --- | --- |
+| `UNAVAILABLE` | Bluetooth is off or not there. |
+| `BUSY` | Another search of a command runs. |
+| `CALL_FAILED` | The Bluetooth service refused the search. |
+
+While the session is locked, the call fails. The answer can take 62 seconds.
+
+#### bluetooth.connect
+
+```text
+lambentctl bluetooth connect <address>
+```
+
+Connects a paired device, and answers when it is connected.
+
+| Argument | Value | Description |
+| --- | --- | --- |
+| `address` | string | The address of the device, as devices gives it. |
+
+Result: object. The new state of the device.
+
+| Field | Value | Description |
+| --- | --- | --- |
+| `address` | string; not in a reduced answer | The address, such as 00:1A:7D:DA:71:13. |
+| `name` | string; not in a reduced answer |  |
+| `kind` | string | The kind as BlueZ tells it, such as audio-headset. null: not known. |
+| `paired` | boolean |  |
+| `trusted` | boolean | The device can connect by itself. |
+| `connected` | boolean |  |
+| `battery` | integer in % | null: not known. |
+
+| Error | Meaning |
+| --- | --- |
+| `NO_DEVICE` | There is no device with this address. |
+| `BUSY` | Another change of the device waits for its answer. |
+| `CALL_FAILED` | The device did not answer, or the Bluetooth service refused. |
+| `UNAVAILABLE` | Bluetooth is off or not there. |
+| `NOT_PAIRED` | The device is not paired. Pair it in the Bluetooth panel. |
+
+While the session is locked, the call fails. The answer can take 32 seconds.
+
+#### bluetooth.disconnect
+
+```text
+lambentctl bluetooth disconnect <address>
+```
+
+Disconnects a device. This can be the keyboard or the mouse of the computer.
+
+| Argument | Value | Description |
+| --- | --- | --- |
+| `address` | string | The address of the device, as devices gives it. |
+
+Result: object. The new state of the device.
+
+| Field | Value | Description |
+| --- | --- | --- |
+| `address` | string; not in a reduced answer | The address, such as 00:1A:7D:DA:71:13. |
+| `name` | string; not in a reduced answer |  |
+| `kind` | string | The kind as BlueZ tells it, such as audio-headset. null: not known. |
+| `paired` | boolean |  |
+| `trusted` | boolean | The device can connect by itself. |
+| `connected` | boolean |  |
+| `battery` | integer in % | null: not known. |
+
+| Error | Meaning |
+| --- | --- |
+| `NO_DEVICE` | There is no device with this address. |
+| `BUSY` | Another change of the device waits for its answer. |
+| `CALL_FAILED` | The device did not answer, or the Bluetooth service refused. |
+
+While the session is locked, the call fails. The answer can take 32 seconds.
+
+#### bluetooth.setTrusted
+
+```text
+lambentctl bluetooth setTrusted <address> <trusted>
+```
+
+Lets a device connect by itself, or stops it.
+
+| Argument | Value | Description |
+| --- | --- | --- |
+| `address` | string | The address of the device, as devices gives it. |
+| `trusted` | boolean | true lets the device connect by itself. |
+
+Result: object. The new state of the device.
+
+| Field | Value | Description |
+| --- | --- | --- |
+| `address` | string; not in a reduced answer | The address, such as 00:1A:7D:DA:71:13. |
+| `name` | string; not in a reduced answer |  |
+| `kind` | string | The kind as BlueZ tells it, such as audio-headset. null: not known. |
+| `paired` | boolean |  |
+| `trusted` | boolean | The device can connect by itself. |
+| `connected` | boolean |  |
+| `battery` | integer in % | null: not known. |
+
+| Error | Meaning |
+| --- | --- |
+| `NO_DEVICE` | There is no device with this address. |
+| `BUSY` | Another change of the device waits for its answer. |
+| `CALL_FAILED` | The device did not answer, or the Bluetooth service refused. |
+
+While the session is locked, the call fails. The answer can take 32 seconds.
+
+#### bluetooth.forget
+
+```text
+lambentctl bluetooth forget <address> [confirm]
+```
+
+Removes a device. Pair it again before you can use it.
+
+| Argument | Value | Description |
+| --- | --- | --- |
+| `address` | string | The address of the device, as devices gives it. |
+| `confirm` | boolean; default false | true removes the device. Without it, nothing changes. |
+
+Result: object.
+
+| Field | Value | Description |
+| --- | --- | --- |
+| `address` | string |  |
+
+| Error | Meaning |
+| --- | --- |
+| `NO_DEVICE` | There is no device with this address. |
+| `BUSY` | Another change of the device waits for its answer. |
+| `CALL_FAILED` | The device did not answer, or the Bluetooth service refused. |
+| `NOT_CONFIRMED` | confirm is not true. |
+| `UNAVAILABLE` | Bluetooth is off or not there. |
+
+While the session is locked, the call fails. The answer can take 32 seconds.
+
+#### bluetooth.changed
+
+```text
+lambentctl subscribe bluetooth.changed
+```
+
+Bluetooth has another state.
+
+| Argument | Value | Description |
+| --- | --- | --- |
+| `state` | object | The new state, as status gives it. |
+
+This is an event. With `--initial`, the state comes from `bluetooth.status`.
+
 ### brightness
 
 #### brightness.list
@@ -1636,6 +1853,173 @@ The player that an empty ID means is another one, or has another state or track.
 
 This is an event. With `--initial`, the state comes from `media.status`.
 
+### network
+
+#### network.status
+
+```text
+lambentctl network status
+```
+
+The connections of the computer.
+
+Result: object.
+
+| Field | Value | Description |
+| --- | --- | --- |
+| `connectivity` | string | full, limited, portal (a page asks for a login), none or unknown. |
+| `wifi` | object | The connected Wi-Fi network. null: none. |
+| `wifi.ssid` | string; not in a reduced answer | The name of the network. |
+| `wifi.strength` | integer in % |  |
+| `wired` | boolean | A network cable is connected. |
+| `wwan` | boolean | Mobile data is connected. |
+
+While the session is locked, the function does less.
+
+#### network.accessPoints
+
+```text
+lambentctl network accessPoints
+```
+
+The Wi-Fi networks that the computer found, the strongest one first. A network with several access points is one entry. scan searches again.
+
+Result: array.
+
+| Field | Value | Description |
+| --- | --- | --- |
+| `ssid` | string; not in a reduced answer | The name of the network. |
+| `strength` | integer in % |  |
+| `secured` | boolean | The network needs a password or a login. |
+| `saved` | boolean | NetworkManager has a connection for it, so connect needs no password. |
+| `connected` | boolean |  |
+
+While the session is locked, the function does less.
+
+#### network.connections
+
+```text
+lambentctl network connections
+```
+
+The saved connections of NetworkManager.
+
+Result: array.
+
+| Field | Value | Description |
+| --- | --- | --- |
+| `id` | string; not in a reduced answer | The UUID of the connection. |
+| `name` | string; not in a reduced answer |  |
+| `type` | string | The type of NetworkManager, such as 802-11-wireless. |
+| `active` | boolean | The connection is in use. |
+
+| Error | Meaning |
+| --- | --- |
+| `UNAVAILABLE` | NetworkManager does not run or gave no answer. |
+
+While the session is locked, the function does less. The answer can take 12 seconds.
+
+#### network.scan
+
+```text
+lambentctl network scan
+```
+
+Searches for Wi-Fi networks, and answers when the search ends.
+
+Result: array. The networks, as accessPoints gives them.
+
+| Field | Value | Description |
+| --- | --- | --- |
+| `ssid` | string; not in a reduced answer | The name of the network. |
+| `strength` | integer in % |  |
+| `secured` | boolean | The network needs a password or a login. |
+| `saved` | boolean | NetworkManager has a connection for it, so connect needs no password. |
+| `connected` | boolean |  |
+
+| Error | Meaning |
+| --- | --- |
+| `UNAVAILABLE` | NetworkManager does not run, or Wi-Fi is off or not there. |
+| `BUSY` | Another search runs. |
+| `CALL_FAILED` | NetworkManager refused the search, for example a short time after the last one, or it did not end in 10 seconds. |
+
+While the session is locked, the call fails. The answer can take 12 seconds.
+
+#### network.connect
+
+```text
+lambentctl network connect <ssid>
+```
+
+Connects to a Wi-Fi network that is saved or open, and answers when it is connected. It takes no password. This can end a remote session.
+
+| Argument | Value | Description |
+| --- | --- | --- |
+| `ssid` | string | The name of the network, as accessPoints gives it. |
+
+Result: object. The new state.
+
+| Field | Value | Description |
+| --- | --- | --- |
+| `connectivity` | string | full, limited, portal (a page asks for a login), none or unknown. |
+| `wifi` | object | The connected Wi-Fi network. null: none. |
+| `wifi.ssid` | string; not in a reduced answer | The name of the network. |
+| `wifi.strength` | integer in % |  |
+| `wired` | boolean | A network cable is connected. |
+| `wwan` | boolean | Mobile data is connected. |
+
+| Error | Meaning |
+| --- | --- |
+| `UNAVAILABLE` | NetworkManager does not run, or Wi-Fi is off or not there. |
+| `BUSY` | Another change of the connection waits for its answer. |
+| `NO_NETWORK` | The computer found no network with this name, or the saved network has a password and the one that it found has none. |
+| `PASSWORD_REQUIRED` | The network needs a password or a login that is not saved, or the saved one is not correct. Connect in the network panel. |
+| `CANCELED` | disconnect came before the network was connected. |
+| `CALL_FAILED` | The network did not connect in 60 seconds, or NetworkManager refused. |
+
+While the session is locked, the call fails. The answer can take 62 seconds.
+
+#### network.disconnect
+
+```text
+lambentctl network disconnect
+```
+
+Disconnects Wi-Fi, also while it connects. Wi-Fi stays on, but the computer joins no network by itself until you connect one. This can end a remote session.
+
+Result: object. The new state.
+
+| Field | Value | Description |
+| --- | --- | --- |
+| `connectivity` | string | full, limited, portal (a page asks for a login), none or unknown. |
+| `wifi` | object | The connected Wi-Fi network. null: none. |
+| `wifi.ssid` | string; not in a reduced answer | The name of the network. |
+| `wifi.strength` | integer in % |  |
+| `wired` | boolean | A network cable is connected. |
+| `wwan` | boolean | Mobile data is connected. |
+
+| Error | Meaning |
+| --- | --- |
+| `UNAVAILABLE` | NetworkManager does not run, or Wi-Fi is off or not there. |
+| `BUSY` | Another disconnect waits for its answer. |
+| `CALL_FAILED` | NetworkManager refused, or Wi-Fi was still connected after 10 seconds. |
+
+While the session is locked, the call fails. The answer can take 12 seconds.
+
+#### network.changed
+
+```text
+lambentctl subscribe network.changed
+```
+
+The computer has another connectivity.
+
+| Argument | Value | Description |
+| --- | --- | --- |
+| `state` | object | connectivity, as status gives it, and connected, which is true while a connection carries the traffic. No name of a network is in it. |
+
+This is an event. With `--initial`, the state comes from `network.status`.
+
 ### nightlight
 
 #### nightlight.status
@@ -2388,6 +2772,180 @@ The power profile, or the list of them, is another one.
 | `state` | object | The new state, as status gives it. |
 
 This is an event. With `--initial`, the state comes from `powerprofile.status`.
+
+### radios
+
+#### radios.status
+
+```text
+lambentctl radios status
+```
+
+The state of the radios.
+
+Result: object.
+
+| Field | Value | Description |
+| --- | --- | --- |
+| `airplaneMode` | boolean |  |
+| `wifi` | object |  |
+| `wifi.available` | boolean | The computer has Wi-Fi. |
+| `wifi.enabled` | boolean |  |
+| `bluetooth` | object |  |
+| `bluetooth.available` | boolean | The computer has Bluetooth. |
+| `bluetooth.enabled` | boolean |  |
+| `wwan` | object |  |
+| `wwan.available` | boolean | The computer has a modem for mobile data. |
+| `wwan.enabled` | boolean |  |
+| `restoreAvailable` | boolean | restore can set the radios as they were before airplane mode. |
+
+The function also works while the session is locked.
+
+#### radios.setAirplaneMode
+
+```text
+lambentctl radios setAirplaneMode <enabled>
+```
+
+Turns every radio off, or sets each one as it was before. This can end a remote session, or disconnect a Bluetooth keyboard or mouse.
+
+| Argument | Value | Description |
+| --- | --- | --- |
+| `enabled` | boolean | true turns the radios off. |
+
+Result: object. The state before and after the change, as status gives it.
+
+| Field | Value | Description |
+| --- | --- | --- |
+| `previous` | object |  |
+| `state` | object |  |
+
+| Error | Meaning |
+| --- | --- |
+| `UNAVAILABLE` | The computer has no such radio, its service does not run, or a switch of the computer turns the radio off. |
+| `BUSY` | Another change of the radios waits for its answer. |
+| `CALL_FAILED` | A service refused the change or did not confirm it in 10 seconds. Some radios can have changed. |
+
+While the session is locked, the call fails. The answer can take 12 seconds.
+
+#### radios.setWifi
+
+```text
+lambentctl radios setWifi <enabled>
+```
+
+Turns Wi-Fi on or off. Wi-Fi on ends airplane mode, and the other radios stay off. This can end a remote session, or disconnect a Bluetooth keyboard or mouse.
+
+| Argument | Value | Description |
+| --- | --- | --- |
+| `enabled` | boolean | true turns Wi-Fi on. |
+
+Result: object. The state before and after the change, as status gives it.
+
+| Field | Value | Description |
+| --- | --- | --- |
+| `previous` | object |  |
+| `state` | object |  |
+
+| Error | Meaning |
+| --- | --- |
+| `UNAVAILABLE` | The computer has no such radio, its service does not run, or a switch of the computer turns the radio off. |
+| `BUSY` | Another change of the radios waits for its answer. |
+| `CALL_FAILED` | A service refused the change or did not confirm it in 10 seconds. Some radios can have changed. |
+
+While the session is locked, the call fails. The answer can take 12 seconds.
+
+#### radios.setBluetooth
+
+```text
+lambentctl radios setBluetooth <enabled>
+```
+
+Turns Bluetooth on or off. Airplane mode stays on when Bluetooth goes on. This can end a remote session, or disconnect a Bluetooth keyboard or mouse.
+
+| Argument | Value | Description |
+| --- | --- | --- |
+| `enabled` | boolean | true turns Bluetooth on. |
+
+Result: object. The state before and after the change, as status gives it.
+
+| Field | Value | Description |
+| --- | --- | --- |
+| `previous` | object |  |
+| `state` | object |  |
+
+| Error | Meaning |
+| --- | --- |
+| `UNAVAILABLE` | The computer has no such radio, its service does not run, or a switch of the computer turns the radio off. |
+| `BUSY` | Another change of the radios waits for its answer. |
+| `CALL_FAILED` | A service refused the change or did not confirm it in 10 seconds. Some radios can have changed. |
+
+While the session is locked, the call fails. The answer can take 12 seconds.
+
+#### radios.setWwan
+
+```text
+lambentctl radios setWwan <enabled>
+```
+
+Turns mobile data on or off. Mobile data on ends airplane mode, and the other radios stay off. This can end a remote session, or disconnect a Bluetooth keyboard or mouse.
+
+| Argument | Value | Description |
+| --- | --- | --- |
+| `enabled` | boolean | true turns mobile data on. |
+
+Result: object. The state before and after the change, as status gives it.
+
+| Field | Value | Description |
+| --- | --- | --- |
+| `previous` | object |  |
+| `state` | object |  |
+
+| Error | Meaning |
+| --- | --- |
+| `UNAVAILABLE` | The computer has no such radio, its service does not run, or a switch of the computer turns the radio off. |
+| `BUSY` | Another change of the radios waits for its answer. |
+| `CALL_FAILED` | A service refused the change or did not confirm it in 10 seconds. Some radios can have changed. |
+
+While the session is locked, the call fails. The answer can take 12 seconds.
+
+#### radios.restore
+
+```text
+lambentctl radios restore
+```
+
+Sets each radio as it was before airplane mode, also after a change that failed. This can end a remote session, or disconnect a Bluetooth keyboard or mouse.
+
+Result: object. The state before and after the change, as status gives it.
+
+| Field | Value | Description |
+| --- | --- | --- |
+| `previous` | object |  |
+| `state` | object |  |
+
+| Error | Meaning |
+| --- | --- |
+| `UNAVAILABLE` | The computer has no such radio, its service does not run, or a switch of the computer turns the radio off. |
+| `BUSY` | Another change of the radios waits for its answer. |
+| `CALL_FAILED` | A service refused the change or did not confirm it in 10 seconds. Some radios can have changed. |
+| `NOT_SUPPORTED` | There is no earlier state to go back to. |
+
+While the session is locked, the call fails. The answer can take 12 seconds.
+
+#### radios.changed
+
+```text
+lambentctl subscribe radios.changed
+```
+
+A radio or airplane mode has another state.
+
+| Argument | Value | Description |
+| --- | --- | --- |
+| `state` | object | The new state, as status gives it. |
+
+This is an event. With `--initial`, the state comes from `radios.status`.
 
 ## Exit codes
 

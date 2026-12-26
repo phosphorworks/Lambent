@@ -44,6 +44,7 @@ class AppearanceStore;
 
 namespace PhosphorShellApp {
 
+class AirplaneController;
 class AppearanceIpcTarget;
 class AudioControl;
 class BarController;
@@ -77,6 +78,7 @@ struct ShellIpcContext
     ColorModeController* colorMode = nullptr;
     QuickSettingsController* quickSettings = nullptr;
     PowerPolicyController* power = nullptr;
+    AirplaneController* airplane = nullptr;
     FileChooserPortal* fileChooser = nullptr;
     GlobalShortcutsPortal* globalShortcuts = nullptr;
     AppearanceIpcTarget* publishedAppearance = nullptr;
@@ -106,6 +108,12 @@ constexpr auto NoPlayer = "NO_PLAYER";
 constexpr auto NoNotification = "NO_NOTIFICATION";
 /// The automatic schedule of the night light has no location.
 constexpr auto LocationRequired = "LOCATION_REQUIRED";
+/// The computer found no Wi-Fi network with this name.
+constexpr auto NoNetwork = "NO_NETWORK";
+/// The Wi-Fi network needs a password that is not saved.
+constexpr auto PasswordRequired = "PASSWORD_REQUIRED";
+/// The Bluetooth device is not paired.
+constexpr auto NotPaired = "NOT_PAIRED";
 }
 
 /// A target of the shell's IPC socket (`lambentctl`).

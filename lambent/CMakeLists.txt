@@ -182,8 +182,16 @@ add_executable(lambent
     src/ipc/panelipctargets.cpp
     src/ipc/PortalIpcTargets.h
     src/ipc/portalipctargets.cpp
+    src/ipc/BluetoothIpcTarget.h
+    src/ipc/bluetoothipctarget.cpp
+    src/ipc/NetworkIpcTarget.h
+    src/ipc/networkipctarget.cpp
     src/ipc/PowerIpcTargets.h
     src/ipc/poweripctargets.cpp
+    src/ipc/RadiosIpcTarget.h
+    src/ipc/radiosipctarget.cpp
+    src/ipc/StatusIpcTarget.h
+    src/ipc/statusipctarget.cpp
     src/ipc/SessionIpcTargets.h
     src/ipc/sessionipctargets.cpp
     src/ipc/SurfaceIpcTargets.h

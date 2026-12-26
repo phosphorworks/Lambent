@@ -8,11 +8,9 @@
 
 #include <PhosphorIpc/IpcPendingReply.h>
 #include <PhosphorIpc/IpcProtocol.h>
-#include <PhosphorIpc/IpcRouter.h>
 
 #include <QJsonArray>
 #include <QTime>
-#include <QTimer>
 
 #include <utility>
 
@@ -221,41 +219,6 @@ QList<IpcFunctionInfo> batteryFunctions()
 }
 
 } // namespace
-
-StatusIpcTarget::StatusIpcTarget(const ShellIpcContext& context, const QString& name, QList<IpcFunctionInfo> functions,
-                                 const QString& eventDescription)
-    : ShellIpcTarget(context, name, std::move(functions),
-                     {{.name = QStringLiteral("changed"),
-                       .description = eventDescription,
-                       .arguments = {{.name = QStringLiteral("state"),
-                                      .description = QStringLiteral("The new state, as status gives it.")}},
-                       .query = QStringLiteral("status")}})
-{
-}
-
-void StatusIpcTarget::rememberStatus()
-{
-    m_sent = status();
-}
-
-void StatusIpcTarget::scheduleEvent()
-{
-    if (m_eventScheduled) {
-        return;
-    }
-    m_eventScheduled = true;
-    QTimer::singleShot(0, this, [this] {
-        m_eventScheduled = false;
-        const QJsonObject state = status();
-        if (m_sent != state) {
-            m_sent = state;
-            Q_EMIT changed(state);
-            if (router()) {
-                router()->broadcastEvent(name(), QStringLiteral("changed"), {state});
-            }
-        }
-    });
-}
 
 NightLightIpcTarget::NightLightIpcTarget(const ShellIpcContext& context)
     : StatusIpcTarget(context, QStringLiteral("nightlight"), nightLightFunctions(),

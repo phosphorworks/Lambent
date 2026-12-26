@@ -5,13 +5,16 @@
 
 #include "ipc/AppearanceControlTarget.h"
 #include "ipc/AudioIpcTarget.h"
+#include "ipc/BluetoothIpcTarget.h"
 #include "ipc/BrightnessIpcTarget.h"
 #include "ipc/DockIpcTarget.h"
 #include "ipc/MediaIpcTarget.h"
+#include "ipc/NetworkIpcTarget.h"
 #include "ipc/NotificationsIpcTarget.h"
 #include "ipc/PanelIpcTargets.h"
 #include "ipc/PortalIpcTargets.h"
 #include "ipc/PowerIpcTargets.h"
+#include "ipc/RadiosIpcTarget.h"
 #include "ipc/SessionIpcTargets.h"
 #include "ipc/SurfaceIpcTargets.h"
 
@@ -30,6 +33,7 @@ std::vector<std::unique_ptr<ShellIpcTarget>> registerShellIpcTargets(PhosphorIpc
     targets.push_back(std::make_unique<AudioIpcTarget>(context));
     targets.push_back(std::make_unique<BarIpcTarget>(context));
     targets.push_back(std::make_unique<BatteryIpcTarget>(context));
+    targets.push_back(std::make_unique<BluetoothIpcTarget>(context));
     targets.push_back(std::make_unique<BrightnessIpcTarget>(context));
     targets.push_back(std::make_unique<CheatsheetIpcTarget>(context));
     targets.push_back(std::make_unique<DashboardIpcTarget>(context));
@@ -43,11 +47,13 @@ std::vector<std::unique_ptr<ShellIpcTarget>> registerShellIpcTargets(PhosphorIpc
     targets.push_back(std::make_unique<LauncherIpcTarget>(context));
     targets.push_back(std::make_unique<LockIpcTarget>(context));
     targets.push_back(std::make_unique<MediaIpcTarget>(context));
+    targets.push_back(std::make_unique<NetworkIpcTarget>(context));
     targets.push_back(std::make_unique<NightLightIpcTarget>(context));
     targets.push_back(std::make_unique<NotificationsIpcTarget>(context));
     targets.push_back(std::make_unique<OsdIpcTarget>(context));
     targets.push_back(std::make_unique<PanelsIpcTarget>(context));
     targets.push_back(std::make_unique<PowerProfileIpcTarget>(context));
+    targets.push_back(std::make_unique<RadiosIpcTarget>(context));
     for (const auto& target : targets) {
         if (!target->attach(router)) {
             qCCritical(lcShellIpc) << "the IPC target" << target->name() << "did not register";

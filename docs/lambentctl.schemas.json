@@ -1351,6 +1351,444 @@
         {
             "functions": [
                 {
+                    "description": "The state of Bluetooth.",
+                    "lockClass": "allowed",
+                    "name": "status",
+                    "params": [
+                    ],
+                    "returns": {
+                        "fields": [
+                            {
+                                "description": "The computer has Bluetooth.",
+                                "name": "available",
+                                "type": "boolean"
+                            },
+                            {
+                                "name": "enabled",
+                                "type": "boolean"
+                            },
+                            {
+                                "description": "A search for devices runs.",
+                                "name": "discovering",
+                                "type": "boolean"
+                            },
+                            {
+                                "description": "The number of connected devices.",
+                                "name": "connectedCount",
+                                "type": "integer"
+                            }
+                        ],
+                        "type": "object"
+                    }
+                },
+                {
+                    "description": "The paired devices, and the ones that a search found.",
+                    "lockClass": "reduced",
+                    "name": "devices",
+                    "params": [
+                    ],
+                    "returns": {
+                        "fields": [
+                            {
+                                "description": "The address, such as 00:1A:7D:DA:71:13.",
+                                "name": "address",
+                                "private": true,
+                                "type": "string"
+                            },
+                            {
+                                "name": "name",
+                                "private": true,
+                                "type": "string"
+                            },
+                            {
+                                "description": "The kind as BlueZ tells it, such as audio-headset. null: not known.",
+                                "name": "kind",
+                                "type": "string"
+                            },
+                            {
+                                "name": "paired",
+                                "type": "boolean"
+                            },
+                            {
+                                "description": "The device can connect by itself.",
+                                "name": "trusted",
+                                "type": "boolean"
+                            },
+                            {
+                                "name": "connected",
+                                "type": "boolean"
+                            },
+                            {
+                                "description": "null: not known.",
+                                "name": "battery",
+                                "type": "integer",
+                                "unit": "%"
+                            }
+                        ],
+                        "type": "array"
+                    }
+                },
+                {
+                    "description": "Searches for devices, and answers when the time is over.",
+                    "errors": [
+                        {
+                            "code": "UNAVAILABLE",
+                            "description": "Bluetooth is off or not there."
+                        },
+                        {
+                            "code": "BUSY",
+                            "description": "Another search of a command runs."
+                        },
+                        {
+                            "code": "CALL_FAILED",
+                            "description": "The Bluetooth service refused the search."
+                        }
+                    ],
+                    "lockClass": "refused",
+                    "name": "scan",
+                    "params": [
+                        {
+                            "default": 10,
+                            "description": "How long the search runs.",
+                            "maximum": 60,
+                            "minimum": 1,
+                            "name": "seconds",
+                            "optional": true,
+                            "type": "integer",
+                            "unit": "s"
+                        }
+                    ],
+                    "returns": {
+                        "description": "The devices, as devices gives them.",
+                        "fields": [
+                            {
+                                "description": "The address, such as 00:1A:7D:DA:71:13.",
+                                "name": "address",
+                                "private": true,
+                                "type": "string"
+                            },
+                            {
+                                "name": "name",
+                                "private": true,
+                                "type": "string"
+                            },
+                            {
+                                "description": "The kind as BlueZ tells it, such as audio-headset. null: not known.",
+                                "name": "kind",
+                                "type": "string"
+                            },
+                            {
+                                "name": "paired",
+                                "type": "boolean"
+                            },
+                            {
+                                "description": "The device can connect by itself.",
+                                "name": "trusted",
+                                "type": "boolean"
+                            },
+                            {
+                                "name": "connected",
+                                "type": "boolean"
+                            },
+                            {
+                                "description": "null: not known.",
+                                "name": "battery",
+                                "type": "integer",
+                                "unit": "%"
+                            }
+                        ],
+                        "type": "array"
+                    },
+                    "timeoutMs": 62000
+                },
+                {
+                    "description": "Connects a paired device, and answers when it is connected.",
+                    "errors": [
+                        {
+                            "code": "NO_DEVICE",
+                            "description": "There is no device with this address."
+                        },
+                        {
+                            "code": "BUSY",
+                            "description": "Another change of the device waits for its answer."
+                        },
+                        {
+                            "code": "CALL_FAILED",
+                            "description": "The device did not answer, or the Bluetooth service refused."
+                        },
+                        {
+                            "code": "UNAVAILABLE",
+                            "description": "Bluetooth is off or not there."
+                        },
+                        {
+                            "code": "NOT_PAIRED",
+                            "description": "The device is not paired. Pair it in the Bluetooth panel."
+                        }
+                    ],
+                    "lockClass": "refused",
+                    "name": "connect",
+                    "params": [
+                        {
+                            "description": "The address of the device, as devices gives it.",
+                            "name": "address",
+                            "type": "string"
+                        }
+                    ],
+                    "returns": {
+                        "description": "The new state of the device.",
+                        "fields": [
+                            {
+                                "description": "The address, such as 00:1A:7D:DA:71:13.",
+                                "name": "address",
+                                "private": true,
+                                "type": "string"
+                            },
+                            {
+                                "name": "name",
+                                "private": true,
+                                "type": "string"
+                            },
+                            {
+                                "description": "The kind as BlueZ tells it, such as audio-headset. null: not known.",
+                                "name": "kind",
+                                "type": "string"
+                            },
+                            {
+                                "name": "paired",
+                                "type": "boolean"
+                            },
+                            {
+                                "description": "The device can connect by itself.",
+                                "name": "trusted",
+                                "type": "boolean"
+                            },
+                            {
+                                "name": "connected",
+                                "type": "boolean"
+                            },
+                            {
+                                "description": "null: not known.",
+                                "name": "battery",
+                                "type": "integer",
+                                "unit": "%"
+                            }
+                        ],
+                        "type": "object"
+                    },
+                    "timeoutMs": 32000
+                },
+                {
+                    "description": "Disconnects a device. This can be the keyboard or the mouse of the computer.",
+                    "errors": [
+                        {
+                            "code": "NO_DEVICE",
+                            "description": "There is no device with this address."
+                        },
+                        {
+                            "code": "BUSY",
+                            "description": "Another change of the device waits for its answer."
+                        },
+                        {
+                            "code": "CALL_FAILED",
+                            "description": "The device did not answer, or the Bluetooth service refused."
+                        }
+                    ],
+                    "lockClass": "refused",
+                    "name": "disconnect",
+                    "params": [
+                        {
+                            "description": "The address of the device, as devices gives it.",
+                            "name": "address",
+                            "type": "string"
+                        }
+                    ],
+                    "returns": {
+                        "description": "The new state of the device.",
+                        "fields": [
+                            {
+                                "description": "The address, such as 00:1A:7D:DA:71:13.",
+                                "name": "address",
+                                "private": true,
+                                "type": "string"
+                            },
+                            {
+                                "name": "name",
+                                "private": true,
+                                "type": "string"
+                            },
+                            {
+                                "description": "The kind as BlueZ tells it, such as audio-headset. null: not known.",
+                                "name": "kind",
+                                "type": "string"
+                            },
+                            {
+                                "name": "paired",
+                                "type": "boolean"
+                            },
+                            {
+                                "description": "The device can connect by itself.",
+                                "name": "trusted",
+                                "type": "boolean"
+                            },
+                            {
+                                "name": "connected",
+                                "type": "boolean"
+                            },
+                            {
+                                "description": "null: not known.",
+                                "name": "battery",
+                                "type": "integer",
+                                "unit": "%"
+                            }
+                        ],
+                        "type": "object"
+                    },
+                    "timeoutMs": 32000
+                },
+                {
+                    "description": "Lets a device connect by itself, or stops it.",
+                    "errors": [
+                        {
+                            "code": "NO_DEVICE",
+                            "description": "There is no device with this address."
+                        },
+                        {
+                            "code": "BUSY",
+                            "description": "Another change of the device waits for its answer."
+                        },
+                        {
+                            "code": "CALL_FAILED",
+                            "description": "The device did not answer, or the Bluetooth service refused."
+                        }
+                    ],
+                    "lockClass": "refused",
+                    "name": "setTrusted",
+                    "params": [
+                        {
+                            "description": "The address of the device, as devices gives it.",
+                            "name": "address",
+                            "type": "string"
+                        },
+                        {
+                            "description": "true lets the device connect by itself.",
+                            "name": "trusted",
+                            "type": "boolean"
+                        }
+                    ],
+                    "returns": {
+                        "description": "The new state of the device.",
+                        "fields": [
+                            {
+                                "description": "The address, such as 00:1A:7D:DA:71:13.",
+                                "name": "address",
+                                "private": true,
+                                "type": "string"
+                            },
+                            {
+                                "name": "name",
+                                "private": true,
+                                "type": "string"
+                            },
+                            {
+                                "description": "The kind as BlueZ tells it, such as audio-headset. null: not known.",
+                                "name": "kind",
+                                "type": "string"
+                            },
+                            {
+                                "name": "paired",
+                                "type": "boolean"
+                            },
+                            {
+                                "description": "The device can connect by itself.",
+                                "name": "trusted",
+                                "type": "boolean"
+                            },
+                            {
+                                "name": "connected",
+                                "type": "boolean"
+                            },
+                            {
+                                "description": "null: not known.",
+                                "name": "battery",
+                                "type": "integer",
+                                "unit": "%"
+                            }
+                        ],
+                        "type": "object"
+                    },
+                    "timeoutMs": 32000
+                },
+                {
+                    "description": "Removes a device. Pair it again before you can use it.",
+                    "errors": [
+                        {
+                            "code": "NO_DEVICE",
+                            "description": "There is no device with this address."
+                        },
+                        {
+                            "code": "BUSY",
+                            "description": "Another change of the device waits for its answer."
+                        },
+                        {
+                            "code": "CALL_FAILED",
+                            "description": "The device did not answer, or the Bluetooth service refused."
+                        },
+                        {
+                            "code": "NOT_CONFIRMED",
+                            "description": "confirm is not true."
+                        },
+                        {
+                            "code": "UNAVAILABLE",
+                            "description": "Bluetooth is off or not there."
+                        }
+                    ],
+                    "lockClass": "refused",
+                    "name": "forget",
+                    "params": [
+                        {
+                            "description": "The address of the device, as devices gives it.",
+                            "name": "address",
+                            "type": "string"
+                        },
+                        {
+                            "default": false,
+                            "description": "true removes the device. Without it, nothing changes.",
+                            "name": "confirm",
+                            "optional": true,
+                            "type": "boolean"
+                        }
+                    ],
+                    "returns": {
+                        "fields": [
+                            {
+                                "name": "address",
+                                "type": "string"
+                            }
+                        ],
+                        "type": "object"
+                    },
+                    "timeoutMs": 32000
+                }
+            ],
+            "signals": [
+                {
+                    "description": "Bluetooth has another state.",
+                    "name": "changed",
+                    "params": [
+                        {
+                            "description": "The new state, as status gives it.",
+                            "name": "state",
+                            "type": "object"
+                        }
+                    ],
+                    "query": "status"
+                }
+            ],
+            "target": "bluetooth"
+        },
+        {
+            "functions": [
+                {
                     "description": "Every built-in display and keyboard with a light.",
                     "lockClass": "allowed",
                     "name": "list",
@@ -2588,6 +3026,333 @@
                 }
             ],
             "target": "media"
+        },
+        {
+            "functions": [
+                {
+                    "description": "The connections of the computer.",
+                    "lockClass": "reduced",
+                    "name": "status",
+                    "params": [
+                    ],
+                    "returns": {
+                        "fields": [
+                            {
+                                "description": "full, limited, portal (a page asks for a login), none or unknown.",
+                                "name": "connectivity",
+                                "type": "string"
+                            },
+                            {
+                                "description": "The connected Wi-Fi network. null: none.",
+                                "name": "wifi",
+                                "type": "object"
+                            },
+                            {
+                                "description": "The name of the network.",
+                                "name": "wifi.ssid",
+                                "private": true,
+                                "type": "string"
+                            },
+                            {
+                                "name": "wifi.strength",
+                                "type": "integer",
+                                "unit": "%"
+                            },
+                            {
+                                "description": "A network cable is connected.",
+                                "name": "wired",
+                                "type": "boolean"
+                            },
+                            {
+                                "description": "Mobile data is connected.",
+                                "name": "wwan",
+                                "type": "boolean"
+                            }
+                        ],
+                        "type": "object"
+                    }
+                },
+                {
+                    "description": "The Wi-Fi networks that the computer found, the strongest one first. A network with several access points is one entry. scan searches again.",
+                    "lockClass": "reduced",
+                    "name": "accessPoints",
+                    "params": [
+                    ],
+                    "returns": {
+                        "fields": [
+                            {
+                                "description": "The name of the network.",
+                                "name": "ssid",
+                                "private": true,
+                                "type": "string"
+                            },
+                            {
+                                "name": "strength",
+                                "type": "integer",
+                                "unit": "%"
+                            },
+                            {
+                                "description": "The network needs a password or a login.",
+                                "name": "secured",
+                                "type": "boolean"
+                            },
+                            {
+                                "description": "NetworkManager has a connection for it, so connect needs no password.",
+                                "name": "saved",
+                                "type": "boolean"
+                            },
+                            {
+                                "name": "connected",
+                                "type": "boolean"
+                            }
+                        ],
+                        "type": "array"
+                    }
+                },
+                {
+                    "description": "The saved connections of NetworkManager.",
+                    "errors": [
+                        {
+                            "code": "UNAVAILABLE",
+                            "description": "NetworkManager does not run or gave no answer."
+                        }
+                    ],
+                    "lockClass": "reduced",
+                    "name": "connections",
+                    "params": [
+                    ],
+                    "returns": {
+                        "fields": [
+                            {
+                                "description": "The UUID of the connection.",
+                                "name": "id",
+                                "private": true,
+                                "type": "string"
+                            },
+                            {
+                                "name": "name",
+                                "private": true,
+                                "type": "string"
+                            },
+                            {
+                                "description": "The type of NetworkManager, such as 802-11-wireless.",
+                                "name": "type",
+                                "type": "string"
+                            },
+                            {
+                                "description": "The connection is in use.",
+                                "name": "active",
+                                "type": "boolean"
+                            }
+                        ],
+                        "type": "array"
+                    },
+                    "timeoutMs": 12000
+                },
+                {
+                    "description": "Searches for Wi-Fi networks, and answers when the search ends.",
+                    "errors": [
+                        {
+                            "code": "UNAVAILABLE",
+                            "description": "NetworkManager does not run, or Wi-Fi is off or not there."
+                        },
+                        {
+                            "code": "BUSY",
+                            "description": "Another search runs."
+                        },
+                        {
+                            "code": "CALL_FAILED",
+                            "description": "NetworkManager refused the search, for example a short time after the last one, or it did not end in 10 seconds."
+                        }
+                    ],
+                    "lockClass": "refused",
+                    "name": "scan",
+                    "params": [
+                    ],
+                    "returns": {
+                        "description": "The networks, as accessPoints gives them.",
+                        "fields": [
+                            {
+                                "description": "The name of the network.",
+                                "name": "ssid",
+                                "private": true,
+                                "type": "string"
+                            },
+                            {
+                                "name": "strength",
+                                "type": "integer",
+                                "unit": "%"
+                            },
+                            {
+                                "description": "The network needs a password or a login.",
+                                "name": "secured",
+                                "type": "boolean"
+                            },
+                            {
+                                "description": "NetworkManager has a connection for it, so connect needs no password.",
+                                "name": "saved",
+                                "type": "boolean"
+                            },
+                            {
+                                "name": "connected",
+                                "type": "boolean"
+                            }
+                        ],
+                        "type": "array"
+                    },
+                    "timeoutMs": 12000
+                },
+                {
+                    "description": "Connects to a Wi-Fi network that is saved or open, and answers when it is connected. It takes no password. This can end a remote session.",
+                    "errors": [
+                        {
+                            "code": "UNAVAILABLE",
+                            "description": "NetworkManager does not run, or Wi-Fi is off or not there."
+                        },
+                        {
+                            "code": "BUSY",
+                            "description": "Another change of the connection waits for its answer."
+                        },
+                        {
+                            "code": "NO_NETWORK",
+                            "description": "The computer found no network with this name, or the saved network has a password and the one that it found has none."
+                        },
+                        {
+                            "code": "PASSWORD_REQUIRED",
+                            "description": "The network needs a password or a login that is not saved, or the saved one is not correct. Connect in the network panel."
+                        },
+                        {
+                            "code": "CANCELED",
+                            "description": "disconnect came before the network was connected."
+                        },
+                        {
+                            "code": "CALL_FAILED",
+                            "description": "The network did not connect in 60 seconds, or NetworkManager refused."
+                        }
+                    ],
+                    "lockClass": "refused",
+                    "name": "connect",
+                    "params": [
+                        {
+                            "description": "The name of the network, as accessPoints gives it.",
+                            "name": "ssid",
+                            "type": "string"
+                        }
+                    ],
+                    "returns": {
+                        "description": "The new state.",
+                        "fields": [
+                            {
+                                "description": "full, limited, portal (a page asks for a login), none or unknown.",
+                                "name": "connectivity",
+                                "type": "string"
+                            },
+                            {
+                                "description": "The connected Wi-Fi network. null: none.",
+                                "name": "wifi",
+                                "type": "object"
+                            },
+                            {
+                                "description": "The name of the network.",
+                                "name": "wifi.ssid",
+                                "private": true,
+                                "type": "string"
+                            },
+                            {
+                                "name": "wifi.strength",
+                                "type": "integer",
+                                "unit": "%"
+                            },
+                            {
+                                "description": "A network cable is connected.",
+                                "name": "wired",
+                                "type": "boolean"
+                            },
+                            {
+                                "description": "Mobile data is connected.",
+                                "name": "wwan",
+                                "type": "boolean"
+                            }
+                        ],
+                        "type": "object"
+                    },
+                    "timeoutMs": 62000
+                },
+                {
+                    "description": "Disconnects Wi-Fi, also while it connects. Wi-Fi stays on, but the computer joins no network by itself until you connect one. This can end a remote session.",
+                    "errors": [
+                        {
+                            "code": "UNAVAILABLE",
+                            "description": "NetworkManager does not run, or Wi-Fi is off or not there."
+                        },
+                        {
+                            "code": "BUSY",
+                            "description": "Another disconnect waits for its answer."
+                        },
+                        {
+                            "code": "CALL_FAILED",
+                            "description": "NetworkManager refused, or Wi-Fi was still connected after 10 seconds."
+                        }
+                    ],
+                    "lockClass": "refused",
+                    "name": "disconnect",
+                    "params": [
+                    ],
+                    "returns": {
+                        "description": "The new state.",
+                        "fields": [
+                            {
+                                "description": "full, limited, portal (a page asks for a login), none or unknown.",
+                                "name": "connectivity",
+                                "type": "string"
+                            },
+                            {
+                                "description": "The connected Wi-Fi network. null: none.",
+                                "name": "wifi",
+                                "type": "object"
+                            },
+                            {
+                                "description": "The name of the network.",
+                                "name": "wifi.ssid",
+                                "private": true,
+                                "type": "string"
+                            },
+                            {
+                                "name": "wifi.strength",
+                                "type": "integer",
+                                "unit": "%"
+                            },
+                            {
+                                "description": "A network cable is connected.",
+                                "name": "wired",
+                                "type": "boolean"
+                            },
+                            {
+                                "description": "Mobile data is connected.",
+                                "name": "wwan",
+                                "type": "boolean"
+                            }
+                        ],
+                        "type": "object"
+                    },
+                    "timeoutMs": 12000
+                }
+            ],
+            "signals": [
+                {
+                    "description": "The computer has another connectivity.",
+                    "name": "changed",
+                    "params": [
+                        {
+                            "description": "connectivity, as status gives it, and connected, which is true while a connection carries the traffic. No name of a network is in it.",
+                            "name": "state",
+                            "type": "object"
+                        }
+                    ],
+                    "query": "status"
+                }
+            ],
+            "target": "network"
         },
         {
             "functions": [
@@ -3992,6 +4757,289 @@
                 }
             ],
             "target": "powerprofile"
+        },
+        {
+            "functions": [
+                {
+                    "description": "The state of the radios.",
+                    "lockClass": "allowed",
+                    "name": "status",
+                    "params": [
+                    ],
+                    "returns": {
+                        "fields": [
+                            {
+                                "name": "airplaneMode",
+                                "type": "boolean"
+                            },
+                            {
+                                "name": "wifi",
+                                "type": "object"
+                            },
+                            {
+                                "description": "The computer has Wi-Fi.",
+                                "name": "wifi.available",
+                                "type": "boolean"
+                            },
+                            {
+                                "name": "wifi.enabled",
+                                "type": "boolean"
+                            },
+                            {
+                                "name": "bluetooth",
+                                "type": "object"
+                            },
+                            {
+                                "description": "The computer has Bluetooth.",
+                                "name": "bluetooth.available",
+                                "type": "boolean"
+                            },
+                            {
+                                "name": "bluetooth.enabled",
+                                "type": "boolean"
+                            },
+                            {
+                                "name": "wwan",
+                                "type": "object"
+                            },
+                            {
+                                "description": "The computer has a modem for mobile data.",
+                                "name": "wwan.available",
+                                "type": "boolean"
+                            },
+                            {
+                                "name": "wwan.enabled",
+                                "type": "boolean"
+                            },
+                            {
+                                "description": "restore can set the radios as they were before airplane mode.",
+                                "name": "restoreAvailable",
+                                "type": "boolean"
+                            }
+                        ],
+                        "type": "object"
+                    }
+                },
+                {
+                    "description": "Turns every radio off, or sets each one as it was before. This can end a remote session, or disconnect a Bluetooth keyboard or mouse.",
+                    "errors": [
+                        {
+                            "code": "UNAVAILABLE",
+                            "description": "The computer has no such radio, its service does not run, or a switch of the computer turns the radio off."
+                        },
+                        {
+                            "code": "BUSY",
+                            "description": "Another change of the radios waits for its answer."
+                        },
+                        {
+                            "code": "CALL_FAILED",
+                            "description": "A service refused the change or did not confirm it in 10 seconds. Some radios can have changed."
+                        }
+                    ],
+                    "lockClass": "refused",
+                    "name": "setAirplaneMode",
+                    "params": [
+                        {
+                            "description": "true turns the radios off.",
+                            "name": "enabled",
+                            "type": "boolean"
+                        }
+                    ],
+                    "returns": {
+                        "description": "The state before and after the change, as status gives it.",
+                        "fields": [
+                            {
+                                "name": "previous",
+                                "type": "object"
+                            },
+                            {
+                                "name": "state",
+                                "type": "object"
+                            }
+                        ],
+                        "type": "object"
+                    },
+                    "timeoutMs": 12000
+                },
+                {
+                    "description": "Turns Wi-Fi on or off. Wi-Fi on ends airplane mode, and the other radios stay off. This can end a remote session, or disconnect a Bluetooth keyboard or mouse.",
+                    "errors": [
+                        {
+                            "code": "UNAVAILABLE",
+                            "description": "The computer has no such radio, its service does not run, or a switch of the computer turns the radio off."
+                        },
+                        {
+                            "code": "BUSY",
+                            "description": "Another change of the radios waits for its answer."
+                        },
+                        {
+                            "code": "CALL_FAILED",
+                            "description": "A service refused the change or did not confirm it in 10 seconds. Some radios can have changed."
+                        }
+                    ],
+                    "lockClass": "refused",
+                    "name": "setWifi",
+                    "params": [
+                        {
+                            "description": "true turns Wi-Fi on.",
+                            "name": "enabled",
+                            "type": "boolean"
+                        }
+                    ],
+                    "returns": {
+                        "description": "The state before and after the change, as status gives it.",
+                        "fields": [
+                            {
+                                "name": "previous",
+                                "type": "object"
+                            },
+                            {
+                                "name": "state",
+                                "type": "object"
+                            }
+                        ],
+                        "type": "object"
+                    },
+                    "timeoutMs": 12000
+                },
+                {
+                    "description": "Turns Bluetooth on or off. Airplane mode stays on when Bluetooth goes on. This can end a remote session, or disconnect a Bluetooth keyboard or mouse.",
+                    "errors": [
+                        {
+                            "code": "UNAVAILABLE",
+                            "description": "The computer has no such radio, its service does not run, or a switch of the computer turns the radio off."
+                        },
+                        {
+                            "code": "BUSY",
+                            "description": "Another change of the radios waits for its answer."
+                        },
+                        {
+                            "code": "CALL_FAILED",
+                            "description": "A service refused the change or did not confirm it in 10 seconds. Some radios can have changed."
+                        }
+                    ],
+                    "lockClass": "refused",
+                    "name": "setBluetooth",
+                    "params": [
+                        {
+                            "description": "true turns Bluetooth on.",
+                            "name": "enabled",
+                            "type": "boolean"
+                        }
+                    ],
+                    "returns": {
+                        "description": "The state before and after the change, as status gives it.",
+                        "fields": [
+                            {
+                                "name": "previous",
+                                "type": "object"
+                            },
+                            {
+                                "name": "state",
+                                "type": "object"
+                            }
+                        ],
+                        "type": "object"
+                    },
+                    "timeoutMs": 12000
+                },
+                {
+                    "description": "Turns mobile data on or off. Mobile data on ends airplane mode, and the other radios stay off. This can end a remote session, or disconnect a Bluetooth keyboard or mouse.",
+                    "errors": [
+                        {
+                            "code": "UNAVAILABLE",
+                            "description": "The computer has no such radio, its service does not run, or a switch of the computer turns the radio off."
+                        },
+                        {
+                            "code": "BUSY",
+                            "description": "Another change of the radios waits for its answer."
+                        },
+                        {
+                            "code": "CALL_FAILED",
+                            "description": "A service refused the change or did not confirm it in 10 seconds. Some radios can have changed."
+                        }
+                    ],
+                    "lockClass": "refused",
+                    "name": "setWwan",
+                    "params": [
+                        {
+                            "description": "true turns mobile data on.",
+                            "name": "enabled",
+                            "type": "boolean"
+                        }
+                    ],
+                    "returns": {
+                        "description": "The state before and after the change, as status gives it.",
+                        "fields": [
+                            {
+                                "name": "previous",
+                                "type": "object"
+                            },
+                            {
+                                "name": "state",
+                                "type": "object"
+                            }
+                        ],
+                        "type": "object"
+                    },
+                    "timeoutMs": 12000
+                },
+                {
+                    "description": "Sets each radio as it was before airplane mode, also after a change that failed. This can end a remote session, or disconnect a Bluetooth keyboard or mouse.",
+                    "errors": [
+                        {
+                            "code": "UNAVAILABLE",
+                            "description": "The computer has no such radio, its service does not run, or a switch of the computer turns the radio off."
+                        },
+                        {
+                            "code": "BUSY",
+                            "description": "Another change of the radios waits for its answer."
+                        },
+                        {
+                            "code": "CALL_FAILED",
+                            "description": "A service refused the change or did not confirm it in 10 seconds. Some radios can have changed."
+                        },
+                        {
+                            "code": "NOT_SUPPORTED",
+                            "description": "There is no earlier state to go back to."
+                        }
+                    ],
+                    "lockClass": "refused",
+                    "name": "restore",
+                    "params": [
+                    ],
+                    "returns": {
+                        "description": "The state before and after the change, as status gives it.",
+                        "fields": [
+                            {
+                                "name": "previous",
+                                "type": "object"
+                            },
+                            {
+                                "name": "state",
+                                "type": "object"
+                            }
+                        ],
+                        "type": "object"
+                    },
+                    "timeoutMs": 12000
+                }
+            ],
+            "signals": [
+                {
+                    "description": "A radio or airplane mode has another state.",
+                    "name": "changed",
+                    "params": [
+                        {
+                            "description": "The new state, as status gives it.",
+                            "name": "state",
+                            "type": "object"
+                        }
+                    ],
+                    "query": "status"
+                }
+            ],
+            "target": "radios"
         }
     ]
 }

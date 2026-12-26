@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
-#include "ipc/ShellIpcTarget.h"
+#include "ipc/StatusIpcTarget.h"
 
 #include <QJsonObject>
 
@@ -10,30 +10,6 @@ namespace PhosphorShellApp {
 
 enum class NightLightError;
 struct NightLightChange;
-
-/// A target with one state. It sends `changed` with the new state when the
-/// state differs from the one that it sent before.
-class StatusIpcTarget : public ShellIpcTarget
-{
-    Q_OBJECT
-public:
-    [[nodiscard]] Q_INVOKABLE virtual QJsonObject status() const = 0;
-
-Q_SIGNALS:
-    void changed(const QJsonObject& state);
-
-protected:
-    StatusIpcTarget(const ShellIpcContext& context, const QString& name, QList<PhosphorIpc::IpcFunctionInfo> functions,
-                    const QString& eventDescription);
-    /// The changes that come together are one event.
-    void scheduleEvent();
-    /// Before the first change, at the end of the constructor.
-    void rememberStatus();
-
-private:
-    QJsonObject m_sent;
-    bool m_eventScheduled = false;
-};
 
 /// The target `nightlight`: the warm colors of the evening.
 class NightLightIpcTarget final : public StatusIpcTarget

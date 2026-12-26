@@ -16,6 +16,8 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 
+#include <utility>
+
 namespace PhosphorShellApp {
 namespace {
 const QString networkService = QStringLiteral("org.freedesktop.NetworkManager");
@@ -25,6 +27,13 @@ const QString bluetoothInterface = QStringLiteral("org.bluez.Adapter1");
 const QString radioPropertiesInterface = QStringLiteral("org.freedesktop.DBus.Properties");
 const QString wifiKey = QStringLiteral("wifi");
 const QString wwanKey = QStringLiteral("wwan");
+
+// A request that no caller waits for has no function.
+void answer(RadioDone& done, std::expected<void, RadioError> result)
+{
+    if (done)
+        done(result);
+}
 }
 
 AirplaneController::AirplaneController(QObject* parent)
@@ -66,7 +75,7 @@ AirplaneController::AirplaneController(QDBusConnection system, QObject* parent)
                         "A radio service restarted. Check the radio states before enabling airplane mode again."));
             });
     m_timeout.setSingleShot(true);
-    m_timeout.setInterval(10000);
+    m_timeout.setInterval(kAnswerMs);
     connect(&m_timeout, &QTimer::timeout, this, [this] {
         fail(PhosphorI18n::tr("The radio change was not confirmed. Check the radio states and try again."));
     });
@@ -186,8 +195,9 @@ void AirplaneController::refresh()
     m_bluetooth->refresh();
 }
 
-void AirplaneController::begin(bool desiredMode)
+void AirplaneController::begin(bool desiredMode, RadioDone done)
 {
+    m_done = std::move(done);
     ++m_generation;
     m_pending = true;
     m_batch = true;
@@ -197,6 +207,15 @@ void AirplaneController::begin(bool desiredMode)
     m_error.clear();
     m_clearOnSuccess = false;
     m_timeout.start();
+}
+
+void AirplaneController::end(std::expected<void, RadioError> result)
+{
+    // Taken first: a slot on changed() or the caller can start the next change.
+    auto done = std::exchange(m_done, {});
+    publish();
+    if (done)
+        done(result);
 }
 
 bool AirplaneController::radioValue(const QString& key) const
@@ -272,7 +291,7 @@ void AirplaneController::finishIfReady()
     if (m_restoring || m_clearOnSuccess)
         clearSnapshot();
     m_restoring = false;
-    publish();
+    end({});
 }
 
 void AirplaneController::fail(const QString& message)
@@ -286,19 +305,29 @@ void AirplaneController::fail(const QString& message)
     m_calls = 0;
     m_targets.clear();
     m_error = message;
-    publish();
+    end(std::unexpected(RadioError::Failed));
 }
 
 void AirplaneController::setEnabled(bool value)
 {
-    if (m_pending || !available())
-        return;
-    if (!value) {
-        restoreRadios();
+    requestAirplaneMode(value, {});
+}
+
+void AirplaneController::requestAirplaneMode(bool value, RadioDone done)
+{
+    if (const auto refused = refusal(available(), true)) {
+        answer(done, std::unexpected(*refused));
         return;
     }
-    if (m_enabled)
+    // Off also goes back after a change that failed in the middle.
+    if (!value && m_snapshot) {
+        requestRestore(std::move(done));
         return;
+    }
+    if (m_enabled == value) {
+        answer(done, {});
+        return;
+    }
     if (!m_snapshot) {
         m_snapshot = true;
         m_savedNetwork = m_network->available();
@@ -309,7 +338,7 @@ void AirplaneController::setEnabled(bool value)
             m_savedBluetooth.insert(adapterKey(adapter), adapter->powered());
     }
     m_allowBluetooth = false;
-    begin(true);
+    begin(true, std::move(done));
     if (m_network->available()) {
         write(wifiKey, false);
         if (m_network->wwanSupported())
@@ -324,9 +353,20 @@ void AirplaneController::setEnabled(bool value)
 
 void AirplaneController::restoreRadios()
 {
-    if (m_pending || !m_snapshot)
+    requestRestore({});
+}
+
+void AirplaneController::requestRestore(RadioDone done)
+{
+    if (const auto refused = refusal(true, true)) {
+        answer(done, std::unexpected(*refused));
         return;
-    begin(false);
+    }
+    if (!m_snapshot) {
+        answer(done, std::unexpected(RadioError::NothingToRestore));
+        return;
+    }
+    begin(false, std::move(done));
     m_restoring = true;
     if (m_savedNetwork) {
         if (!m_network->available()) {
@@ -347,11 +387,29 @@ void AirplaneController::restoreRadios()
     publish();
 }
 
+std::optional<RadioError> AirplaneController::refusal(bool isAvailable, bool isHardwareOn) const
+{
+    if (m_pending)
+        return RadioError::Busy;
+    if (!isAvailable)
+        return RadioError::Unavailable;
+    if (!isHardwareOn)
+        return RadioError::HardwareBlocked;
+    return std::nullopt;
+}
+
 void AirplaneController::setWifiEnabled(bool value)
 {
-    if (m_pending || !wifiAvailable() || (value && !wifiHardwareEnabled()))
+    requestWifi(value, {});
+}
+
+void AirplaneController::requestWifi(bool value, RadioDone done)
+{
+    if (const auto refused = refusal(wifiAvailable(), !value || wifiHardwareEnabled())) {
+        answer(done, std::unexpected(*refused));
         return;
-    begin(value ? false : m_enabled);
+    }
+    begin(value ? false : m_enabled, std::move(done));
     m_clearOnSuccess = value;
     write(wifiKey, value);
     m_batch = false;
@@ -361,9 +419,16 @@ void AirplaneController::setWifiEnabled(bool value)
 
 void AirplaneController::setWwanEnabled(bool value)
 {
-    if (m_pending || !wwanAvailable() || (value && !wwanHardwareEnabled()))
+    requestWwan(value, {});
+}
+
+void AirplaneController::requestWwan(bool value, RadioDone done)
+{
+    if (const auto refused = refusal(wwanAvailable(), !value || wwanHardwareEnabled())) {
+        answer(done, std::unexpected(*refused));
         return;
-    begin(value ? false : m_enabled);
+    }
+    begin(value ? false : m_enabled, std::move(done));
     m_clearOnSuccess = value;
     write(wwanKey, value);
     m_batch = false;
@@ -373,9 +438,16 @@ void AirplaneController::setWwanEnabled(bool value)
 
 void AirplaneController::setBluetoothEnabled(bool value)
 {
-    if (m_pending || !bluetoothAvailable())
+    requestBluetooth(value, {});
+}
+
+void AirplaneController::requestBluetooth(bool value, RadioDone done)
+{
+    if (const auto refused = refusal(bluetoothAvailable(), true)) {
+        answer(done, std::unexpected(*refused));
         return;
-    begin(m_enabled);
+    }
+    begin(m_enabled, std::move(done));
     m_allowBluetooth = value;
     for (auto* adapter : m_bluetooth->adapters())
         write(adapter->dbusPath(), value);
