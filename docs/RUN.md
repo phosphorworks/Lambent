@@ -73,6 +73,19 @@ with `icon`, `urgency` (`low`, `normal` or `critical`), `timeout` (milliseconds,
 lambentctl call notifications.send "Build" "failed" '{"urgency": "critical", "icon": "dialog-error"}'
 ```
 
+| Command | What it does |
+| --- | --- |
+| `lambentctl call notifications.list` | Lists the notifications, the newest one first. The argument is the maximum number, from 1 to 50. Without it, the maximum is 20 |
+| `lambentctl call notifications.dismiss ID` | Removes one notification. `notifications.dismissLatest` removes the newest one |
+| `lambentctl call notifications.clear` | Removes each notification. `notifications.undoClear` brings back what the last command removed |
+| `lambentctl call notifications.markAllRead` | Marks each notification as read |
+| `lambentctl call notifications.invoke ID` | Runs the action `default`, which opens the notification in most apps. A second argument is the key of another action |
+| `lambentctl call notifications.setDoNotDisturb true 45` | Turns do not disturb on for 45 minutes. The maximum is 1440 minutes. Without the minutes, it has no end. `false` turns it off |
+| `lambentctl call notifications.toggleDoNotDisturb` | Turns do not disturb off, or on with no end |
+| `lambentctl call notifications.setRule APP true` | Shows no popup of an app. `APP` is the `app` of `notifications.list`. The third argument is the time of its popup, from 0 to 3600000 milliseconds. 0 is no limit, and -1 is the time that the app sets. `notifications.rules` lists the rules, and `notifications.removeRule APP` removes one |
+| `lambentctl call notifications.status` | Prints the number of notifications, how many are not read, and do not disturb with its end |
+| `lambentctl subscribe notifications.changed` | Prints each change of that state. It does not tell the text of a notification |
+
 ### Sound
 
 | Command | What it does |
@@ -161,24 +174,26 @@ These are the codes of the targets of Lambent:
 | `DIALOG_OPEN` | An open dialog blocks the surface |
 | `PANEL_OPEN` | A panel of the bar is open, so `osd.show` and `osd.showText` show nothing |
 | `NO_OUTPUT` | No monitor has the name in `output` |
-| `NO_APP` | The shell does not know the app |
+| `NO_APP` | The shell does not know the app, or the app has no rule |
 | `NO_WIDGET` | The bar has no widget with this ID |
 | `NO_DEVICE` | No sound device or light has the ID, or there is no default one |
 | `NO_STREAM` | No app plays the stream with this ID |
 | `NO_PLAYER` | No media player has the ID, or there is none |
+| `NO_NOTIFICATION` | The list has no notification with this ID, or there is nothing to bring back |
 | `NO_PALETTE` | There is no saved palette for `appearance.setPalette library` |
 | `NO_PREVIEW` | Appearance is not open, so `appearance.apply` has nothing to save |
-| `BUSY` | Appearance is open, the shell still reads an image, or an app uses the file dialog |
+| `BUSY` | Appearance is open, the shell still reads an image, an app uses the file dialog, or an action of the notification still starts |
 | `WRITE_FAILED` | The settings were not saved |
 | `UNAVAILABLE` | Something that the function needs is not there, such as a display, the audio service or the settings portal. The system can also refuse a change of the light |
-| `NOT_SUPPORTED` | The compositor cannot lock the session, the app does not let its sound move, or the media player cannot do the action |
+| `NOT_SUPPORTED` | The compositor cannot lock the session, the app does not let its sound move, the media player cannot do the action, the app of the notification waits for no answer anymore, or the action needs a text |
 | `CALL_FAILED` | The function failed for another reason, which the text tells |
 
 ### While the session is locked
 
 Most functions fail with `SESSION_LOCKED` while the session is locked. These functions still work:
 
-- `lock.lock`, `notifications.send`, `appearance.get`, `appearance.setColorMode` and `filepicker.status`
+- `lock.lock`, `notifications.send`, `notifications.status`, `appearance.get`, `appearance.setColorMode` and
+  `filepicker.status`
 - the functions that close a surface: each `hide`
 - every function of `audio`, without a display on the screen, except those for the sound of an app
 - every function of `brightness`, without a display on the screen

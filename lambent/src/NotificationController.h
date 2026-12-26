@@ -88,6 +88,10 @@ public:
     Q_INVOKABLE bool setDoNotDisturbFor(int minutes);
     /// Turns do not disturb on until the next morning (TimedSwitch::tomorrow).
     Q_INVOKABLE void setDoNotDisturbUntilTomorrow();
+    /// Saves the state first, and then turns do not disturb off, or on for
+    /// @p minutes from 0 to kMaxDoNotDisturbMinutes. 0 is no end. False, with no
+    /// change, when the state was not saved or for another number.
+    [[nodiscard]] bool saveDoNotDisturb(bool enabled, int minutes);
     /// Compares the end of do not disturb with the clock, after the computer
     /// resumes from sleep.
     void checkDoNotDisturb();
@@ -122,7 +126,9 @@ public:
     Q_INVOKABLE void clearGroup(const QVariantList& ids);
     Q_INVOKABLE void undoClear();
     Q_INVOKABLE void invokeAction(uint id, const QString& actionKey, const QString& activationToken = QString());
-    Q_INVOKABLE void activate(uint id, const QString& actionKey, QWindow* window);
+    /// Returns false when nothing starts: the app waits for no answer anymore,
+    /// or an action of this notification still waits for its token.
+    Q_INVOKABLE bool activate(uint id, const QString& actionKey, QWindow* window);
     Q_INVOKABLE bool reply(uint id, const QString& text);
     Q_INVOKABLE void setExpiryPaused(uint id, bool paused, const QString& holder);
     Q_INVOKABLE void markRead(uint id);
@@ -165,7 +171,8 @@ private:
     void removeEntries(const QList<uint>& ids);
     void trim();
     void onQuietChanged();
-    void saveState() const;
+    /// Writes the state to the file. True also when there is no file to write.
+    bool saveState(bool on, const QDateTime& until) const;
     void finishActivation(uint id, quint64 generation, const QString& key, const QString& token);
     QList<Entry> m_entries, m_undo;
     QSet<uint> m_images;
@@ -175,6 +182,8 @@ private:
     QString m_statePath;
     /// The state that the last doNotDisturbChanged() gave.
     bool m_wasQuiet = false;
+    /// saveDoNotDisturb() has written the state that comes.
+    bool m_isQuietSaved = false;
     bool m_popupsSuppressed = false;
     PhosphorServiceNotifications::NotificationServer* m_server = nullptr;
     std::unique_ptr<PhosphorServiceNotifications::NotificationServer> m_ownedServer;

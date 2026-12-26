@@ -1597,6 +1597,282 @@ Result: object. id is the ID of the notification.
 
 The function also works while the session is locked.
 
+#### notifications.status
+
+```text
+lambentctl notifications status
+```
+
+The number of notifications in the list, and do not disturb.
+
+Result: object.
+
+| Field | Value | Description |
+| --- | --- | --- |
+| `count` | integer |  |
+| `unread` | integer |  |
+| `doNotDisturb` | boolean |  |
+| `doNotDisturbUntil` | string | The end in UTC, as ISO 8601. null when it is off or has no end. |
+| `canUndo` | boolean | undoClear can bring notifications back. |
+
+The function also works while the session is locked.
+
+#### notifications.list
+
+```text
+lambentctl notifications list [limit]
+```
+
+The notifications in the list. The newest one is first.
+
+| Argument | Value | Description |
+| --- | --- | --- |
+| `limit` | integer; from 1 to 50; default 20 | The maximum number of notifications. |
+
+Result: array.
+
+| Field | Value | Description |
+| --- | --- | --- |
+| `id` | integer |  |
+| `app` | string | The ID of the app for setRule. |
+| `name` | string | The name of the app. |
+| `summary` | string |  |
+| `body` | string |  |
+| `time` | string | In UTC, as ISO 8601. |
+| `urgency` | string | low, normal or critical. |
+| `unread` | boolean |  |
+| `actions` | array | key and label of each action. Empty when the app waits for no answer anymore. |
+
+While the session is locked, the call fails.
+
+#### notifications.setDoNotDisturb
+
+```text
+lambentctl notifications setDoNotDisturb <enabled> [minutes]
+```
+
+Turns do not disturb on or off. A critical notification always shows.
+
+| Argument | Value | Description |
+| --- | --- | --- |
+| `enabled` | boolean | true turns it on. |
+| `minutes` | integer in min; from 0 to 1440; default 0 | It ends by itself after this time. 0 is no end. |
+
+Result: object. The new state.
+
+| Field | Value | Description |
+| --- | --- | --- |
+| `count` | integer |  |
+| `unread` | integer |  |
+| `doNotDisturb` | boolean |  |
+| `doNotDisturbUntil` | string | The end in UTC, as ISO 8601. null when it is off or has no end. |
+| `canUndo` | boolean | undoClear can bring notifications back. |
+
+| Error | Meaning |
+| --- | --- |
+| `WRITE_FAILED` | The change was not saved, and nothing changed. |
+
+The value is saved. While the session is locked, the call fails.
+
+#### notifications.toggleDoNotDisturb
+
+```text
+lambentctl notifications toggleDoNotDisturb
+```
+
+Turns do not disturb off, or on with no end.
+
+Result: object. The new state.
+
+| Field | Value | Description |
+| --- | --- | --- |
+| `count` | integer |  |
+| `unread` | integer |  |
+| `doNotDisturb` | boolean |  |
+| `doNotDisturbUntil` | string | The end in UTC, as ISO 8601. null when it is off or has no end. |
+| `canUndo` | boolean | undoClear can bring notifications back. |
+
+| Error | Meaning |
+| --- | --- |
+| `WRITE_FAILED` | The change was not saved, and nothing changed. |
+
+The value is saved. While the session is locked, the call fails.
+
+#### notifications.dismiss
+
+```text
+lambentctl notifications dismiss <id>
+```
+
+Removes a notification from the list. undoClear brings it back.
+
+| Argument | Value | Description |
+| --- | --- | --- |
+| `id` | integer; from 1 to 2147483647 | The ID of the notification. |
+
+| Error | Meaning |
+| --- | --- |
+| `NO_NOTIFICATION` | The list has no notification with the ID, or it is empty. |
+
+While the session is locked, the call fails.
+
+#### notifications.dismissLatest
+
+```text
+lambentctl notifications dismissLatest
+```
+
+Removes the newest notification from the list. undoClear brings it back.
+
+Result: object.
+
+| Field | Value | Description |
+| --- | --- | --- |
+| `id` | integer |  |
+
+| Error | Meaning |
+| --- | --- |
+| `NO_NOTIFICATION` | The list has no notification with the ID, or it is empty. |
+
+While the session is locked, the call fails.
+
+#### notifications.markAllRead
+
+```text
+lambentctl notifications markAllRead
+```
+
+Marks each notification as read.
+
+While the session is locked, the call fails.
+
+#### notifications.clear
+
+```text
+lambentctl notifications clear
+```
+
+Removes each notification from the list. undoClear brings them back.
+
+While the session is locked, the call fails.
+
+#### notifications.undoClear
+
+```text
+lambentctl notifications undoClear
+```
+
+Brings back what the last clear or dismiss removed.
+
+| Error | Meaning |
+| --- | --- |
+| `NO_NOTIFICATION` | There is nothing to bring back. |
+
+While the session is locked, the call fails.
+
+#### notifications.invoke
+
+```text
+lambentctl notifications invoke <id> [action]
+```
+
+Runs an action of a notification.
+
+| Argument | Value | Description |
+| --- | --- | --- |
+| `id` | integer; from 1 to 2147483647 | The ID of the notification. |
+| `action` | string; default "default" | The key of the action, from list. Most apps use default to open the notification. |
+
+| Error | Meaning |
+| --- | --- |
+| `NO_NOTIFICATION` | The list has no notification with the ID, or it is empty. |
+| `NOT_SUPPORTED` | The app waits for no answer anymore, or the action needs a text. |
+| `BUSY` | An action of the notification still starts. |
+
+While the session is locked, the call fails.
+
+#### notifications.rules
+
+```text
+lambentctl notifications rules
+```
+
+The rule of each app that has one.
+
+Result: array.
+
+| Field | Value | Description |
+| --- | --- | --- |
+| `app` | string | The ID of the app. |
+| `name` | string |  |
+| `suppress` | boolean | The app shows no popup. |
+| `timeout` | integer in ms | The time of the popup. -1 is the time of the app, and 0 is no limit. |
+
+While the session is locked, the call fails.
+
+#### notifications.setRule
+
+```text
+lambentctl notifications setRule <app> <suppress> [timeout]
+```
+
+Sets the rule of an app. It replaces the rule that the app has.
+
+| Argument | Value | Description |
+| --- | --- | --- |
+| `app` | string | The ID of the app, from list, or the name in its rule. |
+| `suppress` | boolean | true shows no popup of the app. |
+| `timeout` | integer in ms; from -1 to 3600000; default -1 | The time of the popup. -1 is the time of the app, and 0 is no limit. |
+
+Result: object. The rule from before, or an empty object.
+
+| Field | Value | Description |
+| --- | --- | --- |
+| `app` | string | The ID of the app. |
+| `name` | string |  |
+| `suppress` | boolean | The app shows no popup. |
+| `timeout` | integer in ms | The time of the popup. -1 is the time of the app, and 0 is no limit. |
+
+| Error | Meaning |
+| --- | --- |
+| `WRITE_FAILED` | The change was not saved, and nothing changed. |
+| `CALL_FAILED` | There are too many rules. |
+
+The value is saved. While the session is locked, the call fails.
+
+#### notifications.removeRule
+
+```text
+lambentctl notifications removeRule <app>
+```
+
+Removes the rule of an app.
+
+| Argument | Value | Description |
+| --- | --- | --- |
+| `app` | string | The ID of the app, or the name in its rule. |
+
+| Error | Meaning |
+| --- | --- |
+| `WRITE_FAILED` | The change was not saved, and nothing changed. |
+| `NO_APP` | The app has no rule. |
+
+The value is saved. While the session is locked, the call fails.
+
+#### notifications.changed
+
+```text
+lambentctl subscribe notifications.changed
+```
+
+The list or do not disturb changed.
+
+| Argument | Value | Description |
+| --- | --- | --- |
+| `state` | object | The same fields as status. |
+
+This is an event. With `--initial`, the state comes from `notifications.status`.
+
 ### osd
 
 #### osd.show
