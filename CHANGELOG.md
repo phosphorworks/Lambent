@@ -195,6 +195,8 @@ All notable changes to Lambent are documented in this file. The format is based 
 
 - In the light mode, the bar and its panels are almost opaque. A dark wallpaper made them gray, and a resting button was
   almost not visible. The dark mode and the wallpaper palette do not change. (phosphorworks/workspace#251)
+- A screen reader reads the popup of a message of the system when it shows. It reads the full text, and only the title
+  when the previews are hidden. Only a critical message interrupts the speech. (phosphorworks/workspace#251)
 - The popup of a message of the system has the button "Read full message" when its text does not fit in three lines. The
   button opens the notification center with that message open. (phosphorworks/workspace#251)
 - The popup of a message of the system keeps its full time, and the next popups wait for its end. At most three messages

@@ -377,6 +377,32 @@ Item {
         return ruleTimeoutMs <= 0 && root._isCritical(notification);
     }
 
+    // What a screen reader got of each message, the newest last: its ID, its title and its body.
+    property var _readAloud: []
+
+    // The text that a screen reader reads for the popup of @p notification, or nothing. Only a message of the
+    // system has it. A card asks for it when it shows, so a message without a popup is not read: with the lock
+    // screen, with do not disturb and with an open notification center. A popup that comes back, or that shows on
+    // a second monitor, is not read again.
+    function takeReadAloud(notification: var, previewsHidden: bool): string {
+        if (notification?.fromShell !== true || root.locked || root.centerOpen)
+            return "";
+        const id = Number(notification.id ?? 0);
+        const title = String(notification.summary ?? "");
+        const body = previewsHidden ? "" : String(notification.body ?? "");
+        const last = root._readAloud.find(entry => entry.id === id);
+        if (last && last.title === title && (body === "" || last.body === body))
+            return "";
+        root._readAloud = root._readAloud.filter(entry => entry.id !== id).concat([
+            {
+                "id": id,
+                "title": title,
+                "body": body
+            }
+        ]).slice(-20);
+        return [title, body].filter(text => text !== "").join(". ");
+    }
+
     readonly property int _pointedId: root.toastPaused ? root.activeToastId : 0
     property int _heldId: 0
     on_PointedIdChanged: {
