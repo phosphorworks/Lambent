@@ -50,6 +50,7 @@
 #include <PhosphorTheme/AppearanceStore.h>
 #include <PhosphorTheme/WallpaperScheme.h>
 
+#include <QAccessible>
 #include <QCoreApplication>
 #include <QDBusConnection>
 #include <QDir>
@@ -77,6 +78,7 @@
 
 #include <functional>
 #include <memory>
+#include <utility>
 
 class FakePopoutController : public QObject
 {
@@ -2629,6 +2631,8 @@ Item {
     id: root
     property string drawerId: ""
     property Item card: null
+    property alias surfaces: notificationSurfaces
+    function endToast() { transientDrawer.stop(); }
     function closeDrawer() {}
     property int _fullMessageId: 0
     // What the notification center gets as openId. It opens a message only when this changes.
@@ -2748,6 +2752,96 @@ Item {
     QVERIFY(shell->setProperty("refuses", true));
     QVERIFY(QMetaObject::invokeMethod(card, "fullMessageRequested", Q_ARG(int, 52)));
     QCOMPARE(shell->property("_fullMessageId").toInt(), 0);
+
+    // A screen reader reads the popup of a message of the shell, one time.
+    static QStringList spoken;
+    spoken.clear();
+    const bool wasActive = QAccessible::isActive();
+    QAccessible::setActive(true);
+    const auto oldHandler = QAccessible::installUpdateHandler([](QAccessibleEvent* event) {
+        if (event->type() != QAccessible::Announcement)
+            return;
+        const auto* const announcement = static_cast<QAccessibleAnnouncementEvent*>(event);
+        spoken.append((announcement->politeness() == QAccessible::AnnouncementPoliteness::Assertive
+                           ? QStringLiteral("now: ")
+                           : QStringLiteral("then: "))
+                      + announcement->message());
+    });
+    const auto stopSpeech = qScopeGuard([oldHandler, wasActive] {
+        QAccessible::installUpdateHandler(oldHandler);
+        QAccessible::setActive(wasActive);
+    });
+    const auto message = [](int id, const QString& body, int urgency, bool isFromShell) {
+        return QVariantMap{{QStringLiteral("id"), id},
+                           {QStringLiteral("urgency"), urgency},
+                           {QStringLiteral("summary"), QStringLiteral("Mistake in a settings file")},
+                           {QStringLiteral("body"), body},
+                           {QStringLiteral("fromShell"), isFromShell}};
+    };
+    const auto heard = [] {
+        QCoreApplication::processEvents();
+        return std::exchange(spoken, {});
+    };
+    // The time of the shown popup is over. The next one takes its place only then.
+    const auto end = [&shell] {
+        QVERIFY(QMetaObject::invokeMethod(shell.get(), "endToast"));
+    };
+    // The critical one from the start would come back.
+    auto* const surfaces = shell->property("surfaces").value<QObject*>();
+    QVERIFY(surfaces);
+    QVERIFY(QMetaObject::invokeMethod(surfaces, "handleAllCritical"));
+    end();
+    QCOMPARE(heard(), QStringList());
+    const QString first = QStringLiteral("idle.json: the file is empty.");
+    toastController.show(message(60, first, 1, true));
+    QCOMPARE(heard(), QStringList(QStringLiteral("then: Mistake in a settings file. ") + first));
+    end();
+    // The same popup comes back, for example after an OSD.
+    toastController.show(message(60, first, 1, true));
+    QCOMPARE(heard(), QStringList());
+    // The open card gets a new text.
+    const QString second = QStringLiteral("idle.json: a comma is missing.");
+    card = shell->property("card").value<QQuickItem*>();
+    QVERIFY(card->setProperty("notification", message(60, second, 2, true)));
+    QCOMPARE(heard(), QStringList(QStringLiteral("now: Mistake in a settings file. ") + second));
+    QVERIFY(card->setProperty("notification", message(60, first, 1, true)));
+    QCOMPARE(heard(), QStringList(QStringLiteral("then: Mistake in a settings file. ") + first));
+    end();
+    // The popup of an app. The controller can find out a moment later that the message is of the system.
+    toastController.show(message(61, first, 1, false));
+    QCOMPARE(heard(), QStringList());
+    card = shell->property("card").value<QQuickItem*>();
+    QVERIFY(card->setProperty("notification", message(61, first, 1, true)));
+    QCOMPARE(heard(), QStringList(QStringLiteral("then: Mistake in a settings file. ") + first));
+    end();
+    // A popup that does not show.
+    QVERIFY(registry->setProperty("doNotDisturb", true));
+    toastController.show(message(62, first, 1, true));
+    QCOMPARE(heard(), QStringList());
+    QVERIFY(registry->setProperty("doNotDisturb", false));
+    for (const char* const cover : {"locked", "centerOpen"}) {
+        QVERIFY(surfaces->setProperty(cover, true));
+        toastController.show(message(63, first, 1, true));
+        QCOMPARE(heard(), QStringList());
+        QVERIFY(surfaces->setProperty(cover, false));
+    }
+    // Without previews, only the title.
+    QVERIFY(store->setValue(QStringLiteral("notificationPreviews"), false));
+    toastController.show(message(64, first, 1, true));
+    QCOMPARE(heard(), QStringList(QStringLiteral("then: Mistake in a settings file")));
+    // A change that the user does not see is not read. The text is read when it shows.
+    card = shell->property("card").value<QQuickItem*>();
+    QVERIFY(card->setProperty("notification", message(64, second, 1, true)));
+    QCOMPARE(heard(), QStringList());
+    end();
+    QVERIFY(store->setValue(QStringLiteral("notificationPreviews"), true));
+    toastController.show(message(64, second, 1, true));
+    QCOMPARE(heard(), QStringList(QStringLiteral("then: Mistake in a settings file. ") + second));
+    // A message that waits is read when it shows.
+    toastController.show(message(65, first, 1, true));
+    QCOMPARE(heard(), QStringList());
+    end();
+    QCOMPARE(heard(), QStringList(QStringLiteral("then: Mistake in a settings file. ") + first));
 
     shell.reset();
     QStringList messages;

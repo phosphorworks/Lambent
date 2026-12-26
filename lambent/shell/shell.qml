@@ -650,6 +650,15 @@ Item {
             paused: transientDrawer.paused
             onHoveredChanged: transientDrawer.setPointer(toastCard, hovered)
             Component.onDestruction: transientDrawer.setPointer(toastCard, false)
+            // The popup takes no keys, so a screen reader finds it only when the popup tells its text.
+            Component.onCompleted: toastCard.readAloud()
+            onNotificationChanged: Qt.callLater(toastCard.readAloud)
+
+            function readAloud(): void {
+                const text = notificationSurfaces.takeReadAloud(toastCard.notification, toastCard.hidePreview);
+                if (text !== "")
+                    toastCard.Accessible.announce(text, toastCard.notification.urgency >= 2 ? Accessible.Assertive : Accessible.Polite);
+            }
             // The window goes with the action, because the app that the action
             // opens takes the focus with a token of this window.
             onActionRequested: (id, key) => {
