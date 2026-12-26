@@ -2744,7 +2744,7 @@
                     }
                 },
                 {
-                    "description": "Gives the mistakes that the shell found when it read its settings files. The sections appearance and notifications are there too.",
+                    "description": "Gives the mistakes that the shell found when it read its settings files. The sections appearance, nightlight, notifications and templates are there too.",
                     "lockClass": "refused",
                     "name": "diagnostics",
                     "params": [

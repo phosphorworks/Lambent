@@ -335,6 +335,155 @@ private Q_SLOTS:
         QCOMPARE(readTextFile(outputPath), QStringLiteral("#112233"));
     }
 
+    void anEditOfTheManifestRendersAgain()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const auto waitWorkers = qScopeGuard([] {
+            QThreadPool::globalInstance()->waitForDone(5000);
+            QCoreApplication::processEvents();
+        });
+        const QString templatePath = dir.filePath(QStringLiteral("a.template"));
+        const QString firstPath = dir.filePath(QStringLiteral("first.out"));
+        const QString secondPath = dir.filePath(QStringLiteral("second.out"));
+        const QString manifestPath = dir.filePath(QStringLiteral("templates.json"));
+        QVERIFY(writeTextFile(templatePath, QByteArrayLiteral("{{primary}}")));
+        QVERIFY(createManifest(manifestPath, templatePath, firstPath));
+
+        AppearancePublisher publisher;
+        publisher.publish(makeSnapshot(true, QColor(0x11, 0x22, 0x33), QColor(0x0a, 0x0b, 0x0c)));
+        AppearanceTemplateFanout fanout(&publisher, manifestPath);
+        QSignalSpy finished(&fanout, &AppearanceTemplateFanout::fanoutFinished);
+        QSignalSpy messages(&fanout, &AppearanceTemplateFanout::fileMistake);
+        // The file as it is now counts at once.
+        fanout.followFile();
+        QTRY_COMPARE(finished.size(), 1);
+        QCOMPARE(readTextFile(firstPath), QStringLiteral("#112233"));
+
+        QVERIFY(createManifest(manifestPath, templatePath, secondPath));
+        QTRY_COMPARE(readTextFile(secondPath), QStringLiteral("#112233"));
+        QCOMPARE(messages.size(), 0);
+        QVERIFY(fanout.mistakes().isEmpty());
+
+        // One wrong entry is left out, and the other one renders.
+        QVERIFY(QFile::remove(secondPath));
+        const QJsonObject good{{QStringLiteral("input"), templatePath}, {QStringLiteral("output"), secondPath}};
+        const QJsonObject wrong{{QStringLiteral("input"), templatePath}, {QStringLiteral("output"), 1}};
+        const auto manifest = [](const QJsonArray& templates) {
+            return QJsonDocument(QJsonObject{{QStringLiteral("templates"), templates}}).toJson();
+        };
+        QVERIFY(writeTextFile(manifestPath, manifest({good, wrong})));
+        QTRY_COMPARE(messages.size(), 1);
+        QCOMPARE(messages.at(0).at(0).toString(),
+                 QStringLiteral("templates.json: in template 2, output must be text. Leaving it out."));
+        QCOMPARE(readTextFile(secondPath), QStringLiteral("#112233"));
+        QCOMPARE(fanout.mistakes().size(), 1);
+
+        // Other colors render with the same mistake, and only the edit has the message.
+        const int before = finished.size();
+        publisher.publish(makeSnapshot(true, QColor(0x44, 0x55, 0x66), QColor(0x0a, 0x0b, 0x0c)));
+        QTRY_COMPARE(readTextFile(secondPath), QStringLiteral("#445566"));
+        QTRY_VERIFY(finished.size() > before);
+        QCOMPARE(messages.size(), 1);
+
+        // A file that cannot be read keeps the manifest from before, also for other colors.
+        QVERIFY(writeTextFile(manifestPath, "{"));
+        QTRY_COMPARE(messages.size(), 2);
+        QVERIFY(messages.at(1).at(0).toString().endsWith(QLatin1String("Keeping the current settings.")));
+        QCOMPARE(readTextFile(secondPath), QStringLiteral("#445566"));
+        publisher.publish(makeSnapshot(true, QColor(0x77, 0x88, 0x99), QColor(0x0a, 0x0b, 0x0c)));
+        QTRY_COMPARE(readTextFile(secondPath), QStringLiteral("#778899"));
+        QVERIFY(QThreadPool::globalInstance()->waitForDone(5000));
+        QCoreApplication::processEvents();
+        QCOMPARE(messages.size(), 2);
+        QCOMPARE(fanout.mistakes().size(), 1);
+        QVERIFY(fanout.mistakes().at(0).line > 0);
+        // So does a file with no list.
+        QVERIFY(writeTextFile(manifestPath, R"({"templates": {}})"));
+        QTRY_COMPARE(messages.size(), 3);
+        QCOMPARE(messages.at(2).at(0).toString(),
+                 QStringLiteral("templates.json: templates must be a list. Keeping the current value."));
+
+        // While held, an edit waits, and other colors use the manifest from before.
+        fanout.setFileHeld(true);
+        QVERIFY(QFile::remove(firstPath));
+        QVERIFY(createManifest(manifestPath, templatePath, firstPath));
+        publisher.publish(makeSnapshot(true, QColor(0xaa, 0xbb, 0xcc), QColor(0x0a, 0x0b, 0x0c)));
+        QTRY_COMPARE(readTextFile(secondPath), QStringLiteral("#AABBCC"));
+        QTest::qWait(500);
+        QVERIFY(!QFile::exists(firstPath));
+        fanout.setFileHeld(false);
+        QTRY_COMPARE(readTextFile(firstPath), QStringLiteral("#AABBCC"));
+        QVERIFY(fanout.mistakes().isEmpty());
+
+        // Without the file, there is nothing to render and nothing to tell.
+        QVERIFY(writeTextFile(manifestPath, "{"));
+        QTRY_COMPARE(messages.size(), 4);
+        QVERIFY(QFile::remove(manifestPath));
+        QTRY_VERIFY(fanout.mistakes().isEmpty());
+        const int runs = finished.size();
+        publisher.publish(makeSnapshot(true, QColor(0x11, 0x22, 0x33), QColor(0x0a, 0x0b, 0x0c)));
+        QVERIFY(QThreadPool::globalInstance()->waitForDone(5000));
+        QCoreApplication::processEvents();
+        QCOMPARE(finished.size(), runs);
+        QCOMPARE(messages.size(), 4);
+    }
+
+    // The result of a run comes from the event loop, so the test decides what happens before it.
+    void aRunThatEndsLate()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const auto waitWorkers = qScopeGuard([] {
+            QThreadPool::globalInstance()->waitForDone(5000);
+            QCoreApplication::processEvents();
+        });
+        const QString wrongPath = dir.filePath(QStringLiteral("wrong.json"));
+        const QString goodPath = dir.filePath(QStringLiteral("good.json"));
+        QVERIFY(writeTextFile(wrongPath, R"({"templates": [1]})"));
+        QVERIFY(writeTextFile(goodPath, R"({"templates": []})"));
+        AppearancePublisher publisher;
+        publisher.publish(makeSnapshot(true, QColor(0x11, 0x22, 0x33), QColor(0x0a, 0x0b, 0x0c)));
+
+        // In a hold, the message comes after the end of the hold.
+        AppearanceTemplateFanout held(&publisher, wrongPath);
+        QSignalSpy heldFinished(&held, &AppearanceTemplateFanout::fanoutFinished);
+        QSignalSpy heldMessages(&held, &AppearanceTemplateFanout::fileMistake);
+        held.followFile();
+        held.setFileHeld(true);
+        QTRY_COMPARE(heldFinished.size(), 1);
+        QCOMPARE(heldMessages.size(), 0);
+        held.setFileHeld(false);
+        QCOMPARE(heldMessages.size(), 1);
+        QCOMPARE(heldMessages.at(0).at(0).toString(),
+                 QStringLiteral("wrong.json: template 1 must be an object. Leaving it out."));
+
+        // The mistakes of an earlier manifest do not count for the next one.
+        AppearanceTemplateFanout changed(&publisher, wrongPath);
+        QSignalSpy finished(&changed, &AppearanceTemplateFanout::fanoutFinished);
+        QSignalSpy messages(&changed, &AppearanceTemplateFanout::fileMistake);
+        changed.followFile();
+        QVERIFY(QThreadPool::globalInstance()->waitForDone(5000));
+        changed.setManifestPath(goodPath);
+        QTRY_COMPARE(finished.size(), 2);
+        QCOMPARE(messages.size(), 0);
+        QVERIFY(changed.mistakes().isEmpty());
+    }
+
+    void aFaultyManifestAtTheStart()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString manifestPath = dir.filePath(QStringLiteral("templates.json"));
+        QVERIFY(writeTextFile(manifestPath, "{"));
+        AppearancePublisher publisher;
+        AppearanceTemplateFanout fanout(&publisher, manifestPath);
+        QSignalSpy messages(&fanout, &AppearanceTemplateFanout::fileMistake);
+        fanout.followFile();
+        QTRY_COMPARE(messages.size(), 1);
+        QVERIFY(messages.at(0).at(0).toString().endsWith(QLatin1String("Using the defaults.")));
+    }
+
     void destroyMidFlightDoesNotCrash()
     {
         QTemporaryDir dir;

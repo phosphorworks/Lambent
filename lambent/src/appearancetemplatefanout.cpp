@@ -5,8 +5,10 @@
 
 #include "AppearancePublisher.h"
 
+#include <PhosphorFsLoader/SettingsFileWatcher.h>
 #include <PhosphorTheme/TemplateFanout.h>
 
+#include <QDir>
 #include <QFileInfo>
 #include <QLoggingCategory>
 #include <QMetaObject>
@@ -21,12 +23,19 @@ Q_LOGGING_CATEGORY(lcAppearanceFanout, "phosphorshell.appearance.fanout")
 
 namespace PhosphorShellApp {
 
+using PhosphorFsLoader::SettingsFallback;
+using PhosphorFsLoader::SettingsFileMistake;
+using PhosphorFsLoader::SettingsFileWatcher;
+
 struct AppearanceTemplateFanout::FanoutState
 {
     std::mutex mutex;
     AppearanceTemplateFanout* owner = nullptr;
     QVariantMap pendingTokens;
     QString pendingManifestPath;
+    /// The manifest of the watch. Without one, the run reads the file.
+    std::optional<QJsonObject> pendingManifest;
+    int pendingRevision = 0;
     bool hasPending = false;
     bool workerRunning = false;
     bool cancelled = false;
@@ -78,6 +87,110 @@ void AppearanceTemplateFanout::setManifestPath(QString manifestPath)
     }
     m_manifestPath = std::move(manifestPath);
     m_lastRoles.reset();
+    m_mistakes.clear();
+    m_manifest.reset();
+    m_isUntold = false;
+    ++m_revision;
+    if (m_watcher) {
+        m_watcher.reset();
+        followFile();
+    }
+}
+
+void AppearanceTemplateFanout::followFile()
+{
+    if (m_manifestPath.isEmpty() || m_watcher) {
+        return;
+    }
+    m_watcher = std::make_unique<SettingsFileWatcher>(m_manifestPath);
+    connect(m_watcher.get(), &SettingsFileWatcher::settingsRead, this, &AppearanceTemplateFanout::onFileRead);
+    connect(m_watcher.get(), &SettingsFileWatcher::fileRemoved, this, &AppearanceTemplateFanout::onFileRemoved);
+    connect(m_watcher.get(), &SettingsFileWatcher::mistakeFound, this, &AppearanceTemplateFanout::onFileMistake);
+    m_watcher->setHeld(m_isHeld);
+    m_watcher->recheck();
+}
+
+void AppearanceTemplateFanout::setFileHeld(bool held)
+{
+    m_isHeld = held;
+    if (m_watcher) {
+        m_watcher->setHeld(held);
+    }
+    // A run that ended in the hold can have wrong entries to tell.
+    tellWrongEntries();
+}
+
+const QList<SettingsFileMistake>& AppearanceTemplateFanout::mistakes() const
+{
+    return m_mistakes;
+}
+
+void AppearanceTemplateFanout::onFileRead(const QJsonObject& manifest)
+{
+    if (const QString reason = PhosphorTheme::TemplateFanout::manifestMistake(manifest); !reason.isEmpty()) {
+        ++m_revision;
+        m_isUntold = false;
+        m_mistakes = {{0, reason}};
+        Q_EMIT fileMistake(PhosphorFsLoader::settingsFileMessage(
+            m_manifestPath, QStringList{reason}, m_manifest ? SettingsFallback::Current : SettingsFallback::Defaults));
+        return;
+    }
+    ++m_revision;
+    m_mistakes.clear();
+    m_isUntold = true;
+    m_manifest = manifest;
+    sync();
+}
+
+void AppearanceTemplateFanout::onFileRemoved()
+{
+    ++m_revision;
+    m_mistakes.clear();
+    m_isUntold = false;
+    m_manifest.reset();
+}
+
+void AppearanceTemplateFanout::onFileMistake(const SettingsFileMistake& mistake)
+{
+    ++m_revision;
+    m_isUntold = false;
+    m_mistakes = {mistake};
+    Q_EMIT fileMistake(PhosphorFsLoader::settingsFileMessage(
+        m_manifestPath, mistake, m_manifest ? SettingsFallback::Current : SettingsFallback::Defaults));
+}
+
+void AppearanceTemplateFanout::onFanoutFinished(int writtenCount, const QStringList& errors, int revision)
+{
+    if (!errors.isEmpty()) {
+        qCWarning(lcAppearanceFanout).noquote()
+            << "Template fan-out finished with" << errors.size() << "error(s):" << errors;
+    }
+    // Only the first run after an edit tells about the file. A later one can also run with the manifest from before
+    // a mistake.
+    if (m_isUntold && revision == m_revision) {
+        m_mistakes.clear();
+        for (const QString& error : errors) {
+            m_mistakes.append({0, error});
+        }
+        if (m_mistakes.isEmpty()) {
+            m_isUntold = false;
+        }
+        tellWrongEntries();
+    }
+    Q_EMIT fanoutFinished(writtenCount, errors);
+}
+
+void AppearanceTemplateFanout::tellWrongEntries()
+{
+    if (m_isHeld || !m_isUntold || m_mistakes.isEmpty()) {
+        return;
+    }
+    m_isUntold = false;
+    QStringList reasons;
+    for (const SettingsFileMistake& mistake : m_mistakes) {
+        reasons.append(mistake.reason);
+    }
+    Q_EMIT fileMistake(PhosphorFsLoader::settingsFileMessage(m_manifestPath, reasons, SettingsFallback::LeftOut));
 }
 
 void AppearanceTemplateFanout::sync()
@@ -98,7 +211,7 @@ void AppearanceTemplateFanout::onAppearanceChanged()
         return;
     }
 
-    if (m_manifestPath.isEmpty() || !QFileInfo::exists(m_manifestPath)) {
+    if (m_watcher ? !m_manifest : m_manifestPath.isEmpty() || !QFileInfo::exists(m_manifestPath)) {
         m_lastRoles.reset();
         return;
     }
@@ -129,6 +242,8 @@ void AppearanceTemplateFanout::dispatch(const AppearanceSnapshot& snapshot)
         m_state->pendingTokens = std::move(tokens);
         m_state->pendingManifestPath = m_manifestPath;
         m_state->hasPending = true;
+        m_state->pendingManifest = m_manifest;
+        m_state->pendingRevision = m_revision;
         if (!m_state->workerRunning) {
             m_state->workerRunning = true;
             startWorker = true;
@@ -144,6 +259,8 @@ void AppearanceTemplateFanout::dispatch(const AppearanceSnapshot& snapshot)
         for (;;) {
             QVariantMap runTokens;
             QString runManifestPath;
+            std::optional<QJsonObject> runManifest;
+            int revision = 0;
             {
                 std::scoped_lock lock(state->mutex);
                 if (state->cancelled || !state->hasPending) {
@@ -153,9 +270,14 @@ void AppearanceTemplateFanout::dispatch(const AppearanceSnapshot& snapshot)
                 runTokens = std::move(state->pendingTokens);
                 runManifestPath = std::move(state->pendingManifestPath);
                 state->hasPending = false;
+                runManifest = std::exchange(state->pendingManifest, std::nullopt);
+                revision = state->pendingRevision;
             }
 
-            const PhosphorTheme::FanoutResult result = PhosphorTheme::TemplateFanout::run(runTokens, runManifestPath);
+            const PhosphorTheme::FanoutResult result = runManifest
+                ? PhosphorTheme::TemplateFanout::run(runTokens, *runManifest,
+                                                     QDir(QFileInfo(runManifestPath).absolutePath()))
+                : PhosphorTheme::TemplateFanout::run(runTokens, runManifestPath);
 
             {
                 std::scoped_lock lock(state->mutex);
@@ -163,15 +285,10 @@ void AppearanceTemplateFanout::dispatch(const AppearanceSnapshot& snapshot)
                     QPointer<AppearanceTemplateFanout> owner(state->owner);
                     QMetaObject::invokeMethod(
                         state->owner,
-                        [owner, writtenCount = result.rendered, errors = result.errors]() {
-                            if (!owner) {
-                                return;
+                        [owner, writtenCount = result.rendered, errors = result.errors, revision]() {
+                            if (owner) {
+                                owner->onFanoutFinished(writtenCount, errors, revision);
                             }
-                            if (!errors.isEmpty()) {
-                                qCWarning(lcAppearanceFanout).noquote()
-                                    << "Template fan-out finished with" << errors.size() << "error(s):" << errors;
-                            }
-                            Q_EMIT owner->fanoutFinished(writtenCount, errors);
                         },
                         Qt::QueuedConnection);
                 }

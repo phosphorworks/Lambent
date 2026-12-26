@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include "ConfigFile.h"
+
 #include <PhosphorServiceNightLight/NightLight.h>
 
 #include <QDBusConnection>
@@ -43,11 +45,15 @@ enum class NightLightError {
     Schedule,
     Times,
     Location,
-    /// The file has a mistake, so a write would drop what the user has there.
-    FaultyFile,
-    /// The file is empty. The shell can still run with the settings that it held.
-    EmptyFile,
     NotSaved,
+};
+
+/// Why a change of the night light did not go into the file.
+struct NightLightRefusal
+{
+    NightLightError error = NightLightError::NotSaved;
+    /// The name of the file and its mistake, or what stopped the write. Only with NotSaved.
+    QString reason = {};
 };
 
 enum class PowerProfileError {
@@ -64,10 +70,11 @@ enum class PowerProfileError {
 //
 // The night light is phosphor-service-nightlight's NightLight, which warms the
 // outputs through wlr-gamma-control on any compositor that offers it. The
-// library keeps no settings, so this controller loads the user's from
-// ~/.config/phosphor-works/lambent/nightlight.json, hands them over and saves what the user
-// changes. The power profile is power-profiles-daemon's, read and written over
-// the system bus; reads never change it.
+// library keeps no settings, so this controller takes the user's from
+// ~/.config/phosphor-works/lambent/nightlight.json, also after an edit while
+// the shell runs, and saves what the user changes. The power profile is
+// power-profiles-daemon's, read and written over the system bus; reads never
+// change it.
 class QuickSettingsController : public QObject
 {
     Q_OBJECT
@@ -168,8 +175,13 @@ public:
     }
     [[nodiscard]] bool nightLightHasLocation() const;
     /// Saves the change, and then uses it. An error changes nothing.
-    [[nodiscard]] std::expected<void, NightLightError> changeNightLight(const NightLightChange& change);
-    [[nodiscard]] static QString errorText(NightLightError error);
+    [[nodiscard]] std::expected<void, NightLightRefusal> changeNightLight(const NightLightChange& change);
+    [[nodiscard]] static QString errorText(const NightLightRefusal& refusal);
+    /// The settings file of the night light.
+    [[nodiscard]] ConfigFile& nightLightConfig()
+    {
+        return m_nightConfig;
+    }
     [[nodiscard]] static std::optional<PhosphorServiceNightLight::NightLight::Mode> scheduleMode(const QString& name);
     /// False: the night light is off or not available, so there is nothing to
     /// pause.
@@ -204,14 +216,15 @@ private:
         QString degraded;
         bool operator==(const PowerState&) const = default;
     };
-    void loadNightConfig();
-    [[nodiscard]] std::expected<void, NightLightError> saveNightConfig(const NightLightChange& change) const;
+    /// Gives the settings of the file to the night light.
+    void applyNightConfig();
+    [[nodiscard]] std::expected<void, NightLightRefusal> saveNightConfig(const NightLightChange& change);
     /// The change of a panel, which shows the error.
     void applyNightLight(const NightLightChange& change);
     void setNightError(const QString& error);
     QDBusConnection m_system;
     std::unique_ptr<PhosphorServiceNightLight::NightLight> m_nightLight;
-    QString m_nightConfig;
+    ConfigFile m_nightConfig;
     PowerState m_power;
     QString m_nightError;
     // Only of a change that the user made here: the caller of a command gets

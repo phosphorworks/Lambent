@@ -12,6 +12,7 @@
 #include <QLoggingCategory>
 #include <QPointer>
 #include <QSaveFile>
+#include <QTime>
 
 #include <algorithm>
 #include <cmath>
@@ -27,6 +28,7 @@ namespace {
 Q_LOGGING_CATEGORY(lcConfigFile, "lambent.config", QtWarningMsg)
 
 constexpr qint64 kMaxFileBytes = 64 * 1024;
+const QString kConfigTimeFormat = QStringLiteral("HH:mm");
 
 /// The group of a path, or an empty text for a key at the top.
 [[nodiscard]] QLatin1StringView groupOf(QLatin1StringView path)
@@ -104,8 +106,24 @@ void setRawValue(QJsonObject& root, QLatin1StringView path, const QJsonValue& va
             return ConfigFile::tr("%1 must be text with at most %2 characters").arg(path).arg(maximum);
         }
         break;
+    case ConfigRule::Kind::Number:
+        // The last form also refuses a NaN.
+        if (!value.isDouble() || !(value.toDouble() >= rule.minimum && value.toDouble() <= maximum)) {
+            return ConfigFile::tr("%1 must be a number from %2 to %3").arg(path).arg(rule.minimum).arg(maximum);
+        }
+        break;
+    case ConfigRule::Kind::Time:
+        if (!QTime::fromString(value.toString(), kConfigTimeFormat).isValid()) {
+            return ConfigFile::tr("%1 must be a time such as 21:30").arg(path);
+        }
+        break;
     }
     return std::nullopt;
+}
+
+[[nodiscard]] QString notUnlike(const ConfigRule& rule)
+{
+    return ConfigFile::tr("%1 must not be the same as %2").arg(rule.path, rule.unlike);
 }
 
 } // namespace
@@ -120,9 +138,13 @@ QJsonValue ConfigRule::defaultValue() const
     case Kind::Choice:
         return QString(choices[std::size_t(fallback)]);
     case Kind::Text:
+        return QString();
+    case Kind::Number:
         break;
+    case Kind::Time:
+        return QTime(0, 0).addSecs(fallback * 60).toString(kConfigTimeFormat);
     }
-    return QString();
+    return QJsonValue::Null;
 }
 
 /// What is on the disk.
@@ -218,7 +240,8 @@ ConfigFile::Settings ConfigFile::settingsOf(const QJsonObject& root) const
     QStringList faultyGroups;
     const auto keep = [this, &settings](const ConfigRule& rule, const QJsonValue& value) {
         settings.values.insert(rule.path, value);
-        if (m_settings.saved.contains(rule.path) || m_settings.kept.contains(rule.path)) {
+        const bool hadOne = m_settings.saved.contains(rule.path) || m_settings.kept.contains(rule.path);
+        if (hadOne && !settings.kept.contains(rule.path)) {
             settings.kept.append(rule.path);
         }
     };
@@ -246,25 +269,40 @@ ConfigFile::Settings ConfigFile::settingsOf(const QJsonObject& root) const
             settings.values.insert(rule.path, raw);
             settings.saved.append(rule.path);
         }
+        if (!rule.unlike.isEmpty() && settings.values.value(rule.path) == settings.values.value(rule.unlike)) {
+            // The two from before differ.
+            settings.reasons.append(notUnlike(rule));
+            for (const QLatin1StringView path : {rule.unlike, rule.path}) {
+                settings.saved.removeAll(path);
+                keep(ruleOf(path), value(path));
+            }
+        }
     }
     return settings;
 }
 
 std::expected<void, ConfigFile::SaveError> ConfigFile::save(QLatin1StringView path, const QJsonValue& value)
 {
-    const ConfigRule& rule = ruleOf(path);
-    if (const auto reason = reasonOf(rule, value, rule.maximum)) {
-        return std::unexpected(SaveError{SaveError::Kind::WrongValue, *reason});
+    return save({Change(path, value)});
+}
+
+std::expected<void, ConfigFile::SaveError> ConfigFile::save(const QList<Change>& changes)
+{
+    for (const auto& [path, value] : changes) {
+        const ConfigRule& rule = ruleOf(path);
+        if (const auto reason = reasonOf(rule, value, rule.maximum)) {
+            return std::unexpected(SaveError{SaveError::Kind::WrongValue, *reason});
+        }
     }
-    return write(rule, value);
+    return write(changes);
 }
 
 std::expected<void, ConfigFile::SaveError> ConfigFile::reset(QLatin1StringView path)
 {
-    return write(ruleOf(path), QJsonValue(QJsonValue::Undefined));
+    return write({Change(ruleOf(path).path, QJsonValue(QJsonValue::Undefined))});
 }
 
-std::expected<void, ConfigFile::SaveError> ConfigFile::write(const ConfigRule& rule, const QJsonValue& value)
+std::expected<void, ConfigFile::SaveError> ConfigFile::write(const QList<Change>& changes)
 {
     const auto notSaved = [this](const QString& reason) {
         qCWarning(lcConfigFile) << "the settings file" << m_path << "was not written:" << reason;
@@ -288,11 +326,13 @@ std::expected<void, ConfigFile::SaveError> ConfigFile::write(const ConfigRule& r
             }
         }
     }
-    if (const QLatin1StringView group = groupOf(rule.path);
-        !group.isEmpty() && root.contains(group) && !root.value(group).isObject()) {
-        return notSaved(tr("%1: %2 must be an object").arg(QFileInfo(m_path).fileName(), group));
+    for (const auto& [path, value] : changes) {
+        if (const QLatin1StringView group = groupOf(path);
+            !group.isEmpty() && root.contains(group) && !root.value(group).isObject()) {
+            return notSaved(tr("%1: %2 must be an object").arg(QFileInfo(m_path).fileName(), group));
+        }
+        setRawValue(root, path, value);
     }
-    setRawValue(root, rule.path, value);
     const auto numberOf = [this, &root](QLatin1StringView path) {
         const ConfigRule& other = ruleOf(path);
         const QJsonValue raw = rawValue(root, path);
@@ -303,18 +343,32 @@ std::expected<void, ConfigFile::SaveError> ConfigFile::write(const ConfigRule& r
         return isInteger(raw, other.minimum, other.maximum) ? raw.toInt() : this->value(path).toInt();
     };
     for (const ConfigRule& other : m_rules) {
-        if (other.below == rule.path && !other.below.isEmpty()) {
+        if (!other.below.isEmpty() && std::ranges::contains(changes, other.below, &Change::first)) {
             // The smaller number goes down with this one.
-            const int maximum = numberOf(rule.path) - 1;
+            const int maximum = numberOf(other.below) - 1;
             const QJsonValue raw = rawValue(root, other.path);
             if (isInteger(raw, other.minimum, other.maximum) && raw.toInt() > maximum) {
                 setRawValue(root, other.path, maximum);
             }
         }
     }
-    if (!rule.below.isEmpty() && !value.isUndefined()) {
-        if (const auto reason = reasonOf(rule, value, std::min(rule.maximum, numberOf(rule.below) - 1))) {
-            return std::unexpected(SaveError{SaveError::Kind::WrongValue, *reason});
+    const auto valueOf = [this, &root](QLatin1StringView path) {
+        const ConfigRule& other = ruleOf(path);
+        const QJsonValue raw = rawValue(root, path);
+        return raw.isUndefined() ? other.defaultValue() : reasonOf(other, raw, other.maximum) ? this->value(path) : raw;
+    };
+    for (const auto& [path, value] : changes) {
+        const ConfigRule& rule = ruleOf(path);
+        if (!rule.below.isEmpty() && !value.isUndefined()) {
+            if (const auto reason = reasonOf(rule, value, std::min(rule.maximum, numberOf(rule.below) - 1))) {
+                return std::unexpected(SaveError{SaveError::Kind::WrongValue, *reason});
+            }
+        }
+        for (const ConfigRule& other : m_rules) {
+            const bool isOfPair = !other.unlike.isEmpty() && (other.path == path || other.unlike == path);
+            if (isOfPair && valueOf(other.path) == valueOf(other.unlike)) {
+                return std::unexpected(SaveError{SaveError::Kind::WrongValue, notUnlike(other)});
+            }
         }
     }
 
@@ -458,6 +512,9 @@ void ConfigFile::onFileRead()
     }
     const QPointer<ConfigFile> self(this);
     takeRead(read);
+    if (self && !m_unreadable) {
+        Q_EMIT editTaken();
+    }
     if (self) {
         tellMistakes();
     }
@@ -469,7 +526,11 @@ void ConfigFile::onFileRemoved()
     m_isOwnWrite = false;
     m_isUntold = false;
     if (const Read read = readFile(); read.state == Read::State::Missing) {
+        const QPointer<ConfigFile> self(this);
         takeRead(read);
+        if (self) {
+            Q_EMIT editTaken();
+        }
     }
 }
 

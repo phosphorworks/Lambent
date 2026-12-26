@@ -46,6 +46,7 @@ namespace PhosphorShellApp {
 
 class AirplaneController;
 class AppearanceIpcTarget;
+class AppearanceTemplateFanout;
 class AudioControl;
 class BarController;
 class ColorModeController;
@@ -92,6 +93,8 @@ struct ShellIpcContext
     FileChooserPortal* fileChooser = nullptr;
     GlobalShortcutsPortal* globalShortcuts = nullptr;
     AppearanceIpcTarget* publishedAppearance = nullptr;
+    /// The templates for the colors of other apps.
+    const AppearanceTemplateFanout* templates = nullptr;
     PhosphorTheme::AppearanceStore* appearance = nullptr;
     PhosphorShellPicker::AppearanceLibrary* library = nullptr;
     /// Adds the functions that act for the user in the dialog of an app.

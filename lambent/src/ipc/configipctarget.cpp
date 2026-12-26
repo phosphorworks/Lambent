@@ -3,9 +3,11 @@
 
 #include "ipc/ConfigIpcTarget.h"
 
+#include "AppearanceTemplateFanout.h"
 #include "ConfigFile.h"
 #include "IdleController.h"
 #include "PowerPolicyController.h"
+#include "QuickSettingsController.h"
 #include "SystemBellController.h"
 
 #include <PhosphorIpc/IpcProtocol.h>
@@ -154,7 +156,7 @@ QList<IpcFunctionInfo> ConfigIpcTarget::functionTable(const std::vector<Section>
         {.name = QStringLiteral("diagnostics"),
          .lockClass = IpcLockClass::Refused,
          .description = QStringLiteral("Gives the mistakes that the shell found when it read its settings files. The "
-                                       "sections appearance and notifications are there too."),
+                                       "sections appearance, nightlight, notifications and templates are there too."),
          .result = mistakes},
     };
 }
@@ -279,8 +281,12 @@ QJsonArray ConfigIpcTarget::diagnostics() const
         entries.append(
             entryOf(QStringLiteral("appearance"), PhosphorTheme::AppearanceStore::singletonPath(), 0, reason));
     }
+    // Not a section above: no command prints the location.
+    const ConfigFile& nightLight = context().quickSettings->nightLightConfig();
+    append(entries, QStringLiteral("nightlight"), nightLight.path(), nightLight.mistakes());
     append(entries, QStringLiteral("notifications"), context().notificationRules->stateFilePath(),
            context().notificationRules->fileMistakes());
+    append(entries, QStringLiteral("templates"), context().templates->manifestPath(), context().templates->mistakes());
     return entries;
 }
 

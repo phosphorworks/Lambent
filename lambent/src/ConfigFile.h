@@ -17,6 +17,7 @@
 #include <memory>
 #include <optional>
 #include <span>
+#include <utility>
 
 namespace PhosphorFsLoader {
 class SettingsFileWatcher;
@@ -35,17 +36,24 @@ struct ConfigRule
         Choice,
         /// Text with at most maximum characters.
         Text,
+        /// A number from minimum to maximum. It has no default: without one in the file, its value is null.
+        Number,
+        /// A time of the day as text, for example "21:30".
+        Time,
     };
     /// The key. In a group, the group comes first: "battery.lockTimeoutSec".
     QLatin1StringView path;
     Kind kind = Kind::Boolean;
-    /// The default as a number: 0 or 1 for a Boolean, and the index in choices for a Choice. A Text is empty.
+    /// The default as a number: 0 or 1 for a Boolean, the index in choices for a Choice, and the minutes after midnight
+    /// for a Time. A Text is empty.
     int fallback = 0;
     int minimum = 0;
     int maximum = 0;
     std::span<const QLatin1StringView> choices = {};
     /// The path of a number that this one must be less than. Its rule comes first in the table.
     QLatin1StringView below = {};
+    /// The path of a value that this one must differ from. Its rule comes first in the table.
+    QLatin1StringView unlike = {};
 
     [[nodiscard]] QJsonValue defaultValue() const;
 };
@@ -86,6 +94,9 @@ public:
 
     /// Writes one setting. A number that must be less than it goes down with it.
     [[nodiscard]] std::expected<void, SaveError> save(QLatin1StringView path, const QJsonValue& value);
+    /// Writes several settings with one write, or none of them.
+    using Change = std::pair<QLatin1StringView, QJsonValue>;
+    [[nodiscard]] std::expected<void, SaveError> save(const QList<Change>& changes);
     /// Takes one setting out of the file, so it has its default.
     [[nodiscard]] std::expected<void, SaveError> reset(QLatin1StringView path);
 
@@ -96,6 +107,7 @@ public:
     /// first: a mistake that is in the file now is told too.
     void followFile();
     /// While the file is held, for example because the session is locked, its changes and their messages wait.
+    /// A save() in that time takes the other values of the file too, and only their message still waits.
     void setFileHeld(bool held);
 
     /// What was wrong in the file at the last read.
@@ -106,6 +118,8 @@ public:
 Q_SIGNALS:
     /// These settings have another value, or they went into the file or out of it.
     void changed(const QStringList& paths);
+    /// The shell took an edit or a removal of the file by the user. The values can be the same as before.
+    void editTaken();
     /// A translated text for the user, with the name of the file and the reason.
     void fileMistake(const QString& message);
 
@@ -127,7 +141,8 @@ private:
     [[nodiscard]] Read readFile() const;
     /// The settings in @p root. A value that is not valid is the one in use.
     [[nodiscard]] Settings settingsOf(const QJsonObject& root) const;
-    [[nodiscard]] std::expected<void, SaveError> write(const ConfigRule& rule, const QJsonValue& value);
+    /// An undefined value takes its setting out of the file.
+    [[nodiscard]] std::expected<void, SaveError> write(const QList<Change>& changes);
     void take(Settings settings);
     void takeMistake(const PhosphorFsLoader::SettingsFileMistake& mistake);
     void takeRead(const Read& read);
