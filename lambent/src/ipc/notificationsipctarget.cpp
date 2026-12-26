@@ -63,7 +63,7 @@ std::expected<NotificationOptions, QString> readOptions(const QVariantMap& optio
     for (const auto& [name, value] : options.asKeyValueRange()) {
         if (name == QLatin1StringView("icon")) {
             if (value.typeId() != QMetaType::QString) {
-                return std::unexpected(QStringLiteral("icon must be a text."));
+                return std::unexpected(QStringLiteral("icon must be text."));
             }
             read.icon = value.toString();
         } else if (name == QLatin1StringView("urgency")) {

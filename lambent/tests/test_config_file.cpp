@@ -79,7 +79,7 @@ private Q_SLOTS:
                                 << QStringLiteral("action must be one of: suspend, ignore");
         QTest::newRow("text") << QString(kSound) << QJsonValue(QStringLiteral("0123456789"))
                               << QJsonValue(QStringLiteral("0123456789a"))
-                              << QStringLiteral("sound must be a text with 10 characters at most");
+                              << QStringLiteral("sound must be text with at most 10 characters");
     }
     void eachKindHasItsValues()
     {

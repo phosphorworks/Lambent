@@ -101,7 +101,7 @@ void setRawValue(QJsonObject& root, QLatin1StringView path, const QJsonValue& va
         break;
     case ConfigRule::Kind::Text:
         if (!value.isString() || value.toString().size() > maximum) {
-            return ConfigFile::tr("%1 must be a text with %2 characters at most").arg(path).arg(maximum);
+            return ConfigFile::tr("%1 must be text with at most %2 characters").arg(path).arg(maximum);
         }
         break;
     }
