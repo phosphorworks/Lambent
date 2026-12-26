@@ -264,11 +264,15 @@ The shell takes your edits of these files in `~/.config/phosphor-works/lambent/`
 | `power-policy.json` | The low battery |
 | `bell.json` | The bell |
 | `notification-rules.json` | The notification rules of the apps |
+| `nightlight.json` | The night light |
 
 A mistake keeps the value from before, and a notification tells it. At the start of the shell, there is no such value,
 so the default counts. While the session is locked, the shell waits with the change and the notification.
 `config.validate` checks the sections `idle`, `power` and `bell`, and changes nothing. `config.diagnostics` prints the
 mistakes in every file. An entry for `appearance.json` stays until you apply a change in Appearance.
+
+The shell follows `~/.config/phosphor-works/templates.json` in the same way. It renders the templates again after an
+edit, and leaves a wrong entry out.
 
 `shell.status` prints the version, the compositor, the monitors and the state of the portals. `shell.reload` loads the
 scene again.

@@ -56,6 +56,9 @@ All notable changes to Lambent are documented in this file. The format is based 
   the same notification for a mistake. While the shell runs, a wrong value keeps the value from before. It no longer
   gives the default or the nearest value that is possible.
   (phosphorworks/workspace#207, phosphorworks/workspace#251)
+- The shell also follows the edits of `nightlight.json` and `templates.json`, with the same notification for a mistake.
+  Before, an edit of the night light counted after the next start, and an edit of the templates with the next change of
+  the colors. A wrong entry in `templates.json` is left out. (phosphorworks/workspace#251)
 - `lambentctl call appearance.settings` and `appearance.setting` print the saved settings, and
   `appearance.settingsChanged` tells the names of those that changed. (phosphorworks/workspace#207)
 - `lambentctl call appearance.setWallpaper` takes a monitor and a fit, and answers when the image is read.

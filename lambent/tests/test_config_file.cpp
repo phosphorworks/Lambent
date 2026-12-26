@@ -28,6 +28,9 @@ constexpr QLatin1StringView kLow("low");
 constexpr QLatin1StringView kAction("action");
 constexpr QLatin1StringView kSound("sound");
 constexpr QLatin1StringView kTime("battery.time");
+constexpr QLatin1StringView kNorth("north");
+constexpr QLatin1StringView kStart("start");
+constexpr QLatin1StringView kEnd("end");
 
 constexpr std::array kActions{QLatin1StringView("suspend"), QLatin1StringView("ignore")};
 constexpr std::array kRules{
@@ -37,6 +40,9 @@ constexpr std::array kRules{
     ConfigRule{.path = kAction, .kind = Kind::Choice, .choices = kActions},
     ConfigRule{.path = kSound, .kind = Kind::Text, .maximum = 10},
     ConfigRule{.path = kTime, .kind = Kind::Integer, .fallback = 60, .maximum = 100},
+    ConfigRule{.path = kNorth, .kind = Kind::Number, .minimum = -90, .maximum = 90},
+    ConfigRule{.path = kStart, .kind = Kind::Time, .fallback = 18 * 60},
+    ConfigRule{.path = kEnd, .kind = Kind::Time, .fallback = 6 * 60 + 30, .unlike = kStart},
 };
 
 /// The message about a file that cannot be read waits 1 second for a better one.
@@ -80,6 +86,18 @@ private Q_SLOTS:
         QTest::newRow("text") << QString(kSound) << QJsonValue(QStringLiteral("0123456789"))
                               << QJsonValue(QStringLiteral("0123456789a"))
                               << QStringLiteral("sound must be text with at most 10 characters");
+        QTest::newRow("number") << QString(kNorth) << QJsonValue(-33.9) << QJsonValue(90.1)
+                                << QStringLiteral("north must be a number from -90 to 90");
+        QTest::newRow("a text as a number") << QString(kNorth) << QJsonValue(0) << QJsonValue(QStringLiteral("0"))
+                                            << QStringLiteral("north must be a number from -90 to 90");
+        QTest::newRow("time") << QString(kStart) << QJsonValue(QStringLiteral("21:15"))
+                              << QJsonValue(QStringLiteral("24:00"))
+                              << QStringLiteral("start must be a time such as 21:30");
+        QTest::newRow("a number as a time") << QString(kStart) << QJsonValue(QStringLiteral("00:00")) << QJsonValue(21)
+                                            << QStringLiteral("start must be a time such as 21:30");
+        QTest::newRow("the same as the other")
+            << QString(kEnd) << QJsonValue(QStringLiteral("18:01")) << QJsonValue(QStringLiteral("18:00"))
+            << QStringLiteral("end must not be the same as start");
     }
     void eachKindHasItsValues()
     {
@@ -117,6 +135,56 @@ private Q_SLOTS:
         QCOMPARE(config.value(key), ruleOf(path).defaultValue());
         QVERIFY(config.mistakes().isEmpty());
         QVERIFY(!config.hasSavedValues());
+    }
+
+    void aNumberWithoutADefaultIsNull()
+    {
+        ConfigFile config(m_path, kRules);
+        QVERIFY(config.value(kNorth).isNull());
+        QCOMPARE(config.value(kStart), QJsonValue(QStringLiteral("18:00")));
+        QCOMPARE(config.value(kEnd), QJsonValue(QStringLiteral("06:30")));
+        QVERIFY(!config.save(kNorth, qQNaN()));
+        QVERIFY(!QFile::exists(m_path));
+    }
+
+    void severalSettingsAreOneWrite()
+    {
+        ConfigFile config(m_path, kRules);
+        QSignalSpy changed(&config, &ConfigFile::changed);
+        const QString early = QStringLiteral("06:30");
+        const QString late = QStringLiteral("18:00");
+        // One at a time, the first of the two would be refused.
+        QVERIFY(config.save({{kStart, early}, {kEnd, late}}));
+        QCOMPARE(changed.count(), 1);
+        QCOMPARE(changed.at(0).at(0).toStringList(), (QStringList{kStart, kEnd}));
+        const QByteArray before = bytes();
+        // One wrong value: nothing changes.
+        QVERIFY(!config.save({{kOn, false}, {kStart, QStringLiteral("late")}}));
+        QVERIFY(!config.save({{kStart, late}, {kEnd, late}}));
+        QVERIFY(!config.save(kStart, late));
+        QVERIFY(!config.reset(kStart));
+        QCOMPARE(bytes(), before);
+        QCOMPARE(config.value(kOn), QJsonValue(true));
+        QCOMPARE(config.value(kStart), QJsonValue(early));
+        QCOMPARE(changed.count(), 1);
+    }
+
+    // An edit that makes the two the same keeps both from before.
+    void twoTimesThatMustDiffer()
+    {
+        QVERIFY(write(R"({"start": "20:00", "end": "07:00"})"));
+        ConfigFile config(m_path, kRules);
+        QVERIFY(write(R"({"start": "05:00", "end": "05:00", "on": false})"));
+        config.load();
+        QCOMPARE(reasons(config.mistakes()), QStringList{QStringLiteral("end must not be the same as start")});
+        QCOMPARE(config.value(kStart), QJsonValue(QStringLiteral("20:00")));
+        QCOMPARE(config.value(kEnd), QJsonValue(QStringLiteral("07:00")));
+        QCOMPARE(config.value(kOn), QJsonValue(false));
+        // A default counts as a value of the file.
+        QVERIFY(write(R"({"end": "18:00"})"));
+        config.load();
+        QCOMPARE(config.mistakes().size(), 1);
+        QCOMPARE(config.value(kEnd), QJsonValue(QStringLiteral("07:00")));
     }
 
     void aSaveKeepsWhatTheUserWrote()

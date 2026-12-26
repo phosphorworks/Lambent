@@ -245,7 +245,7 @@ private Q_SLOTS:
         settings.setNightLightTemperature(3000);
         settings.setNightLightLocation(52.5, 13.4);
         settings.setNightLightTimes(QStringLiteral("05:00"), QStringLiteral("22:00"));
-        QCOMPARE(settings.nightLightError(), QStringLiteral("Could not save Night light settings"));
+        QVERIFY(settings.nightLightError().startsWith(QLatin1String("Could not save Night light settings. ")));
         // Nothing changes that the next start would not have.
         QVERIFY(!settings.nightLightEnabled());
         QVERIFY(!m_gamma->active);
@@ -282,7 +282,7 @@ private Q_SLOTS:
             QVERIFY(!owner->nightLightEnabled());
             QCOMPARE(owner->nightLightTemperature(), 3100);
             QCOMPARE(owner->nightLightError(),
-                     QStringLiteral("The file nightlight.json is empty. Correct or remove it first"));
+                     QStringLiteral("Could not save Night light settings. nightlight.json: the file is empty"));
             QFile file(configPath());
             QVERIFY(file.open(QIODevice::ReadOnly));
             QCOMPARE(file.readAll(), blank);
@@ -342,7 +342,7 @@ private Q_SLOTS:
         QVERIFY(settings.nightLightError().isEmpty());
     }
 
-    // The file can have another value than the program, which reads it one time.
+    // The file can have another value than the program, which did not take an edit yet.
     void aChangeGoesIntoAFileWithAnotherValue()
     {
         writeFile("{");
@@ -366,6 +366,7 @@ private Q_SLOTS:
         auto owner = controller();
         QVERIFY(owner->nightLightHasLocation());
         writeFile("{\"latitude\": 52.5}");
+        owner->nightLightConfig().load();
         QVERIFY(!owner->nightLightHasLocation());
         owner->setNightLightLocation(52.5, 13.4);
         QVERIFY(owner->nightLightHasLocation());
@@ -378,6 +379,129 @@ private Q_SLOTS:
         QCOMPARE(owner->nightLightTemperature(), NightLight::DefaultNightTemperature);
         QVERIFY(!owner->nightLightHasLocation());
         QVERIFY(owner->nightLightEnabled());
+    }
+
+    void anEditOfTheFileCounts()
+    {
+        writeFile("{\"schedule\": \"manual\"}");
+        auto owner = controller();
+        auto& settings = *owner;
+        QSignalSpy messages(&settings.nightLightConfig(), &PhosphorShellApp::ConfigFile::fileMistake);
+        settings.nightLightConfig().followFile();
+        writeFile("{\"schedule\": \"manual\", \"enabled\": true, \"temperature\": 3100, \"evening\": \"20:00\"}");
+        QTRY_VERIFY(settings.nightLightRunning());
+        QCOMPARE(settings.nightLightTemperature(), 3100);
+        QCOMPARE(settings.nightLightEvening(), QStringLiteral("20:00"));
+        QCOMPARE(m_gamma->active, true);
+        QCOMPARE(messages.size(), 0);
+        // The wrong value stays as it was, and the other changes count.
+        writeFile("{\"schedule\": \"manual\", \"enabled\": true, \"temperature\": 9000, \"evening\": \"21:00\"}");
+        QTRY_COMPARE(messages.size(), 1);
+        QCOMPARE(messages.at(0).at(0).toString(),
+                 QStringLiteral("nightlight.json: temperature must be a whole number from 1000 to 6500. Keeping the "
+                                "current value."));
+        QCOMPARE(settings.nightLightTemperature(), 3100);
+        QCOMPARE(settings.nightLightEvening(), QStringLiteral("21:00"));
+        writeFile("{\"enabled\": tru}");
+        QTRY_COMPARE(messages.size(), 2);
+        QVERIFY(messages.at(1).at(0).toString().endsWith(QLatin1String("Keeping the current settings.")));
+        QVERIFY(settings.nightLightRunning());
+        // Without the file, the defaults count, and there is no message.
+        QVERIFY(QFile::remove(configPath()));
+        QTRY_VERIFY(!settings.nightLightEnabled());
+        QCOMPARE(settings.nightLightTemperature(), NightLight::DefaultNightTemperature);
+        QCOMPARE(messages.size(), 2);
+    }
+
+    void aSaveFromThePanelGivesNoMessage()
+    {
+        auto owner = controller();
+        auto& settings = *owner;
+        QSignalSpy messages(&settings.nightLightConfig(), &PhosphorShellApp::ConfigFile::fileMistake);
+        settings.nightLightConfig().followFile();
+        // The first one also makes the file and its folder.
+        settings.setNightLightSchedule(QStringLiteral("manual"));
+        settings.toggleNightLight();
+        for (int kelvin = 3000; kelvin < 4000; kelvin += 100)
+            settings.setNightLightTemperature(kelvin);
+        settings.setNightLightTimes(QStringLiteral("07:00"), QStringLiteral("21:00"));
+        settings.setNightLightLocation(52.5, 13.4);
+        // Longer than the wait of a message.
+        QTest::qWait(2000);
+        QCOMPARE(messages.size(), 0);
+        QCOMPARE(settings.nightLightError(), QString());
+        QVERIFY(settings.nightLightEnabled());
+        QCOMPARE(settings.nightLightTemperature(), 3900);
+        QCOMPARE(settings.nightLightEvening(), QStringLiteral("21:00"));
+        QVERIFY(settings.nightLightHasLocation());
+    }
+
+    void anEditKeepsThePause()
+    {
+        m_now = QDateTime(QDate(2026, 5, 4), QTime(23, 0), QTimeZone::UTC);
+        writeFile("{\"schedule\": \"manual\", \"enabled\": true}");
+        auto owner = controller();
+        auto& settings = *owner;
+        QSignalSpy messages(&settings.nightLightConfig(), &PhosphorShellApp::ConfigFile::fileMistake);
+        settings.nightLightConfig().followFile();
+        settings.toggleNightLightPause();
+        QVERIFY(settings.nightLightPaused());
+        writeFile("{\"schedule\": \"manual\", \"enabled\": true, \"temperature\": 3100}");
+        QTRY_COMPARE(settings.nightLightTemperature(), 3100);
+        QVERIFY(settings.nightLightPaused());
+        writeFile("{\"enabled\": tru}");
+        QTRY_COMPARE(messages.size(), 1);
+        QVERIFY(settings.nightLightPaused());
+        // With a schedule, the pause ends at the next change of it.
+        writeFile("{\"schedule\": \"custom\", \"enabled\": true}");
+        QTRY_COMPARE(settings.nightLightSchedule(), QStringLiteral("custom"));
+        QVERIFY(settings.nightLightPaused());
+        QVERIFY(!settings.nightLightRunning());
+        m_now = QDateTime(QDate(2026, 5, 5), QTime(19, 0), QTimeZone::UTC);
+        settings.refreshNightLight();
+        QVERIFY(!settings.nightLightPaused());
+        QVERIFY(settings.nightLightRunning());
+        // Off ends it at once.
+        settings.toggleNightLightPause();
+        QVERIFY(settings.nightLightPaused());
+        writeFile("{\"schedule\": \"custom\", \"enabled\": false}");
+        QTRY_VERIFY(!settings.nightLightEnabled());
+        QVERIFY(!settings.nightLightPaused());
+    }
+
+    void aCorrectionOfTheFileEndsTheError()
+    {
+        const QByteArray good = "{\"temperature\": 3100}";
+        writeFile(good);
+        auto owner = controller();
+        auto& settings = *owner;
+        QSignalSpy messages(&settings.nightLightConfig(), &PhosphorShellApp::ConfigFile::fileMistake);
+        settings.nightLightConfig().followFile();
+        writeFile("{");
+        QTRY_COMPARE(messages.size(), 1);
+        settings.setNightLightTemperature(3000);
+        QVERIFY(!settings.nightLightError().isEmpty());
+        // No value changes, and the error still goes.
+        writeFile(good);
+        QTRY_COMPARE(settings.nightLightError(), QString());
+        QCOMPARE(settings.nightLightTemperature(), 3100);
+        // So does the removal of the faulty file.
+        writeFile("{");
+        QTRY_COMPARE(messages.size(), 2);
+        settings.setNightLightTemperature(3000);
+        QVERIFY(!settings.nightLightError().isEmpty());
+        QVERIFY(QFile::remove(configPath()));
+        QTRY_COMPARE(settings.nightLightError(), QString());
+    }
+
+    void aWrongValueAtTheStartGivesOneMessage()
+    {
+        writeFile("{\"temperature\": 9000}");
+        auto owner = controller();
+        QSignalSpy messages(&owner->nightLightConfig(), &PhosphorShellApp::ConfigFile::fileMistake);
+        owner->nightLightConfig().followFile();
+        QTRY_COMPARE(messages.size(), 1);
+        QVERIFY(messages.at(0).at(0).toString().endsWith(QLatin1String("Using the default.")));
     }
 
     void pauseHoldsOneInhibitionUntilResumed()

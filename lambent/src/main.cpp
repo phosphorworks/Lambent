@@ -60,6 +60,7 @@
 #include <PhosphorShellPicker/RetintController.h>
 #include <PhosphorSurface/SurfacePackLocation.h>
 #include <PhosphorTheme/AppearanceStore.h>
+#include <PhosphorTheme/TemplateFanout.h>
 #include <PhosphorShell/ShellGlobal.h>
 #include <PhosphorShell/Toplevels.h>
 #include <PhosphorTheme/PaletteStore.h>
@@ -444,6 +445,9 @@ int main(int argc, char* argv[])
     // next backend. The controller takes no value as the system's while the
     // shell has a mode of its own, so either answer is safe.
     PhosphorShellApp::AppearancePublisher appearancePublisher;
+    // It gets the path of its file when the shell follows its files, so that a
+    // start that stops renders no template.
+    PhosphorShellApp::AppearanceTemplateFanout appearanceTemplateFanout(&appearancePublisher, QString());
     PhosphorShellApp::AppearanceFeed appearanceFeed(PhosphorTheme::AppearanceStore::create(nullptr, nullptr),
                                                     &appearancePublisher, &PhosphorDesign::uiFontFamily);
     PhosphorShellApp::ColorModeController colorMode(PhosphorTheme::AppearanceStore::create(nullptr, nullptr));
@@ -773,6 +777,7 @@ int main(int argc, char* argv[])
             .fileChooser = &fileChooserPortal,
             .globalShortcuts = &globalShortcutsPortal,
             .publishedAppearance = &appearanceTarget,
+            .templates = &appearanceTemplateFanout,
             .appearance = PhosphorTheme::AppearanceStore::create(nullptr, nullptr),
             .library = PhosphorShellPicker::AppearanceLibrary::create(nullptr, nullptr),
             .testMode = options.testMode,
@@ -1145,6 +1150,10 @@ int main(int argc, char* argv[])
         follow(idleController.config());
         follow(powerPolicy.config());
         follow(systemBellController.config());
+        follow(quickSettings.nightLightConfig());
+        // It renders the templates now.
+        appearanceTemplateFanout.setManifestPath(PhosphorTheme::TemplateFanout::defaultManifestPath());
+        follow(appearanceTemplateFanout);
     };
     if (!phosphorLive.available() || phosphorLive.sessionStatusKnown()) {
         followFiles();
@@ -1160,12 +1169,6 @@ int main(int argc, char* argv[])
         lockAnswer.setSingleShot(true);
         lockAnswer.start(5000);
     }
-    // Template fan-out (~/.config/phosphor-works/templates.json) starts only
-    // after startup checks succeed, avoiding aborted-start workers and double
-    // initial dispatch. Reverse destruction still tears it down before
-    // appearancePublisher and appearanceFeed.
-    PhosphorShellApp::AppearanceTemplateFanout appearanceTemplateFanout(&appearancePublisher);
-    appearanceTemplateFanout.sync();
 
     const int result = app.exec();
     // A clean shutdown withdraws the appearance: each app goes back to its

@@ -8,6 +8,7 @@
 #include "AirplaneController.h"
 #include "AppearanceIpcTarget.h"
 #include "AppearancePublisher.h"
+#include "AppearanceTemplateFanout.h"
 #include "AudioControl.h"
 #include "BarController.h"
 #include "ColorModeController.h"
@@ -663,6 +664,7 @@ struct Shell
         , idle(dir.filePath(QStringLiteral("config/idle.json")), IdleController::PowerBackend{})
         , bell(dir.filePath(QStringLiteral("config/bell.json")), SystemBellController::SoundPlayer{})
         , published(&publisher)
+        , templates(&publisher, dir.filePath(QStringLiteral("config/templates.json")))
         , scene(std::make_unique<FakeScene>(&popouts))
     {
         // A test that runs no event loop leaves the signals of its services in the queue. They would tell this
@@ -725,6 +727,7 @@ struct Shell
                             .fileChooser = &fileChooser,
                             .globalShortcuts = &shortcuts,
                             .publishedAppearance = &published,
+                            .templates = &templates,
                             .appearance = AppearanceStore::create(nullptr, nullptr),
                             .library = PhosphorShellPicker::AppearanceLibrary::create(nullptr, nullptr),
                             .testMode = testMode});
@@ -876,6 +879,7 @@ struct Shell
     GlobalShortcutsPortal shortcuts;
     AppearancePublisher publisher;
     AppearanceIpcTarget published;
+    AppearanceTemplateFanout templates;
     FakeTray tray;
     ShellScene shellScene;
     PhosphorIpc::IpcRouter router;
@@ -4362,6 +4366,23 @@ private Q_SLOTS:
         shell.rules.followFile();
         QTRY_COMPARE(ask(diagnostics).size(), 2);
         QCOMPARE(ask(diagnostics).at(1)[QLatin1String("section")].toString(), QStringLiteral("notifications"));
+
+        // No text of a mistake has the location.
+        QVERIFY(write(shell.nightLightFile(), R"({"latitude": 91.25, "longitude": 13.4})"));
+        shell.quickSettings->nightLightConfig().load();
+        QVERIFY(write(shell.templates.manifestPath(), "{"));
+        shell.templates.followFile();
+        QTRY_COMPARE(ask(diagnostics).size(), 4);
+        const QJsonArray all = ask(diagnostics);
+        QCOMPARE(all.at(1)[QLatin1String("section")].toString(), QStringLiteral("nightlight"));
+        QCOMPARE(all.at(1)[QLatin1String("reason")].toString(),
+                 QStringLiteral("latitude must be a number from -90 to 90"));
+        QCOMPARE(shell.call(QStringLiteral("config.get"), {QStringLiteral("nightlight.latitude")}).errorCode,
+                 QStringLiteral("INVALID_ARG"));
+        const QJsonDocument listed(shell.call(QStringLiteral("config.list")).result.toObject());
+        QVERIFY(!listed.isEmpty());
+        QVERIFY(!listed.toJson().contains("latitude"));
+        QCOMPARE(all.at(3)[QLatin1String("section")].toString(), QStringLiteral("templates"));
     }
 
     // Each file with settings has the message, and the change of one file does not touch the others.
@@ -4377,6 +4398,8 @@ private Q_SLOTS:
         follow(shell.power.config());
         follow(shell.bell.config());
         follow(shell.rules);
+        follow(shell.quickSettings->nightLightConfig());
+        follow(shell.templates);
         const auto write = [](const QString& path, const QByteArray& text) {
             QSaveFile file(path);
             return QDir().mkpath(QFileInfo(path).absolutePath()) && file.open(QIODevice::WriteOnly)
@@ -4388,12 +4411,15 @@ private Q_SLOTS:
         QTRY_COMPARE(shell.power.criticalGraceSec(), 7);
         QVERIFY(write(shell.bell.config().path(), R"({"audible": false})"));
         QTRY_VERIFY(!shell.bell.audible());
+        QVERIFY(write(shell.nightLightFile(), R"({"temperature": 3100})"));
+        QTRY_COMPARE(shell.quickSettings->nightLightTemperature(), 3100);
         QCOMPARE(shell.notifications.rowCount(), 0);
 
         // The session is locked: nothing changes, and the messages come after it.
         shell.setLocked(true);
-        const QStringList paths{shell.idle.config().path(), shell.power.config().path(), shell.bell.config().path(),
-                                shell.rules.stateFilePath()};
+        const QStringList paths{shell.idle.config().path(), shell.power.config().path(),
+                                shell.bell.config().path(), shell.rules.stateFilePath(),
+                                shell.nightLightFile(),     shell.templates.manifestPath()};
         for (const QString& path : paths) {
             QVERIFY(write(path, "{"));
         }
@@ -4404,6 +4430,7 @@ private Q_SLOTS:
         QCOMPARE(shell.idle.lockTimeoutSec(), 77);
         QCOMPARE(shell.power.criticalGraceSec(), 7);
         QVERIFY(!shell.bell.audible());
+        QCOMPARE(shell.quickSettings->nightLightTemperature(), 3100);
     }
 
     void theStatusOfTheShell()

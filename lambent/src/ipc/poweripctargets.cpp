@@ -257,8 +257,7 @@ bool NightLightIpcTarget::isMissing()
 QJsonObject NightLightIpcTarget::change(const NightLightChange& wanted)
 {
     if (const auto done = context().quickSettings->changeNightLight(wanted); !done) {
-        const bool isWrite = done.error() == NightLightError::NotSaved || done.error() == NightLightError::FaultyFile
-            || done.error() == NightLightError::EmptyFile;
+        const bool isWrite = done.error().error == NightLightError::NotSaved;
         fail(isWrite ? PhosphorIpc::ErrorCode::WriteFailed : PhosphorIpc::ErrorCode::InvalidArg,
              QuickSettingsController::errorText(done.error()));
         return {};

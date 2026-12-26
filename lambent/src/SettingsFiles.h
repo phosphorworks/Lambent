@@ -14,11 +14,11 @@ namespace PhosphorShellApp {
 
 /// Makes @p settings follow the edits of the user in its file, and sends a notification for each save with a mistake.
 ///
-/// @p settings is an AppearanceStore, a NotificationRulesModel or a ConfigFile: each has followFile(), setFileHeld()
-/// and the signal fileMistake(). While the session is locked, or while @p scene still uses its lock, it does not take
-/// the file. The change and the message come after that. A save can also make @p engine load the scene again, and the
-/// message then comes after the reload. Call this one time, when the scene can show a notification and tells whether
-/// the session is locked. The other objects must live until the event loop ends.
+/// @p settings is an AppearanceStore, a NotificationRulesModel, an AppearanceTemplateFanout or a ConfigFile: each has
+/// followFile(), setFileHeld() and the signal fileMistake(). While the session is locked, or while @p scene still uses
+/// its lock, it does not take the file. The change and the message come after that. A save can also make @p engine load
+/// the scene again, and the message then comes after the reload. Call this one time, when the scene can show a
+/// notification and tells whether the session is locked. The other objects must live until the event loop ends.
 template<typename Settings>
 void followSettingsFile(Settings& settings, const ShellScene& scene, PhosphorShell::ShellEngine& engine,
                         NotificationController& notifications)

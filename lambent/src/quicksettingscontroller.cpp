@@ -11,14 +11,9 @@
 #include <QDBusPendingReply>
 #include <QDBusServiceWatcher>
 #include <QDBusVariant>
-#include <QDir>
-#include <QFile>
-#include <QFileInfo>
-#include <QJsonDocument>
-#include <QJsonObject>
-#include <QSaveFile>
+#include <QJsonValue>
 
-#include <cmath>
+#include <array>
 #include <utility>
 
 namespace PhosphorShellApp {
@@ -64,33 +59,29 @@ QString scheduleName(NightLight::Mode mode)
     }
     return {};
 }
-// The file as it is now, so that a write keeps what this program does not
-// know. A file that is not there has nothing. An empty one is a mistake.
-std::expected<QJsonObject, NightLightError> readNightFile(const QString& path)
-{
-    QFile file(path);
-    if (!file.exists())
-        return QJsonObject{};
-    if (!file.open(QIODevice::ReadOnly))
-        return std::unexpected(NightLightError::NotSaved);
-    const QByteArray text = file.readAll();
-    if (file.error() != QFileDevice::NoError)
-        return std::unexpected(NightLightError::NotSaved);
-    if (text.trimmed().isEmpty())
-        return std::unexpected(NightLightError::EmptyFile);
-    const auto document = QJsonDocument::fromJson(text);
-    if (!document.isObject())
-        return std::unexpected(NightLightError::FaultyFile);
-    return document.object();
-}
-bool validTemperature(double kelvin)
-{
-    return kelvin >= QuickSettingsController::kMinTemperature && kelvin <= QuickSettingsController::kMaxTemperature;
-}
-bool validLocation(const NightLightChange::Location& location)
-{
-    return std::abs(location.latitude) <= 90 && std::abs(location.longitude) <= 180;
-}
+using Kind = ConfigRule::Kind;
+constexpr QLatin1StringView kNightEnabled("enabled");
+constexpr QLatin1StringView kNightSchedule("schedule");
+constexpr QLatin1StringView kNightTemperature("temperature");
+constexpr QLatin1StringView kNightEvening("evening");
+constexpr QLatin1StringView kNightMorning("morning");
+constexpr QLatin1StringView kNightLatitude("latitude");
+constexpr QLatin1StringView kNightLongitude("longitude");
+constexpr std::array kNightSchedules{QLatin1StringView("custom"), QLatin1StringView("manual"),
+                                     QLatin1StringView("automatic")};
+constexpr std::array kNightRules{
+    ConfigRule{.path = kNightEnabled},
+    ConfigRule{.path = kNightSchedule, .kind = Kind::Choice, .choices = kNightSchedules},
+    ConfigRule{.path = kNightTemperature,
+               .kind = Kind::Integer,
+               .fallback = NightLight::DefaultNightTemperature,
+               .minimum = QuickSettingsController::kMinTemperature,
+               .maximum = QuickSettingsController::kMaxTemperature},
+    ConfigRule{.path = kNightEvening, .kind = Kind::Time, .fallback = 18 * 60},
+    ConfigRule{.path = kNightMorning, .kind = Kind::Time, .fallback = 6 * 60, .unlike = kNightEvening},
+    ConfigRule{.path = kNightLatitude, .kind = Kind::Number, .minimum = -90, .maximum = 90},
+    ConfigRule{.path = kNightLongitude, .kind = Kind::Number, .minimum = -180, .maximum = 180},
+};
 }
 QuickSettingsController::QuickSettingsController(QObject* parent)
     : QuickSettingsController(QDBusConnection::systemBus(), std::make_unique<NightLight>(),
@@ -102,9 +93,14 @@ QuickSettingsController::QuickSettingsController(QDBusConnection system, std::un
     : QObject(parent)
     , m_system(std::move(system))
     , m_nightLight(std::move(nightLight))
-    , m_nightConfig(std::move(nightLightConfig))
+    , m_nightConfig(std::move(nightLightConfig), kNightRules)
 {
-    loadNightConfig();
+    applyNightConfig();
+    connect(&m_nightConfig, &ConfigFile::changed, this, &QuickSettingsController::applyNightConfig);
+    // The user can have corrected what stopped a change.
+    connect(&m_nightConfig, &ConfigFile::editTaken, this, [this] {
+        setNightError({});
+    });
     // The library emits each signal only when its value changed.
     for (const auto signal : {&NightLight::availableChanged, &NightLight::enabledChanged, &NightLight::modeChanged,
                               &NightLight::nightTemperatureChanged, &NightLight::hoursChanged,
@@ -177,40 +173,37 @@ bool QuickSettingsController::nightLightNeedsLocation() const
 {
     return m_nightLight->mode() == NightLight::Mode::Location && !m_nightLight->hasLocation();
 }
-void QuickSettingsController::loadNightConfig()
+void QuickSettingsController::applyNightConfig()
 {
-    QFile file(m_nightConfig);
-    if (!file.open(QIODevice::ReadOnly))
-        return;
-    const auto settings = QJsonDocument::fromJson(file.readAll()).object();
-    if (const auto mode = scheduleMode(settings.value(QLatin1String("schedule")).toString()))
+    m_nightLight->setNightTemperature(m_nightConfig.value(kNightTemperature).toInt());
+    m_nightLight->setHours(QTime::fromString(m_nightConfig.value(kNightEvening).toString(), timeFormat),
+                           QTime::fromString(m_nightConfig.value(kNightMorning).toString(), timeFormat));
+    if (nightLightHasLocation())
+        m_nightLight->setLocation(m_nightConfig.value(kNightLatitude).toDouble(),
+                                  m_nightConfig.value(kNightLongitude).toDouble());
+    else
+        m_nightLight->clearLocation();
+    if (const auto mode = scheduleMode(m_nightConfig.value(kNightSchedule).toString())) {
+        const bool wasManual = m_nightLight->mode() == NightLight::Mode::Constant;
         m_nightLight->setMode(*mode);
-    // A wrong value keeps the default.
-    if (const auto temperature = settings.value(QLatin1String("temperature")); validTemperature(temperature.toDouble()))
-        m_nightLight->setNightTemperature(qRound(temperature.toDouble()));
-    const QTime evening = QTime::fromString(settings.value(QLatin1String("evening")).toString(), timeFormat);
-    const QTime morning = QTime::fromString(settings.value(QLatin1String("morning")).toString(), timeFormat);
-    if (evening.isValid() && morning.isValid())
-        m_nightLight->setHours(evening, morning);
-    const auto latitude = settings.value(QLatin1String("latitude"));
-    const auto longitude = settings.value(QLatin1String("longitude"));
-    if (latitude.isDouble() && longitude.isDouble())
-        m_nightLight->setLocation(latitude.toDouble(), longitude.toDouble());
-    m_nightLight->setEnabled(settings.value(QLatin1String("enabled")).toBool());
+        // A pause of the manual schedule has no end. With a schedule, it ends
+        // at the next transition.
+        if (m_cookie && wasManual && *mode != NightLight::Mode::Constant)
+            m_nightLight->uninhibit(*std::exchange(m_cookie, m_nightLight->inhibit(true)));
+    }
+    const bool isEnabled = m_nightConfig.value(kNightEnabled).toBool();
+    // Turning it off ends a pause: there is nothing left to hold off.
+    if (!isEnabled)
+        setNightLightPaused(false);
+    m_nightLight->setEnabled(isEnabled);
 }
 bool QuickSettingsController::nightLightHasLocation() const
 {
-    if (!m_nightLight->hasLocation())
-        return false;
-    // The user can have removed it from the file. With a faulty file, a change
-    // gives the error of that file.
-    const auto file = readNightFile(m_nightConfig);
-    return !file
-        || (file->value(QLatin1String("latitude")).isDouble() && file->value(QLatin1String("longitude")).isDouble());
+    return m_nightConfig.value(kNightLatitude).isDouble() && m_nightConfig.value(kNightLongitude).isDouble();
 }
-QString QuickSettingsController::errorText(NightLightError error)
+QString QuickSettingsController::errorText(const NightLightRefusal& refusal)
 {
-    switch (error) {
+    switch (refusal.error) {
     case NightLightError::Temperature:
         return PhosphorI18n::tr("Choose a temperature from 1000 K to 6500 K");
     case NightLightError::Schedule:
@@ -219,80 +212,44 @@ QString QuickSettingsController::errorText(NightLightError error)
         return PhosphorI18n::tr("Choose different valid start and end times");
     case NightLightError::Location:
         return PhosphorI18n::tr("Choose a latitude from -90 to 90 and a longitude from -180 to 180");
-    case NightLightError::FaultyFile:
-        return PhosphorI18n::tr("The file nightlight.json has a mistake. Correct it first");
-    case NightLightError::EmptyFile:
-        return PhosphorI18n::tr("The file nightlight.json is empty. Correct or remove it first");
     case NightLightError::NotSaved:
-        return PhosphorI18n::tr("Could not save Night light settings");
+        return PhosphorI18n::tr("Could not save Night light settings. %1").arg(refusal.reason);
     }
     return {};
 }
-std::expected<void, NightLightError> QuickSettingsController::saveNightConfig(const NightLightChange& change) const
+std::expected<void, NightLightRefusal> QuickSettingsController::saveNightConfig(const NightLightChange& change)
 {
-    const auto before = readNightFile(m_nightConfig);
-    if (!before)
-        return std::unexpected(before.error());
-    QJsonObject file = *before;
-    const auto put = [&file](QLatin1String key, const QJsonValue& value) {
-        file.insert(key, value);
-    };
-    // Only what this change sets: the user can have edited or removed the other
-    // values while the shell runs.
+    // Only what this change sets: the file keeps the other values.
+    QList<ConfigFile::Change> changes;
     if (change.enabled)
-        put(QLatin1String("enabled"), *change.enabled);
+        changes.append({kNightEnabled, *change.enabled});
     if (change.mode)
-        put(QLatin1String("schedule"), scheduleName(*change.mode));
+        changes.append({kNightSchedule, scheduleName(*change.mode)});
     if (change.temperature)
-        put(QLatin1String("temperature"), *change.temperature);
+        changes.append({kNightTemperature, *change.temperature});
     if (change.times) {
-        put(QLatin1String("evening"), change.times->evening.toString(timeFormat));
-        put(QLatin1String("morning"), change.times->morning.toString(timeFormat));
+        changes.append({kNightEvening, change.times->evening.toString(timeFormat)});
+        changes.append({kNightMorning, change.times->morning.toString(timeFormat)});
     }
     if (change.location) {
-        put(QLatin1String("latitude"), change.location->latitude);
-        put(QLatin1String("longitude"), change.location->longitude);
+        changes.append({kNightLatitude, change.location->latitude});
+        changes.append({kNightLongitude, change.location->longitude});
     }
-    if (file == *before)
-        return {};
-    QSaveFile output(m_nightConfig);
-    const bool saved = QDir().mkpath(QFileInfo(m_nightConfig).absolutePath()) && output.open(QIODevice::WriteOnly)
-        && output.write(QJsonDocument(file).toJson()) >= 0 && output.commit();
-    if (!saved)
-        return std::unexpected(NightLightError::NotSaved);
+    if (const auto saved = m_nightConfig.save(changes); !saved) {
+        if (saved.error().kind == ConfigFile::SaveError::Kind::NotSaved)
+            return std::unexpected(NightLightRefusal{.reason = saved.error().reason});
+        return std::unexpected(NightLightRefusal{change.temperature    ? NightLightError::Temperature
+                                                     : change.times    ? NightLightError::Times
+                                                     : change.location ? NightLightError::Location
+                                                                       : NightLightError::Schedule});
+    }
     return {};
 }
-std::expected<void, NightLightError> QuickSettingsController::changeNightLight(const NightLightChange& change)
+std::expected<void, NightLightRefusal> QuickSettingsController::changeNightLight(const NightLightChange& change)
 {
-    if (change.temperature && !validTemperature(*change.temperature))
-        return std::unexpected(NightLightError::Temperature);
-    if (change.times
-        && (!change.times->morning.isValid() || !change.times->evening.isValid()
-            || change.times->morning == change.times->evening))
-        return std::unexpected(NightLightError::Times);
-    if (change.location && !validLocation(*change.location))
-        return std::unexpected(NightLightError::Location);
+    // The file tells the night light what it now holds.
     if (const auto saved = saveNightConfig(change); !saved)
         return saved;
-    // Turning it off ends a pause: there is nothing left to hold off.
-    if (change.enabled == false)
-        setNightLightPaused(false);
-    if (change.temperature)
-        m_nightLight->setNightTemperature(*change.temperature);
-    if (change.times)
-        m_nightLight->setHours(change.times->evening, change.times->morning);
-    if (change.location)
-        m_nightLight->setLocation(change.location->latitude, change.location->longitude);
-    if (change.mode) {
-        const bool wasManual = m_nightLight->mode() == NightLight::Mode::Constant;
-        m_nightLight->setMode(*change.mode);
-        // A pause of the manual schedule has no end. With a schedule, it ends
-        // at the next transition.
-        if (m_cookie && wasManual && *change.mode != NightLight::Mode::Constant)
-            m_nightLight->uninhibit(*std::exchange(m_cookie, m_nightLight->inhibit(true)));
-    }
-    if (change.enabled)
-        m_nightLight->setEnabled(*change.enabled);
     // An error of the change before is no longer true.
     setNightError({});
     return {};
@@ -353,7 +310,7 @@ void QuickSettingsController::setNightLightSchedule(const QString& schedule)
 {
     const auto mode = scheduleMode(schedule);
     if (!mode) {
-        setNightError(errorText(NightLightError::Schedule));
+        setNightError(errorText({.error = NightLightError::Schedule}));
         return;
     }
     applyNightLight({.mode = *mode});

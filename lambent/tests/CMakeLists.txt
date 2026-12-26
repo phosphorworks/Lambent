@@ -58,8 +58,11 @@ add_executable(test_quick_settings_controller
     FakeQuickSettings.h
     ${LAMBENT_SOURCE_DIR}/src/QuickSettingsController.h
     ${LAMBENT_SOURCE_DIR}/src/quicksettingscontroller.cpp
+    ${LAMBENT_SOURCE_DIR}/src/ConfigFile.h
+    ${LAMBENT_SOURCE_DIR}/src/configfile.cpp
 )
 target_link_libraries(test_quick_settings_controller PRIVATE Qt6::Test Qt6::Core Qt6::DBus
+    PhosphorFsLoader::PhosphorFsLoader
     PhosphorPaths::PhosphorPaths PhosphorServiceNightLight::PhosphorServiceNightLight)
 target_include_directories(test_quick_settings_controller PRIVATE ${LAMBENT_SOURCE_DIR}/src)
 target_compile_definitions(test_quick_settings_controller PRIVATE
@@ -358,6 +361,7 @@ if(TARGET PhosphorShellPicker::PhosphorShellPickerQml)
             Qt6::Test
             Qt6::Core
             Qt6::Gui
+            PhosphorFsLoader::PhosphorFsLoader
             PhosphorTheme::PhosphorTheme
             PhosphorShellPicker::PhosphorShellPickerQml
     )
@@ -1335,6 +1339,8 @@ add_executable(test_shell_ipc
     ${LAMBENT_SOURCE_DIR}/src/TimedSwitch.h
     ${LAMBENT_SOURCE_DIR}/src/appearanceipctarget.cpp
     ${LAMBENT_SOURCE_DIR}/src/appearancepublisher.cpp
+    ${LAMBENT_SOURCE_DIR}/src/AppearanceTemplateFanout.h
+    ${LAMBENT_SOURCE_DIR}/src/appearancetemplatefanout.cpp
     ${LAMBENT_SOURCE_DIR}/src/appearancesnapshot.cpp
     ${LAMBENT_SOURCE_DIR}/src/barcontroller.cpp
     ${LAMBENT_SOURCE_DIR}/src/colormodecontroller.cpp

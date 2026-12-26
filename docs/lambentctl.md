@@ -1600,7 +1600,7 @@ While the session is locked, the call fails.
 lambentctl config diagnostics
 ```
 
-Gives the mistakes that the shell found when it read its settings files. The sections appearance and notifications are there too.
+Gives the mistakes that the shell found when it read its settings files. The sections appearance, nightlight, notifications and templates are there too.
 
 Result: array. The list is empty when nothing is wrong.
 
