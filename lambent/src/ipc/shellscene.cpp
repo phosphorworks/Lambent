@@ -124,6 +124,11 @@ bool ShellScene::isLocked() const
     return m_sceneLocked || m_compositorLocked || m_holdsLock();
 }
 
+void ShellScene::requestReload()
+{
+    Q_EMIT reloadRequested();
+}
+
 void holdReloadsWhileLocked(PhosphorShell::ShellEngine& engine, const ShellScene& scene)
 {
     const auto sync = [&engine, &scene] {

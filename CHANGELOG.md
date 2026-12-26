@@ -44,6 +44,15 @@ All notable changes to Lambent are documented in this file. The format is based 
   the other changes count. A file that cannot be read changes nothing. A notification tells the file and the reason.
   The shell does not take the file while the session is locked or Appearance is open. It takes it after that.
   (phosphorworks/workspace#207, phosphorworks/workspace#251)
+- `lambentctl call config.set idle.battery.lockTimeoutSec 300` and the other functions of `config` read and change the
+  idle times, the battery policy and the bell. `config.validate` and `config.diagnostics` print the mistakes in the
+  settings files, and `config.changed` tells each change. (phosphorworks/workspace#207)
+- `lambentctl call shell.status` prints the version of the shell and what it is connected to, and `shell.reload` loads
+  the scene again. (phosphorworks/workspace#207)
+- The shell also follows the edits of `idle.json`, `power-policy.json`, `bell.json` and `notification-rules.json`, with
+  the same notification for a mistake. While the shell runs, a wrong value keeps the value from before. It no longer
+  gives the default or the nearest value that is possible.
+  (phosphorworks/workspace#207, phosphorworks/workspace#251)
 - `lambentctl call appearance.settings` and `appearance.setting` print the saved settings, and
   `appearance.settingsChanged` tells the names of those that changed. (phosphorworks/workspace#207)
 - `lambentctl call appearance.setWallpaper` takes a monitor and a fit, and answers when the image is read.

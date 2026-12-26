@@ -51,13 +51,17 @@ class BarController;
 class ColorModeController;
 class FileChooserPortal;
 class GlobalShortcutsPortal;
+class IdleController;
 class LauncherController;
 class NotificationController;
 class OsdController;
+class PhosphorLiveController;
 class PickerController;
+class PortalDesktopHost;
 class PowerPolicyController;
 class QuickSettingsController;
 class StatusIconsController;
+class SystemBellController;
 
 /// The objects of the process that the IPC targets drive. All of them must
 /// outlive the targets.
@@ -79,6 +83,10 @@ struct ShellIpcContext
     ColorModeController* colorMode = nullptr;
     QuickSettingsController* quickSettings = nullptr;
     PowerPolicyController* power = nullptr;
+    IdleController* idle = nullptr;
+    SystemBellController* bell = nullptr;
+    PhosphorLiveController* compositor = nullptr;
+    PortalDesktopHost* portals = nullptr;
     AirplaneController* airplane = nullptr;
     StatusIconsController* statusIcons = nullptr;
     FileChooserPortal* fileChooser = nullptr;

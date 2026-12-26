@@ -5,16 +5,11 @@
 
 #include <PhosphorPaths/SuiteDirectories.h>
 
-#include <QDir>
-#include <QFile>
-#include <QFileInfo>
-#include <QJsonDocument>
-#include <QJsonObject>
 #include <QLoggingCategory>
 #include <QPointer>
-#include <QSaveFile>
 
 #include <algorithm>
+#include <array>
 #include <utility>
 #include <vector>
 
@@ -29,42 +24,48 @@ Q_LOGGING_CATEGORY(lcIdleController, "lambent.idle", QtWarningMsg)
     return static_cast<int>(std::clamp<qint64>(seconds, 0, IdleController::MaxTimeoutSec));
 }
 
-bool readProfileObject(const QJsonObject& obj, IdleController::TimeoutProfile& profile,
-                       const IdleController::TimeoutProfile& defaults)
-{
-    bool recognized = false;
-    if (obj.contains(QLatin1String("dimTimeoutSec")) && obj.value(QLatin1String("dimTimeoutSec")).isDouble()) {
-        profile.dimTimeoutSec =
-            clampTimeoutSec(obj.value(QLatin1String("dimTimeoutSec")).toInteger(defaults.dimTimeoutSec));
-        recognized = true;
-    }
-    if (obj.contains(QLatin1String("lockTimeoutSec")) && obj.value(QLatin1String("lockTimeoutSec")).isDouble()) {
-        profile.lockTimeoutSec =
-            clampTimeoutSec(obj.value(QLatin1String("lockTimeoutSec")).toInteger(defaults.lockTimeoutSec));
-        recognized = true;
-    }
-    if (obj.contains(QLatin1String("dpmsTimeoutSec")) && obj.value(QLatin1String("dpmsTimeoutSec")).isDouble()) {
-        profile.dpmsTimeoutSec =
-            clampTimeoutSec(obj.value(QLatin1String("dpmsTimeoutSec")).toInteger(defaults.dpmsTimeoutSec));
-        recognized = true;
-    }
-    if (obj.contains(QLatin1String("suspendTimeoutSec")) && obj.value(QLatin1String("suspendTimeoutSec")).isDouble()) {
-        profile.suspendTimeoutSec =
-            clampTimeoutSec(obj.value(QLatin1String("suspendTimeoutSec")).toInteger(defaults.suspendTimeoutSec));
-        recognized = true;
-    }
-    return recognized;
-}
+using Kind = ConfigRule::Kind;
 
-[[nodiscard]] QJsonObject writeProfileObject(const IdleController::TimeoutProfile& profile)
-{
-    QJsonObject obj;
-    obj.insert(QLatin1String("dimTimeoutSec"), profile.dimTimeoutSec);
-    obj.insert(QLatin1String("lockTimeoutSec"), profile.lockTimeoutSec);
-    obj.insert(QLatin1String("dpmsTimeoutSec"), profile.dpmsTimeoutSec);
-    obj.insert(QLatin1String("suspendTimeoutSec"), profile.suspendTimeoutSec);
-    return obj;
-}
+/// A time of 0 leaves the stage out.
+constexpr std::array kIdleRules{
+    ConfigRule{.path = QLatin1StringView("ac.dimTimeoutSec"),
+               .kind = Kind::Integer,
+               .fallback = IdleController::DefaultAcDimTimeoutSec,
+               .maximum = IdleController::MaxTimeoutSec},
+    ConfigRule{.path = QLatin1StringView("ac.lockTimeoutSec"),
+               .kind = Kind::Integer,
+               .fallback = IdleController::DefaultAcLockTimeoutSec,
+               .maximum = IdleController::MaxTimeoutSec},
+    ConfigRule{.path = QLatin1StringView("ac.dpmsTimeoutSec"),
+               .kind = Kind::Integer,
+               .fallback = IdleController::DefaultAcDpmsTimeoutSec,
+               .maximum = IdleController::MaxTimeoutSec},
+    ConfigRule{.path = QLatin1StringView("ac.suspendTimeoutSec"),
+               .kind = Kind::Integer,
+               .fallback = IdleController::DefaultAcSuspendTimeoutSec,
+               .maximum = IdleController::MaxTimeoutSec},
+    ConfigRule{.path = QLatin1StringView("battery.dimTimeoutSec"),
+               .kind = Kind::Integer,
+               .fallback = IdleController::DefaultBatteryDimTimeoutSec,
+               .maximum = IdleController::MaxTimeoutSec},
+    ConfigRule{.path = QLatin1StringView("battery.lockTimeoutSec"),
+               .kind = Kind::Integer,
+               .fallback = IdleController::DefaultBatteryLockTimeoutSec,
+               .maximum = IdleController::MaxTimeoutSec},
+    ConfigRule{.path = QLatin1StringView("battery.dpmsTimeoutSec"),
+               .kind = Kind::Integer,
+               .fallback = IdleController::DefaultBatteryDpmsTimeoutSec,
+               .maximum = IdleController::MaxTimeoutSec},
+    ConfigRule{.path = QLatin1StringView("battery.suspendTimeoutSec"),
+               .kind = Kind::Integer,
+               .fallback = IdleController::DefaultBatterySuspendTimeoutSec,
+               .maximum = IdleController::MaxTimeoutSec},
+};
+
+constexpr QLatin1StringView kDim("dimTimeoutSec");
+constexpr QLatin1StringView kLock("lockTimeoutSec");
+constexpr QLatin1StringView kDpms("dpmsTimeoutSec");
+constexpr QLatin1StringView kSuspend("suspendTimeoutSec");
 
 struct StageSpec
 {
@@ -77,7 +78,7 @@ struct StageSpec
 
 IdleController::IdleController(QObject* parent)
     : QObject(parent)
-    , m_configPath(PhosphorPaths::appConfigDir() + QStringLiteral("/idle.json"))
+    , m_config(PhosphorPaths::appConfigDir() + QStringLiteral("/idle.json"), kIdleRules)
     , m_outputPower(std::make_unique<PhosphorWayland::OutputPowerManager>(nullptr))
 {
     m_powerBackend = PowerBackend{
@@ -104,7 +105,7 @@ IdleController::IdleController(QObject* parent)
 
 IdleController::IdleController(QString configPath, PowerBackend backend, QObject* parent)
     : QObject(parent)
-    , m_configPath(std::move(configPath))
+    , m_config(std::move(configPath), kIdleRules)
     , m_powerBackend(std::move(backend))
 {
     init();
@@ -139,7 +140,8 @@ void IdleController::init()
     QObject::connect(&m_idle, &PhosphorServiceIdle::IdleService::resumed, this, &IdleController::handleResumed);
 
     m_lastSuspendInhibited = isSuspendInhibited();
-    loadConfig();
+    QObject::connect(&m_config, &ConfigFile::changed, this, &IdleController::applyConfig);
+    readConfig();
     rebuildStages();
 }
 
@@ -183,7 +185,7 @@ bool IdleController::isOutputPowerAvailable() const
 
 int IdleController::effectiveDimTimeoutSec() const noexcept
 {
-    if (m_compositorOwnsIdle && !m_hasUserConfig) {
+    if (isIdleOfCompositor()) {
         return 0;
     }
     return activeProfile().dimTimeoutSec;
@@ -191,7 +193,7 @@ int IdleController::effectiveDimTimeoutSec() const noexcept
 
 int IdleController::effectiveLockTimeoutSec() const noexcept
 {
-    if (m_compositorOwnsIdle && !m_hasUserConfig) {
+    if (isIdleOfCompositor()) {
         return 0;
     }
     return activeProfile().lockTimeoutSec;
@@ -199,7 +201,7 @@ int IdleController::effectiveLockTimeoutSec() const noexcept
 
 int IdleController::effectiveDpmsTimeoutSec() const noexcept
 {
-    if (m_compositorOwnsIdle && !m_hasUserConfig) {
+    if (isIdleOfCompositor()) {
         return 0;
     }
     return activeProfile().dpmsTimeoutSec;
@@ -207,7 +209,7 @@ int IdleController::effectiveDpmsTimeoutSec() const noexcept
 
 int IdleController::effectiveSuspendTimeoutSec() const noexcept
 {
-    if (m_compositorOwnsIdle && !m_hasUserConfig) {
+    if (isIdleOfCompositor()) {
         return 0;
     }
     return activeProfile().suspendTimeoutSec;
@@ -231,81 +233,70 @@ void IdleController::setOnBattery(bool onBattery)
     }
 }
 
-void IdleController::updateProfileField(TimeoutProfile& profile, int TimeoutProfile::* field, int seconds)
+void IdleController::saveTimeout(bool onBattery, QLatin1StringView key, int seconds)
 {
-    const int clamped = clampTimeoutSec(seconds);
-    const bool changed = (profile.*field != clamped) || !m_hasUserConfig;
-    if (!changed) {
-        return;
-    }
-    profile.*field = clamped;
-    m_hasUserConfig = true;
-    saveConfig();
-    const QPointer<IdleController> self(this);
-    rebuildStages();
-    if (self) {
-        Q_EMIT timeoutsChanged();
-    }
+    const QByteArray path = QByteArray(onBattery ? "battery." : "ac.") + QByteArrayView(key);
+    (void)m_config.save(QLatin1StringView(path), clampTimeoutSec(seconds));
 }
 
 void IdleController::setDimTimeoutSec(int seconds)
 {
-    updateProfileField(m_onBattery ? m_batteryProfile : m_acProfile, &TimeoutProfile::dimTimeoutSec, seconds);
+    saveTimeout(m_onBattery, kDim, seconds);
 }
 
 void IdleController::setLockTimeoutSec(int seconds)
 {
-    updateProfileField(m_onBattery ? m_batteryProfile : m_acProfile, &TimeoutProfile::lockTimeoutSec, seconds);
+    saveTimeout(m_onBattery, kLock, seconds);
 }
 
 void IdleController::setDpmsTimeoutSec(int seconds)
 {
-    updateProfileField(m_onBattery ? m_batteryProfile : m_acProfile, &TimeoutProfile::dpmsTimeoutSec, seconds);
+    saveTimeout(m_onBattery, kDpms, seconds);
 }
 
 void IdleController::setSuspendTimeoutSec(int seconds)
 {
-    updateProfileField(m_onBattery ? m_batteryProfile : m_acProfile, &TimeoutProfile::suspendTimeoutSec, seconds);
+    saveTimeout(m_onBattery, kSuspend, seconds);
 }
 
 void IdleController::setAcDimTimeoutSec(int seconds)
 {
-    updateProfileField(m_acProfile, &TimeoutProfile::dimTimeoutSec, seconds);
+    saveTimeout(false, kDim, seconds);
 }
 
 void IdleController::setAcLockTimeoutSec(int seconds)
 {
-    updateProfileField(m_acProfile, &TimeoutProfile::lockTimeoutSec, seconds);
+    saveTimeout(false, kLock, seconds);
 }
 
 void IdleController::setAcDpmsTimeoutSec(int seconds)
 {
-    updateProfileField(m_acProfile, &TimeoutProfile::dpmsTimeoutSec, seconds);
+    saveTimeout(false, kDpms, seconds);
 }
 
 void IdleController::setAcSuspendTimeoutSec(int seconds)
 {
-    updateProfileField(m_acProfile, &TimeoutProfile::suspendTimeoutSec, seconds);
+    saveTimeout(false, kSuspend, seconds);
 }
 
 void IdleController::setBatteryDimTimeoutSec(int seconds)
 {
-    updateProfileField(m_batteryProfile, &TimeoutProfile::dimTimeoutSec, seconds);
+    saveTimeout(true, kDim, seconds);
 }
 
 void IdleController::setBatteryLockTimeoutSec(int seconds)
 {
-    updateProfileField(m_batteryProfile, &TimeoutProfile::lockTimeoutSec, seconds);
+    saveTimeout(true, kLock, seconds);
 }
 
 void IdleController::setBatteryDpmsTimeoutSec(int seconds)
 {
-    updateProfileField(m_batteryProfile, &TimeoutProfile::dpmsTimeoutSec, seconds);
+    saveTimeout(true, kDpms, seconds);
 }
 
 void IdleController::setBatterySuspendTimeoutSec(int seconds)
 {
-    updateProfileField(m_batteryProfile, &TimeoutProfile::suspendTimeoutSec, seconds);
+    saveTimeout(true, kSuspend, seconds);
 }
 
 void IdleController::setCompositorOwnsIdle(bool owned)
@@ -376,13 +367,32 @@ bool IdleController::setOutputPower(const QString& screenName, bool on)
     return m_powerBackend.setOutputPower(screenName, on);
 }
 
-void IdleController::reloadConfig()
+IdleController::TimeoutProfile IdleController::profileOf(const QString& group) const
+{
+    const auto timeout = [this, &group](QLatin1StringView key) {
+        const QByteArray path = (group + u'.' + key).toLatin1();
+        return m_config.value(QLatin1StringView(path)).toInt();
+    };
+    return {.dimTimeoutSec = timeout(kDim),
+            .lockTimeoutSec = timeout(kLock),
+            .dpmsTimeoutSec = timeout(kDpms),
+            .suspendTimeoutSec = timeout(kSuspend)};
+}
+
+void IdleController::readConfig()
+{
+    m_acProfile = profileOf(QStringLiteral("ac"));
+    m_batteryProfile = profileOf(QStringLiteral("battery"));
+    m_hasUserConfig = m_config.hasSavedValues();
+}
+
+void IdleController::applyConfig()
 {
     const TimeoutProfile prevAc = m_acProfile;
     const TimeoutProfile prevBattery = m_batteryProfile;
     const bool prevHasUser = m_hasUserConfig;
     const QPointer<IdleController> self(this);
-    loadConfig();
+    readConfig();
     rebuildStages();
     if (self && (prevAc != m_acProfile || prevBattery != m_batteryProfile || prevHasUser != m_hasUserConfig)) {
         Q_EMIT timeoutsChanged();
@@ -515,68 +525,6 @@ void IdleController::handleSystemResumed()
     } else if (m_idle.isArmed()) {
         m_armRetryTimer.stop();
         m_armRetries = 0;
-    }
-}
-
-void IdleController::loadConfig()
-{
-    m_acProfile = defaultAcProfile();
-    m_batteryProfile = defaultBatteryProfile();
-    m_hasUserConfig = false;
-
-    if (m_configPath.isEmpty()) {
-        return;
-    }
-    QFile file(m_configPath);
-    if (!file.exists()) {
-        return;
-    }
-    if (!file.open(QIODevice::ReadOnly)) {
-        qCWarning(lcIdleController) << "Could not open idle config:" << m_configPath << file.errorString();
-        return;
-    }
-    QJsonParseError err;
-    const QJsonDocument doc = QJsonDocument::fromJson(file.readAll(), &err);
-    if (err.error != QJsonParseError::NoError || !doc.isObject()) {
-        qCWarning(lcIdleController) << "Ignoring invalid idle config:" << m_configPath << err.errorString();
-        return;
-    }
-
-    const QJsonObject obj = doc.object();
-    bool recognized = false;
-    if (obj.contains(QLatin1String("ac")) && obj.value(QLatin1String("ac")).isObject()) {
-        recognized =
-            readProfileObject(obj.value(QLatin1String("ac")).toObject(), m_acProfile, defaultAcProfile()) || recognized;
-    }
-    if (obj.contains(QLatin1String("battery")) && obj.value(QLatin1String("battery")).isObject()) {
-        recognized =
-            readProfileObject(obj.value(QLatin1String("battery")).toObject(), m_batteryProfile, defaultBatteryProfile())
-            || recognized;
-    }
-    m_hasUserConfig = recognized;
-}
-
-void IdleController::saveConfig() const
-{
-    if (m_configPath.isEmpty()) {
-        return;
-    }
-    const QFileInfo info(m_configPath);
-    if (!QDir().mkpath(info.absolutePath())) {
-        qCWarning(lcIdleController) << "Could not create idle config directory:" << info.absolutePath();
-        return;
-    }
-    QSaveFile out(m_configPath);
-    if (!out.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
-        qCWarning(lcIdleController) << "Could not write idle config:" << m_configPath << out.errorString();
-        return;
-    }
-    QJsonObject obj;
-    obj.insert(QLatin1String("ac"), writeProfileObject(m_acProfile));
-    obj.insert(QLatin1String("battery"), writeProfileObject(m_batteryProfile));
-    out.write(QJsonDocument(obj).toJson(QJsonDocument::Indented));
-    if (!out.commit()) {
-        qCWarning(lcIdleController) << "Could not commit idle config:" << m_configPath << out.errorString();
     }
 }
 

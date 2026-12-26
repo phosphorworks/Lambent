@@ -3,6 +3,8 @@
 
 #pragma once
 
+#include "ConfigFile.h"
+
 #include <QDBusConnection>
 #include <QHash>
 #include <QObject>
@@ -176,6 +178,11 @@ public:
         return m_batteryState;
     }
 
+    /// The settings of `power-policy.json`. A change of them changes the policy.
+    [[nodiscard]] ConfigFile& config() noexcept
+    {
+        return m_config;
+    }
     [[nodiscard]] int lowBatteryThresholdPct() const noexcept
     {
         return m_lowBatteryThresholdPct;
@@ -223,7 +230,6 @@ public:
     /// Pass a negative value to restore using `criticalGraceSec * 1000`.
     void setCriticalGraceDelayMsForTesting(int delayMs);
 
-    Q_INVOKABLE void reloadConfig();
     Q_INVOKABLE bool requestIdleSuspend();
     Q_INVOKABLE bool triggerCriticalPowerActionNow();
 
@@ -264,8 +270,8 @@ private:
     void initDbusServices();
     void attachIdleController();
     void detachIdleController();
-    void loadConfig();
-    void saveConfig() const;
+    void readConfig();
+    void applyConfig();
     void syncFromUPower();
     void watchDisplayDevice();
     void queryDisplayWarningLevel(const QString& displayPath);
@@ -288,7 +294,7 @@ private:
     void sendBatteryNotification(const QString& summary, const QString& body, const QString& icon, int urgency);
     [[nodiscard]] bool executeCriticalAction();
 
-    QString m_configPath;
+    ConfigFile m_config;
     QDBusConnection m_systemBus = QDBusConnection(QString());
     QString m_upowerService;
     QString m_logindService;

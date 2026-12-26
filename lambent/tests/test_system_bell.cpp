@@ -164,47 +164,46 @@ private Q_SLOTS:
             QCOMPARE(ctrl.soundPath(), QStringLiteral("/tmp/custom-bell.oga"));
             QCOMPARE(ctrl.minIntervalMs(), 250);
 
-            // Negative and oversized minIntervalMs values clamp to [0, MaxMinIntervalMs].
+            // A value that is out of range keeps the one from before. The rest of the file counts.
             QVERIFY(writeFile(cfgPath, R"json({ "minIntervalMs": -50 })json"));
-            ctrl.reloadConfig();
-            QCOMPARE(ctrl.minIntervalMs(), 0);
+            ctrl.config().load();
+            QCOMPARE(ctrl.minIntervalMs(), 250);
+            QVERIFY(ctrl.audible());
 
             QVERIFY(writeFile(cfgPath, R"json({ "minIntervalMs": 999999 })json"));
-            ctrl.reloadConfig();
-            QCOMPARE(ctrl.minIntervalMs(), SystemBellController::MaxMinIntervalMs);
+            ctrl.config().load();
+            QCOMPARE(ctrl.minIntervalMs(), 250);
 
+            // The setters clamp.
             ctrl.setMinIntervalMs(-50);
             QCOMPARE(ctrl.minIntervalMs(), 0);
             ctrl.setMinIntervalMs(SystemBellController::MaxMinIntervalMs + 5000);
             QCOMPARE(ctrl.minIntervalMs(), SystemBellController::MaxMinIntervalMs);
 
-            // Malformed JSON falls back cleanly to safe defaults.
+            QVERIFY(writeFile(cfgPath, R"json({ "audible": false, "minIntervalMs": 300 })json"));
+            ctrl.config().load();
+
+            // Malformed JSON keeps the settings from before.
             QVERIFY(writeFile(cfgPath, "{ not valid json"));
-            ctrl.reloadConfig();
+            ctrl.config().load();
             QVERIFY(ctrl.enabled());
-            QVERIFY(ctrl.audible());
-            QVERIFY(ctrl.visual());
-            QVERIFY(ctrl.respectDoNotDisturb());
-            QVERIFY(ctrl.soundPath().isEmpty());
-            QCOMPARE(ctrl.minIntervalMs(), SystemBellController::DefaultMinIntervalMs);
+            QVERIFY(!ctrl.audible());
+            QCOMPARE(ctrl.minIntervalMs(), 300);
 
-            // Non-object JSON document also falls back cleanly.
+            // Non-object JSON document keeps them too.
             QVERIFY(writeFile(cfgPath, "[1, 2, 3]"));
-            ctrl.reloadConfig();
-            QVERIFY(ctrl.enabled());
-            QVERIFY(ctrl.audible());
-            QVERIFY(ctrl.visual());
-            QVERIFY(ctrl.respectDoNotDisturb());
-            QCOMPARE(ctrl.minIntervalMs(), SystemBellController::DefaultMinIntervalMs);
+            ctrl.config().load();
+            QVERIFY(!ctrl.audible());
+            QCOMPARE(ctrl.minIntervalMs(), 300);
 
-            // Oversized config file (> 64 KiB) falls back to safe defaults.
+            // Oversized config file (> 64 KiB) keeps them too.
             QByteArray oversized = QByteArrayLiteral("{\"enabled\":false,\"pad\":\"");
             oversized.append(QByteArray(70 * 1024, 'a'));
             oversized.append("\"}");
             QVERIFY(writeFile(cfgPath, oversized));
-            ctrl.reloadConfig();
+            ctrl.config().load();
             QVERIFY(ctrl.enabled());
-            QCOMPARE(ctrl.minIntervalMs(), SystemBellController::DefaultMinIntervalMs);
+            QCOMPARE(ctrl.minIntervalMs(), 300);
         }
 
         // Non-file config path (directory) falls back to safe defaults.

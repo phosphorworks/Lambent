@@ -1439,6 +1439,137 @@ Result: boolean. True when the shell took the request, also when the session is 
 
 While the session is locked, the function does less.
 
+### config
+
+#### config.list
+
+```text
+lambentctl config list
+```
+
+Lists the settings of the idle times, the battery and the bell.
+
+Result: object. One object for each section, with the value of each setting.
+
+While the session is locked, the call fails.
+
+#### config.get
+
+```text
+lambentctl config get <path>
+```
+
+Gives one setting.
+
+| Argument | Value | Description |
+| --- | --- | --- |
+| `path` | string; one of: idle.ac.dimTimeoutSec, idle.ac.lockTimeoutSec, idle.ac.dpmsTimeoutSec, idle.ac.suspendTimeoutSec, idle.battery.dimTimeoutSec, idle.battery.lockTimeoutSec, idle.battery.dpmsTimeoutSec, idle.battery.suspendTimeoutSec, power.lowBatteryThresholdPct, power.criticalBatteryThresholdPct, power.criticalGraceSec, power.criticalAction, power.overrideSuspendInhibitOnCritical, bell.enabled, bell.audible, bell.visual, bell.respectDoNotDisturb, bell.soundPath, bell.minIntervalMs | The section and the setting. |
+
+Result: object.
+
+| Field | Value | Description |
+| --- | --- | --- |
+| `value` | any value | The value in use: a number, true, false or a text. |
+| `default` | any value | The value without a setting in the file. |
+| `saved` | boolean | The value comes from the file. |
+| `owner` | string | The program that uses such a setting now, lambent or phosphor. With phosphor, the idle times of Phosphor count, and this value has no effect. |
+
+While the session is locked, the call fails.
+
+#### config.set
+
+```text
+lambentctl config set <path> <value>
+```
+
+Changes one setting and saves it.
+
+| Argument | Value | Description |
+| --- | --- | --- |
+| `path` | string; one of: idle.ac.dimTimeoutSec, idle.ac.lockTimeoutSec, idle.ac.dpmsTimeoutSec, idle.ac.suspendTimeoutSec, idle.battery.dimTimeoutSec, idle.battery.lockTimeoutSec, idle.battery.dpmsTimeoutSec, idle.battery.suspendTimeoutSec, power.lowBatteryThresholdPct, power.criticalBatteryThresholdPct, power.criticalGraceSec, power.criticalAction, power.overrideSuspendInhibitOnCritical, bell.enabled, bell.audible, bell.visual, bell.respectDoNotDisturb, bell.soundPath, bell.minIntervalMs | The section and the setting. |
+| `value` | any value | The value. The error of a wrong one names those that are possible. |
+
+| Error | Meaning |
+| --- | --- |
+| `WRITE_FAILED` | The file was not written, or it has a mistake that the shell cannot read over. |
+| `NOT_SUPPORTED` | Phosphor runs the idle times. |
+
+The value is saved. While the session is locked, the call fails.
+
+#### config.unset
+
+```text
+lambentctl config unset <path>
+```
+
+Takes one setting out of the file, so it has its default.
+
+| Argument | Value | Description |
+| --- | --- | --- |
+| `path` | string; one of: idle.ac.dimTimeoutSec, idle.ac.lockTimeoutSec, idle.ac.dpmsTimeoutSec, idle.ac.suspendTimeoutSec, idle.battery.dimTimeoutSec, idle.battery.lockTimeoutSec, idle.battery.dpmsTimeoutSec, idle.battery.suspendTimeoutSec, power.lowBatteryThresholdPct, power.criticalBatteryThresholdPct, power.criticalGraceSec, power.criticalAction, power.overrideSuspendInhibitOnCritical, bell.enabled, bell.audible, bell.visual, bell.respectDoNotDisturb, bell.soundPath, bell.minIntervalMs | The section and the setting. |
+
+| Error | Meaning |
+| --- | --- |
+| `WRITE_FAILED` | The file was not written, or it has a mistake that the shell cannot read over. |
+
+The value is saved. While the session is locked, the call fails.
+
+#### config.validate
+
+```text
+lambentctl config validate [section]
+```
+
+Reads the files and gives their mistakes. It changes no setting.
+
+| Argument | Value | Description |
+| --- | --- | --- |
+| `section` | string; one of: , idle, power, bell; default "" | One section. An empty text means each one. |
+
+Result: array. The list is empty when nothing is wrong.
+
+| Field | Value | Description |
+| --- | --- | --- |
+| `section` | string | The settings that the file has. |
+| `file` | string | The path of the file. |
+| `line` | integer | The line of the mistake, or 0 when it has none. |
+| `reason` | string | What is wrong. |
+
+While the session is locked, the call fails.
+
+#### config.diagnostics
+
+```text
+lambentctl config diagnostics
+```
+
+Gives the mistakes that the shell found when it read its settings files. The sections appearance and notifications are there too.
+
+Result: array. The list is empty when nothing is wrong.
+
+| Field | Value | Description |
+| --- | --- | --- |
+| `section` | string | The settings that the file has. |
+| `file` | string | The path of the file. |
+| `line` | integer | The line of the mistake, or 0 when it has none. |
+| `reason` | string | What is wrong. |
+
+While the session is locked, the call fails.
+
+#### config.changed
+
+```text
+lambentctl subscribe config.changed
+```
+
+Settings changed, by a command or in the file.
+
+| Argument | Value | Description |
+| --- | --- | --- |
+| `paths` | array of string | The paths of the settings. |
+
+This is an event. With `--initial`, the state comes from `config.list`.
+
 ### dashboard
 
 #### dashboard.show
@@ -3284,6 +3415,39 @@ A radio or airplane mode has another state.
 | `state` | object | The new state, as status gives it. |
 
 This is an event. With `--initial`, the state comes from `radios.status`.
+
+### shell
+
+#### shell.status
+
+```text
+lambentctl shell status
+```
+
+The version of the shell, and what it is connected to.
+
+Result: object.
+
+| Field | Value | Description |
+| --- | --- | --- |
+| `version` | string | The version of Lambent. |
+| `compositor` | object | The compositor. |
+| `compositor.name` | string | phosphor, or the name of the desktop in XDG_CURRENT_DESKTOP. |
+| `compositor.connected` | boolean | The shell uses the socket of Phosphor. |
+| `outputs` | array | The names of the monitors. |
+| `portals` | boolean | The portals of the shell are on the session bus. |
+
+The function also works while the session is locked.
+
+#### shell.reload
+
+```text
+lambentctl shell reload
+```
+
+Loads the scene of the shell again. Each open panel and dialog closes.
+
+While the session is locked, the call fails.
 
 ## Exit codes
 

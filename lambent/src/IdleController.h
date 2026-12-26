@@ -3,6 +3,8 @@
 
 #pragma once
 
+#include "ConfigFile.h"
+
 #include <PhosphorServiceIdle/IdleService.h>
 #include <PhosphorWayland/CompositorLost.h>
 #include <PhosphorWayland/OutputPowerManager.h>
@@ -233,6 +235,16 @@ public:
     {
         return m_hasUserConfig;
     }
+    /// The settings of `idle.json`. A change of them changes the ladder.
+    [[nodiscard]] ConfigFile& config() noexcept
+    {
+        return m_config;
+    }
+    /// True when Phosphor runs the idle times and the user has none here, so the times of this class have no effect.
+    [[nodiscard]] bool isIdleOfCompositor() const noexcept
+    {
+        return m_compositorOwnsIdle && !m_hasUserConfig;
+    }
     [[nodiscard]] PhosphorServiceIdle::IdleService* service() noexcept
     {
         return &m_idle;
@@ -268,7 +280,6 @@ public:
     Q_INVOKABLE bool setOutputPower(const QString& screenName, bool on);
     Q_INVOKABLE void restoreBrightnessFromIdle();
     Q_INVOKABLE void wakeOutputsFromIdle();
-    Q_INVOKABLE void reloadConfig();
 
     /// Advance actions through 1-based @p stage of the active ladder.
     void handleStageReached(int stage);
@@ -294,16 +305,17 @@ Q_SIGNALS:
 
 private:
     void init();
-    void loadConfig();
-    void saveConfig() const;
+    [[nodiscard]] TimeoutProfile profileOf(const QString& group) const;
+    void readConfig();
+    void applyConfig();
     void rebuildStages();
     void retryArmStages();
     void handleCompositorLost();
     void syncSuspendInhibited();
     void executeSuspendStage();
-    void updateProfileField(TimeoutProfile& profile, int TimeoutProfile::* field, int seconds);
+    void saveTimeout(bool onBattery, QLatin1StringView key, int seconds);
 
-    QString m_configPath;
+    ConfigFile m_config;
     PhosphorServiceIdle::IdleService m_idle;
     std::unique_ptr<PhosphorWayland::OutputPowerManager> m_outputPower;
     PowerBackend m_powerBackend;

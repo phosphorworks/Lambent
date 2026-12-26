@@ -436,7 +436,7 @@ private Q_SLOTS:
         QCOMPARE(ctrl.stages().size(), 4);
     }
 
-    void invalidConfigFallsBackToDefaultsAndProductionCtorIsSafeOffscreen()
+    void invalidConfigKeepsTheSettingsAndProductionCtorIsSafeOffscreen()
     {
         QTemporaryDir dir;
         QVERIFY(dir.isValid());
@@ -454,6 +454,26 @@ private Q_SLOTS:
         QCOMPARE(ctrl.lockTimeoutSec(), PhosphorShellApp::IdleController::DefaultLockTimeoutSec);
         QCOMPARE(ctrl.dpmsTimeoutSec(), PhosphorShellApp::IdleController::DefaultDpmsTimeoutSec);
         QCOMPARE(ctrl.suspendTimeoutSec(), PhosphorShellApp::IdleController::DefaultAcSuspendTimeoutSec);
+
+        // Later, each mistake keeps the times from before, and the other changes count.
+        const auto write = [&cfgPath](const QByteArray& text) {
+            QFile f(cfgPath);
+            return f.open(QIODevice::WriteOnly) && f.write(text) == text.size();
+        };
+        QVERIFY(write(R"({"ac": {"dimTimeoutSec": 70, "lockTimeoutSec": 80}})"));
+        QSignalSpy changedSpy(&ctrl, &PhosphorShellApp::IdleController::timeoutsChanged);
+        ctrl.config().load();
+        QCOMPARE(changedSpy.count(), 1);
+        QVERIFY(ctrl.hasUserConfig());
+        QCOMPARE(ctrl.dimTimeoutSec(), 70);
+        QVERIFY(write(R"({"ac": {"dimTimeoutSec": -1, "lockTimeoutSec": 90}})"));
+        ctrl.config().load();
+        QCOMPARE(ctrl.dimTimeoutSec(), 70);
+        QCOMPARE(ctrl.lockTimeoutSec(), 90);
+        QVERIFY(write("{"));
+        ctrl.config().load();
+        QCOMPARE(ctrl.dimTimeoutSec(), 70);
+        QCOMPARE(ctrl.lockTimeoutSec(), 90);
 
         // Production constructor wires real PhosphorWayland::OutputPowerManager safely on offscreen QPA.
         PhosphorShellApp::IdleController prod;
@@ -475,10 +495,10 @@ private Q_SLOTS:
         QSignalSpy lockSpy(&ctrl, &PhosphorShellApp::IdleController::lockRequested);
         QSignalSpy dpmsSpy(&ctrl, &PhosphorShellApp::IdleController::dpmsOffChanged);
 
-        // Stage 1 triggers lock. Unchanged reloadConfig() must not reset stage tracking or re-emit lockRequested().
+        // Stage 1 triggers lock. A read of an unchanged file must not reset stage tracking or re-emit lockRequested().
         ctrl.handleStageReached(1);
         QCOMPARE(lockSpy.count(), 1);
-        ctrl.reloadConfig();
+        ctrl.config().load();
         ctrl.handleStageReached(1);
         QCOMPARE(lockSpy.count(), 1);
 
@@ -519,7 +539,7 @@ private Q_SLOTS:
         QVERIFY(ctrl.release(cookie));
 
         // When dpmsTimeoutSec < lockTimeoutSec, stages are sorted with DPMS first.
-        // An unchanged reloadConfig() must match that sorted order and avoid re-running stage 1.
+        // A read of an unchanged file must match that sorted order and avoid re-running stage 1.
         ctrl.handleResumed();
         power.allPowerCalls.clear();
         ctrl.setLockTimeoutSec(600);
@@ -532,7 +552,7 @@ private Q_SLOTS:
         ctrl.handleStageReached(1);
         QVERIFY(ctrl.isDpmsOff());
         QCOMPARE(power.allPowerCalls, QList<bool>{false});
-        ctrl.reloadConfig();
+        ctrl.config().load();
         ctrl.handleStageReached(1);
         QCOMPARE(power.allPowerCalls, QList<bool>{false});
     }

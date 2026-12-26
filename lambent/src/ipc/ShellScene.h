@@ -79,6 +79,8 @@ public:
     /// of the session: after a reload that fails there is no scene to ask.
     void setCompositorLocked(bool locked);
     [[nodiscard]] bool isLocked() const;
+    /// Asks the owner of the scene to load it again. It works without a scene too, after a build that failed.
+    void requestReload();
 
     /// Calls a function of the scene. Empty without a scene.
     template<typename... Arguments>
@@ -99,6 +101,7 @@ public:
 Q_SIGNALS:
     void lockInUseChanged();
     void openSurfaceChanged();
+    void reloadRequested();
     /// isLocked() has another value.
     void lockedChanged();
 

@@ -1042,7 +1042,7 @@ private Q_SLOTS:
         }
         QSignalSpy cancelSpy(&reloaded, &PhosphorShellApp::PowerPolicyController::criticalCountdownCancelled);
         const int dismissedBefore = sys.dismissedNotifications.size();
-        reloaded.reloadConfig();
+        reloaded.config().load();
         QVERIFY(!reloaded.isCriticalGraceActive());
         QCOMPARE(cancelSpy.count(), 1);
         QVERIFY(sys.dismissedNotifications.size() > dismissedBefore);

@@ -6,7 +6,6 @@
 // controllers are the ones of the shell. Only the QML scene is a stand-in.
 
 #include "AirplaneController.h"
-#include "AppearanceFile.h"
 #include "AppearanceIpcTarget.h"
 #include "AppearancePublisher.h"
 #include "AudioControl.h"
@@ -17,14 +16,19 @@
 #include "FakeServices.h"
 #include "FileChooserPortal.h"
 #include "GlobalShortcutsPortal.h"
+#include "IdleController.h"
 #include "LauncherController.h"
 #include "NotificationController.h"
 #include "OsdController.h"
+#include "PhosphorLiveController.h"
 #include "PickerController.h"
+#include "PortalDesktopHost.h"
 #include "PowerPolicyController.h"
 #include "QuickSettingsController.h"
+#include "SettingsFiles.h"
 #include "StatusIconsController.h"
 #include "StatusIconsSource.h"
+#include "SystemBellController.h"
 #include "ipc/AppearanceControlTarget.h"
 #include "ipc/PanelIpcTargets.h"
 #include "ipc/ShellIpc.h"
@@ -457,6 +461,8 @@ struct Shell
                      which == Lights::NoSession ? QString() : QString::fromLatin1(FakeLights::kPath))
         , colorMode(AppearanceStore::create(nullptr, nullptr))
         , power(dir.filePath(QStringLiteral("config/power-policy.json")), PowerPolicyController::SystemBackend{})
+        , idle(dir.filePath(QStringLiteral("config/idle.json")), IdleController::PowerBackend{})
+        , bell(dir.filePath(QStringLiteral("config/bell.json")), SystemBellController::SoundPlayer{})
         , published(&publisher)
         , scene(std::make_unique<FakeScene>(&popouts))
     {
@@ -507,6 +513,10 @@ struct Shell
                             .colorMode = &colorMode,
                             .quickSettings = quickSettings.get(),
                             .power = &power,
+                            .idle = &idle,
+                            .bell = &bell,
+                            .compositor = &compositor,
+                            .portals = &portals,
                             .airplane = airplane.get(),
                             .statusIcons = &statusIcons,
                             .fileChooser = &fileChooser,
@@ -649,6 +659,10 @@ struct Shell
     QuickSettingsTestSupport::FakeGamma* fakeGamma = nullptr;
     std::unique_ptr<QuickSettingsController> quickSettings;
     PowerPolicyController power;
+    IdleController idle;
+    SystemBellController bell;
+    PhosphorLiveController compositor;
+    PortalDesktopHost portals;
     QDBusConnection radioBus = QDBusConnection::connectToBus(QDBusConnection::SessionBus, QStringLiteral("radios"));
     SampleRadios fakeRadios{radioBus};
     std::unique_ptr<AirplaneController> airplane;
@@ -806,6 +820,13 @@ QList<Row> rows(const QString& image)
         {QStringLiteral("cheatsheet.toggle"), {output}, refused, {}, true},
         {QStringLiteral("cheatsheet.toggleForScreen"), {QStringLiteral("DP-1")}, Lock::Reduced},
         {QStringLiteral("cheatsheet.hide"), {}, allowed},
+        {QStringLiteral("config.list"), {}},
+        {QStringLiteral("config.get"), {QStringLiteral("idle.ac.lockTimeoutSec")}},
+        {QStringLiteral("config.set"), {QStringLiteral("bell.minIntervalMs"), 200}},
+        {QStringLiteral("config.unset"), {QStringLiteral("bell.minIntervalMs")}},
+        {QStringLiteral("config.validate"), {}},
+        {QStringLiteral("config.validate"), {QStringLiteral("power")}},
+        {QStringLiteral("config.diagnostics"), {}},
         {QStringLiteral("dashboard.show"), {}, refused, {}, true},
         {QStringLiteral("dashboard.show"), {output}, refused, {}, true},
         {QStringLiteral("dashboard.toggle"), {}, refused, {}, true},
@@ -918,6 +939,8 @@ QList<Row> rows(const QString& image)
         {QStringLiteral("radios.setWifi"), {true}},
         {QStringLiteral("radios.setBluetooth"), {true}},
         {QStringLiteral("radios.setWwan"), {true}},
+        {QStringLiteral("shell.status"), {}, allowed},
+        {QStringLiteral("shell.reload"), {}},
         // Appearance opens over another surface.
         {QStringLiteral("panels.show"), {QStringLiteral("appearance")}},
         {QStringLiteral("panels.toggle"), {QStringLiteral("appearance")}},
@@ -3686,7 +3709,7 @@ private Q_SLOTS:
 
         // It has no scene, so no reload waits.
         PhosphorShell::ShellEngine engine{PhosphorShell::ShellEngine::Deps{}};
-        followAppearanceFile(store, shell.shellScene, engine, shell.notifications);
+        followSettingsFile(store, shell.shellScene, engine, shell.notifications);
         QVERIFY(save(other));
         QTRY_COMPARE(radius(), 16);
         QCOMPARE(bodies(), QStringList{});
@@ -3744,6 +3767,232 @@ private Q_SLOTS:
         QCoreApplication::processEvents();
         QVERIFY(engine.isReloadPending());
         QCOMPARE(shell.notifications.rowCount(), 3);
+    }
+
+    void configChangesOneSetting()
+    {
+        Shell shell;
+        QVERIFY(shell.start());
+        const auto get = [&shell](const QString& path) {
+            return shell.call(QStringLiteral("config.get"), {path}).result.toObject();
+        };
+        const auto answer = [](const QJsonValue& value, const QJsonValue& first, bool saved, const QString& owner) {
+            return QJsonObject{{QStringLiteral("value"), value},
+                               {QStringLiteral("default"), first},
+                               {QStringLiteral("saved"), saved},
+                               {QStringLiteral("owner"), owner}};
+        };
+        const QString lambent = QStringLiteral("lambent");
+        QJsonArray sent;
+        connect(&shell.client, &PhosphorIpc::IpcClient::eventReceived, &shell.client,
+                [&sent](qint64, const QString& target, const QString&, const QJsonArray& arguments) {
+                    QCOMPARE(target, QStringLiteral("config"));
+                    // One argument, which is the list.
+                    QCOMPARE(arguments.size(), 1);
+                    sent.append(arguments.at(0));
+                });
+        std::optional<IpcReply> subscribed;
+        shell.client.subscribe(QStringLiteral("config"), QStringLiteral("changed"),
+                               [&subscribed](const IpcReply& reply) {
+                                   subscribed = reply;
+                               });
+        QTRY_VERIFY(subscribed.has_value());
+        QVERIFY(!subscribed->isError());
+
+        // Each path of the list is a path of get.
+        const QJsonObject list = shell.call(QStringLiteral("config.list")).result.toObject();
+        QCOMPARE(list.keys(), (QStringList{QStringLiteral("bell"), QStringLiteral("idle"), QStringLiteral("power")}));
+        int settings = 0;
+        for (auto section = list.begin(); section != list.end(); ++section) {
+            const QJsonObject values = section.value().toObject();
+            for (auto entry = values.begin(); entry != values.end(); ++entry) {
+                ++settings;
+                QCOMPARE(get(section.key() + u'.' + entry.key()), answer(entry.value(), entry.value(), false, lambent));
+            }
+        }
+        QCOMPARE(settings, 19);
+
+        const QString interval = QStringLiteral("bell.minIntervalMs");
+        QVERIFY(!shell.call(QStringLiteral("config.set"), {interval, 200}).isError());
+        QCOMPARE(shell.bell.minIntervalMs(), 200);
+        QCOMPARE(get(interval), answer(200, SystemBellController::DefaultMinIntervalMs, true, lambent));
+        QTRY_COMPARE(sent, QJsonArray{QJsonValue(QJsonArray{interval})});
+        QCOMPARE(
+            shell.call(QStringLiteral("config.list")).result[QLatin1String("bell")][QLatin1String("minIntervalMs")],
+            QJsonValue(200));
+
+        // A wrong value and a path that is not known change nothing.
+        const IpcReply wrong = shell.call(QStringLiteral("config.set"), {interval, -1});
+        QCOMPARE(wrong.errorCode, QStringLiteral("INVALID_ARG"));
+        QCOMPARE(wrong.errorMessage, QStringLiteral("minIntervalMs must be a whole number from 0 to 60000."));
+        for (const char* function : {"config.get", "config.set", "config.unset"}) {
+            const QString name = QString::fromLatin1(function);
+            for (const QString& path : {QStringLiteral("bell"), QStringLiteral("idle.lockTimeoutSec"), QString()}) {
+                const QJsonArray arguments =
+                    name == QLatin1String("config.set") ? QJsonArray{path, 1} : QJsonArray{path};
+                QCOMPARE(shell.call(name, arguments).errorCode, QStringLiteral("INVALID_ARG"));
+            }
+        }
+        QCOMPARE(shell.bell.minIntervalMs(), 200);
+        QVERIFY(!shell.call(QStringLiteral("config.unset"), {interval}).isError());
+        QCOMPARE(shell.bell.minIntervalMs(), SystemBellController::DefaultMinIntervalMs);
+        QTRY_COMPARE(sent.size(), 2);
+
+        // Two settings that change together are one event.
+        QVERIFY(
+            !shell.call(QStringLiteral("config.set"), {QStringLiteral("power.lowBatteryThresholdPct"), 4}).isError());
+        QCOMPARE(shell.power.criticalBatteryThresholdPct(), 3);
+        QTRY_COMPARE(sent.size(), 3);
+        QCOMPARE(sent.at(2),
+                 QJsonValue(QJsonArray{QStringLiteral("power.lowBatteryThresholdPct"),
+                                       QStringLiteral("power.criticalBatteryThresholdPct")}));
+    }
+
+    // With Phosphor, its own idle times count until the user has times for the shell.
+    void configNamesTheOwnerOfTheIdleTimes()
+    {
+        Shell shell;
+        QVERIFY(shell.start());
+        const QString lock = QStringLiteral("idle.battery.lockTimeoutSec");
+        const auto owner = [&shell](const QString& path) {
+            return shell.call(QStringLiteral("config.get"), {path}).result[QLatin1String("owner")].toString();
+        };
+        shell.idle.setCompositorOwnsIdle(true);
+        QCOMPARE(owner(lock), QStringLiteral("phosphor"));
+        QCOMPARE(owner(QStringLiteral("bell.enabled")), QStringLiteral("lambent"));
+        for (const auto& [name, text] :
+             {std::pair{"battery.lockTimeoutSec", "session.idleLockTimeoutSec"},
+              std::pair{"ac.dpmsTimeoutSec", "session.idleDpmsTimeoutSec"}, std::pair{"ac.dimTimeoutSec", "no setting"},
+              std::pair{"battery.suspendTimeoutSec", "no setting"}}) {
+            const IpcReply reply =
+                shell.call(QStringLiteral("config.set"), {QString(QStringLiteral("idle.") + QLatin1String(name)), 90});
+            QCOMPARE(reply.errorCode, QStringLiteral("NOT_SUPPORTED"));
+            QVERIFY2(reply.errorMessage.contains(QLatin1String(text)), qPrintable(reply.errorMessage));
+        }
+        QVERIFY(!shell.idle.hasUserConfig());
+        QVERIFY(!shell.call(QStringLiteral("config.set"), {QStringLiteral("bell.enabled"), false}).isError());
+
+        shell.idle.setCompositorOwnsIdle(false);
+        QVERIFY(!shell.call(QStringLiteral("config.set"), {lock, 90}).isError());
+        shell.idle.setCompositorOwnsIdle(true);
+        QCOMPARE(owner(lock), QStringLiteral("lambent"));
+        // A wrong edit keeps the time of the user, and the command corrects it.
+        QFile file(shell.idle.config().path());
+        QVERIFY(file.open(QIODevice::WriteOnly) && file.write(R"({"battery": {"lockTimeoutSec": "90s"}})") > 0);
+        file.close();
+        shell.idle.config().load();
+        QCOMPARE(owner(lock), QStringLiteral("lambent"));
+        QVERIFY(!shell.idle.stages().isEmpty());
+        QVERIFY(!shell.call(QStringLiteral("config.set"), {lock, 90}).isError());
+        QVERIFY(!shell.call(QStringLiteral("config.unset"), {lock}).isError());
+        QCOMPARE(owner(lock), QStringLiteral("phosphor"));
+    }
+
+    void configTellsTheMistakesInTheFiles()
+    {
+        Shell shell;
+        QVERIFY(shell.start());
+        const auto ask = [&shell](const QString& function, const QJsonArray& arguments = {}) {
+            return shell.call(QStringLiteral("config.") + function, arguments).result.toArray();
+        };
+        const QString validate = QStringLiteral("validate");
+        const QString diagnostics = QStringLiteral("diagnostics");
+        QCOMPARE(ask(validate), QJsonArray{});
+        QCOMPARE(ask(diagnostics), QJsonArray{});
+        const auto write = [](const QString& path, const QByteArray& text) {
+            QSaveFile file(path);
+            return QDir().mkpath(QFileInfo(path).absolutePath()) && file.open(QIODevice::WriteOnly)
+                && file.write(text) == text.size() && file.commit();
+        };
+        const QString bell = shell.bell.config().path();
+        QVERIFY(write(bell, R"({"enabled": 1})"));
+        QVERIFY(write(shell.power.config().path(), "{\n\"criticalGraceSec\" 5}"));
+        const QJsonObject wrong{{QStringLiteral("section"), QStringLiteral("bell")},
+                                {QStringLiteral("file"), bell},
+                                {QStringLiteral("line"), 0},
+                                {QStringLiteral("reason"), QStringLiteral("enabled must be true or false")}};
+        QCOMPARE(ask(validate, {QStringLiteral("bell")}), QJsonArray{wrong});
+        QCOMPARE(ask(validate, {QStringLiteral("idle")}), QJsonArray{});
+        QCOMPARE(ask(validate).size(), 2);
+        QCOMPARE(ask(validate).at(0)[QLatin1String("line")], QJsonValue(2));
+        QCOMPARE(shell.call(QStringLiteral("config.validate"), {QStringLiteral("no")}).errorCode,
+                 QStringLiteral("INVALID_ARG"));
+        // The shell did not read these files yet.
+        QCOMPARE(ask(diagnostics), QJsonArray{});
+        shell.bell.config().load();
+        QCOMPARE(ask(diagnostics), QJsonArray{wrong});
+        const IpcReply refused =
+            shell.call(QStringLiteral("config.set"), {QStringLiteral("power.criticalGraceSec"), 5});
+        QCOMPARE(refused.errorCode, QStringLiteral("WRITE_FAILED"));
+        QVERIFY2(refused.errorMessage.startsWith(QLatin1String("power-policy.json, line 2: ")),
+                 qPrintable(refused.errorMessage));
+
+        // The rules of the apps have a file too.
+        QVERIFY(write(shell.rules.stateFilePath(), "{"));
+        shell.rules.followFile();
+        QTRY_COMPARE(ask(diagnostics).size(), 2);
+        QCOMPARE(ask(diagnostics).at(1)[QLatin1String("section")].toString(), QStringLiteral("notifications"));
+    }
+
+    // Each file with settings has the message, and the change of one file does not touch the others.
+    void eachSettingsFileIsFollowed()
+    {
+        Shell shell;
+        QVERIFY(shell.start());
+        PhosphorShell::ShellEngine engine{PhosphorShell::ShellEngine::Deps{}};
+        const auto follow = [&](auto& settings) {
+            followSettingsFile(settings, shell.shellScene, engine, shell.notifications);
+        };
+        follow(shell.idle.config());
+        follow(shell.power.config());
+        follow(shell.bell.config());
+        follow(shell.rules);
+        const auto write = [](const QString& path, const QByteArray& text) {
+            QSaveFile file(path);
+            return QDir().mkpath(QFileInfo(path).absolutePath()) && file.open(QIODevice::WriteOnly)
+                && file.write(text) == text.size() && file.commit();
+        };
+        QVERIFY(write(shell.idle.config().path(), R"({"ac": {"lockTimeoutSec": 77}})"));
+        QTRY_COMPARE(shell.idle.lockTimeoutSec(), 77);
+        QVERIFY(write(shell.power.config().path(), R"({"criticalGraceSec": 7})"));
+        QTRY_COMPARE(shell.power.criticalGraceSec(), 7);
+        QVERIFY(write(shell.bell.config().path(), R"({"audible": false})"));
+        QTRY_VERIFY(!shell.bell.audible());
+        QCOMPARE(shell.notifications.rowCount(), 0);
+
+        // The session is locked: nothing changes, and the messages come after it.
+        shell.setLocked(true);
+        const QStringList paths{shell.idle.config().path(), shell.power.config().path(), shell.bell.config().path(),
+                                shell.rules.stateFilePath()};
+        for (const QString& path : paths) {
+            QVERIFY(write(path, "{"));
+        }
+        QTest::qWait(2000);
+        QCOMPARE(shell.notifications.rowCount(), 0);
+        shell.setLocked(false);
+        QTRY_COMPARE(shell.notifications.rowCount(), paths.size());
+        QCOMPARE(shell.idle.lockTimeoutSec(), 77);
+        QCOMPARE(shell.power.criticalGraceSec(), 7);
+        QVERIFY(!shell.bell.audible());
+    }
+
+    void theStatusOfTheShell()
+    {
+        Shell shell;
+        QVERIFY(shell.start());
+        const QJsonObject status = shell.call(QStringLiteral("shell.status")).result.toObject();
+        QCOMPARE(status[QLatin1String("version")].toString(), QCoreApplication::applicationVersion());
+        QCOMPARE(status[QLatin1String("compositor")][QLatin1String("connected")], QJsonValue(false));
+        QCOMPARE(status[QLatin1String("portals")], QJsonValue(false));
+        QCOMPARE(status[QLatin1String("outputs")].toArray().size(), QGuiApplication::screens().size());
+
+        QSignalSpy reloads(&shell.shellScene, &ShellScene::reloadRequested);
+        shell.setLocked(true);
+        QCOMPARE(shell.call(QStringLiteral("shell.reload")).errorCode, QStringLiteral("SESSION_LOCKED"));
+        QCOMPARE(reloads.count(), 0);
+        shell.setLocked(false);
+        QVERIFY(!shell.call(QStringLiteral("shell.reload")).isError());
+        QCOMPARE(reloads.count(), 1);
     }
 
     // The command sets the wallpaper as Appearance does, with the colors of
