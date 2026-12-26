@@ -232,6 +232,7 @@ QVariantMap NotificationController::payload(const Entry& e) const
             {QStringLiteral("live"), e.live},
             {QStringLiteral("unread"), e.unread},
             {QStringLiteral("transient"), e.transient},
+            {QStringLiteral("fromShell"), e.fromShell},
             {QStringLiteral("imageSource"), image},
             {QStringLiteral("imageWidth"), e.image.width()},
             {QStringLiteral("imageHeight"), e.image.height()},
@@ -342,16 +343,21 @@ void NotificationController::setPopupsSuppressed(bool suppressed)
 }
 uint NotificationController::send(const QString& summary, const QString& body)
 {
-    return m_server->Notify(QStringLiteral("Phosphor"), 0, QStringLiteral("notifications"), summary, body, {}, {}, -1);
+    return notify(summary, body, QStringLiteral("notifications"), {}, 0, -1, Author::Shell);
 }
 uint NotificationController::sendWithOptions(const QString& summary, const QString& body, const QString& icon,
-                                             int urgency, uint replacesId, int expireTimeoutMs)
+                                             int urgency, uint replacesId, int expireTimeoutMs, Author author)
 {
     const uint clampedUrgency = static_cast<uint>(std::clamp(urgency, 0, 2));
     const QVariantMap hints{{QStringLiteral("urgency"), clampedUrgency}};
     const QString effectiveIcon = icon.isEmpty() ? QStringLiteral("notifications") : icon;
-    return m_server->Notify(QStringLiteral("Phosphor"), replacesId, effectiveIcon, summary, body, {}, hints,
-                            expireTimeoutMs);
+    return notify(summary, body, effectiveIcon, hints, replacesId, expireTimeoutMs, author);
+}
+uint NotificationController::notify(const QString& summary, const QString& body, const QString& icon,
+                                    const QVariantMap& hints, uint replacesId, int expireTimeoutMs, Author author)
+{
+    const QScopedValueRollback sending(m_isShellSending, author == Author::Shell);
+    return m_server->Notify(QStringLiteral("Phosphor"), replacesId, icon, summary, body, {}, hints, expireTimeoutMs);
 }
 void NotificationController::onNotificationAdded(Notification* notification)
 {
@@ -360,7 +366,8 @@ void NotificationController::onNotificationAdded(Notification* notification)
     connect(notification, &Notification::changed, this, [this, notification] {
         refreshEntry(notification);
     });
-    const Entry entry = snapshot(notification);
+    Entry entry = snapshot(notification);
+    entry.fromShell = m_isShellSending;
     beginInsertRows({}, 0, 0);
     m_entries.prepend(entry);
     endInsertRows();
@@ -379,6 +386,8 @@ void NotificationController::refreshEntry(Notification* notification)
     const int urgency = m_entries[row].urgency;
     bool unread = m_entries[row].unread;
     m_entries[row] = snapshot(notification);
+    // A program can replace a message of the shell through the socket. It is then not of the shell.
+    m_entries[row].fromShell = m_isShellSending;
     // It became critical, so it is new for the user, also after the list showed it.
     unread = unread || (urgency < 2 && m_entries[row].urgency == 2);
     m_entries[row].unread = unread;

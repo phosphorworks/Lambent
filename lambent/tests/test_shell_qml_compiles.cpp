@@ -2024,6 +2024,17 @@ Item {
     QVERIFY(store->setValue(QStringLiteral("notificationPreviews"), true));
     shows(true);
 
+    // The popup of a message of the shell has more lines of text.
+    QCOMPARE(card->property("fromSystem").toBool(), false);
+    QCOMPARE(toastController.show({{QStringLiteral("id"), 52},
+                                   {QStringLiteral("urgency"), 2},
+                                   {QStringLiteral("summary"), QStringLiteral("Mistake in a settings file")},
+                                   {QStringLiteral("fromShell"), true}}),
+             52);
+    card = shell->property("card").value<QQuickItem*>();
+    QVERIFY(card);
+    QCOMPARE(card->property("fromSystem").toBool(), true);
+
     shell.reset();
     QStringList messages;
     for (const auto& warning : warnings) {

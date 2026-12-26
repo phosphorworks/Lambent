@@ -323,7 +323,7 @@ QJsonObject NotificationsIpcTarget::send(const QString& summary, const QString& 
         return {};
     }
     const uint id = context().notifications->sendWithOptions(summary, body, read->icon, read->urgency, read->replacesId,
-                                                             read->timeout);
+                                                             read->timeout, NotificationController::Author::Client);
     return {{QStringLiteral("id"), qint64(id)}};
 }
 

@@ -117,8 +117,14 @@ public:
     QHash<int, QByteArray> roleNames() const override;
     PhosphorServiceNotifications::NotificationModel* liveModel() const;
     Q_INVOKABLE uint send(const QString& summary, const QString& body);
+    /// Who wrote a message that sendWithOptions() sends. The popup of a message of
+    /// the shell shows more of its text.
+    enum class Author {
+        Shell,
+        Client, ///< A program that sent it through the socket of the shell.
+    };
     uint sendWithOptions(const QString& summary, const QString& body, const QString& icon, int urgency = 1,
-                         uint replacesId = 0, int expireTimeoutMs = -1);
+                         uint replacesId = 0, int expireTimeoutMs = -1, Author author = Author::Shell);
     Q_INVOKABLE void dismiss(uint id);
     Q_INVOKABLE void dismissPopup(uint id);
     Q_INVOKABLE void clear();
@@ -158,6 +164,8 @@ private:
         QImage image;
         int urgency = 1;
         bool live = true, unread = true, transient = false, skipGrouping = false;
+        /// The shell itself wrote it. No name and no hint of a notification gives this.
+        bool fromShell = false;
     };
     void attachServer();
     void onNotificationAdded(PhosphorServiceNotifications::Notification* notification);
@@ -165,6 +173,8 @@ private:
     void refreshEntry(PhosphorServiceNotifications::Notification* notification);
     Entry snapshot(PhosphorServiceNotifications::Notification* notification);
     QVariantMap payload(const Entry& entry) const;
+    uint notify(const QString& summary, const QString& body, const QString& icon, const QVariantMap& hints,
+                uint replacesId, int expireTimeoutMs, Author author);
     QString imageKey(uint id) const;
     int indexOf(uint id) const;
     void changed();
@@ -185,6 +195,8 @@ private:
     /// saveDoNotDisturb() has written the state that comes.
     bool m_isQuietSaved = false;
     bool m_popupsSuppressed = false;
+    /// The shell itself sends a message now. The server reports it before Notify() returns.
+    bool m_isShellSending = false;
     PhosphorServiceNotifications::NotificationServer* m_server = nullptr;
     std::unique_ptr<PhosphorServiceNotifications::NotificationServer> m_ownedServer;
     std::unique_ptr<PhosphorServiceNotifications::NotificationModel> m_live;
