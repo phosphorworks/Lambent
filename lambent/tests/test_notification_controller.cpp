@@ -341,6 +341,15 @@ void TestNotificationController::aMessageOfTheCompositorIsFromTheSystem()
     updated.clear();
     questions.front().isSystem();
     QCOMPARE(updated.count(), 0);
+
+    // Several messages before the answer: the oldest one is the first to change.
+    questions.clear();
+    const uint first = call(QStringLiteral(":1.11"));
+    const uint second = call(QStringLiteral(":1.11"));
+    questions.front().isSystem();
+    QCOMPARE(updated.count(), 2);
+    QCOMPARE(updated.at(0).first().toMap().value(QStringLiteral("id")).toUInt(), first);
+    QCOMPARE(updated.at(1).first().toMap().value(QStringLiteral("id")).toUInt(), second);
 }
 
 // The popup of a message of the shell shows more text, so no app can claim to be the shell.
