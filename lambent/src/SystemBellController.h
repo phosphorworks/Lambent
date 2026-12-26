@@ -3,6 +3,8 @@
 
 #pragma once
 
+#include "ConfigFile.h"
+
 #include <QElapsedTimer>
 #include <QObject>
 #include <QPointer>
@@ -23,7 +25,8 @@ class PhosphorLiveController;
  * @brief Process-global handler for compositor system bell events
  *        (`xdg_system_bell_v1` forwarded over Phosphor IPC `session.systemBell`).
  *
- * Loads optional configuration from `~/.config/phosphor-works/lambent/bell.json`.
+ * Follows the settings in `~/.config/phosphor-works/lambent/bell.json`. A setter changes only the running state, until
+ * the next change of that file.
  * Respects Do Not Disturb and reduced-motion preferences with monotonic rate
  * limiting. Plays non-blocking audible alerts and exposes visual cue state for
  * Lambent's shell overlay.
@@ -53,6 +56,7 @@ class SystemBellController final : public QObject
 public:
     static constexpr int DefaultMinIntervalMs = 100;
     static constexpr int MaxMinIntervalMs = 60000;
+    static constexpr int MaxSoundPathLength = 4096;
     static constexpr int DefaultVisualCueDurationMs = 450;
     static constexpr int MaxVisualCueDurationMs = 10000;
 
@@ -69,6 +73,11 @@ public:
     void setClockProvider(Clock clock);
     void setSoundSearchDirs(QStringList dirs);
 
+    /// The settings of `bell.json`. A change of them changes the bell.
+    [[nodiscard]] ConfigFile& config() noexcept
+    {
+        return m_config;
+    }
     [[nodiscard]] bool enabled() const noexcept
     {
         return m_enabled;
@@ -141,7 +150,6 @@ public:
     void setReducedMotion(bool reduced);
     void setVisualCueDurationMs(int durationMs);
 
-    Q_INVOKABLE void reloadConfig();
     Q_INVOKABLE bool handleBellEvent(const QVariantMap& payload);
     Q_INVOKABLE void clearVisualCue();
 
@@ -163,12 +171,13 @@ Q_SIGNALS:
 
 private:
     void init();
-    void loadConfig();
+    void readConfig();
+    void applyConfig();
     [[nodiscard]] qint64 nowMonotonicMs() const;
     [[nodiscard]] bool playDefaultSound(const QString& soundFile);
     void cleanupActivePlayer();
 
-    QString m_configPath;
+    ConfigFile m_config;
     SoundPlayer m_soundPlayer;
     Clock m_clock;
     QStringList m_soundSearchDirs;

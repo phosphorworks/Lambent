@@ -8,11 +8,7 @@
 #include <PhosphorPaths/SuiteDirectories.h>
 
 #include <QDir>
-#include <QFile>
 #include <QFileInfo>
-#include <QJsonDocument>
-#include <QJsonObject>
-#include <QJsonParseError>
 #include <QLoggingCategory>
 #include <QProcess>
 #include <QStandardPaths>
@@ -27,7 +23,26 @@ namespace {
 
 Q_LOGGING_CATEGORY(lcSystemBell, "lambent.systembell", QtWarningMsg)
 
-constexpr qint64 kMaxConfigBytes = 64 * 1024;
+using Kind = ConfigRule::Kind;
+
+constexpr QLatin1StringView kEnabled("enabled");
+constexpr QLatin1StringView kAudible("audible");
+constexpr QLatin1StringView kVisual("visual");
+constexpr QLatin1StringView kRespectDoNotDisturb("respectDoNotDisturb");
+constexpr QLatin1StringView kSoundPath("soundPath");
+constexpr QLatin1StringView kMinInterval("minIntervalMs");
+
+constexpr std::array kBellRules{
+    ConfigRule{.path = kEnabled, .fallback = 1},
+    ConfigRule{.path = kAudible, .fallback = 1},
+    ConfigRule{.path = kVisual, .fallback = 1},
+    ConfigRule{.path = kRespectDoNotDisturb, .fallback = 1},
+    ConfigRule{.path = kSoundPath, .kind = Kind::Text, .maximum = SystemBellController::MaxSoundPathLength},
+    ConfigRule{.path = kMinInterval,
+               .kind = Kind::Integer,
+               .fallback = SystemBellController::DefaultMinIntervalMs,
+               .maximum = SystemBellController::MaxMinIntervalMs},
+};
 
 constexpr std::array<QLatin1String, 6> kFreedesktopBellRelativePaths{{
     QLatin1String("freedesktop/stereo/bell.oga"),
@@ -61,14 +76,14 @@ constexpr std::array<QLatin1String, 6> kFreedesktopBellRelativePaths{{
 
 SystemBellController::SystemBellController(QObject* parent)
     : QObject(parent)
-    , m_configPath(PhosphorPaths::appConfigDir() + QStringLiteral("/bell.json"))
+    , m_config(PhosphorPaths::appConfigDir() + QStringLiteral("/bell.json"), kBellRules)
 {
     init();
 }
 
 SystemBellController::SystemBellController(QString configPath, SoundPlayer soundPlayer, QObject* parent)
     : QObject(parent)
-    , m_configPath(std::move(configPath))
+    , m_config(std::move(configPath), kBellRules)
     , m_soundPlayer(std::move(soundPlayer))
 {
     init();
@@ -92,7 +107,8 @@ void SystemBellController::init()
     m_visualCueTimer.setInterval(m_visualCueDurationMs);
     QObject::connect(&m_visualCueTimer, &QTimer::timeout, this, &SystemBellController::clearVisualCue);
 
-    loadConfig();
+    QObject::connect(&m_config, &ConfigFile::changed, this, &SystemBellController::applyConfig);
+    readConfig();
 }
 
 void SystemBellController::attachCompositorLive(PhosphorLiveController* live)
@@ -223,7 +239,7 @@ void SystemBellController::setVisualCueDurationMs(int durationMs)
     Q_EMIT visualCueDurationMsChanged();
 }
 
-void SystemBellController::reloadConfig()
+void SystemBellController::applyConfig()
 {
     const bool prevEnabled = m_enabled;
     const bool prevAudible = m_audible;
@@ -232,7 +248,7 @@ void SystemBellController::reloadConfig()
     const QString prevSoundPath = m_soundPath;
     const int prevMinIntervalMs = m_minIntervalMs;
 
-    loadConfig();
+    readConfig();
 
     if (!m_enabled || !m_visual || (m_respectDoNotDisturb && m_doNotDisturb)) {
         clearVisualCue();
@@ -245,68 +261,14 @@ void SystemBellController::reloadConfig()
     }
 }
 
-void SystemBellController::loadConfig()
+void SystemBellController::readConfig()
 {
-    m_enabled = true;
-    m_audible = true;
-    m_visual = true;
-    m_respectDoNotDisturb = true;
-    m_soundPath.clear();
-    m_minIntervalMs = DefaultMinIntervalMs;
-
-    if (m_configPath.isEmpty()) {
-        return;
-    }
-    const QFileInfo info(m_configPath);
-    if (!info.exists()) {
-        return;
-    }
-    if (!info.isFile()) {
-        qCWarning(lcSystemBell) << "Ignoring non-file bell config:" << m_configPath;
-        return;
-    }
-    if (info.size() > kMaxConfigBytes) {
-        qCWarning(lcSystemBell) << "Ignoring oversized bell config:" << m_configPath;
-        return;
-    }
-    QFile file(m_configPath);
-    if (!file.open(QIODevice::ReadOnly)) {
-        qCWarning(lcSystemBell) << "Could not open bell config:" << m_configPath << file.errorString();
-        return;
-    }
-
-    const QByteArray raw = file.read(kMaxConfigBytes + 1);
-    if (raw.size() > kMaxConfigBytes) {
-        qCWarning(lcSystemBell) << "Ignoring oversized bell config:" << m_configPath;
-        return;
-    }
-
-    QJsonParseError parseError{};
-    const QJsonDocument doc = QJsonDocument::fromJson(raw, &parseError);
-    if (parseError.error != QJsonParseError::NoError || !doc.isObject()) {
-        qCWarning(lcSystemBell) << "Ignoring malformed bell config:" << m_configPath << parseError.errorString();
-        return;
-    }
-
-    const QJsonObject obj = doc.object();
-    if (const QJsonValue v = obj.value(QLatin1String("enabled")); v.isBool()) {
-        m_enabled = v.toBool();
-    }
-    if (const QJsonValue v = obj.value(QLatin1String("audible")); v.isBool()) {
-        m_audible = v.toBool();
-    }
-    if (const QJsonValue v = obj.value(QLatin1String("visual")); v.isBool()) {
-        m_visual = v.toBool();
-    }
-    if (const QJsonValue v = obj.value(QLatin1String("respectDoNotDisturb")); v.isBool()) {
-        m_respectDoNotDisturb = v.toBool();
-    }
-    if (const QJsonValue v = obj.value(QLatin1String("soundPath")); v.isString()) {
-        m_soundPath = v.toString().trimmed();
-    }
-    if (const QJsonValue v = obj.value(QLatin1String("minIntervalMs")); v.isDouble()) {
-        m_minIntervalMs = clampMinIntervalMs(v.toInteger(DefaultMinIntervalMs));
-    }
+    m_enabled = m_config.value(kEnabled).toBool();
+    m_audible = m_config.value(kAudible).toBool();
+    m_visual = m_config.value(kVisual).toBool();
+    m_respectDoNotDisturb = m_config.value(kRespectDoNotDisturb).toBool();
+    m_soundPath = m_config.value(kSoundPath).toString().trimmed();
+    m_minIntervalMs = m_config.value(kMinInterval).toInt();
 }
 
 qint64 SystemBellController::nowMonotonicMs() const

@@ -7,7 +7,6 @@
 #include "QuickSettingsController.h"
 #include "AirplaneController.h"
 #include "AppearanceFeed.h"
-#include "AppearanceFile.h"
 #include "AppearanceIpcTarget.h"
 #include "AppearancePublisher.h"
 #include "AppearanceTemplateFanout.h"
@@ -44,6 +43,7 @@
 #include "ShellEffects.h"
 #include "ShellMotion.h"
 #include "SocketPopoutTransport.h"
+#include "SettingsFiles.h"
 #include "SystemBellController.h"
 #include "NotificationController.h"
 #include "ToastController.h"
@@ -753,6 +753,10 @@ int main(int argc, char* argv[])
             .colorMode = &colorMode,
             .quickSettings = &quickSettings,
             .power = &powerPolicy,
+            .idle = &idleController,
+            .bell = &systemBellController,
+            .compositor = &phosphorLive,
+            .portals = &portalHost,
             .airplane = &airplane,
             .statusIcons = &statusIcons,
             .fileChooser = &fileChooserPortal,
@@ -827,6 +831,8 @@ int main(int argc, char* argv[])
         qmlEngine->rootContext()->setContextProperty(QStringLiteral("ShellScene"), &shellScene);
     });
     PhosphorShellApp::holdReloadsWhileLocked(engine, shellScene);
+    QObject::connect(&shellScene, &PhosphorShellApp::ShellScene::reloadRequested, &engine,
+                     &PhosphorShell::ShellEngine::requestReload);
 
     // A hot reload destroys the QQmlEngine and every delegate built from it.
     // Drain while that is still safe to touch, rather than discovering it
@@ -1115,25 +1121,31 @@ int main(int argc, char* argv[])
         qCCritical(lcShell) << "Could not register portal bus name while LAMBENT_REQUIRE_PORTAL_BUS=1. Exiting.";
         return 1;
     }
-    // The scene is there now, so it can show a mistake that is in the file. After a restart in a locked session, only
-    // the compositor knows of the lock, so its first answer comes before that.
+    // The scene is there now, so it can show a mistake that is in one of the files. After a restart in a locked
+    // session, only the compositor knows of the lock, so its first answer comes before that.
     QTimer lockAnswer;
-    const auto followAppearance = [&lockAnswer, &shellScene, &engine, &notificationController] {
+    const auto followFiles = [&] {
         lockAnswer.stop();
-        PhosphorShellApp::followAppearanceFile(*PhosphorTheme::AppearanceStore::create(nullptr, nullptr), shellScene,
-                                               engine, notificationController);
+        const auto follow = [&](auto& settings) {
+            PhosphorShellApp::followSettingsFile(settings, shellScene, engine, notificationController);
+        };
+        follow(*PhosphorTheme::AppearanceStore::create(nullptr, nullptr));
+        follow(notificationRules);
+        follow(idleController.config());
+        follow(powerPolicy.config());
+        follow(systemBellController.config());
     };
     if (!phosphorLive.available() || phosphorLive.sessionStatusKnown()) {
-        followAppearance();
+        followFiles();
     } else {
         QObject::connect(&phosphorLive, &PhosphorShellApp::PhosphorLiveController::sessionStatusChanged, &lockAnswer,
-                         [&lockAnswer, followAppearance] {
+                         [&lockAnswer, followFiles] {
                              if (lockAnswer.isActive()) {
-                                 followAppearance();
+                                 followFiles();
                              }
                          });
-        // A compositor that does not answer does not keep the file away.
-        QObject::connect(&lockAnswer, &QTimer::timeout, &lockAnswer, followAppearance);
+        // A compositor that does not answer does not keep the files away.
+        QObject::connect(&lockAnswer, &QTimer::timeout, &lockAnswer, followFiles);
         lockAnswer.setSingleShot(true);
         lockAnswer.start(5000);
     }

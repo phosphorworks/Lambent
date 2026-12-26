@@ -162,8 +162,11 @@ add_executable(lambent
     src/appearanceipctarget.cpp
     src/AppearanceTemplateFanout.h
     src/appearancetemplatefanout.cpp
-    src/AppearanceFile.h
-    src/appearancefile.cpp
+    # The settings files that the user can edit: one class for the files with plain values, and what follows each file
+    # and sends its messages.
+    src/ConfigFile.h
+    src/configfile.cpp
+    src/SettingsFiles.h
     # The targets of `lambentctl`: one file for each group of targets, the
     # function that registers them, and what they know of the QML scene.
     src/ipc/ShellScene.h
@@ -174,6 +177,10 @@ add_executable(lambent
     src/ipc/shellipc.cpp
     src/ipc/AppearanceControlTarget.h
     src/ipc/appearancecontroltarget.cpp
+    src/ipc/ConfigIpcTarget.h
+    src/ipc/configipctarget.cpp
+    src/ipc/ShellControlTarget.h
+    src/ipc/shellcontroltarget.cpp
     src/ipc/DockIpcTarget.h
     src/ipc/dockipctarget.cpp
     src/ipc/NotificationsIpcTarget.h

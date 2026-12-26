@@ -2466,6 +2466,262 @@
         {
             "functions": [
                 {
+                    "description": "Lists the settings of the idle times, the battery and the bell.",
+                    "lockClass": "refused",
+                    "name": "list",
+                    "params": [
+                    ],
+                    "returns": {
+                        "description": "One object for each section, with the value of each setting.",
+                        "type": "object"
+                    }
+                },
+                {
+                    "description": "Gives one setting.",
+                    "lockClass": "refused",
+                    "name": "get",
+                    "params": [
+                        {
+                            "description": "The section and the setting.",
+                            "enum": [
+                                "idle.ac.dimTimeoutSec",
+                                "idle.ac.lockTimeoutSec",
+                                "idle.ac.dpmsTimeoutSec",
+                                "idle.ac.suspendTimeoutSec",
+                                "idle.battery.dimTimeoutSec",
+                                "idle.battery.lockTimeoutSec",
+                                "idle.battery.dpmsTimeoutSec",
+                                "idle.battery.suspendTimeoutSec",
+                                "power.lowBatteryThresholdPct",
+                                "power.criticalBatteryThresholdPct",
+                                "power.criticalGraceSec",
+                                "power.criticalAction",
+                                "power.overrideSuspendInhibitOnCritical",
+                                "bell.enabled",
+                                "bell.audible",
+                                "bell.visual",
+                                "bell.respectDoNotDisturb",
+                                "bell.soundPath",
+                                "bell.minIntervalMs"
+                            ],
+                            "name": "path",
+                            "type": "string"
+                        }
+                    ],
+                    "returns": {
+                        "fields": [
+                            {
+                                "description": "The value in use: a number, true, false or a text.",
+                                "name": "value"
+                            },
+                            {
+                                "description": "The value without a setting in the file.",
+                                "name": "default"
+                            },
+                            {
+                                "description": "The value comes from the file.",
+                                "name": "saved",
+                                "type": "boolean"
+                            },
+                            {
+                                "description": "The program that uses such a setting now, lambent or phosphor. With phosphor, the idle times of Phosphor count, and this value has no effect.",
+                                "name": "owner",
+                                "type": "string"
+                            }
+                        ],
+                        "type": "object"
+                    }
+                },
+                {
+                    "description": "Changes one setting and saves it.",
+                    "effect": "saved",
+                    "errors": [
+                        {
+                            "code": "WRITE_FAILED",
+                            "description": "The file was not written, or it has a mistake that the shell cannot read over."
+                        },
+                        {
+                            "code": "NOT_SUPPORTED",
+                            "description": "Phosphor runs the idle times."
+                        }
+                    ],
+                    "lockClass": "refused",
+                    "name": "set",
+                    "params": [
+                        {
+                            "description": "The section and the setting.",
+                            "enum": [
+                                "idle.ac.dimTimeoutSec",
+                                "idle.ac.lockTimeoutSec",
+                                "idle.ac.dpmsTimeoutSec",
+                                "idle.ac.suspendTimeoutSec",
+                                "idle.battery.dimTimeoutSec",
+                                "idle.battery.lockTimeoutSec",
+                                "idle.battery.dpmsTimeoutSec",
+                                "idle.battery.suspendTimeoutSec",
+                                "power.lowBatteryThresholdPct",
+                                "power.criticalBatteryThresholdPct",
+                                "power.criticalGraceSec",
+                                "power.criticalAction",
+                                "power.overrideSuspendInhibitOnCritical",
+                                "bell.enabled",
+                                "bell.audible",
+                                "bell.visual",
+                                "bell.respectDoNotDisturb",
+                                "bell.soundPath",
+                                "bell.minIntervalMs"
+                            ],
+                            "name": "path",
+                            "type": "string"
+                        },
+                        {
+                            "description": "The value. The error of a wrong one names those that are possible.",
+                            "name": "value"
+                        }
+                    ]
+                },
+                {
+                    "description": "Takes one setting out of the file, so it has its default.",
+                    "effect": "saved",
+                    "errors": [
+                        {
+                            "code": "WRITE_FAILED",
+                            "description": "The file was not written, or it has a mistake that the shell cannot read over."
+                        }
+                    ],
+                    "lockClass": "refused",
+                    "name": "unset",
+                    "params": [
+                        {
+                            "description": "The section and the setting.",
+                            "enum": [
+                                "idle.ac.dimTimeoutSec",
+                                "idle.ac.lockTimeoutSec",
+                                "idle.ac.dpmsTimeoutSec",
+                                "idle.ac.suspendTimeoutSec",
+                                "idle.battery.dimTimeoutSec",
+                                "idle.battery.lockTimeoutSec",
+                                "idle.battery.dpmsTimeoutSec",
+                                "idle.battery.suspendTimeoutSec",
+                                "power.lowBatteryThresholdPct",
+                                "power.criticalBatteryThresholdPct",
+                                "power.criticalGraceSec",
+                                "power.criticalAction",
+                                "power.overrideSuspendInhibitOnCritical",
+                                "bell.enabled",
+                                "bell.audible",
+                                "bell.visual",
+                                "bell.respectDoNotDisturb",
+                                "bell.soundPath",
+                                "bell.minIntervalMs"
+                            ],
+                            "name": "path",
+                            "type": "string"
+                        }
+                    ]
+                },
+                {
+                    "description": "Reads the files and gives their mistakes. It changes no setting.",
+                    "lockClass": "refused",
+                    "name": "validate",
+                    "params": [
+                        {
+                            "default": "",
+                            "description": "One section. An empty text means each one.",
+                            "enum": [
+                                "",
+                                "idle",
+                                "power",
+                                "bell"
+                            ],
+                            "name": "section",
+                            "optional": true,
+                            "type": "string"
+                        }
+                    ],
+                    "returns": {
+                        "description": "The list is empty when nothing is wrong.",
+                        "fields": [
+                            {
+                                "description": "The settings that the file has.",
+                                "name": "section",
+                                "type": "string"
+                            },
+                            {
+                                "description": "The path of the file.",
+                                "name": "file",
+                                "type": "string"
+                            },
+                            {
+                                "description": "The line of the mistake, or 0 when it has none.",
+                                "name": "line",
+                                "type": "integer"
+                            },
+                            {
+                                "description": "What is wrong.",
+                                "name": "reason",
+                                "type": "string"
+                            }
+                        ],
+                        "type": "array"
+                    }
+                },
+                {
+                    "description": "Gives the mistakes that the shell found when it read its settings files. The sections appearance and notifications are there too.",
+                    "lockClass": "refused",
+                    "name": "diagnostics",
+                    "params": [
+                    ],
+                    "returns": {
+                        "description": "The list is empty when nothing is wrong.",
+                        "fields": [
+                            {
+                                "description": "The settings that the file has.",
+                                "name": "section",
+                                "type": "string"
+                            },
+                            {
+                                "description": "The path of the file.",
+                                "name": "file",
+                                "type": "string"
+                            },
+                            {
+                                "description": "The line of the mistake, or 0 when it has none.",
+                                "name": "line",
+                                "type": "integer"
+                            },
+                            {
+                                "description": "What is wrong.",
+                                "name": "reason",
+                                "type": "string"
+                            }
+                        ],
+                        "type": "array"
+                    }
+                }
+            ],
+            "signals": [
+                {
+                    "description": "Settings changed, by a command or in the file.",
+                    "name": "changed",
+                    "params": [
+                        {
+                            "description": "The paths of the settings.",
+                            "items": {
+                                "type": "string"
+                            },
+                            "name": "paths",
+                            "type": "array"
+                        }
+                    ],
+                    "query": "list"
+                }
+            ],
+            "target": "config"
+        },
+        {
+            "functions": [
+                {
                     "description": "Opens the overview.",
                     "errors": [
                         {
@@ -5621,6 +5877,62 @@
                 }
             ],
             "target": "radios"
+        },
+        {
+            "functions": [
+                {
+                    "description": "The version of the shell, and what it is connected to.",
+                    "lockClass": "allowed",
+                    "name": "status",
+                    "params": [
+                    ],
+                    "returns": {
+                        "fields": [
+                            {
+                                "description": "The version of Lambent.",
+                                "name": "version",
+                                "type": "string"
+                            },
+                            {
+                                "description": "The compositor.",
+                                "name": "compositor",
+                                "type": "object"
+                            },
+                            {
+                                "description": "phosphor, or the name of the desktop in XDG_CURRENT_DESKTOP.",
+                                "name": "compositor.name",
+                                "type": "string"
+                            },
+                            {
+                                "description": "The shell uses the socket of Phosphor.",
+                                "name": "compositor.connected",
+                                "type": "boolean"
+                            },
+                            {
+                                "description": "The names of the monitors.",
+                                "name": "outputs",
+                                "type": "array"
+                            },
+                            {
+                                "description": "The portals of the shell are on the session bus.",
+                                "name": "portals",
+                                "type": "boolean"
+                            }
+                        ],
+                        "type": "object"
+                    }
+                },
+                {
+                    "description": "Loads the scene of the shell again. Each open panel and dialog closes.",
+                    "lockClass": "refused",
+                    "name": "reload",
+                    "params": [
+                    ]
+                }
+            ],
+            "signals": [
+            ],
+            "target": "shell"
         }
     ]
 }

@@ -54,7 +54,8 @@ The libraries are LGPL and own no policy. The shell process and its composition 
 | `AppearanceIpcTarget` | The IPC target `appearance` on the appearance socket |
 | `ShellIpcTarget` and its subclasses, `ShellScene` (`src/ipc/`) | The IPC targets of `lambentctl`, and their connection to the QML scene. See [IPC targets](#ipc-targets) |
 | `AppearanceTemplateFanout` | Renders external application templates from `~/.config/phosphor-works/templates.json` off the UI thread when the published appearance changes |
-| `followAppearanceFile()` | Makes `AppearanceStore` take the edits of the user in `appearance.json`, and sends a notification for a mistake |
+| `ConfigFile` | One settings file with plain values (`idle.json`, `power-policy.json` and `bell.json`): the table of what each setting can be, the values, and the saves |
+| `followSettingsFile()` | Makes `AppearanceStore`, `NotificationRulesModel` or a `ConfigFile` take the edits of the user in its file, and sends a notification for a mistake |
 | `PortalDesktopHost` | Owns the bus name and the object of the portal backend, and gives each call to the backend of its interface |
 | `FileChooserPortal`, `InhibitPortal`, `GlobalShortcutsPortal`, `ScreenshotPortal`, `SettingsPortal` | The portal backends: the file picker, idle inhibition, global shortcuts, screenshots and color picking, and `color-scheme` and `accent-color` |
 | `NotificationController` | The notification history: retained, bounded snapshots with read state, groups, replies, actions and Do not disturb, whose state and end time stay over a restart |
@@ -213,9 +214,13 @@ against them. `Spectrum` gives the stops as a coordinate. For a wallpaper palett
 grounds. A change of geometry rebuilds the surfaces. While the shell locks the session, the rebuild waits for the
 unlock. Other appearance changes apply live. The source watcher ignores saves of other settings files.
 
-The store follows `appearance.json` from the time when the scene is there (`followAppearanceFile()`). It takes no file
+The store follows `appearance.json` from the time when the scene is there (`followSettingsFile()`). It takes no file
 while the session is locked, while the scene uses its lock, and during a preview. It reads the file after that. A
 mistake in the file keeps the values that it concerns, and one notification tells the reason.
+
+`idle.json`, `power-policy.json`, `bell.json` and `notification-rules.json` work in the same way, without a preview. A
+save through `ConfigFile` keeps the other entries of the file, also a mistake that the user wrote. The notification
+rules refuse a save while their file has a mistake.
 
 `PaletteStore`, `RetintController`, `PaletteGenerator`, `TemplateEngine` and `TemplateFanout` stay as library services.
 

@@ -222,6 +222,43 @@ defaults. The shell does not take the file while the session is locked or Appear
 `lambentctl schema <target>` describes each function: what it does, its arguments with their values, its errors, and
 what it does while the session is locked.
 
+### Settings files and the shell
+
+`config` changes the idle times, the battery policy and the bell. A path has the section and the setting:
+
+```sh
+lambentctl call config.list
+lambentctl call config.get idle.battery.lockTimeoutSec
+lambentctl call config.set idle.battery.lockTimeoutSec 300
+lambentctl call config.unset idle.battery.lockTimeoutSec
+```
+
+`config.unset` takes the setting out of the file, so it has its default. `config.changed` gives the paths of the
+settings that changed.
+
+In a Phosphor session, Phosphor runs the idle times until you have a value of your own in `idle.json`. `config.get` then
+has the owner `phosphor`, and `config.set` fails with `NOT_SUPPORTED` for these times. The error names the setting of
+Phosphor for the lock and for the screens. Phosphor has no setting for the other two. To use the times of the shell
+there, write a value in `idle.json`.
+
+The shell takes your edits of these files in `~/.config/phosphor-works/lambent/` at once:
+
+| File | Settings |
+| --- | --- |
+| `appearance.json` | The appearance |
+| `idle.json` | The idle times |
+| `power-policy.json` | The low battery |
+| `bell.json` | The bell |
+| `notification-rules.json` | The notification rules of the apps |
+
+A mistake keeps the value from before, and a notification tells it. At the start of the shell, there is no such value,
+so the default counts. While the session is locked, the shell waits with the change and the notification.
+`config.validate` checks the sections `idle`, `power` and `bell`, and changes nothing. `config.diagnostics` prints the
+mistakes in every file. An entry for `appearance.json` stays until you apply a change in Appearance.
+
+`shell.status` prints the version, the compositor, the monitors and the state of the portals. `shell.reload` loads the
+scene again.
+
 ### Errors
 
 A function that does not do its work answers with an error. The error has a code and a text that tells the reason.
@@ -253,7 +290,7 @@ These are the codes of the targets of Lambent:
 | `BUSY` | Appearance is open, the shell still reads an image, an app uses the file dialog, an action of the notification still starts, or another change of the radios, the network or the Bluetooth device waits for its answer |
 | `WRITE_FAILED` | The settings, the presets or the file of a preset were not saved |
 | `UNAVAILABLE` | Something that the function needs is not there, such as a display, a wallpaper of the preset, the audio service, the settings portal or a radio that is on. The system can also refuse a change of the light. The error also comes when the file of the saved presets cannot be read |
-| `NOT_SUPPORTED` | The compositor cannot lock the session, `appearance.removePreset` has the ID of a preset of the shell, the app does not let its sound move, the media player cannot do the action, the app of the notification waits for no answer anymore, the action needs a text, or `radios.restore` has no earlier state |
+| `NOT_SUPPORTED` | The compositor cannot lock the session, `appearance.removePreset` has the ID of a preset of the shell, the app does not let its sound move, the media player cannot do the action, the app of the notification waits for no answer anymore, the action needs a text, `radios.restore` has no earlier state, or `config.set` has an idle time that Phosphor runs |
 | `CALL_FAILED` | The function failed for another reason, which the text tells |
 
 ### While the session is locked
@@ -267,7 +304,7 @@ Most functions fail with `SESSION_LOCKED` while the session is locked. These fun
 - every function of `brightness`, without a display on the screen
 - every function of `media`. `media.status` leaves out the track
 - every function of `nightlight`, `powerprofile` and `battery`
-- `radios.status` and `bluetooth.status`
+- `radios.status`, `bluetooth.status` and `shell.status`
 - `network.status`, `network.accessPoints`, `network.connections` and `bluetooth.devices`, without the names, the IDs
   and the addresses
 - `globalshortcuts.status`, without the app and the text of an open dialog

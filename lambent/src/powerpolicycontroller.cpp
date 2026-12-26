@@ -18,15 +18,10 @@
 #include <QDBusPendingCallWatcher>
 #include <QDBusPendingReply>
 #include <QDBusVariant>
-#include <QDir>
-#include <QFile>
-#include <QFileInfo>
-#include <QJsonDocument>
-#include <QJsonObject>
 #include <QLoggingCategory>
-#include <QSaveFile>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdlib>
 #include <utility>
@@ -61,36 +56,37 @@ constexpr int kDbusCallTimeoutMs = 5000;
     }
 }
 
-[[nodiscard]] QString criticalActionToString(PowerPolicyController::CriticalAction action)
-{
-    switch (action) {
-    case PowerPolicyController::CriticalAction::Suspend:
-        return QStringLiteral("suspend");
-    case PowerPolicyController::CriticalAction::Hibernate:
-        return QStringLiteral("hibernate");
-    case PowerPolicyController::CriticalAction::Ignore:
-        return QStringLiteral("ignore");
-    }
-    return QStringLiteral("suspend");
-}
+using Kind = ConfigRule::Kind;
 
-[[nodiscard]] bool parseCriticalAction(const QString& raw, PowerPolicyController::CriticalAction& out)
-{
-    const QString lowered = raw.trimmed().toLower();
-    if (lowered == QLatin1String("suspend")) {
-        out = PowerPolicyController::CriticalAction::Suspend;
-        return true;
-    }
-    if (lowered == QLatin1String("hibernate")) {
-        out = PowerPolicyController::CriticalAction::Hibernate;
-        return true;
-    }
-    if (lowered == QLatin1String("ignore") || lowered == QLatin1String("none")) {
-        out = PowerPolicyController::CriticalAction::Ignore;
-        return true;
-    }
-    return false;
-}
+/// In the order of CriticalAction.
+constexpr std::array kCriticalActions{QLatin1StringView("suspend"), QLatin1StringView("hibernate"),
+                                      QLatin1StringView("ignore")};
+
+constexpr QLatin1StringView kLowBattery("lowBatteryThresholdPct");
+constexpr QLatin1StringView kCriticalBattery("criticalBatteryThresholdPct");
+constexpr QLatin1StringView kCriticalGrace("criticalGraceSec");
+constexpr QLatin1StringView kCriticalAction("criticalAction");
+constexpr QLatin1StringView kOverrideInhibit("overrideSuspendInhibitOnCritical");
+
+constexpr std::array kPowerPolicyRules{
+    ConfigRule{.path = kLowBattery,
+               .kind = Kind::Integer,
+               .fallback = PowerPolicyController::DefaultLowBatteryThresholdPct,
+               .minimum = PowerPolicyController::MinLowBatteryThresholdPct,
+               .maximum = PowerPolicyController::MaxLowBatteryThresholdPct},
+    ConfigRule{.path = kCriticalBattery,
+               .kind = Kind::Integer,
+               .fallback = PowerPolicyController::DefaultCriticalBatteryThresholdPct,
+               .minimum = PowerPolicyController::MinCriticalBatteryThresholdPct,
+               .maximum = PowerPolicyController::MaxLowBatteryThresholdPct - 1,
+               .below = kLowBattery},
+    ConfigRule{.path = kCriticalGrace,
+               .kind = Kind::Integer,
+               .fallback = PowerPolicyController::DefaultCriticalGraceSec,
+               .maximum = PowerPolicyController::MaxCriticalGraceSec},
+    ConfigRule{.path = kCriticalAction, .kind = Kind::Choice, .choices = kCriticalActions},
+    ConfigRule{.path = kOverrideInhibit, .fallback = PowerPolicyController::DefaultOverrideSuspendInhibitOnCritical},
+};
 
 [[nodiscard]] int clampRoundedPercent(double value) noexcept
 {
@@ -117,7 +113,7 @@ PowerPolicyController::PowerPolicyController(QString configPath, QDBusConnection
                                              NotificationController* notificationController, QString sysfsRoot,
                                              QObject* parent)
     : QObject(parent)
-    , m_configPath(std::move(configPath))
+    , m_config(std::move(configPath), kPowerPolicyRules)
     , m_systemBus(std::move(systemBus))
     , m_upowerService(std::move(upowerService))
     , m_logindService(std::move(logindService))
@@ -134,7 +130,7 @@ PowerPolicyController::PowerPolicyController(QString configPath, QDBusConnection
 PowerPolicyController::PowerPolicyController(QString configPath, SystemBackend backend, IdleController* idleController,
                                              InhibitPortal* inhibitPortal, QObject* parent)
     : QObject(parent)
-    , m_configPath(std::move(configPath))
+    , m_config(std::move(configPath), kPowerPolicyRules)
     , m_useDbusBackend(false)
     , m_backend(std::move(backend))
     , m_idleController(idleController)
@@ -164,7 +160,8 @@ void PowerPolicyController::initCommon()
     m_criticalGraceTimer.setSingleShot(true);
     QObject::connect(&m_criticalGraceTimer, &QTimer::timeout, this, &PowerPolicyController::handleCriticalGraceTimeout);
 
-    loadConfig();
+    QObject::connect(&m_config, &ConfigFile::changed, this, &PowerPolicyController::applyConfig);
+    readConfig();
     attachIdleController();
 
     if (m_inhibitPortal) {
@@ -256,74 +253,28 @@ bool PowerPolicyController::isSuspendInhibited() const
 
 void PowerPolicyController::setLowBatteryThresholdPct(int percent)
 {
-    const int clamped = std::clamp(percent, MinLowBatteryThresholdPct, MaxLowBatteryThresholdPct);
-    const int nextCritical = std::min(m_criticalBatteryThresholdPct, clamped - 1);
-    if (m_lowBatteryThresholdPct == clamped && m_criticalBatteryThresholdPct == nextCritical) {
-        return;
-    }
-    m_lowBatteryThresholdPct = clamped;
-    m_criticalBatteryThresholdPct = std::max(MinCriticalBatteryThresholdPct, nextCritical);
-    saveConfig();
-    const QPointer<PowerPolicyController> self(this);
-    Q_EMIT policyChanged();
-    if (self && evaluateBatteryPolicy() && self) {
-        Q_EMIT batteryStateChanged();
-    }
+    (void)m_config.save(kLowBattery, std::clamp(percent, MinLowBatteryThresholdPct, MaxLowBatteryThresholdPct));
 }
 
 void PowerPolicyController::setCriticalBatteryThresholdPct(int percent)
 {
     const int maxCritical = std::max(MinCriticalBatteryThresholdPct, m_lowBatteryThresholdPct - 1);
-    const int clamped = std::clamp(percent, MinCriticalBatteryThresholdPct, maxCritical);
-    if (m_criticalBatteryThresholdPct == clamped) {
-        return;
-    }
-    m_criticalBatteryThresholdPct = clamped;
-    saveConfig();
-    const QPointer<PowerPolicyController> self(this);
-    Q_EMIT policyChanged();
-    if (self && evaluateBatteryPolicy() && self) {
-        Q_EMIT batteryStateChanged();
-    }
+    (void)m_config.save(kCriticalBattery, std::clamp(percent, MinCriticalBatteryThresholdPct, maxCritical));
 }
 
 void PowerPolicyController::setCriticalGraceSec(int seconds)
 {
-    const int clamped = std::clamp(seconds, 0, MaxCriticalGraceSec);
-    if (m_criticalGraceSec == clamped) {
-        return;
-    }
-    m_criticalGraceSec = clamped;
-    saveConfig();
-    Q_EMIT policyChanged();
+    (void)m_config.save(kCriticalGrace, std::clamp(seconds, 0, MaxCriticalGraceSec));
 }
 
 void PowerPolicyController::setCriticalAction(CriticalAction action)
 {
-    if (m_criticalAction == action) {
-        return;
-    }
-    m_criticalAction = action;
-    saveConfig();
-    const QPointer<PowerPolicyController> self(this);
-    Q_EMIT policyChanged();
-    if (self) {
-        updateBatteryPolicy();
-    }
+    (void)m_config.save(kCriticalAction, QString(kCriticalActions[std::size_t(action)]));
 }
 
 void PowerPolicyController::setOverrideSuspendInhibitOnCritical(bool overrideInhibit)
 {
-    if (m_overrideSuspendInhibitOnCritical == overrideInhibit) {
-        return;
-    }
-    m_overrideSuspendInhibitOnCritical = overrideInhibit;
-    saveConfig();
-    const QPointer<PowerPolicyController> self(this);
-    Q_EMIT policyChanged();
-    if (self) {
-        updateBatteryPolicy();
-    }
+    (void)m_config.save(kOverrideInhibit, overrideInhibit);
 }
 
 void PowerPolicyController::updateBatteryPolicy()
@@ -339,7 +290,7 @@ void PowerPolicyController::setCriticalGraceDelayMsForTesting(int delayMs)
     m_criticalGraceDelayOverrideMs = delayMs;
 }
 
-void PowerPolicyController::reloadConfig()
+void PowerPolicyController::applyConfig()
 {
     const int prevLow = m_lowBatteryThresholdPct;
     const int prevCrit = m_criticalBatteryThresholdPct;
@@ -347,7 +298,7 @@ void PowerPolicyController::reloadConfig()
     const CriticalAction prevAction = m_criticalAction;
     const bool prevOverride = m_overrideSuspendInhibitOnCritical;
 
-    loadConfig();
+    readConfig();
 
     const bool changed = prevLow != m_lowBatteryThresholdPct || prevCrit != m_criticalBatteryThresholdPct
         || prevGrace != m_criticalGraceSec || prevAction != m_criticalAction
@@ -361,88 +312,14 @@ void PowerPolicyController::reloadConfig()
     }
 }
 
-void PowerPolicyController::loadConfig()
+void PowerPolicyController::readConfig()
 {
-    m_lowBatteryThresholdPct = DefaultLowBatteryThresholdPct;
-    m_criticalBatteryThresholdPct = DefaultCriticalBatteryThresholdPct;
-    m_criticalGraceSec = DefaultCriticalGraceSec;
-    m_criticalAction = CriticalAction::Suspend;
-    m_overrideSuspendInhibitOnCritical = DefaultOverrideSuspendInhibitOnCritical;
-
-    if (m_configPath.isEmpty()) {
-        return;
-    }
-    QFile file(m_configPath);
-    if (!file.exists()) {
-        return;
-    }
-    if (!file.open(QIODevice::ReadOnly)) {
-        qCWarning(lcPowerPolicy) << "Could not open power policy config:" << m_configPath << file.errorString();
-        return;
-    }
-    QJsonParseError err;
-    const QJsonDocument doc = QJsonDocument::fromJson(file.readAll(), &err);
-    if (err.error != QJsonParseError::NoError || !doc.isObject()) {
-        qCWarning(lcPowerPolicy) << "Ignoring invalid power policy config:" << m_configPath << err.errorString();
-        return;
-    }
-
-    const QJsonObject obj = doc.object();
-    if (obj.contains(QLatin1String("lowBatteryThresholdPct"))
-        && obj.value(QLatin1String("lowBatteryThresholdPct")).isDouble()) {
-        m_lowBatteryThresholdPct = static_cast<int>(std::clamp<qint64>(
-            obj.value(QLatin1String("lowBatteryThresholdPct")).toInteger(DefaultLowBatteryThresholdPct),
-            MinLowBatteryThresholdPct, MaxLowBatteryThresholdPct));
-    }
-    if (obj.contains(QLatin1String("criticalBatteryThresholdPct"))
-        && obj.value(QLatin1String("criticalBatteryThresholdPct")).isDouble()) {
-        m_criticalBatteryThresholdPct = static_cast<int>(std::clamp<qint64>(
-            obj.value(QLatin1String("criticalBatteryThresholdPct")).toInteger(DefaultCriticalBatteryThresholdPct),
-            MinCriticalBatteryThresholdPct, std::max(MinCriticalBatteryThresholdPct, m_lowBatteryThresholdPct - 1)));
-    } else if (m_criticalBatteryThresholdPct >= m_lowBatteryThresholdPct) {
-        m_criticalBatteryThresholdPct = std::max(MinCriticalBatteryThresholdPct, m_lowBatteryThresholdPct - 1);
-    }
-    if (obj.contains(QLatin1String("criticalGraceSec")) && obj.value(QLatin1String("criticalGraceSec")).isDouble()) {
-        m_criticalGraceSec = static_cast<int>(std::clamp<qint64>(
-            obj.value(QLatin1String("criticalGraceSec")).toInteger(DefaultCriticalGraceSec), 0, MaxCriticalGraceSec));
-    }
-    if (obj.contains(QLatin1String("criticalAction")) && obj.value(QLatin1String("criticalAction")).isString()) {
-        CriticalAction parsed = CriticalAction::Suspend;
-        if (parseCriticalAction(obj.value(QLatin1String("criticalAction")).toString(), parsed)) {
-            m_criticalAction = parsed;
-        }
-    }
-    if (obj.contains(QLatin1String("overrideSuspendInhibitOnCritical"))
-        && obj.value(QLatin1String("overrideSuspendInhibitOnCritical")).isBool()) {
-        m_overrideSuspendInhibitOnCritical = obj.value(QLatin1String("overrideSuspendInhibitOnCritical")).toBool();
-    }
-}
-
-void PowerPolicyController::saveConfig() const
-{
-    if (m_configPath.isEmpty()) {
-        return;
-    }
-    const QFileInfo info(m_configPath);
-    if (!QDir().mkpath(info.absolutePath())) {
-        qCWarning(lcPowerPolicy) << "Could not create power policy config directory:" << info.absolutePath();
-        return;
-    }
-    QSaveFile out(m_configPath);
-    if (!out.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
-        qCWarning(lcPowerPolicy) << "Could not write power policy config:" << m_configPath << out.errorString();
-        return;
-    }
-    QJsonObject obj;
-    obj.insert(QLatin1String("lowBatteryThresholdPct"), m_lowBatteryThresholdPct);
-    obj.insert(QLatin1String("criticalBatteryThresholdPct"), m_criticalBatteryThresholdPct);
-    obj.insert(QLatin1String("criticalGraceSec"), m_criticalGraceSec);
-    obj.insert(QLatin1String("criticalAction"), criticalActionToString(m_criticalAction));
-    obj.insert(QLatin1String("overrideSuspendInhibitOnCritical"), m_overrideSuspendInhibitOnCritical);
-    out.write(QJsonDocument(obj).toJson(QJsonDocument::Indented));
-    if (!out.commit()) {
-        qCWarning(lcPowerPolicy) << "Could not commit power policy config:" << m_configPath << out.errorString();
-    }
+    m_lowBatteryThresholdPct = m_config.value(kLowBattery).toInt();
+    m_criticalBatteryThresholdPct = m_config.value(kCriticalBattery).toInt();
+    m_criticalGraceSec = m_config.value(kCriticalGrace).toInt();
+    const auto action = std::ranges::find(kCriticalActions, m_config.value(kCriticalAction).toString());
+    m_criticalAction = CriticalAction(action - kCriticalActions.begin());
+    m_overrideSuspendInhibitOnCritical = m_config.value(kOverrideInhibit).toBool();
 }
 
 void PowerPolicyController::watchDisplayDevice()
