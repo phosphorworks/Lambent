@@ -410,6 +410,30 @@ private Q_SLOTS:
         store.endPreview();
         QTRY_COMPARE(host.shownGap(), 8);
     }
+    // Each step of the slider before the hang is a call of its own, and only the last one repeats.
+    void aHangDuringADraftDoesNotAddCalls()
+    {
+        FakePlacementSettings host;
+        QVERIFY(host.publish());
+        AppearanceStore store{QString()};
+        Shell shell(store, host);
+        QTRY_VERIFY(shell.available());
+        constexpr int Many = 1000;
+        host.silentPreviews = host.silentReads = Many;
+        QVERIFY(store.beginPreview());
+        for (int gap = 20; gap <= 24; ++gap)
+            QVERIFY(store.setValue(Gap, gap));
+        QTRY_COMPARE(host.silentPreviews, Many - 5);
+        const int steps = host.calls;
+        // Two time limits: each sends the draft and a read again.
+        QTest::qWait(12000);
+        QVERIFY2(host.calls > steps, qPrintable(QString::number(host.calls)));
+        QVERIFY2(host.calls <= steps + 6, qPrintable(QString::number(host.calls - steps)));
+        host.silentPreviews = host.silentReads = 0;
+        QTRY_COMPARE_WITH_TIMEOUT(host.shownGap(), 24, 15000);
+        store.endPreview();
+        QTRY_COMPARE(host.shownGap(), 8);
+    }
     void aDiscardDuringThePreviewOfAnotherProgramLeavesNoDraft()
     {
         FakePlacementSettings host;
