@@ -40,6 +40,18 @@ All notable changes to Lambent are documented in this file. The format is based 
 - `lambentctl call bar.list` prints the widgets of each bar, and `bar.activate` takes the monitor. `dock.status` and
   `dock.changed` tell the state of the dock. `launcher.filters` prints the filters and the groups of emoji.
   (phosphorworks/workspace#207)
+- The shell follows the edits of `appearance.json` at once. A value that is not valid keeps the value from before, and
+  the other changes count. A file that cannot be read changes nothing. A notification tells the file and the reason.
+  The shell does not take the file while the session is locked or Appearance is open. It takes it after that.
+  (phosphorworks/workspace#207, phosphorworks/workspace#251)
+- `lambentctl call appearance.settings` and `appearance.setting` print the saved settings, and
+  `appearance.settingsChanged` tells the names of those that changed. (phosphorworks/workspace#207)
+- `lambentctl call appearance.setWallpaper` takes a monitor and a fit, and answers when the image is read.
+  `appearance.clearWallpaper` goes back to the first wallpaper, and `appearance.wallpapers` lists the images.
+  (phosphorworks/workspace#207)
+- `lambentctl call appearance.presets`, `savePreset`, `removePreset`, `exportPreset` and `importPreset` manage the saved
+  presets, and `applyPreset` takes them too. `appearance.resetBarLayout` puts the widgets of the bar back.
+  (phosphorworks/workspace#207)
 - `lambentctl call appearance.toggleColorMode` changes between dark and light. (phosphorworks/workspace#206)
 - The bar, Quick Settings and the lock screen show the player that you select in the media panel.
   (phosphorworks/workspace#205)
@@ -68,8 +80,7 @@ All notable changes to Lambent are documented in this file. The format is based 
   (phosphorworks/workspace#207)
 - `lambent --test-mode` adds the functions that only a test needs. (phosphorworks/workspace#204)
 - The shell also publishes its interface font on the IPC target `appearance` (`uiFont`). The text scale, the corner
-  radius, the density and the animations are there too. Afterglow draws its window chrome with that font. The D-Bus
-  service `org.phosphor_works.Appearance` does not change.
+  radius, the density and the animations are there too. Afterglow draws its window chrome with that font.
 - Do not disturb keeps its state when the shell or the computer restarts. The state is in
   `~/.local/state/phosphor-works/lambent/notifications.json`. `NotificationController` can also turn it on until a time
   (`setDoNotDisturbFor`, `setDoNotDisturbUntilTomorrow`, `doNotDisturbUntil`). The panels do not use the time yet.
@@ -77,12 +88,9 @@ All notable changes to Lambent are documented in this file. The format is based 
 - `WhatsNewController`, `WhatsNewPanel`, and `lambent/data/whatsnew.json` add release notes to the shell. After an
   upgrade, the shell shows a non-modal update toast with a "What is new" action. The narrow panel opens from the
   toast, the launcher actions list, or `lambentctl call panels.show whats-new`. (phosphorworks/workspace#60)
-- `AppearanceTemplateFanout` and `AppearanceDBusService` publish committed appearance palettes to third-party apps and
-  scripts without blocking the shell UI thread. `AppearanceTemplateFanout` renders templates from
-  `~/.config/phosphor-works/templates.json` atomically through `PhosphorTheme::TemplateFanout`. `AppearanceDBusService`
-  exposes `org.phosphor_works.Appearance` at `/org/phosphor_works/Appearance` with `Mode()`, `FocusStop()`, `Colors()`,
-  `PaletteJson()`, and `PaletteChanged(mode, colors)`. Uncommitted picker previews do not trigger template writes or
-  D-Bus signals. (phosphorworks/workspace#190)
+- `AppearanceTemplateFanout` gives the saved palette to other apps and scripts, without a wait in the shell. It renders
+  the templates that `~/.config/phosphor-works/templates.json` names. A preview in Appearance writes no template.
+  (phosphorworks/workspace#190)
 - Appearance has a Color mode control (Dark, Light, Follow system), a page for the dock and the apps, and a control for
   each stored option of the bar. The Bar page shows the real bar and has a switch for each app in the tray. The window
   has the size of the design and opens on the Style page.
@@ -330,6 +338,8 @@ All notable changes to Lambent are documented in this file. The format is based 
 
 ### Removed
 
+- The D-Bus service `org.phosphor_works.Appearance`. `lambentctl subscribe appearance.changed` and the socket
+  `phosphor-appearance.sock` give the same colors. (phosphorworks/workspace#207)
 - The section "All shortcuts" of the shortcut list. Each shortcut is in one of the other sections, and the search still
   looks in all of them.
 - The decoration paths `shell.phosphor.osd` and `shell.phosphor.notification`. The drawer of the bar draws both, so the

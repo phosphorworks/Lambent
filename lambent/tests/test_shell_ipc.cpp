@@ -6,6 +6,7 @@
 // controllers are the ones of the shell. Only the QML scene is a stand-in.
 
 #include "AirplaneController.h"
+#include "AppearanceFile.h"
 #include "AppearanceIpcTarget.h"
 #include "AppearancePublisher.h"
 #include "AudioControl.h"
@@ -45,6 +46,7 @@
 #include <PhosphorServiceNotifications/NotificationServer.h>
 #include <PhosphorShellLauncher/AppStripModel.h>
 #include <PhosphorShellNotifications/NotificationRulesModel.h>
+#include <PhosphorShell/ShellEngine.h>
 #include <PhosphorShellPicker/AppearanceLibrary.h>
 #include <PhosphorRegistry/IBarWidgetFactory.h>
 #include <PhosphorTheme/AppearanceStore.h>
@@ -78,6 +80,7 @@
 #include <QScreen>
 #include <QSet>
 #include <QSignalSpy>
+#include <QSaveFile>
 #include <QTemporaryDir>
 #include <QTest>
 #include <QTimeZone>
@@ -735,15 +738,33 @@ QList<Row> rows(const QString& image)
     const Lock allowed = Lock::Allowed;
     const Lock refused = Lock::Refused;
     const QString output = QGuiApplication::screens().constLast()->name();
+    const QString look = image + QStringLiteral(".json");
     return {
         {QStringLiteral("appearance.get"), {}, allowed},
         {QStringLiteral("appearance.set"), {QStringLiteral("edge"), QStringLiteral("top")}},
+        {QStringLiteral("appearance.settings"), {}},
+        {QStringLiteral("appearance.setting"), {QStringLiteral("edge")}},
+        {QStringLiteral("appearance.presets"), {}},
+        {QStringLiteral("appearance.savePreset"), {QStringLiteral("Evening"), true}},
+        {QStringLiteral("appearance.exportPreset"), {QStringLiteral("ember"), look, true}},
+        // The file has the name of a preset of the shell.
+        {.name = QStringLiteral("appearance.importPreset"),
+         .arguments = {look},
+         .error = QStringLiteral("INVALID_ARG")},
+        {.name = QStringLiteral("appearance.removePreset"),
+         .arguments = {QStringLiteral("none")},
+         .error = QStringLiteral("NO_PRESET")},
         {QStringLiteral("appearance.applyPreset"), {QStringLiteral("paper")}},
         {QStringLiteral("appearance.toggleColorMode"), {}, allowed},
         {QStringLiteral("appearance.setColorMode"), {QStringLiteral("dark")}, allowed},
         {QStringLiteral("appearance.setPalette"), {QStringLiteral("fjord")}},
         {QStringLiteral("appearance.setWallpaper"), {image}},
+        {QStringLiteral("appearance.setWallpaper"), {image, output, QStringLiteral("fit")}},
+        {QStringLiteral("appearance.wallpapers"), {}},
+        {QStringLiteral("appearance.clearWallpaper"), {output}},
+        {QStringLiteral("appearance.clearWallpaper"), {}},
         {QStringLiteral("appearance.moveWidget"), {QStringLiteral("clock"), QStringLiteral("left"), -1}},
+        {QStringLiteral("appearance.resetBarLayout"), {}},
         // The setters fail while Appearance is open, so it opens after them.
         {QStringLiteral("panels.show"), {QStringLiteral("appearance")}},
         {QStringLiteral("appearance.apply"), {}},
@@ -964,6 +985,12 @@ private Q_SLOTS:
         auto* store = AppearanceStore::create(nullptr, nullptr);
         store->endPreview();
         QVERIFY(store->setValues(AppearanceStore::defaults()));
+        const QVariantList presets = library()->presets();
+        for (const QVariant& preset : presets) {
+            if (!preset.toMap().value(QStringLiteral("builtIn")).toBool()) {
+                QVERIFY(library()->deletePreset(preset.toMap().value(QStringLiteral("id")).toString()));
+            }
+        }
     }
 
     // The table above has every function, so a new one without a row fails.
@@ -2133,10 +2160,20 @@ private Q_SLOTS:
         row("appearance.set", {QStringLiteral("edge"), bad}, "value");
         row("appearance.set", {QStringLiteral("dockIconSize"), 400}, "value");
         row("appearance.set", {QStringLiteral("motion"), bad}, "value");
-        row("appearance.applyPreset", {bad}, "id");
         row("appearance.setColorMode", {bad}, "mode");
         row("appearance.setPalette", {bad}, "name");
         row("appearance.setWallpaper", {QStringLiteral("red.png")}, "path");
+        row("appearance.setWallpaper", {QStringLiteral("/none/red.png")}, "path");
+        row("appearance.setWallpaper", {QStringLiteral("/none/red.png"), QString(), bad}, "fit");
+        row("appearance.setting", {bad}, "key");
+        row("appearance.setting", {QStringLiteral("wallpaperPalette")}, "key");
+        row("appearance.savePreset", {QStringLiteral(" ")}, "name");
+        // A preset of the shell has the name.
+        row("appearance.savePreset", {QStringLiteral("EMBER"), true}, "name");
+        row("appearance.exportPreset", {QStringLiteral("ember"), QStringLiteral("look.json")}, "path");
+        row("appearance.exportPreset", {QStringLiteral("ember"), QStringLiteral("/"), true}, "path");
+        row("appearance.importPreset", {QStringLiteral("look.json")}, "path");
+        row("appearance.importPreset", {QStringLiteral("/none/look.json")}, "path");
         row("appearance.moveWidget", {QStringLiteral("clock"), bad, 0}, "region");
         const auto option = [&row](const char* name, const QJsonValue& value) {
             row("notifications.send", {QStringLiteral("a"), QString(), QJsonObject{{QString::fromLatin1(name), value}}},
@@ -2282,8 +2319,13 @@ private Q_SLOTS:
         const QVariantMap preview = store->values();
         int setters = 0;
         for (const Row& row : rows(m_image)) {
-            if (!row.name.startsWith(QLatin1String("appearance.set"))
-                && row.name != QLatin1String("appearance.applyPreset")
+            static const QStringList others{
+                QStringLiteral("appearance.clearWallpaper"), QStringLiteral("appearance.savePreset"),
+                QStringLiteral("appearance.removePreset"), QStringLiteral("appearance.importPreset"),
+                QStringLiteral("appearance.resetBarLayout")};
+            const bool isSetter = row.name.startsWith(QLatin1String("appearance.set"))
+                && !row.name.startsWith(QLatin1String("appearance.setting"));
+            if (!isSetter && !others.contains(row.name) && row.name != QLatin1String("appearance.applyPreset")
                 && row.name != QLatin1String("appearance.toggleColorMode")
                 && row.name != QLatin1String("appearance.moveWidget") && row.name != QLatin1String("dock.pin")
                 && row.name != QLatin1String("dock.unpin")) {
@@ -2294,7 +2336,7 @@ private Q_SLOTS:
             QVERIFY2(reply.errorCode == QLatin1String("BUSY"), qPrintable(row.name + reply.errorCode));
             QVERIFY2(reply.errorMessage.contains(QStringLiteral("Appearance is open")), qPrintable(reply.errorMessage));
         }
-        QCOMPARE(setters, 9);
+        QCOMPARE(setters, 16);
         QCOMPARE(settingsFile(), before);
         QCOMPARE(store->values(), preview);
         QVERIFY(!shell.call(QStringLiteral("appearance.discard")).isError());
@@ -3399,6 +3441,309 @@ private Q_SLOTS:
         QVERIFY(setting("pinnedApps").toList().isEmpty());
     }
 
+    void theSettingsAreTheOnesThatAreSaved()
+    {
+        Shell shell;
+        QVERIFY(shell.start());
+        const auto ask = [&shell] {
+            return shell.call(QStringLiteral("appearance.settings")).result.toObject();
+        };
+        QCOMPARE(ask().keys(), AppearanceControlTarget::readableKeys());
+        // What the shell computes is not there.
+        for (const char* key : {"wallpaperColors", "wallpaperPalette", "wallpaperTraits", "paletteScreen",
+                                "paletteBeforeWallpaper", "libraryPaletteFormat", "followSystemColorScheme"}) {
+            QVERIFY2(!ask().contains(QLatin1StringView(key)), key);
+        }
+        QList<QStringList> events;
+        connect(&shell.client, &PhosphorIpc::IpcClient::eventReceived, &shell.client,
+                [&events](qint64, const QString&, const QString& name, const QJsonArray& arguments) {
+                    QCOMPARE(name, QStringLiteral("settingsChanged"));
+                    events.append(arguments.at(0).toVariant().toStringList());
+                });
+        std::optional<IpcReply> subscribed;
+        shell.client.subscribe(QStringLiteral("appearance"), QStringLiteral("settingsChanged"),
+                               [&subscribed](const IpcReply& r) {
+                                   subscribed = r;
+                               });
+        QTRY_VERIFY(subscribed.has_value());
+        QVERIFY2(!subscribed->isError(), qPrintable(subscribed->errorMessage));
+
+        auto* store = AppearanceStore::create(nullptr, nullptr);
+        QVERIFY(store->setValue(QStringLiteral("followSystemColorScheme"), true));
+        QTRY_COMPARE(events, QList<QStringList>{{QStringLiteral("colorMode")}});
+        QCOMPARE(ask().value(QStringLiteral("colorMode")).toString(), QStringLiteral("system"));
+        QCOMPARE(shell.call(QStringLiteral("appearance.setting"), {QStringLiteral("colorMode")}).result.toString(),
+                 QStringLiteral("system"));
+
+        // A draft is no setting. The changes that come together are one event.
+        events.clear();
+        QVERIFY(store->beginPreview());
+        QVERIFY(store->setValue(QStringLiteral("edge"), QStringLiteral("bottom")));
+        QVERIFY(store->setValue(QStringLiteral("radius"), 12));
+        QCOMPARE(ask().value(QStringLiteral("edge")).toString(), QStringLiteral("top"));
+        QTest::qWait(50);
+        QVERIFY(events.isEmpty());
+        QVERIFY(store->applyPreview());
+        QTRY_COMPARE(events, (QList<QStringList>{{QStringLiteral("edge"), QStringLiteral("radius")}}));
+        QCOMPARE(ask().value(QStringLiteral("edge")).toString(), QStringLiteral("bottom"));
+        QCOMPARE(shell.call(QStringLiteral("appearance.setting"), {QStringLiteral("radius")}).result.toInt(), 12);
+    }
+
+    void aMonitorHasItsOwnWallpaper()
+    {
+        Shell shell;
+        QVERIFY(shell.start());
+        const QString first = QGuiApplication::screens().constFirst()->name();
+        const QString last = QGuiApplication::screens().constLast()->name();
+        const QString blue = m_images.filePath(QStringLiteral("small blue.png"));
+        QImage image(64, 64, QImage::Format_RGB32);
+        image.fill(QColor(0x30, 0x40, 0xc0));
+        QVERIFY(image.save(blue));
+        const auto outputsOf = [&shell](const QString& path) {
+            const QJsonArray wallpapers = shell.call(QStringLiteral("appearance.wallpapers")).result.toArray();
+            for (const auto& wallpaper : wallpapers) {
+                if (wallpaper[QStringLiteral("path")].toString() == path) {
+                    return wallpaper[QStringLiteral("outputs")].toVariant().toStringList();
+                }
+            }
+            return QStringList{QStringLiteral("not in the list")};
+        };
+        QVERIFY(!shell.call(QStringLiteral("appearance.setWallpaper"), {m_image}).isError());
+        QVERIFY(outputsOf(m_image).contains(first) && outputsOf(m_image).contains(last));
+        const IpcReply own =
+            shell.call(QStringLiteral("appearance.setWallpaper"), {blue, last, QStringLiteral("center")});
+        QVERIFY2(!own.isError(), qPrintable(own.errorMessage));
+        QCOMPARE(outputsOf(blue), QStringList{last});
+        QVERIFY(outputsOf(m_image).contains(first) && !outputsOf(m_image).contains(last));
+        QCOMPARE(setting("wallpapers").toMap().value(last).toMap().value(QStringLiteral("fit")).toString(),
+                 QStringLiteral("center"));
+
+        QCOMPARE(shell.call(QStringLiteral("appearance.setWallpaper"), {blue, QStringLiteral("none")}).errorCode,
+                 QStringLiteral("NO_OUTPUT"));
+        QCOMPARE(shell.call(QStringLiteral("appearance.clearWallpaper"), {QStringLiteral("none")}).errorCode,
+                 QStringLiteral("NO_OUTPUT"));
+        QVERIFY(!shell.call(QStringLiteral("appearance.clearWallpaper"), {last}).isError());
+        QVERIFY(!setting("wallpapers").toMap().contains(last));
+        QVERIFY(outputsOf(m_image).contains(first) && !outputsOf(m_image).contains(last));
+
+        // Only the last of two choices counts, and the first one says so.
+        const auto replaced = shell.begin(QStringLiteral("appearance.setWallpaper"), {m_image});
+        const IpcReply done = shell.call(QStringLiteral("appearance.setWallpaper"), {blue});
+        QVERIFY(!done.isError());
+        QVERIFY(replaced->has_value());
+        QCOMPARE((*replaced)->errorCode, QStringLiteral("CANCELED"));
+        QVERIFY(!shell.call(QStringLiteral("appearance.clearWallpaper")).isError());
+        QVERIFY(setting("wallpapers").toMap().isEmpty());
+    }
+
+    void aPresetIsSavedExportedImportedAndRemoved()
+    {
+        Shell shell;
+        QVERIFY(shell.start());
+        const auto call = [&shell](const char* function, const QJsonArray& arguments = {}) {
+            return shell.call(QStringLiteral("appearance.") + QLatin1StringView(function), arguments);
+        };
+        const QString name = QStringLiteral("Evening");
+        const QString file = m_images.filePath(QStringLiteral("evening.json"));
+        QVERIFY(!call("set", {QStringLiteral("radius"), 12}).isError());
+        const IpcReply saved = call("savePreset", {name});
+        QVERIFY2(!saved.isError(), qPrintable(saved.errorMessage));
+        const QString id = saved.result[QStringLiteral("id")].toString();
+        QCOMPARE(call("presets").result.toArray().last().toObject(),
+                 (QJsonObject{{QStringLiteral("id"), id},
+                              {QStringLiteral("name"), name},
+                              {QStringLiteral("included"), false}}));
+        QCOMPARE(call("presets").result.toArray().first().toObject().value(QStringLiteral("included")).toBool(), true);
+        QVERIFY(!call("exportPreset", {id, file}).isError());
+
+        // A name and a file that exist stay without `replace`.
+        QVERIFY(!call("set", {QStringLiteral("radius"), 16}).isError());
+        QCOMPARE(call("savePreset", {name}).errorCode, QStringLiteral("ALREADY_EXISTS"));
+        QCOMPARE(call("exportPreset", {id, file}).errorCode, QStringLiteral("ALREADY_EXISTS"));
+        QCOMPARE(call("importPreset", {file}).errorCode, QStringLiteral("ALREADY_EXISTS"));
+        QVERIFY(!call("applyPreset", {id}).isError());
+        QCOMPARE(setting("radius").toInt(), 12);
+        QVERIFY(!call("set", {QStringLiteral("radius"), 16}).isError());
+        QCOMPARE(call("savePreset", {name, true}).result[QStringLiteral("id")].toString(), id);
+        QCOMPARE(call("importPreset", {file, true}).result[QStringLiteral("id")].toString(), id);
+        // An import changes no setting.
+        QCOMPARE(setting("radius").toInt(), 16);
+        QVERIFY(!call("applyPreset", {id}).isError());
+        QCOMPARE(setting("radius").toInt(), 12);
+
+        QCOMPARE(call("removePreset", {QStringLiteral("ember")}).errorCode, QStringLiteral("NOT_SUPPORTED"));
+        QVERIFY(!call("removePreset", {id}).isError());
+        for (const char* function : {"removePreset", "applyPreset"}) {
+            QCOMPARE(call(function, {id}).errorCode, QStringLiteral("NO_PRESET"));
+        }
+        QCOMPARE(call("exportPreset", {id, file, true}).errorCode, QStringLiteral("NO_PRESET"));
+
+        // A preset with a wallpaper that is gone changes nothing.
+        const QString gone = m_images.filePath(QStringLiteral("gone.png"));
+        QVERIFY(QFile::copy(m_image, gone));
+        QVERIFY(!call("setWallpaper", {gone}).isError());
+        const QString withImage = call("savePreset", {name}).result[QStringLiteral("id")].toString();
+        QVERIFY(!call("clearWallpaper").isError());
+        QVERIFY(QFile::remove(gone));
+        const QByteArray before = settingsFile();
+        QCOMPARE(call("applyPreset", {withImage}).errorCode, QStringLiteral("UNAVAILABLE"));
+        QCOMPARE(settingsFile(), before);
+    }
+
+    // The list does not leave out the presets of the user without a word.
+    void aFileOfPresetsThatCannotBeReadIsAnError()
+    {
+        const QString path = PhosphorPaths::appDataDir() + QStringLiteral("/appearance/presets.json");
+        QFile file(path);
+        QByteArray good;
+        QString id;
+        {
+            Shell before;
+            QVERIFY(before.start());
+            QVERIFY(AppearanceStore::create(nullptr, nullptr)->setValue(QStringLiteral("radius"), 16));
+            const IpcReply saved = before.call(QStringLiteral("appearance.savePreset"), {QStringLiteral("Mine")});
+            QVERIFY2(!saved.isError(), qPrintable(saved.errorMessage));
+            id = saved.result[QStringLiteral("id")].toString();
+            QVERIFY(file.open(QIODevice::ReadOnly));
+            good = file.readAll();
+            file.close();
+        }
+        QVERIFY(file.open(QIODevice::WriteOnly) && file.write("{") == 1);
+        file.close();
+        // The next one starts with this file.
+        std::unique_ptr<PhosphorShellPicker::AppearanceLibrary>(library()).reset();
+        Shell shell;
+        QVERIFY(shell.start());
+        const auto call = [&shell](const char* function, const QJsonArray& arguments = {}) {
+            return shell.call(QStringLiteral("appearance.") + QLatin1StringView(function), arguments);
+        };
+        for (const IpcReply& reply : {call("presets"), call("applyPreset", {id})}) {
+            QCOMPARE(reply.errorCode, QStringLiteral("UNAVAILABLE"));
+            QVERIFY2(reply.errorMessage.contains(QLatin1String("presets.json")), qPrintable(reply.errorMessage));
+        }
+        QCOMPARE(call("savePreset", {QStringLiteral("Evening")}).errorCode, QStringLiteral("WRITE_FAILED"));
+        // A preset of the shell needs no file.
+        QVERIFY(!call("applyPreset", {QStringLiteral("paper")}).isError());
+        const qsizetype included = library()->presets().size();
+
+        // The user corrects the file.
+        QVERIFY(file.open(QIODevice::WriteOnly) && file.write(good) == good.size());
+        file.close();
+        const QJsonArray presets = call("presets").result.toArray();
+        QCOMPARE(presets.size(), included + 1);
+        QCOMPARE(presets.last()[QStringLiteral("id")].toString(), id);
+        QVERIFY(!call("applyPreset", {id}).isError());
+        QCOMPARE(setting("radius").toInt(), 16);
+    }
+
+    void theBarGoesBackToItsFirstPlaces()
+    {
+        Shell shell;
+        QVERIFY(shell.start());
+        const QVariant first = AppearanceStore::defaults().value(QStringLiteral("barLayout"));
+        QVERIFY(
+            !shell.call(QStringLiteral("appearance.moveWidget"), {QStringLiteral("clock"), QStringLiteral("left"), 0})
+                 .isError());
+        QVERIFY(setting("barLayout") != first);
+        QVERIFY(!shell.call(QStringLiteral("appearance.resetBarLayout")).isError());
+        QCOMPARE(setting("barLayout"), first);
+    }
+
+    // The shell takes an edit of the file at once, and tells each save with a mistake one time.
+    void aMistakeInTheFileIsANotification()
+    {
+        Shell shell;
+        QVERIFY(shell.start());
+        QTemporaryDir dir;
+        const QString path = dir.filePath(QStringLiteral("appearance.json"));
+        const auto save = [&path](const QByteArray& bytes) {
+            QSaveFile file(path);
+            return file.open(QIODevice::WriteOnly) && file.write(bytes) == bytes.size() && file.commit();
+        };
+        const auto bodies = [&shell] {
+            QStringList texts;
+            const QJsonArray entries = shell.call(QStringLiteral("notifications.list")).result.toArray();
+            for (const auto& entry : entries) {
+                if (entry[QStringLiteral("summary")].toString() == QLatin1String("Mistake in a settings file")) {
+                    texts.append(entry[QStringLiteral("body")].toString());
+                }
+            }
+            return texts;
+        };
+        AppearanceStore store(path);
+        QVERIFY(store.setValue(QStringLiteral("radius"), 12));
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        const QByteArray good = file.readAll();
+        const QByteArray other = QByteArray(good).replace("\"radius\": 12", "\"radius\": 16");
+        const QByteArray wrong = QByteArray(good).replace("\"radius\": 12", "\"radius\": 1000");
+        QVERIFY(other != good && wrong != good);
+        const auto radius = [&store] {
+            return store.values().value(QStringLiteral("radius")).toInt();
+        };
+
+        // It has no scene, so no reload waits.
+        PhosphorShell::ShellEngine engine{PhosphorShell::ShellEngine::Deps{}};
+        followAppearanceFile(store, shell.shellScene, engine, shell.notifications);
+        QVERIFY(save(other));
+        QTRY_COMPARE(radius(), 16);
+        QCOMPARE(bodies(), QStringList{});
+        QVERIFY(save(wrong));
+        QTRY_COMPARE(bodies().size(), 1);
+        QVERIFY2(bodies().constFirst().startsWith(QLatin1String("appearance.json: "))
+                     && bodies().constFirst().endsWith(QLatin1String(". Keeping the current value.")),
+                 qPrintable(bodies().constFirst()));
+        QCOMPARE(radius(), 16);
+        QVERIFY(save("{"));
+        QTRY_COMPARE(bodies().size(), 2);
+        // The newest one is first.
+        QVERIFY2(bodies().constFirst().endsWith(QLatin1String(" Keeping the current settings.")),
+                 qPrintable(bodies().constFirst()));
+        QVERIFY(save(good));
+        QTRY_COMPARE(radius(), 12);
+
+        // In a locked session, neither the change nor the message comes, also while the scene still uses its lock.
+        // A mistake that is gone before the end of the lock gives no message.
+        shell.shellScene.setLockInUse(shell.scene.get(), true);
+        shell.setLocked(true);
+        // The message about a file that cannot be read waits 1 second for a better one.
+        constexpr int longerThanTheWait = 2000;
+        QVERIFY(save("{"));
+        QTest::qWait(longerThanTheWait);
+        QCOMPARE(shell.notifications.rowCount(), 2);
+        QVERIFY(save(other));
+        QTest::qWait(500);
+        QCOMPARE(radius(), 12);
+        shell.setLocked(false);
+        QTest::qWait(200);
+        QCOMPARE(radius(), 12);
+        shell.shellScene.setLockInUse(shell.scene.get(), false);
+        QTRY_COMPARE(radius(), 16);
+        QCOMPARE(bodies().size(), 2);
+        shell.setLocked(true);
+        QVERIFY(save(wrong));
+        QTest::qWait(longerThanTheWait);
+        QCOMPARE(shell.notifications.rowCount(), 2);
+        shell.setLocked(false);
+        QTRY_COMPARE(bodies().size(), 3);
+        QTest::qWait(longerThanTheWait);
+        QCOMPARE(bodies().size(), 3);
+        QCOMPARE(radius(), 16);
+
+        // The store writes in the locked session, and the file also has a change that loads the scene again. The
+        // message waits for that reload.
+        shell.setLocked(true);
+        QVERIFY(save(QByteArray(wrong).replace("\"radius\": 1000", "\"edge\": \"bottom\", \"radius\": 1000")));
+        QTest::qWait(longerThanTheWait);
+        QVERIFY(store.setValue(QStringLiteral("colorMode"), QStringLiteral("light")));
+        connect(&store, &AppearanceStore::geometryChanged, &engine, &PhosphorShell::ShellEngine::requestReload);
+        shell.setLocked(false);
+        QCOMPARE(store.values().value(QStringLiteral("edge")).toString(), QStringLiteral("bottom"));
+        QCoreApplication::processEvents();
+        QVERIFY(engine.isReloadPending());
+        QCOMPARE(shell.notifications.rowCount(), 3);
+    }
+
     // The command sets the wallpaper as Appearance does, with the colors of
     // the image, so a shell that follows the wallpaper takes them.
     void theWallpaperBringsTheColorsOfTheImage()
@@ -3413,7 +3758,8 @@ private Q_SLOTS:
             return setting("wallpapers").toMap().value(QString()).toMap().value(QStringLiteral("path")).toString();
         };
         QVERIFY(!shell.call(QStringLiteral("appearance.setWallpaper"), {m_image}).isError());
-        QTRY_COMPARE(path(), m_image);
+        // The answer comes with the wallpaper.
+        QCOMPARE(path(), m_image);
         const auto colors = setting("wallpaperColors").toList();
         QVERIFY(!colors.isEmpty());
         QCOMPARE(QColor(colors.first().toString()).hue(), QColor(0xc0, 0x30, 0x30).hue());

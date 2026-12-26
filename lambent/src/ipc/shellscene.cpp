@@ -136,4 +136,15 @@ void holdReloadsWhileLocked(PhosphorShell::ShellEngine& engine, const ShellScene
     sync();
 }
 
+void runAfterReload(PhosphorShell::ShellEngine& engine, std::function<void()> work)
+{
+    if (!engine.isReloadPending()) {
+        work();
+        return;
+    }
+    // After a build that fails, nothing can show until the next one that works.
+    QObject::connect(&engine, &PhosphorShell::ShellEngine::reloaded, &engine, std::move(work),
+                     Qt::SingleShotConnection);
+}
+
 } // namespace PhosphorShellApp

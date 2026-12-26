@@ -63,6 +63,95 @@
                     }
                 },
                 {
+                    "description": "Gives each saved setting, without the values that the shell computes.",
+                    "lockClass": "refused",
+                    "name": "settings",
+                    "params": [
+                    ],
+                    "returns": {
+                        "description": "The settings by their names. colorMode is dark, light or system.",
+                        "type": "object"
+                    }
+                },
+                {
+                    "description": "Gives one saved setting.",
+                    "lockClass": "refused",
+                    "name": "setting",
+                    "params": [
+                        {
+                            "description": "The setting.",
+                            "enum": [
+                                "accent",
+                                "appsBadges",
+                                "appsCounts",
+                                "appsFocusPill",
+                                "appsGrouping",
+                                "appsIndicators",
+                                "appsLines",
+                                "appsLively",
+                                "appsNames",
+                                "appsScope",
+                                "barInset",
+                                "barLayout",
+                                "colorMode",
+                                "density",
+                                "dockAutoHide",
+                                "dockDownloads",
+                                "dockEdge",
+                                "dockEnabled",
+                                "dockIconSize",
+                                "dockMagnify",
+                                "dockTrash",
+                                "drawerFused",
+                                "edge",
+                                "focusStop",
+                                "gap",
+                                "glow",
+                                "includedPalette",
+                                "libraryPalette",
+                                "libraryPaletteName",
+                                "lockLayout",
+                                "lockMedia",
+                                "lockNotifications",
+                                "material",
+                                "media",
+                                "monoFont",
+                                "motion",
+                                "notificationGrouping",
+                                "notificationPreviews",
+                                "palette",
+                                "pinnedApps",
+                                "radius",
+                                "statsGpuId",
+                                "statsInterval",
+                                "statsMemoryUnit",
+                                "statsMetrics",
+                                "statsStyle",
+                                "statusBatteryPercent",
+                                "statusLimit",
+                                "statusOrder",
+                                "statusVisibility",
+                                "surfaceTint",
+                                "textScale",
+                                "trayAttention",
+                                "trayIcons",
+                                "trayLimit",
+                                "trayOrder",
+                                "trayVisibility",
+                                "uiFont",
+                                "visualizer",
+                                "wallpaperScheme",
+                                "wallpapers"
+                            ],
+                            "name": "key",
+                            "type": "string"
+                        }
+                    ],
+                    "returns": {
+                        "description": "The value of the setting."
+                    }
+                },
+                {
                     "description": "Changes one setting.",
                     "effect": "saved",
                     "errors": [
@@ -246,7 +335,7 @@
                     }
                 },
                 {
-                    "description": "Sets the wallpaper of every screen, shortly after the answer. When Appearance opens before that, the wallpaper is a part of its preview.",
+                    "description": "Sets the wallpaper, with the colors of the image for the wallpaper palette. It answers when the image is read. When Appearance opens before that, the wallpaper is a part of its preview.",
                     "effect": "saved",
                     "errors": [
                         {
@@ -256,6 +345,14 @@
                         {
                             "code": "BUSY",
                             "description": "Appearance is open."
+                        },
+                        {
+                            "code": "NO_OUTPUT",
+                            "description": "No monitor has the name."
+                        },
+                        {
+                            "code": "CANCELED",
+                            "description": "Another change of the wallpaper, or the end of a preview, came before the image was read."
                         }
                     ],
                     "lockClass": "refused",
@@ -265,11 +362,32 @@
                             "description": "The absolute path of an image file.",
                             "name": "path",
                             "type": "string"
+                        },
+                        {
+                            "default": "",
+                            "description": "The monitor. An empty text means every monitor.",
+                            "name": "output",
+                            "optional": true,
+                            "type": "string"
+                        },
+                        {
+                            "default": "fill",
+                            "description": "How the image fills the monitor.",
+                            "enum": [
+                                "fill",
+                                "fit",
+                                "stretch",
+                                "center"
+                            ],
+                            "name": "fit",
+                            "optional": true,
+                            "type": "string"
                         }
-                    ]
+                    ],
+                    "timeoutMs": 30000
                 },
                 {
-                    "description": "Sets the appearance to a preset.",
+                    "description": "Goes back to the wallpaper that the shell has while the user chose none.",
                     "effect": "saved",
                     "errors": [
                         {
@@ -279,22 +397,267 @@
                         {
                             "code": "BUSY",
                             "description": "Appearance is open."
+                        },
+                        {
+                            "code": "NO_OUTPUT",
+                            "description": "No monitor has the name."
+                        }
+                    ],
+                    "lockClass": "refused",
+                    "name": "clearWallpaper",
+                    "params": [
+                        {
+                            "default": "",
+                            "description": "The monitor. An empty text means every monitor.",
+                            "name": "output",
+                            "optional": true,
+                            "type": "string"
+                        }
+                    ]
+                },
+                {
+                    "description": "Lists the images that Appearance offers, and the monitors that show them.",
+                    "lockClass": "refused",
+                    "name": "wallpapers",
+                    "params": [
+                    ],
+                    "returns": {
+                        "fields": [
+                            {
+                                "description": "The path of the image.",
+                                "name": "path",
+                                "type": "string"
+                            },
+                            {
+                                "description": "The connected monitors with this wallpaper.",
+                                "name": "outputs",
+                                "type": "array"
+                            }
+                        ],
+                        "type": "array"
+                    }
+                },
+                {
+                    "description": "Lists the presets.",
+                    "errors": [
+                        {
+                            "code": "UNAVAILABLE",
+                            "description": "The file of the saved presets cannot be read."
+                        }
+                    ],
+                    "lockClass": "refused",
+                    "name": "presets",
+                    "params": [
+                    ],
+                    "returns": {
+                        "fields": [
+                            {
+                                "description": "The ID of the preset.",
+                                "name": "id",
+                                "type": "string"
+                            },
+                            {
+                                "description": "The name that Appearance shows.",
+                                "name": "name",
+                                "type": "string"
+                            },
+                            {
+                                "description": "True for a preset of the shell, false for a saved one.",
+                                "name": "included",
+                                "type": "boolean"
+                            }
+                        ],
+                        "type": "array"
+                    }
+                },
+                {
+                    "description": "Sets the appearance to a preset. A saved preset also sets its wallpapers and its bar.",
+                    "effect": "saved",
+                    "errors": [
+                        {
+                            "code": "WRITE_FAILED",
+                            "description": "The settings were not saved."
+                        },
+                        {
+                            "code": "BUSY",
+                            "description": "Appearance is open."
+                        },
+                        {
+                            "code": "NO_PRESET",
+                            "description": "No preset has the ID."
+                        },
+                        {
+                            "code": "UNAVAILABLE",
+                            "description": "A wallpaper of the preset, or the file of the saved presets, cannot be read."
                         }
                     ],
                     "lockClass": "refused",
                     "name": "applyPreset",
                     "params": [
                         {
-                            "description": "The preset.",
-                            "enum": [
-                                "phosphor",
-                                "paper",
-                                "ember"
-                            ],
+                            "description": "The preset, such as paper. appearance.presets lists the IDs.",
+                            "name": "id",
+                            "type": "string"
+                        }
+                    ],
+                    "timeoutMs": 30000
+                },
+                {
+                    "description": "Saves the appearance as a preset, with the wallpapers and the bar.",
+                    "effect": "saved",
+                    "errors": [
+                        {
+                            "code": "WRITE_FAILED",
+                            "description": "The settings were not saved."
+                        },
+                        {
+                            "code": "BUSY",
+                            "description": "Appearance is open."
+                        },
+                        {
+                            "code": "ALREADY_EXISTS",
+                            "description": "A saved preset has the name."
+                        }
+                    ],
+                    "lockClass": "refused",
+                    "name": "savePreset",
+                    "params": [
+                        {
+                            "description": "The name, up to 60 characters.",
+                            "name": "name",
+                            "type": "string"
+                        },
+                        {
+                            "default": false,
+                            "description": "Replaces the saved preset that has the name, and keeps its ID.",
+                            "name": "replace",
+                            "optional": true,
+                            "type": "boolean"
+                        }
+                    ],
+                    "returns": {
+                        "fields": [
+                            {
+                                "description": "The ID of the preset.",
+                                "name": "id",
+                                "type": "string"
+                            }
+                        ],
+                        "type": "object"
+                    }
+                },
+                {
+                    "description": "Removes a saved preset. The appearance does not change.",
+                    "effect": "saved",
+                    "errors": [
+                        {
+                            "code": "WRITE_FAILED",
+                            "description": "The settings were not saved."
+                        },
+                        {
+                            "code": "BUSY",
+                            "description": "Appearance is open."
+                        },
+                        {
+                            "code": "NO_PRESET",
+                            "description": "No preset has the ID."
+                        },
+                        {
+                            "code": "NOT_SUPPORTED",
+                            "description": "The preset is a part of the shell."
+                        }
+                    ],
+                    "lockClass": "refused",
+                    "name": "removePreset",
+                    "params": [
+                        {
+                            "description": "The saved preset.",
                             "name": "id",
                             "type": "string"
                         }
                     ]
+                },
+                {
+                    "description": "Writes a preset into a file.",
+                    "errors": [
+                        {
+                            "code": "NO_PRESET",
+                            "description": "No preset has the ID."
+                        },
+                        {
+                            "code": "ALREADY_EXISTS",
+                            "description": "The file exists."
+                        },
+                        {
+                            "code": "WRITE_FAILED",
+                            "description": "The file was not written."
+                        }
+                    ],
+                    "lockClass": "refused",
+                    "name": "exportPreset",
+                    "params": [
+                        {
+                            "description": "The preset.",
+                            "name": "id",
+                            "type": "string"
+                        },
+                        {
+                            "description": "The absolute path of the file.",
+                            "name": "path",
+                            "type": "string"
+                        },
+                        {
+                            "default": false,
+                            "description": "Writes over a file that exists.",
+                            "name": "replace",
+                            "optional": true,
+                            "type": "boolean"
+                        }
+                    ]
+                },
+                {
+                    "description": "Adds the preset in a file to the saved presets. The appearance does not change.",
+                    "effect": "saved",
+                    "errors": [
+                        {
+                            "code": "WRITE_FAILED",
+                            "description": "The settings were not saved."
+                        },
+                        {
+                            "code": "BUSY",
+                            "description": "Appearance is open."
+                        },
+                        {
+                            "code": "ALREADY_EXISTS",
+                            "description": "A saved preset has the name."
+                        }
+                    ],
+                    "lockClass": "refused",
+                    "name": "importPreset",
+                    "params": [
+                        {
+                            "description": "The absolute path of the file.",
+                            "name": "path",
+                            "type": "string"
+                        },
+                        {
+                            "default": false,
+                            "description": "Replaces the saved preset that has the name, and keeps its ID.",
+                            "name": "replace",
+                            "optional": true,
+                            "type": "boolean"
+                        }
+                    ],
+                    "returns": {
+                        "fields": [
+                            {
+                                "description": "The ID of the preset.",
+                                "name": "id",
+                                "type": "string"
+                            }
+                        ],
+                        "type": "object"
+                    }
                 },
                 {
                     "description": "Moves a widget of the bar, or removes it.",
@@ -340,6 +703,24 @@
                     ]
                 },
                 {
+                    "description": "Puts the widgets of the bar back to their first places.",
+                    "effect": "saved",
+                    "errors": [
+                        {
+                            "code": "WRITE_FAILED",
+                            "description": "The settings were not saved."
+                        },
+                        {
+                            "code": "BUSY",
+                            "description": "Appearance is open."
+                        }
+                    ],
+                    "lockClass": "refused",
+                    "name": "resetBarLayout",
+                    "params": [
+                    ]
+                },
+                {
                     "description": "Saves the preview and closes Appearance.",
                     "effect": "saved",
                     "errors": [
@@ -381,6 +762,21 @@
                         }
                     ],
                     "query": "get"
+                },
+                {
+                    "description": "Saved settings changed.",
+                    "name": "settingsChanged",
+                    "params": [
+                        {
+                            "description": "The names of the settings that changed.",
+                            "items": {
+                                "type": "string"
+                            },
+                            "name": "keys",
+                            "type": "array"
+                        }
+                    ],
+                    "query": "settings"
                 }
             ],
             "target": "appearance"

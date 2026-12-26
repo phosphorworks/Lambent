@@ -139,6 +139,31 @@ private Q_SLOTS:
         QTRY_COMPARE(reloaded.count(), 2);
     }
 
+    // A message that shows before a reload would go with its surface.
+    void workWaitsForTheReloadThatIsDue()
+    {
+        QSignalSpy reloaded(m_engine.get(), &ShellEngine::reloaded);
+        QList<int> reloads;
+        const auto work = [&reloaded, &reloads] {
+            reloads.append(int(reloaded.count()));
+        };
+        PhosphorShellApp::runAfterReload(*m_engine, work);
+        QCOMPARE(reloads, QList<int>{0});
+        // The end of a lock lets the reload and the message go together.
+        m_lock.setLocked(true);
+        m_engine->requestReload();
+        QTest::qWait(kLongerThanTheDelayMs);
+        QVERIFY(m_engine->isReloadPending());
+        m_lock.setLocked(false);
+        PhosphorShellApp::runAfterReload(*m_engine, work);
+        QCOMPARE(reloads.size(), 1);
+        QTRY_COMPARE(reloads, (QList<int>{0, 1}));
+        QVERIFY(!m_engine->isReloadPending());
+        m_engine->requestReload();
+        QTRY_COMPARE(reloaded.count(), 2);
+        QCOMPARE(reloads.size(), 2);
+    }
+
     // A new scene can start with a lock that the process still holds.
     void aSceneThatStartsLockedHoldsTheNextReload()
     {

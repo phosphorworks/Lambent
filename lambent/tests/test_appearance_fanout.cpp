@@ -1,12 +1,11 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// End-to-end tests for AppearanceTemplateFanout and AppearanceDBusService:
+// End-to-end tests for AppearanceTemplateFanout:
 // real PNG wallpaper -> AppearanceLibrary (in-process PaletteGenerator with
 // PATH cleared) -> AppearanceStore -> AppearanceFeed -> AppearancePublisher ->
-// async TemplateFanout + org.phosphor_works.Appearance on a private dbus-daemon.
+// async TemplateFanout.
 
-#include "AppearanceDBusService.h"
 #include "AppearanceFeed.h"
 #include "AppearancePublisher.h"
 #include "AppearanceSnapshot.h"
@@ -17,18 +16,12 @@
 
 #include <QColor>
 #include <QCoreApplication>
-#include <QDBusArgument>
-#include <QDBusConnection>
-#include <QDBusConnectionInterface>
-#include <QDBusMessage>
-#include <QDBusReply>
 #include <QFile>
 #include <QFileInfo>
 #include <QImage>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
-#include <QProcess>
 #include <QScopeGuard>
 #include <QSignalSpy>
 #include <QString>
@@ -38,7 +31,6 @@
 #include <QThreadPool>
 #include <QVariantMap>
 
-#include <memory>
 #include <utility>
 
 using namespace PhosphorShellApp;
@@ -46,10 +38,6 @@ using PhosphorShellPicker::AppearanceLibrary;
 using PhosphorTheme::AppearanceStore;
 
 namespace {
-
-const QString TestServiceName = QStringLiteral("org.phosphor_works.Test.Appearance");
-const QString AppearancePath = QString::fromLatin1(AppearanceDBusService::kObjectPath);
-const QString AppearanceIface = QString::fromLatin1(AppearanceDBusService::kInterfaceName);
 
 bool writeTextFile(const QString& path, const QByteArray& content)
 {
@@ -67,19 +55,6 @@ QString readTextFile(const QString& path)
         return {};
     }
     return QString::fromUtf8(file.readAll());
-}
-
-QVariantMap demarshalMap(const QVariant& value)
-{
-    if (value.metaType().id() == QMetaType::QVariantMap) {
-        return value.toMap();
-    }
-    if (value.metaType() == QMetaType::fromType<QDBusArgument>()) {
-        QVariantMap map;
-        value.value<QDBusArgument>() >> map;
-        return map;
-    }
-    return {};
 }
 
 AppearanceSnapshot makeSnapshot(bool dark, const QColor& primary, const QColor& background, int focusStop = -1)
@@ -105,116 +80,17 @@ bool createManifest(const QString& manifestPath, const QString& templatePath, co
 
 } // namespace
 
-class PaletteSignalListener final : public QObject
-{
-    Q_OBJECT
-public:
-    struct Event
-    {
-        QString mode;
-        QVariantMap colors;
-    };
-
-    QList<Event> events;
-
-public Q_SLOTS:
-    void onPaletteChanged(const QString& mode, const QVariantMap& colors)
-    {
-        events.append(Event{mode, colors});
-    }
-};
-
 class TestAppearanceFanout final : public QObject
 {
     Q_OBJECT
 
-    QProcess m_daemon;
-    QString m_address;
-    std::unique_ptr<QDBusConnection> m_serviceConn;
-    std::unique_ptr<QDBusConnection> m_clientConn;
-    int m_connCounter = 0;
-    QString m_serviceConnName;
-    QString m_clientConnName;
-
-    QDBusMessage callAppearance(const QString& member)
-    {
-        const QDBusMessage msg =
-            QDBusMessage::createMethodCall(TestServiceName, AppearancePath, AppearanceIface, member);
-        return m_clientConn->call(msg, QDBus::BlockWithGui, 3000);
-    }
-
-    QString dbusMode()
-    {
-        const QDBusMessage reply = callAppearance(QStringLiteral("Mode"));
-        return reply.type() == QDBusMessage::ReplyMessage ? reply.arguments().value(0).toString()
-                                                          : QStringLiteral("<error>");
-    }
-
-    int dbusFocusStop()
-    {
-        const QDBusMessage reply = callAppearance(QStringLiteral("FocusStop"));
-        return reply.type() == QDBusMessage::ReplyMessage ? reply.arguments().value(0).toInt() : -99;
-    }
-
-    QVariantMap dbusColors()
-    {
-        const QDBusMessage reply = callAppearance(QStringLiteral("Colors"));
-        if (reply.type() != QDBusMessage::ReplyMessage || reply.arguments().isEmpty()) {
-            return {};
-        }
-        return demarshalMap(reply.arguments().at(0));
-    }
-
-    QString dbusPaletteJson()
-    {
-        const QDBusMessage reply = callAppearance(QStringLiteral("PaletteJson"));
-        return reply.type() == QDBusMessage::ReplyMessage ? reply.arguments().value(0).toString() : QString();
-    }
-
 private Q_SLOTS:
-    void initTestCase()
-    {
-        m_daemon.start(QStringLiteral(LAMBENT_DBUS_DAEMON),
-                       {QStringLiteral("--config-file=" LAMBENT_TEST_BUS_CONFIG), QStringLiteral("--nofork"),
-                        QStringLiteral("--print-address=1")});
-        QVERIFY2(m_daemon.waitForReadyRead(5000), "private dbus-daemon did not print its address");
-        m_address = QString::fromUtf8(m_daemon.readLine()).trimmed();
-        QVERIFY(!m_address.isEmpty());
-    }
-
-    void cleanupTestCase()
-    {
-        QThreadPool::globalInstance()->waitForDone(5000);
-        if (m_daemon.state() != QProcess::NotRunning) {
-            m_daemon.terminate();
-            if (!m_daemon.waitForFinished(3000)) {
-                m_daemon.kill();
-                m_daemon.waitForFinished(1000);
-            }
-        }
-    }
-
-    void init()
-    {
-        ++m_connCounter;
-        m_serviceConnName = QStringLiteral("appearance-service-%1").arg(m_connCounter);
-        m_clientConnName = QStringLiteral("appearance-client-%1").arg(m_connCounter);
-        m_serviceConn = std::make_unique<QDBusConnection>(QDBusConnection::connectToBus(m_address, m_serviceConnName));
-        m_clientConn = std::make_unique<QDBusConnection>(QDBusConnection::connectToBus(m_address, m_clientConnName));
-        QVERIFY(m_serviceConn->isConnected());
-        QVERIFY(m_clientConn->isConnected());
-    }
-
     void cleanup()
     {
         QThreadPool::globalInstance()->waitForDone(5000);
-        m_clientConn.reset();
-        m_serviceConn.reset();
-        QDBusConnection::disconnectFromBus(m_clientConnName);
-        QDBusConnection::disconnectFromBus(m_serviceConnName);
     }
 
-    void endToEndWallpaperPaletteFanoutAndDBus()
+    void endToEndWallpaperPaletteFanout()
     {
         // Clear PATH so no external matugen executable can be resolved.
         const QByteArray oldPath = qgetenv("PATH");
@@ -260,14 +136,6 @@ private Q_SLOTS:
         AppearanceFeed feed(&store, &publisher);
         AppearanceLibrary library(&store, QString());
         AppearanceTemplateFanout fanout(&publisher, manifestPath);
-        AppearanceDBusService dbusService(&publisher, *m_serviceConn, TestServiceName);
-        QVERIFY(dbusService.registerService());
-
-        PaletteSignalListener listener;
-        QVERIFY(m_clientConn->connect(TestServiceName, AppearancePath, AppearanceIface,
-                                      QStringLiteral("PaletteChanged"), &listener,
-                                      SLOT(onPaletteChanged(QString, QVariantMap))));
-
         QSignalSpy fanoutSpy(&fanout, &AppearanceTemplateFanout::fanoutFinished);
 
         QVERIFY(store.setValue(QStringLiteral("palette"), QStringLiteral("wallpaper")));
@@ -299,31 +167,9 @@ private Q_SLOTS:
         const QVariantList lastFanout = fanoutSpy.constLast();
         QCOMPARE(lastFanout.at(0).toInt(), 1);
         QVERIFY(lastFanout.at(1).toStringList().isEmpty());
-
-        // D-Bus PaletteChanged arrived with the committed generated colors.
-        QTRY_VERIFY_WITH_TIMEOUT(!listener.events.isEmpty()
-                                     && listener.events.constLast().colors.value(QStringLiteral("primary")).toString()
-                                         == expectedPrimary.toRgb().name(QColor::HexRgb),
-                                 5000);
-        QCOMPARE(listener.events.constLast().mode, QStringLiteral("dark"));
-        QCOMPARE(listener.events.constLast().colors.value(QStringLiteral("background")).toString(),
-                 expectedBackground.toRgb().name(QColor::HexRgb));
-
-        // D-Bus methods match the published snapshot.
-        QCOMPARE(dbusMode(), QStringLiteral("dark"));
-        QCOMPARE(dbusFocusStop(), -1);
-        const QVariantMap remoteColors = dbusColors();
-        QCOMPARE(remoteColors.value(QStringLiteral("primary")).toString(),
-                 expectedPrimary.toRgb().name(QColor::HexRgb));
-        QCOMPARE(remoteColors.value(QStringLiteral("background")).toString(),
-                 expectedBackground.toRgb().name(QColor::HexRgb));
-
-        const QJsonDocument parsedJson = QJsonDocument::fromJson(dbusPaletteJson().toUtf8());
-        QVERIFY(parsedJson.isObject());
-        QCOMPARE(parsedJson.object(), Appearance::colorsToJson(expected));
     }
 
-    void previewEditsDoNotTriggerFanoutOrDBusUntilApply()
+    void previewEditsDoNotTriggerFanoutUntilApply()
     {
         QTemporaryDir dir;
         QVERIFY(dir.isValid());
@@ -342,13 +188,6 @@ private Q_SLOTS:
         AppearancePublisher publisher;
         AppearanceFeed feed(&store, &publisher);
         AppearanceTemplateFanout fanout(&publisher, manifestPath);
-        AppearanceDBusService dbusService(&publisher, *m_serviceConn, TestServiceName);
-        QVERIFY(dbusService.registerService());
-
-        PaletteSignalListener listener;
-        QVERIFY(m_clientConn->connect(TestServiceName, AppearancePath, AppearanceIface,
-                                      QStringLiteral("PaletteChanged"), &listener,
-                                      SLOT(onPaletteChanged(QString, QVariantMap))));
         QSignalSpy fanoutSpy(&fanout, &AppearanceTemplateFanout::fanoutFinished);
 
         // Start a preview and mutate mode, focus stop, and followSystemColorScheme.
@@ -357,24 +196,18 @@ private Q_SLOTS:
         QVERIFY(store.setValue(QStringLiteral("focusStop"), 2));
         QVERIFY(store.setValue(QStringLiteral("followSystemColorScheme"), true));
 
-        // Synchronize both D-Bus and the worker pool.
-        QCOMPARE(dbusMode(), QStringLiteral("dark"));
-        QCOMPARE(dbusFocusStop(), -1);
         QVERIFY(QThreadPool::globalInstance()->waitForDone(5000));
         QCoreApplication::processEvents();
 
-        // Neither template fan-out nor D-Bus emitted during preview.
+        // Nothing is rendered during the preview.
         QCOMPARE(fanoutSpy.size(), 0);
         QVERIFY(!QFileInfo::exists(outputPath));
-        QCOMPARE(listener.events.size(), 0);
 
         // Revert preview: still nothing published.
         store.revertPreview();
-        QCOMPARE(dbusMode(), QStringLiteral("dark"));
         QVERIFY(QThreadPool::globalInstance()->waitForDone(5000));
         QCoreApplication::processEvents();
         QCOMPARE(fanoutSpy.size(), 0);
-        QCOMPARE(listener.events.size(), 0);
 
         // Make a preview edit and commit with applyPreview().
         QVERIFY(store.setValue(QStringLiteral("colorMode"), QStringLiteral("light")));
@@ -395,17 +228,6 @@ private Q_SLOTS:
         QCOMPARE(fanoutSpy.at(0).at(0).toInt(), 1);
         QVERIFY(fanoutSpy.at(0).at(1).toStringList().isEmpty());
         QCOMPARE(readTextFile(outputPath), expectedCss);
-
-        QTRY_COMPARE_WITH_TIMEOUT(listener.events.size(), 1, 5000);
-        QCOMPARE(listener.events.at(0).mode, QStringLiteral("light"));
-        QCOMPARE(listener.events.at(0).colors.value(QStringLiteral("primary")).toString(),
-                 applied.roles.value(QStringLiteral("primary")).toRgb().name(QColor::HexRgb));
-        QCOMPARE(dbusMode(), QStringLiteral("light"));
-        QCOMPARE(dbusFocusStop(), 2);
-
-        const QJsonDocument parsedJson = QJsonDocument::fromJson(dbusPaletteJson().toUtf8());
-        QVERIFY(parsedJson.isObject());
-        QCOMPARE(parsedJson.object(), Appearance::colorsToJson(applied));
     }
 
     void rapidSequentialCommitsSerializeFinalPaletteWins()
@@ -549,54 +371,6 @@ private Q_SLOTS:
         // Let every worker finish and drain any queued main-thread events safely.
         QVERIFY(QThreadPool::globalInstance()->waitForDone(10000));
         QCoreApplication::processEvents();
-    }
-
-    void dbusUnsetAndWithdrawalState()
-    {
-        AppearancePublisher publisher;
-        AppearanceDBusService dbusService(&publisher, *m_serviceConn, TestServiceName);
-        QVERIFY(dbusService.registerService());
-
-        PaletteSignalListener listener;
-        QVERIFY(m_clientConn->connect(TestServiceName, AppearancePath, AppearanceIface,
-                                      QStringLiteral("PaletteChanged"), &listener,
-                                      SLOT(onPaletteChanged(QString, QVariantMap))));
-
-        // Before first publish: empty mode, -1 focus stop, empty colors, "{}" JSON.
-        QCOMPARE(dbusMode(), QString());
-        QCOMPARE(dbusFocusStop(), -1);
-        QVERIFY(dbusColors().isEmpty());
-        QCOMPARE(dbusPaletteJson(), QStringLiteral("{}"));
-
-        // Publish a snapshot.
-        AppearanceSnapshot snap = makeSnapshot(true, QColor(0x33, 0x66, 0x99), QColor(0x10, 0x14, 0x18), 3);
-        publisher.publish(snap);
-        QTRY_COMPARE_WITH_TIMEOUT(listener.events.size(), 1, 5000);
-        QCOMPARE(listener.events.at(0).mode, QStringLiteral("dark"));
-        QCOMPARE(listener.events.at(0).colors.value(QStringLiteral("primary")).toString(), QStringLiteral("#336699"));
-        QCOMPARE(dbusMode(), QStringLiteral("dark"));
-        QCOMPARE(dbusFocusStop(), 3);
-
-        // Changing non-wire fields (followsSystem) sends no extra D-Bus signal.
-        snap.followsSystem = true;
-        publisher.publish(snap);
-        QCOMPARE(dbusMode(), QStringLiteral("dark"));
-        QCOMPARE(listener.events.size(), 1);
-
-        // Withdraw clears the exposed state and notifies listeners.
-        publisher.withdraw();
-        QTRY_COMPARE_WITH_TIMEOUT(listener.events.size(), 2, 5000);
-        QCOMPARE(listener.events.at(1).mode, QString());
-        QVERIFY(listener.events.at(1).colors.isEmpty());
-        QCOMPARE(dbusMode(), QString());
-        QCOMPARE(dbusFocusStop(), -1);
-        QVERIFY(dbusColors().isEmpty());
-        QCOMPARE(dbusPaletteJson(), QStringLiteral("{}"));
-
-        // Unregistering releases the bus name cleanly.
-        dbusService.unregisterService();
-        QVERIFY(!dbusService.isRegistered());
-        QVERIFY(!m_clientConn->interface()->isServiceRegistered(TestServiceName));
     }
 };
 

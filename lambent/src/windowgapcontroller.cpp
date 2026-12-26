@@ -31,16 +31,19 @@ WindowGapController::WindowGapController(PhosphorTheme::AppearanceStore* store, 
     , m_savedGap(m_gap)
     , m_editing(store && store->editing())
     , m_unreadable(store && store->unreadable())
+    , m_neverRead(store && store->neverRead())
 {
     if (!store || !settings)
         return;
     connect(store, &PhosphorTheme::AppearanceStore::changed, this, &WindowGapController::storeChanged);
     // The store tells its new values first and clears its error after that.
     // So a change that comes later is one of the user. A file that is gone, or
-    // that has the values of the store, gives only this signal.
+    // that has the values of the store, gives only this signal. The compositor can have a new value of another program
+    // from the time when the store could not save it.
     connect(store, &PhosphorTheme::AppearanceStore::errorChanged, this, [this] {
         const bool recovered = m_unreadable && !m_store->unreadable();
         m_unreadable = m_store->unreadable();
+        m_neverRead = m_store->neverRead();
         if (recovered)
             adopt();
     });
@@ -73,6 +76,7 @@ void WindowGapController::setAvailable(bool available)
     if (m_available == available)
         return;
     m_available = available;
+    m_wasAvailable = m_wasAvailable || available;
     Q_EMIT availableChanged();
 }
 void WindowGapController::hostReady()
@@ -97,9 +101,10 @@ void WindowGapController::storeChanged()
     if (applied)
         m_savedGap = gap;
     const bool moved = std::exchange(m_gap, gap) != gap;
-    if (m_unreadable && !m_store->unreadable()) {
-        // The values of a file that is readable again, not a change of the
-        // user. As at the start, the compositor has the word.
+    if (m_neverRead && !m_store->neverRead()) {
+        // The first values of the file, not a change of the user. As at the start, the compositor has the word. When
+        // the store had the file before, the difference is an edit of the user, as with each other save.
+        m_neverRead = false;
         m_unreadable = false;
         adopt();
         return;
@@ -114,8 +119,9 @@ void WindowGapController::storeChanged()
             QMetaObject::invokeMethod(this, &WindowGapController::adopt, Qt::QueuedConnection);
         return;
     }
-    // Without a compositor, a change outside a preview is not one of the user.
-    m_unsaved = m_unsaved || (applied && (m_available || wasEditing));
+    // The first compositor has the word over a setting that was there before it. Later, an edit of the file counts also
+    // while the compositor is away.
+    m_unsaved = m_unsaved || (applied && (m_wasAvailable || wasEditing));
     if (applied)
         m_isSaving = false;
     sync();

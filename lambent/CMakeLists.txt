@@ -162,8 +162,8 @@ add_executable(lambent
     src/appearanceipctarget.cpp
     src/AppearanceTemplateFanout.h
     src/appearancetemplatefanout.cpp
-    src/AppearanceDBusService.h
-    src/appearancedbusservice.cpp
+    src/AppearanceFile.h
+    src/appearancefile.cpp
     # The targets of `lambentctl`: one file for each group of targets, the
     # function that registers them, and what they know of the QML scene.
     src/ipc/ShellScene.h

@@ -98,6 +98,10 @@ constexpr auto PanelOpen = "PANEL_OPEN";
 constexpr auto NoPreview = "NO_PREVIEW";
 /// There is no saved palette.
 constexpr auto NoPalette = "NO_PALETTE";
+/// No preset of the appearance has this ID.
+constexpr auto NoPreset = "NO_PRESET";
+/// The name or the file exists, and the caller did not ask to replace it.
+constexpr auto AlreadyExists = "ALREADY_EXISTS";
 /// No widget of the bar has this ID.
 constexpr auto NoWidget = "NO_WIDGET";
 /// No sound device or light has this ID, or there is no default one.
