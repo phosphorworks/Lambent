@@ -2933,11 +2933,16 @@ private Q_SLOTS:
             file.close();
             return isWritten;
         };
-        QVERIFY(write("{\"rules\": ["));
-        const IpcReply faulty = call("setRule", {kApp, true});
-        QCOMPARE(faulty.errorCode, QStringLiteral("WRITE_FAILED"));
-        QVERIFY2(faulty.errorMessage.contains(QLatin1String("Correct the file")), qPrintable(faulty.errorMessage));
-        QCOMPARE(call("rules").result.toArray(), QJsonArray{rule(false, 4000)});
+        for (const auto& [text, reason] :
+             {std::pair(QByteArrayLiteral("{\"rules\": 1}"),
+                        "saved. rules.json: rules must be a list. Correct the file"),
+              std::pair(QByteArray(), "saved. rules.json: the file is empty. Correct the file")}) {
+            QVERIFY(write(text));
+            const IpcReply faulty = call("setRule", {kApp, true});
+            QCOMPARE(faulty.errorCode, QStringLiteral("WRITE_FAILED"));
+            QVERIFY2(faulty.errorMessage.contains(QLatin1String(reason)), qPrintable(faulty.errorMessage));
+            QCOMPARE(call("rules").result.toArray(), QJsonArray{rule(false, 4000)});
+        }
         QVERIFY(write(good));
 
         // A name finds the rule that the panel made, and not a second one.
@@ -3240,11 +3245,13 @@ private Q_SLOTS:
         // A file with a mistake stays, and the night light too.
         QVERIFY(QDir(shell.dir.path()).mkpath(QStringLiteral("config")));
         QFile file(shell.nightLightFile());
-        QVERIFY(file.open(QIODevice::WriteOnly));
-        file.write("{");
-        file.close();
-        QCOMPARE(shell.call(QStringLiteral("nightlight.toggle")).errorCode, QStringLiteral("WRITE_FAILED"));
-        QVERIFY(!shell.quickSettings->nightLightEnabled());
+        for (const QByteArray& text : {QByteArrayLiteral("{"), QByteArray()}) {
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            file.write(text);
+            file.close();
+            QCOMPARE(shell.call(QStringLiteral("nightlight.toggle")).errorCode, QStringLiteral("WRITE_FAILED"));
+            QVERIFY(!shell.quickSettings->nightLightEnabled());
+        }
     }
 
     void thePowerProfile()

@@ -45,6 +45,8 @@ enum class NightLightError {
     Location,
     /// The file has a mistake, so a write would drop what the user has there.
     FaultyFile,
+    /// The file is empty. The shell can still run with the settings that it held.
+    EmptyFile,
     NotSaved,
 };
 

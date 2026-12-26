@@ -244,14 +244,36 @@ private Q_SLOTS:
         QCOMPARE(changed.count(), 0);
     }
 
-    void anEmptyFileCanBeReplaced()
+    // A save into an empty file would hold one setting, and each other setting in use would go to its default.
+    void anEmptyFileStays()
     {
-        QVERIFY(write(" \n"));
-        ConfigFile config(m_path, kRules);
-        QCOMPARE(config.mistakes().size(), 1);
-        QVERIFY(config.save(kHigh, 30));
-        QCOMPARE(read()[kHigh], QJsonValue(30));
-        QVERIFY(config.mistakes().isEmpty());
+        for (const QByteArray& blank : {QByteArray(), QByteArrayLiteral(" \n")}) {
+            QVERIFY(write(R"({"on": false})"));
+            ConfigFile running(m_path, kRules);
+            QVERIFY(write(blank));
+            ConfigFile started(m_path, kRules);
+            QCOMPARE(started.mistakes().size(), 1);
+            for (ConfigFile* config : {&running, &started}) {
+                const auto saved = config->save(kHigh, 30);
+                QVERIFY(!saved);
+                QCOMPARE(saved.error().kind, ConfigFile::SaveError::Kind::NotSaved);
+                QCOMPARE(saved.error().reason, QStringLiteral("test.json: the file is empty"));
+                QCOMPARE(config->value(kHigh), QJsonValue(20));
+            }
+            QCOMPARE(running.value(kOn), QJsonValue(false));
+            QFile file(m_path);
+            QVERIFY(file.open(QIODevice::ReadOnly));
+            QCOMPARE(file.readAll(), blank);
+            file.close();
+            // The user corrects the file, and the next save keeps the rest of it.
+            QVERIFY(write(R"({"on": false})"));
+            QVERIFY(started.save(kHigh, 30));
+            QCOMPARE(read()[kOn], QJsonValue(false));
+            // A removed file is a new start.
+            QVERIFY(QFile::remove(m_path));
+            QVERIFY(started.save(kHigh, 30));
+            QCOMPARE(read()[kHigh], QJsonValue(30));
+        }
     }
 
     void theEditsOfTheUserCount()

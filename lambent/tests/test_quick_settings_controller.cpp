@@ -272,6 +272,31 @@ private Q_SLOTS:
         QCOMPARE(file.readAll(), text);
     }
 
+    void anEmptyFileStays()
+    {
+        writeFile("{\"temperature\": 3100}");
+        auto owner = controller();
+        for (const QByteArray& blank : {QByteArray(), QByteArrayLiteral(" \n")}) {
+            writeFile(blank);
+            owner->toggleNightLight();
+            QVERIFY(!owner->nightLightEnabled());
+            QCOMPARE(owner->nightLightTemperature(), 3100);
+            QCOMPARE(owner->nightLightError(),
+                     QStringLiteral("The file nightlight.json is empty. Correct or remove it first"));
+            QFile file(configPath());
+            QVERIFY(file.open(QIODevice::ReadOnly));
+            QCOMPARE(file.readAll(), blank);
+        }
+        // The user corrects the file.
+        writeFile("{\"temperature\": 3200}");
+        owner->toggleNightLight();
+        QVERIFY(owner->nightLightEnabled());
+        QCOMPARE(owner->nightLightError(), QString());
+        QFile file(configPath());
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        QVERIFY(file.readAll().contains("3200"));
+    }
+
     void aChangeKeepsTheRestOfTheFile()
     {
         auto owner = controller();

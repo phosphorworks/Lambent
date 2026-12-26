@@ -131,9 +131,7 @@ struct ConfigFile::Read
     enum class State : unsigned char {
         Missing,
         Settings,
-        /// It is empty, or it holds only spaces. This is a mistake too, but a save has nothing to lose there.
-        Empty,
-        /// The text is not JSON, or the file cannot be opened. The watch tells it after a wait.
+        /// The text is empty or no JSON, or the file cannot be opened. The watch tells it after a wait.
         Faulty,
         /// The watch does not tell this.
         TooLarge,
@@ -209,9 +207,7 @@ ConfigFile::Read ConfigFile::readFile() const
     }
     const auto root = text ? PhosphorFsLoader::parseSettings(*text) : PhosphorFsLoader::readSettingsFile(m_path);
     if (!root) {
-        return {.state = text && text->trimmed().isEmpty() ? Read::State::Empty : Read::State::Faulty,
-                .text = text,
-                .mistake = root.error()};
+        return {.state = Read::State::Faulty, .text = text, .mistake = root.error()};
     }
     return {.state = Read::State::Settings, .text = text, .root = *root};
 }
@@ -275,7 +271,7 @@ std::expected<void, ConfigFile::SaveError> ConfigFile::write(const ConfigRule& r
         return std::unexpected(SaveError{SaveError::Kind::NotSaved, reason});
     };
     const Read read = readFile();
-    if (read.state == Read::State::Faulty || read.state == Read::State::TooLarge) {
+    if (read.state != Read::State::Settings && read.state != Read::State::Missing) {
         const QString name = QFileInfo(m_path).fileName();
         return notSaved(read.mistake.line > 0
                             ? tr("%1, line %2: %3").arg(name).arg(read.mistake.line).arg(read.mistake.reason)

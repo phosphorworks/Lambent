@@ -65,7 +65,7 @@ QString scheduleName(NightLight::Mode mode)
     return {};
 }
 // The file as it is now, so that a write keeps what this program does not
-// know. A file that is not there, or that is empty, has nothing.
+// know. A file that is not there has nothing. An empty one is a mistake.
 std::expected<QJsonObject, NightLightError> readNightFile(const QString& path)
 {
     QFile file(path);
@@ -77,7 +77,7 @@ std::expected<QJsonObject, NightLightError> readNightFile(const QString& path)
     if (file.error() != QFileDevice::NoError)
         return std::unexpected(NightLightError::NotSaved);
     if (text.trimmed().isEmpty())
-        return QJsonObject{};
+        return std::unexpected(NightLightError::EmptyFile);
     const auto document = QJsonDocument::fromJson(text);
     if (!document.isObject())
         return std::unexpected(NightLightError::FaultyFile);
@@ -221,6 +221,8 @@ QString QuickSettingsController::errorText(NightLightError error)
         return PhosphorI18n::tr("Choose a latitude from -90 to 90 and a longitude from -180 to 180");
     case NightLightError::FaultyFile:
         return PhosphorI18n::tr("The file nightlight.json has a mistake. Correct it first");
+    case NightLightError::EmptyFile:
+        return PhosphorI18n::tr("The file nightlight.json is empty. Correct or remove it first");
     case NightLightError::NotSaved:
         return PhosphorI18n::tr("Could not save Night light settings");
     }
