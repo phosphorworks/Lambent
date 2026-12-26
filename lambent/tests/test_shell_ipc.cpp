@@ -68,6 +68,7 @@
 #include <QDBusMetaType>
 #include <QDBusObjectPath>
 #include <QDBusPendingCall>
+#include <QDBusVirtualObject>
 #include <QDir>
 #include <QFile>
 #include <QGuiApplication>
@@ -93,6 +94,8 @@
 #include <QStandardItemModel>
 #include <QSaveFile>
 #include <QTemporaryDir>
+#include <QMutex>
+#include <QThread>
 #include <QTest>
 #include <QTimeZone>
 
@@ -223,12 +226,16 @@ public:
     {
         return notes(QStringLiteral("lock")) && lockSupported;
     }
+    /// What the scene does with the app.
+    std::function<void()> useTrayApp = [] { };
     Q_INVOKABLE bool activateTrayApp(const QString& key)
     {
+        useTrayApp();
         return opens(QStringLiteral("activate ") + key);
     }
     Q_INVOKABLE bool showTrayMenu(const QString& key, const QString& output)
     {
+        useTrayApp();
         return opens(QStringLiteral("menu %1/%2").arg(key, output));
     }
 
@@ -291,6 +298,112 @@ public:
     PhosphorServiceSni::TrayItems items;
 };
 const QString kTrayApp = QStringLiteral("org.example.Chat|/Item");
+
+/// A background app on the bus of the test. It notes what the tray asks of it.
+///
+/// It answers from a thread of its own, because an item reads its properties with calls that block.
+class FakeTrayApp
+{
+public:
+    FakeTrayApp()
+    {
+        m_thread.start();
+        m_item.moveToThread(&m_thread);
+        QMetaObject::invokeMethod(
+            &m_item,
+            [this] {
+                QDBusConnection bus = QDBusConnection::connectToBus(QDBusConnection::SessionBus, Name);
+                bus.registerVirtualObject(QStringLiteral("/Item"), &m_item);
+                m_service = bus.baseService();
+            },
+            Qt::BlockingQueuedConnection);
+    }
+    ~FakeTrayApp()
+    {
+        QMetaObject::invokeMethod(
+            &m_item,
+            [this] {
+                QDBusConnection(Name).unregisterObject(QStringLiteral("/Item"));
+                QDBusConnection::disconnectFromBus(Name);
+                m_item.moveToThread(nullptr);
+            },
+            Qt::BlockingQueuedConnection);
+        m_thread.quit();
+        m_thread.wait();
+    }
+    Q_DISABLE_COPY_MOVE(FakeTrayApp)
+
+    [[nodiscard]] QString service() const
+    {
+        return m_service;
+    }
+    [[nodiscard]] QStringList calls() const
+    {
+        const QMutexLocker lock(&m_item.mutex);
+        return m_item.calls;
+    }
+    void clearCalls()
+    {
+        const QMutexLocker lock(&m_item.mutex);
+        m_item.calls.clear();
+    }
+
+private:
+    struct Item : QDBusVirtualObject
+    {
+        [[nodiscard]] QString introspect(const QString&) const override
+        {
+            return {};
+        }
+        bool handleMessage(const QDBusMessage& message, const QDBusConnection& connection) override
+        {
+            if (message.interface() != QLatin1String("org.kde.StatusNotifierItem")) {
+                return false;
+            }
+            {
+                const QMutexLocker lock(&mutex);
+                calls.append(message.member() == QLatin1String("ProvideXdgActivationToken")
+                                 ? message.arguments().constFirst().toString()
+                                 : message.member());
+            }
+            return connection.send(message.createReply());
+        }
+        mutable QMutex mutex;
+        QStringList calls;
+    };
+
+    inline static const QString Name = QStringLiteral("fake-tray-app");
+    QThread m_thread;
+    Item m_item;
+    QString m_service;
+};
+
+/// The part of the compositor that gives a command its activation token.
+class FakeCompositor : public QObject
+{
+    Q_OBJECT
+public:
+    FakeCompositor()
+    {
+        QVERIFY(dir.isValid());
+        QVERIFY(router.registerTarget(QStringLiteral("windows"), this));
+        QVERIFY(router.start(socket()));
+    }
+    [[nodiscard]] QString socket() const
+    {
+        return dir.filePath(QStringLiteral("phosphor.sock"));
+    }
+    Q_INVOKABLE QString createActivationToken(const QString& appId)
+    {
+        appIds.append(appId);
+        return QStringLiteral("token %1").arg(appIds.size());
+    }
+    QStringList appIds;
+
+private:
+    QTemporaryDir dir;
+    PhosphorIpc::IpcRouter router;
+};
 
 /// The directory of the clipboard history, which is in the sandbox of the test.
 QDir clipboardStore()
@@ -2678,6 +2791,60 @@ private Q_SLOTS:
         QCOMPARE(invoked, QStringList());
         QVERIFY(!invoke({qint64(id)}).isError());
         QTRY_COMPARE(invoked, QStringList{QStringLiteral("default")});
+    }
+
+    // A command has no input event, so the app gets a token that the compositor makes for commands.
+    void aCommandLetsAnAppTakeTheFocus()
+    {
+        Shell shell;
+        QVERIFY(shell.start());
+        FakeCompositor phosphor;
+        shell.compositor.setSocketPathOverride(phosphor.socket());
+        shell.compositor.start();
+        QTRY_VERIFY(shell.compositor.connected());
+
+        auto* server = shell.notifications.liveModel()->server();
+        const uint id = server->Notify(QStringLiteral("Mail"), 0, QString(), QStringLiteral("New"), QString(),
+                                       {QStringLiteral("default"), QStringLiteral("Open")},
+                                       {{QStringLiteral("desktop-entry"), QStringLiteral("org.example.Mail")}}, 0);
+        QStringList tokens;
+        connect(server, &PhosphorServiceNotifications::NotificationServer::ActivationToken, server,
+                [&tokens](uint, const QString& token) {
+                    tokens.append(token);
+                });
+        QVERIFY(!shell.call(QStringLiteral("notifications.invoke"), {qint64(id)}).isError());
+        QTRY_COMPARE(tokens, QStringList{QStringLiteral("token 1")});
+        QCOMPARE(phosphor.appIds, QStringList{QStringLiteral("org.example.Mail")});
+
+        FakeTrayApp app;
+        PhosphorServiceSni::StatusNotifierItem item(app.service(), QStringLiteral("/Item"));
+        shell.tray.add(QStringLiteral("notes"),
+                       {{QStringLiteral("item"), QVariant::fromValue(static_cast<QObject*>(&item))}});
+        const QString key = QStringLiteral("notes|/Item");
+        shell.scene->useTrayApp = [&item] {
+            item.activate(1, 2);
+        };
+        const auto call = [&shell, &key](const char* function) {
+            return shell.call(QString::fromLatin1(function), {key});
+        };
+        // QTRY_VERIFY can call it more than one time.
+        QVERIFY(QTest::qWaitFor([&call] {
+            return !call("tray.activate").isError();
+        }));
+        QTRY_COMPARE(app.calls().join(QLatin1Char(' ')), QStringLiteral("token 2 Activate"));
+        shell.scene->useTrayApp = [&item] {
+            item.contextMenu(1, 2);
+        };
+        app.clearCalls();
+        QVERIFY(!call("tray.menu").isError());
+        QTRY_COMPARE(app.calls().join(QLatin1Char(' ')), QStringLiteral("token 3 ContextMenu"));
+
+        // A click after a command has its own token.
+        app.clearCalls();
+        item.activate(1, 2);
+        QTRY_COMPARE(app.calls().size(), 1);
+        QCOMPARE(app.calls(), QStringList{QStringLiteral("Activate")});
+        QCOMPARE(phosphor.appIds.size(), 3);
     }
 
     void doNotDisturbWithAnEnd()

@@ -108,7 +108,7 @@ Q_SIGNALS:
     void outputRemoved(const QString& name);
 };
 
-class MockWindowsTarget final : public QObject
+class MockWindowsTarget final : public QObject, protected PhosphorIpc::IpcCallContext
 {
     Q_OBJECT
 
@@ -135,6 +135,16 @@ public:
     {
         focusedWindows.append(windowId);
         return true;
+    }
+
+    /// "refused" gives an error.
+    Q_INVOKABLE QString createActivationToken(const QString& appId)
+    {
+        if (appId == QLatin1String("refused")) {
+            sendErrorReply(QStringLiteral("SESSION_LOCKED"), QStringLiteral("The session is locked."));
+            return {};
+        }
+        return QStringLiteral("token of ") + appId;
     }
 
     void broadcastPortalsChanged(const QVariantList& portals)
@@ -528,11 +538,22 @@ private Q_SLOTS:
 
         ctrl.start();
         QVERIFY(!ctrl.connected());
+        // A command does not wait for a compositor that is not there.
+        const QFuture<QString> noToken = ctrl.requestCommandToken(QStringLiteral("app"));
+        QVERIFY(noToken.isFinished());
+        QCOMPARE(noToken.result(), QString());
 
         QVERIFY(router.start(sockPath));
         QTRY_VERIFY_WITH_TIMEOUT(ctrl.connected(), 3000);
         QTRY_COMPARE_WITH_TIMEOUT(wsTarget.snapshotCalls, 1, 2000);
         QCOMPARE(ctrl.activeWorkspace(), 0);
+        const QFuture<QString> token = ctrl.requestCommandToken(QStringLiteral("app"));
+        QTRY_VERIFY(token.isFinished());
+        QCOMPARE(token.result(), QStringLiteral("token of app"));
+        // An error also ends the wait at once.
+        const QFuture<QString> refused = ctrl.requestCommandToken(QStringLiteral("refused"));
+        QTRY_VERIFY(refused.isFinished());
+        QCOMPARE(refused.result(), QString());
 
         // Explicit refreshNow() recovers cleanly after initial snapshot error.
         ctrl.refreshNow();

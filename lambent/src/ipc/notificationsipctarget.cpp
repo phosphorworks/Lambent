@@ -4,6 +4,7 @@
 #include "ipc/NotificationsIpcTarget.h"
 
 #include "NotificationController.h"
+#include "PhosphorLiveController.h"
 
 #include <PhosphorIpc/IpcProtocol.h>
 #include <PhosphorIpc/IpcRouter.h>
@@ -473,7 +474,10 @@ void NotificationsIpcTarget::invoke(int id, const QString& action)
                                             .arg(action, keys.join(QLatin1String(", "))));
         return;
     }
-    if (!context().notifications->activate(uint(id), action, nullptr)) {
+    const auto commandToken = [compositor = context().compositor](QWindow*, const QString& appId) {
+        return compositor->requestCommandToken(appId);
+    };
+    if (!context().notifications->activateForCommand(uint(id), action, commandToken)) {
         fail(PhosphorIpc::ErrorCode::Busy, QStringLiteral("An action of notification %1 still starts.").arg(id));
     }
 }

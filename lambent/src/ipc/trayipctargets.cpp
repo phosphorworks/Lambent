@@ -4,11 +4,14 @@
 #include "ipc/TrayIpcTargets.h"
 
 #include "LauncherController.h"
+#include "PhosphorLiveController.h"
 
 #include <PhosphorIpc/IpcProtocol.h>
 #include <PhosphorServiceClipboard/ClipboardService.h>
 #include <PhosphorServiceSni/StatusNotifierItem.h>
 #include <PhosphorServiceSni/TrayItems.h>
+
+#include <QPointer>
 
 #include <algorithm>
 
@@ -19,6 +22,7 @@ using PhosphorIpc::IpcEffect;
 using PhosphorIpc::IpcErrorInfo;
 using PhosphorIpc::IpcFunctionInfo;
 using PhosphorIpc::IpcLockClass;
+using PhosphorServiceSni::StatusNotifierItem;
 
 namespace {
 
@@ -56,9 +60,46 @@ IpcErrorInfo noTrayApp()
             .description = QStringLiteral("The tray has no app with the key.")};
 }
 
+StatusNotifierItem* trayItem(const PhosphorServiceSni::TrayItems* tray, const QString& key)
+{
+    const QVariantList items = tray ? tray->items() : QVariantList();
+    const auto found = std::ranges::find_if(items, [&key](const QVariant& item) {
+        return item.toMap().value(kInstanceKey).toString() == key;
+    });
+    return found == items.cend()
+        ? nullptr
+        : qobject_cast<StatusNotifierItem*>(found->toMap().value(QStringLiteral("item")).value<QObject*>());
+}
+
+/// While it lives, an app that the scene activates gets the token of a command and not that of a click. The item asks
+/// for its token before the call of the scene returns.
+class CommandTokens
+{
+    Q_DISABLE_COPY_MOVE(CommandTokens)
+public:
+    CommandTokens(StatusNotifierItem* item, PhosphorLiveController* compositor)
+        : m_item(item)
+    {
+        if (m_item) {
+            m_item->setActivationTokenSource([compositor](QWindow*, const QString& appId) {
+                return compositor->requestCommandToken(appId);
+            });
+        }
+    }
+    ~CommandTokens()
+    {
+        if (m_item) {
+            m_item->setActivationTokenSource({});
+        }
+    }
+
+private:
+    QPointer<StatusNotifierItem> m_item;
+};
+
 QString trayStatusName(int status)
 {
-    using Status = PhosphorServiceSni::StatusNotifierItem::Status;
+    using Status = StatusNotifierItem::Status;
     switch (static_cast<Status>(status)) {
     case Status::Passive:
         return QStringLiteral("passive");
@@ -176,6 +217,7 @@ bool TrayIpcTarget::appMissing(const QString& key)
 void TrayIpcTarget::activate(const QString& key)
 {
     if (!sceneMissing() && !appMissing(key)) {
+        const CommandTokens tokens(trayItem(context().scene->tray(), key), context().compositor);
         expectDone(context().scene->ask("activateTrayApp", key));
     }
 }
@@ -183,6 +225,7 @@ void TrayIpcTarget::activate(const QString& key)
 void TrayIpcTarget::menu(const QString& key, const QString& output)
 {
     if (!sceneMissing() && acceptOutput(output) && !appMissing(key)) {
+        const CommandTokens tokens(trayItem(context().scene->tray(), key), context().compositor);
         expectDone(context().scene->ask("showTrayMenu", key, output));
     }
 }
