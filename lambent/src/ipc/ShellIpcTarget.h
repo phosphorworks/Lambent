@@ -120,6 +120,7 @@ constexpr auto NoStream = "NO_STREAM";
 constexpr auto NoPlayer = "NO_PLAYER";
 /// No notification has this ID, or there is none.
 constexpr auto NoNotification = "NO_NOTIFICATION";
+constexpr auto NoTrayApp = "NO_TRAY_APP";
 /// The automatic schedule of the night light has no location.
 constexpr auto LocationRequired = "LOCATION_REQUIRED";
 /// The computer found no Wi-Fi network with this name.

@@ -17,6 +17,9 @@
 namespace PhosphorShell {
 class ShellEngine;
 }
+namespace PhosphorServiceSni {
+class TrayItems;
+}
 
 Q_DECLARE_LOGGING_CATEGORY(lcShellIpc)
 
@@ -74,6 +77,9 @@ public:
     /// The surface that is open in @p scene. Nothing is open without a scene.
     Q_INVOKABLE void setOpenSurface(QObject* scene, const QString& id, const QString& page, const QString& output);
     [[nodiscard]] const OpenSurface& openSurface() const;
+    /// The background apps that @p scene shows, or null when it shows none.
+    Q_INVOKABLE void setTray(QObject* scene, QObject* tray);
+    [[nodiscard]] PhosphorServiceSni::TrayItems* tray() const;
     /// The lock state of the compositor, where it tells one. The session is
     /// locked when either of them says so, or when this process holds the lock
     /// of the session: after a reload that fails there is no scene to ask.
@@ -101,6 +107,8 @@ public:
 Q_SIGNALS:
     void lockInUseChanged();
     void openSurfaceChanged();
+    /// tray() is another object.
+    void trayChanged();
     void reloadRequested();
     /// isLocked() has another value.
     void lockedChanged();
@@ -108,10 +116,12 @@ Q_SIGNALS:
 private:
     void tellLocked();
     void changeOpenSurface(OpenSurface surface);
+    void changeTray(PhosphorServiceSni::TrayItems* tray);
 
     QPointer<QObject> m_scene;
     std::move_only_function<bool() const> m_holdsLock;
     OpenSurface m_openSurface;
+    QPointer<PhosphorServiceSni::TrayItems> m_tray;
     bool m_sceneLocked = false;
     bool m_lockInUse = false;
     bool m_compositorLocked = false;

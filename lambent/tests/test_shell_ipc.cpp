@@ -48,6 +48,9 @@
 #include <PhosphorServiceMpris/MprisPlayer.h>
 #include <PhosphorServiceNotifications/NotificationModel.h>
 #include <PhosphorServiceNotifications/NotificationServer.h>
+#include <PhosphorServiceClipboard/ClipboardService.h>
+#include <PhosphorServiceSni/StatusNotifierItem.h>
+#include <PhosphorServiceSni/TrayItems.h>
 #include <PhosphorShellLauncher/AppStripModel.h>
 #include <PhosphorShellNotifications/NotificationRulesModel.h>
 #include <PhosphorShell/ShellEngine.h>
@@ -57,6 +60,7 @@
 #include <PhosphorServiceNetwork/NetworkDevice.h>
 #include <PhosphorServiceNetwork/NetworkHost.h>
 
+#include <QCryptographicHash>
 #include <QDateTime>
 #include <QDBusConnection>
 #include <QDBusConnectionInterface>
@@ -68,6 +72,7 @@
 #include <QFile>
 #include <QGuiApplication>
 #include <QImage>
+#include <QJSValue>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -82,8 +87,10 @@
 #include <QRegularExpression>
 #include <QScopeGuard>
 #include <QScreen>
+#include <QStandardPaths>
 #include <QSet>
 #include <QSignalSpy>
+#include <QStandardItemModel>
 #include <QSaveFile>
 #include <QTemporaryDir>
 #include <QTest>
@@ -216,6 +223,14 @@ public:
     {
         return notes(QStringLiteral("lock")) && lockSupported;
     }
+    Q_INVOKABLE bool activateTrayApp(const QString& key)
+    {
+        return opens(QStringLiteral("activate ") + key);
+    }
+    Q_INVOKABLE bool showTrayMenu(const QString& key, const QString& output)
+    {
+        return opens(QStringLiteral("menu %1/%2").arg(key, output));
+    }
 
 private:
     bool notes(const QString& call)
@@ -229,6 +244,77 @@ private:
     }
     PhosphorPopout::PopoutController* m_popouts;
 };
+
+/// The background apps of a tray, without the apps.
+class FakeTray
+{
+public:
+    using Status = PhosphorServiceSni::StatusNotifierItem::Status;
+    FakeTray()
+    {
+        QHash<int, QByteArray> names;
+        for (const char* name :
+             {"item", "dbusService", "dbusPath", "itemId", "title", "toolTipTitle", "status", "menuPath"}) {
+            names.insert(Qt::UserRole + 1 + int(names.size()), name);
+        }
+        m_model.setItemRoleNames(names);
+        items.setSource(&m_model);
+    }
+    /// The key of the app is "<id>|/Item".
+    void add(const QString& id, const QVariantMap& values)
+    {
+        auto item = std::make_unique<QStandardItem>();
+        // The model of the tray leaves out a row without an object.
+        m_apps.push_back(std::make_unique<QObject>());
+        QVariantMap roles{{QStringLiteral("item"), QVariant::fromValue(m_apps.back().get())},
+                          {QStringLiteral("dbusService"), id},
+                          {QStringLiteral("dbusPath"), QStringLiteral("/Item")},
+                          {QStringLiteral("itemId"), id},
+                          {QStringLiteral("status"), int(Status::Active)}};
+        roles.insert(values);
+        const QHash<int, QByteArray> names = m_model.roleNames();
+        for (auto it = names.cbegin(); it != names.cend(); ++it) {
+            item->setData(roles.value(QString::fromLatin1(it.value())), it.key());
+        }
+        m_model.appendRow(item.release());
+    }
+    void removeFirst()
+    {
+        m_model.removeRow(0);
+    }
+
+private:
+    std::vector<std::unique_ptr<QObject>> m_apps;
+    QStandardItemModel m_model;
+
+public:
+    PhosphorServiceSni::TrayItems items;
+};
+const QString kTrayApp = QStringLiteral("org.example.Chat|/Item");
+
+/// The directory of the clipboard history, which is in the sandbox of the test.
+QDir clipboardStore()
+{
+    return QDir(QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + u'/'
+                + PhosphorPaths::commonDataSubdir(QStringLiteral("clipboard")));
+}
+
+/// Writes a history with one text. The next shell loads it.
+bool copyBeforeTheStart(const QString& text)
+{
+    const QDir store = clipboardStore();
+    const QByteArray bytes = text.toUtf8();
+    const QString hash = QString::fromLatin1(QCryptographicHash::hash(bytes, QCryptographicHash::Sha256).toHex());
+    const QJsonObject entry{{QStringLiteral("mime"), QStringLiteral("text/plain")},
+                            {QStringLiteral("preview"), text},
+                            {QStringLiteral("blob"), hash}};
+    const auto write = [&store](const QString& name, const QByteArray& content) {
+        QFile file(store.filePath(name));
+        return file.open(QIODevice::WriteOnly) && file.write(content) == content.size();
+    };
+    return store.mkpath(QStringLiteral("blobs")) && write(QStringLiteral("blobs/") + hash, bytes)
+        && write(QStringLiteral("index.json"), QJsonDocument(QJsonArray{entry}).toJson());
+}
 
 /// The display bridge of shell.qml.
 class FakeOsdHost : public QObject
@@ -489,6 +575,10 @@ struct Shell
         shortcuts.setSocketPathOverride(QString());
         osd.attachHost(&osdHost);
         shellScene.attach(scene.get());
+        tray.add(
+            QStringLiteral("org.example.Chat"),
+            {{QStringLiteral("title"), QStringLiteral("Chat")}, {QStringLiteral("menuPath"), QStringLiteral("/Menu")}});
+        shellScene.setTray(scene.get(), &tray.items);
         QQmlEngine::setContextForObject(&barItem, engine.rootContext());
         for (const QString& id : {QStringLiteral("clock"), QStringLiteral("placementmap")}) {
             bar.registry().unregisterFactory(id);
@@ -673,6 +763,7 @@ struct Shell
     GlobalShortcutsPortal shortcuts;
     AppearancePublisher publisher;
     AppearanceIpcTarget published;
+    FakeTray tray;
     ShellScene shellScene;
     PhosphorIpc::IpcRouter router;
     std::vector<std::unique_ptr<ShellIpcTarget>> targets;
@@ -820,6 +911,10 @@ QList<Row> rows(const QString& image)
         {QStringLiteral("cheatsheet.toggle"), {output}, refused, {}, true},
         {QStringLiteral("cheatsheet.toggleForScreen"), {QStringLiteral("DP-1")}, Lock::Reduced},
         {QStringLiteral("cheatsheet.hide"), {}, allowed},
+        {QStringLiteral("clipboard.status"), {}},
+        {QStringLiteral("clipboard.show"), {}, refused, {}, true},
+        {QStringLiteral("clipboard.show"), {output}, refused, {}, true},
+        {QStringLiteral("clipboard.clear"), {true}},
         {QStringLiteral("config.list"), {}},
         {QStringLiteral("config.get"), {QStringLiteral("idle.ac.lockTimeoutSec")}},
         {QStringLiteral("config.set"), {QStringLiteral("bell.minIntervalMs"), 200}},
@@ -941,6 +1036,11 @@ QList<Row> rows(const QString& image)
         {QStringLiteral("radios.setWwan"), {true}},
         {QStringLiteral("shell.status"), {}, allowed},
         {QStringLiteral("shell.reload"), {}},
+        {QStringLiteral("tray.status"), {}},
+        {QStringLiteral("tray.list"), {}},
+        {QStringLiteral("tray.activate"), {kTrayApp}, refused, {}, true},
+        {QStringLiteral("tray.menu"), {kTrayApp}, refused, {}, true},
+        {QStringLiteral("tray.menu"), {kTrayApp, output}, refused, {}, true},
         // Appearance opens over another surface.
         {QStringLiteral("panels.show"), {QStringLiteral("appearance")}},
         {QStringLiteral("panels.toggle"), {QStringLiteral("appearance")}},
@@ -1095,15 +1195,27 @@ private Q_SLOTS:
                          QStringLiteral("camera/Saved/"),
                          QString(QStringLiteral("camera/Saved/") + QGuiApplication::screens().constLast()->name())}));
         const QString output = QGuiApplication::screens().constLast()->name();
-        for (const QString& call :
-             {QStringLiteral("show launcher//"), QString(QStringLiteral("toggle launcher//") + output),
-              QStringLiteral("launcher ///"), QString(QStringLiteral("launcher fire/emoji//") + output),
-              QString(QStringLiteral("app ") + kApp), QStringLiteral("toggle cheatsheet DP-1"),
-              QString(QStringLiteral("show cheatsheet ") + output), QString(QStringLiteral("show overview ") + output),
-              QStringLiteral("toggle notification//"), QStringLiteral("lock"), QStringLiteral("show power//"),
-              QStringLiteral("show status-icons/wifi/"), QString(QStringLiteral("show controlcenter/audio/") + output),
-              QString(QStringLiteral("toggle whats-new//") + output), QStringLiteral("hide "),
-              QStringLiteral("hide notification")}) {
+        for (const QString& call : {QStringLiteral("show launcher//"),
+                                    QString(QStringLiteral("toggle launcher//") + output),
+                                    QStringLiteral("launcher ///"),
+                                    QString(QStringLiteral("launcher fire/emoji//") + output),
+                                    QString(QStringLiteral("app ") + kApp),
+                                    QStringLiteral("toggle cheatsheet DP-1"),
+                                    QString(QStringLiteral("show cheatsheet ") + output),
+                                    QString(QStringLiteral("show overview ") + output),
+                                    QStringLiteral("toggle notification//"),
+                                    QStringLiteral("lock"),
+                                    QStringLiteral("show power//"),
+                                    QStringLiteral("show status-icons/wifi/"),
+                                    QString(QStringLiteral("show controlcenter/audio/") + output),
+                                    QString(QStringLiteral("toggle whats-new//") + output),
+                                    QStringLiteral("hide "),
+                                    QStringLiteral("hide notification"),
+                                    QStringLiteral("launcher /clipboard//"),
+                                    QString(QStringLiteral("launcher /clipboard//") + output),
+                                    QString(QStringLiteral("activate ") + kTrayApp),
+                                    QString(QStringLiteral("menu %1/").arg(kTrayApp)),
+                                    QString(QStringLiteral("menu %1/%2").arg(kTrayApp, output))}) {
             QVERIFY2(shell.scene->calls.contains(call), qPrintable(call));
         }
     }
@@ -2382,6 +2494,8 @@ private Q_SLOTS:
             {"panels.show", {QStringLiteral("power"), QString(), bad}},
             {"bar.activate", {QStringLiteral("clock"), bad}},
             {"panels.toggle", {QStringLiteral("appearance"), QString(), bad}},
+            {"clipboard.show", {bad}},
+            {"tray.menu", {kTrayApp, bad}},
         };
         for (const auto& [name, arguments] : calls) {
             const IpcReply reply = shell.call(QString::fromLatin1(name), arguments);
@@ -2715,6 +2829,148 @@ private Q_SLOTS:
         shell.notifications.markAllRead();
         QTest::qWait(100);
         QCOMPARE(events.size(), 4);
+    }
+
+    void theTray()
+    {
+        Shell shell;
+        QVERIFY(shell.start());
+        const auto call = [&shell](const char* function, const QJsonArray& arguments = {}) {
+            return shell.call(QStringLiteral("tray.") + QLatin1String(function), arguments);
+        };
+        const auto count = [](int apps) {
+            return QJsonObject{{QStringLiteral("count"), apps}};
+        };
+        const auto app = [](const char* key, const char* title, const char* status, bool hasMenu) {
+            return QJsonObject{{QStringLiteral("key"), QString::fromLatin1(key)},
+                               {QStringLiteral("title"), QString::fromLatin1(title)},
+                               {QStringLiteral("status"), QString::fromLatin1(status)},
+                               {QStringLiteral("hasMenu"), hasMenu}};
+        };
+        const auto events = shell.changesOf(QStringLiteral("tray"));
+        QVERIFY(events);
+        QCOMPARE(call("status").result.toObject(), count(1));
+        shell.tray.add(QStringLiteral("sync"),
+                       {{QStringLiteral("toolTipTitle"), QStringLiteral("Files")},
+                        {QStringLiteral("status"), int(FakeTray::Status::NeedsAttention)},
+                        {QStringLiteral("menuPath"), QStringLiteral("/")}});
+        shell.tray.add(QStringLiteral("backup"), {{QStringLiteral("status"), int(FakeTray::Status::Passive)}});
+        // The two are one event.
+        QTRY_COMPARE(*events, QList<QJsonObject>{count(3)});
+        QCOMPARE(call("status").result.toObject(), count(3));
+        const QJsonArray apps{app("org.example.Chat|/Item", "Chat", "active", true),
+                              app("sync|/Item", "Files", "attention", false),
+                              app("backup|/Item", "backup", "passive", false)};
+        QCOMPARE(call("list").result.toArray(), apps);
+
+        for (const QString& bad : {QString(), QStringLiteral("sync")}) {
+            QCOMPARE(call("activate", {bad}).errorCode, QStringLiteral("NO_TRAY_APP"));
+            QCOMPARE(call("menu", {bad}).errorCode, QStringLiteral("NO_TRAY_APP"));
+        }
+        QCOMPARE(shell.scene->calls, QStringList{});
+        shell.tray.removeFirst();
+        QTRY_COMPARE(events->size(), 2);
+        QCOMPARE(events->constLast(), count(2));
+        QCOMPARE(call("activate", {kTrayApp}).errorCode, QStringLiteral("NO_TRAY_APP"));
+
+        // The user takes the tray out of the bar.
+        shell.shellScene.setTray(shell.scene.get(), nullptr);
+        QTRY_COMPARE(events->size(), 3);
+        QCOMPARE(events->constLast(), count(0));
+        QCOMPARE(call("list").result.toArray(), QJsonArray());
+        QCOMPARE(call("menu", {QStringLiteral("sync|/Item")}).errorCode, QStringLiteral("NO_TRAY_APP"));
+        // An old scene changes nothing.
+        QObject old;
+        shell.shellScene.setTray(&old, &shell.tray.items);
+        QVERIFY(!shell.shellScene.tray());
+        shell.shellScene.setTray(shell.scene.get(), &shell.tray.items);
+        QTRY_COMPARE(events->size(), 4);
+        QCOMPARE(events->constLast(), count(2));
+        // The next scene brings its own.
+        shell.shellScene.detach(shell.scene.get());
+        QTRY_COMPARE(events->size(), 5);
+        QCOMPARE(events->constLast(), count(0));
+    }
+
+    void theClipboard()
+    {
+        QVERIFY(copyBeforeTheStart(QStringLiteral("copied text")));
+        const auto removeHistory = qScopeGuard([] {
+            clipboardStore().removeRecursively();
+        });
+        Shell shell;
+        QVERIFY(shell.start());
+        const auto count = [&shell] {
+            return shell.call(QStringLiteral("clipboard.status")).result;
+        };
+        const auto clear = [&shell](const QJsonArray& arguments) {
+            return shell.call(QStringLiteral("clipboard.clear"), arguments).errorCode;
+        };
+        const QJsonObject one{{QStringLiteral("count"), 1}};
+        QCOMPARE(count(), QJsonValue(one));
+        QCOMPARE(clear({}), QStringLiteral("NOT_CONFIRMED"));
+        QCOMPARE(clear({false}), QStringLiteral("NOT_CONFIRMED"));
+        shell.setLocked(true);
+        QCOMPARE(clear({true}), QStringLiteral("SESSION_LOCKED"));
+        shell.setLocked(false);
+        QCOMPARE(count(), QJsonValue(one));
+
+        // A directory in the place of the file refuses the write.
+        const QDir store = clipboardStore();
+        const QString index = QStringLiteral("index.json");
+        QVERIFY(QFile::remove(store.filePath(index)));
+        QVERIFY(store.mkpath(index));
+        const IpcReply failed = shell.call(QStringLiteral("clipboard.clear"), {true});
+        QCOMPARE(failed.errorCode, QStringLiteral("WRITE_FAILED"));
+        QVERIFY(!failed.errorMessage.contains(QLatin1String("copied text")) && failed.errorDetail.isEmpty());
+        QCOMPARE(count(), QJsonValue(one));
+        QVERIFY(store.rmdir(index));
+        QCOMPARE(clear({true}), QString());
+        QCOMPARE(count(), QJsonValue(QJsonObject{{QStringLiteral("count"), 0}}));
+        QVERIFY(QDir(store.filePath(QStringLiteral("blobs"))).isEmpty());
+    }
+
+    // Each event of each target, and each answer of the clipboard.
+    void noEventHasATextOfTheUser()
+    {
+        const QString copied = QStringLiteral("copied-secret");
+        const QString sent = QStringLiteral("sent-secret");
+        QVERIFY(copyBeforeTheStart(copied));
+        const auto removeHistory = qScopeGuard([] {
+            clipboardStore().removeRecursively();
+        });
+        Shell shell;
+        QVERIFY(shell.start());
+        QStringList from;
+        QByteArray told;
+        connect(&shell.client, &PhosphorIpc::IpcClient::eventReceived, &shell.client,
+                [&from, &told](qint64, const QString& target, const QString& event, const QJsonArray& arguments) {
+                    from.append(target + u'.' + event);
+                    told += QJsonDocument(arguments).toJson();
+                });
+        int asked = 0;
+        int answered = 0;
+        for (const QString& target : shell.router.listTargets()) {
+            const QJsonArray events = shell.router.schemaFor(target).value(QStringLiteral("signals")).toArray();
+            for (const QJsonValue& event : events) {
+                ++asked;
+                shell.client.subscribe(target, event.toObject().value(QStringLiteral("name")).toString(),
+                                       [&answered](const IpcReply& reply) {
+                                           answered += reply.isError() ? 0 : 1;
+                                       });
+            }
+        }
+        QVERIFY(asked > 10);
+        QTRY_COMPARE(answered, asked);
+        QVERIFY(!shell.call(QStringLiteral("notifications.send"), {sent, sent}).isError());
+        told += QJsonDocument(shell.call(QStringLiteral("clipboard.status")).result.toObject()).toJson();
+        QVERIFY(!shell.call(QStringLiteral("clipboard.show")).isError());
+        QVERIFY(!shell.call(QStringLiteral("clipboard.clear"), {true}).isError());
+        shell.tray.removeFirst();
+        QTRY_VERIFY(from.contains(QStringLiteral("notifications.changed"))
+                    && from.contains(QStringLiteral("tray.changed")));
+        QTest::qWait(100);
+        QVERIFY2(!told.contains(copied.toUtf8()) && !told.contains(sent.toUtf8()), told.constData());
     }
 
     void theNightLight()
@@ -4248,8 +4504,9 @@ Item {
                                  "openLauncherWith", "toggleLauncher", "closeDrawer"}) {
             QVERIFY2(take(QString::fromLatin1(name), 4), name);
         }
-        for (const char* name : {"findOpenSurface", "openPageOf", "showPanel", "togglePanel", "outputFor",
-                                 "drawerHasScreen", "shows", "hidePanel", "openLauncher"}) {
+        for (const char* name :
+             {"findOpenSurface", "openPageOf", "showPanel", "togglePanel", "outputFor", "drawerHasScreen", "shows",
+              "hidePanel", "openLauncher", "activateTrayApp", "showTrayMenu", "middleOf"}) {
             QVERIFY2(take(QString::fromLatin1(name), 8), name);
         }
         for (const char* name : {"onPopoutOpened", "onPopoutClosed", "onControlCenterRequested"}) {
@@ -4318,6 +4575,18 @@ Item {
         "openPage": root.page,
         "show": (page, source, output) => page !== "none" && root.openDrawer("status-icons", "", null, { "initialPanel": page }, source, output, {})
     })
+    // The apps by their key, and what the shell asked of them.
+    property list<string> trayCalls: []
+    readonly property var trayModel: ({
+        "lookup": key => ({
+            "click": { "key": key, "itemIsMenu": false, "menuPath": "/Menu" },
+            "menu": { "key": key, "itemIsMenu": true, "menuPath": "/Menu" },
+            "own": { "key": key, "itemIsMenu": true, "menuPath": "/" }
+        })[key],
+        "primary": (entry, point) => root.trayCalls.push("primary " + entry.key + " " + point.x + "/" + point.y),
+        "context": (entry, point) => root.trayCalls.push("context " + entry.key + " " + point.x + "/" + point.y)
+    })
+    readonly property var widgetPanels: ({ "tray": { "anchor": "tray", "component": null, "keyboard": true } })
     property Component powerMenuComponent
     property Component paneComponent
     property Component launcherComponent
@@ -4333,6 +4602,7 @@ Item {
                          .replace(QStringLiteral("ControlCenterRegistry."), QStringLiteral("root.bar."))
                          .replace(QStringLiteral("BarRegistry."), QStringLiteral("root.bar."))
                          .replace(QStringLiteral("CompositorLive."), QStringLiteral("root.live."))
+                         .replace(QStringLiteral("TrayModel."), QStringLiteral("root.trayModel."))
                          .replace(QStringLiteral("PickerRegistry."), QStringLiteral("root.pickerRegistry.")))
                 .toUtf8(),
             QUrl(QStringLiteral("qrc:/panels-test.qml")));
@@ -4487,7 +4757,44 @@ Item {
         QCOMPARE(scene->property("drawerId").toString(), QString());
         QCOMPARE(scene->property("popupsClosed").toInt(), 1);
 
+        // The apps of the tray. An app that has only a menu opens it, and an app without one draws its own.
+        const auto activate = [&scene](const char* key) {
+            bool done = false;
+            return QMetaObject::invokeMethod(scene.get(), "activateTrayApp", qReturnArg(done), QString::fromLatin1(key))
+                && done;
+        };
+        const auto menu = [&scene](const char* key, const QString& output) {
+            bool done = false;
+            return QMetaObject::invokeMethod(scene.get(), "showTrayMenu", qReturnArg(done), QString::fromLatin1(key),
+                                             output)
+                && done;
+        };
+        const auto prop = [&scene](const char* name) {
+            return scene->property("drawerSpec")
+                .value<QJSValue>()
+                .property(QStringLiteral("props"))
+                .property(QString::fromLatin1(name));
+        };
+        QVERIFY(activate("click"));
+        QCOMPARE(drawer(), QStringLiteral("//"));
+        QVERIFY(activate("menu"));
+        QCOMPARE(scene->property("drawerId").toString(), QStringLiteral("tray"));
+        QCOMPARE(prop("initialMenuKey").toString(), QStringLiteral("menu"));
+        QVERIFY(menu("click", QStringLiteral("B")));
+        QCOMPARE(scene->property("drawerScreen").toString(), QStringLiteral("B"));
+        QCOMPARE(prop("initialMenuKey").toString(), QStringLiteral("click"));
+        // The panel stays, and the number tells it that this is a new request for the same menu.
+        const int revision = prop("openRevision").toInt();
+        QVERIFY(revision > 0);
+        QVERIFY(menu("click", QStringLiteral("B")));
+        QVERIFY(prop("openRevision").toInt() > revision);
+        QVERIFY(activate("own"));
+        const QStringList trayCalls{QStringLiteral("primary click 50/50"), QStringLiteral("context own 50/50")};
+        QCOMPARE(scene->property("trayCalls").toStringList(), trayCalls);
+
         QVERIFY(scene->setProperty("modal", true));
+        QVERIFY(!activate("click") && !menu("click", QString()));
+        QCOMPARE(scene->property("trayCalls").toStringList(), trayCalls);
         QVERIFY(!call("showPanel", QStringLiteral("power")));
         QVERIFY(!call("togglePanel", QStringLiteral("launcher")));
     }
@@ -4515,6 +4822,26 @@ Item {
         QVERIFY(scene.contains("ShellScene.setLockInUse(ipcScene, root.lockInUse);"));
         QVERIFY(source.contains("readonly property bool lockInUse: sessionCoordinator.lockInUse"));
         QVERIFY(scene.contains("ipcScene.tellOpenSurface();"));
+        QVERIFY(scene.contains("ShellScene.setTray(ipcScene, ipcScene.tray);"));
+        // Only a surface that shows the tray makes the model. Without one, an app would close its window into nothing.
+        QVERIFY(
+            scene.contains("readonly property bool barHasTray: "
+                           "JSON.stringify(Appearance.settings.barLayout).includes('\"tray\"')\n"));
+        QVERIFY(
+            scene.contains("readonly property QtObject tray: ipcScene.barHasTray || root.drawerId === \"tray\" ? "
+                           "TrayModel.presentation : null\n"));
+        QCOMPARE(scene.count("TrayModel.presentation"), 1);
+        // The menu of the bar, as the one of the scene.
+        QVERIFY(source.contains(
+            "\"initialMenuKey\": directMenu,\n            \"openRevision\": root._drawerRevision + 1\n"));
+        QFile appearance(QFINDTESTDATA("../shell/AppearanceSurfaces.qml"));
+        QVERIFY(appearance.open(QIODevice::ReadOnly));
+        const QByteArray surfaces = appearance.readAll();
+        QVERIFY(
+            surfaces.contains("trayApps: !JSON.stringify(Appearance.settings.barLayout).includes('\"tray\"') ? [] : "
+                              "TrayModel.items."));
+        QCOMPARE(surfaces.count("TrayModel.items"), 1);
+        QVERIFY(scene.contains("onTrayChanged: ShellScene.setTray(ipcScene, ipcScene.tray)"));
         QVERIFY(scene.contains("onOpenSurfaceChanged: ipcScene.tellOpenSurface()"));
         // A target in QML would end with the scene, and have no lock class.
         QVERIFY(!source.contains("IpcTarget {"));

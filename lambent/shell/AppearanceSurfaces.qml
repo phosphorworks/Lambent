@@ -164,8 +164,9 @@ Item {
                 sourceComponent: AppearanceWorkspace {
                     controller: PickerRegistry
                     availableWidgets: BarRegistry.factoryIds
-                    // Two items of one app have one setting.
-                    trayApps: TrayModel.items.filter((entry, index, items) => items.findIndex(other => other.preferenceKey === entry.preferenceKey) === index).map(entry => ({
+                    // Two items of one app have one setting. The list shows only for a bar with a tray, and without one
+                    // TrayModel would tell the apps of a tray that is not there.
+                    trayApps: !JSON.stringify(Appearance.settings.barLayout).includes('"tray"') ? [] : TrayModel.items.filter((entry, index, items) => items.findIndex(other => other.preferenceKey === entry.preferenceKey) === index).map(entry => ({
                                 key: entry.preferenceKey,
                                 text: TrayModel.title(entry)
                             }))

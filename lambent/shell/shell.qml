@@ -49,6 +49,7 @@ Item {
             ShellScene.setSceneLocked(ipcScene, root.sessionLocked);
             ShellScene.setLockInUse(ipcScene, root.lockInUse);
             ipcScene.tellOpenSurface();
+            ShellScene.setTray(ipcScene, ipcScene.tray);
         }
         Component.onDestruction: ShellScene.detach(ipcScene)
 
@@ -78,6 +79,48 @@ Item {
         }
         function openPageOf(id: string): string {
             return id === "status-icons" ? statusSurfaces.openPage : id === "controlcenter" ? root._quickSettingsPage : "";
+        }
+
+        // Null while no surface shows the tray. TrayModel tells the apps that there is a tray, and then an app can
+        // close its window. So only the first surface that shows it makes the model.
+        readonly property bool barHasTray: JSON.stringify(Appearance.settings.barLayout).includes('"tray"')
+        readonly property QtObject tray: ipcScene.barHasTray || root.drawerId === "tray" ? TrayModel.presentation : null
+        onTrayChanged: ShellScene.setTray(ipcScene, ipcScene.tray)
+
+        // As a click on the icon does. There is no click, so the app gets the middle of the focused output.
+        function activateTrayApp(key: string): bool {
+            if (root.sessionLocked || Popouts.modalActive)
+                return false;
+            const entry = TrayModel.lookup(key);
+            if (entry.itemIsMenu)
+                return ipcScene.showTrayMenu(key, "");
+            TrayModel.primary(entry, ipcScene.middleOf(""));
+            return true;
+        }
+        function showTrayMenu(key: string, output: string): bool {
+            if (root.sessionLocked || Popouts.modalActive)
+                return false;
+            const entry = TrayModel.lookup(key);
+            if (!entry.menuPath || entry.menuPath === "/") {
+                TrayModel.context(entry, ipcScene.middleOf(output));
+                return true;
+            }
+            const panel = root.widgetPanels["tray"];
+            return root.openDrawer("tray", panel.anchor, panel.component, {
+                "railT": 0.5,
+                "sourceWidget": null,
+                "initialMenuKey": key,
+                "openRevision": root._drawerRevision + 1
+            }, null, ipcScene.outputFor("tray", output), {
+                "interactive": true,
+                "keyboard": panel.keyboard,
+                "dismissOnOutsideClick": true
+            });
+        }
+        function middleOf(output: string): point {
+            const screen = output ? BarRegistry.screenNamed(output) : BarRegistry.screenOf(null);
+            const area = screen ? screen.geometry : Qt.rect(0, 0, 0, 0);
+            return Qt.point(area.x + area.width / 2, area.y + area.height / 2);
         }
 
         // Opens the drawer @p id. One that is open already stays as it is,
@@ -1018,7 +1061,8 @@ Item {
         const props = id === "tray" ? {
             "railT": railT,
             "sourceWidget": source,
-            "initialMenuKey": directMenu
+            "initialMenuKey": directMenu,
+            "openRevision": root._drawerRevision + 1
         } : {
             "railT": railT
         };

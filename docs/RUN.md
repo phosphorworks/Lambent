@@ -149,6 +149,20 @@ change is done, or with an error.
 `radios.status`, `network.status` and `bluetooth.status` print the state, and each target has the event `changed`.
 `network.changed` tells no name of a network.
 
+### Tray and clipboard
+
+| Command | What it does |
+| --- | --- |
+| `lambentctl call tray.list` | Lists the background apps with their key, title and status, and if they send a menu |
+| `lambentctl call tray.activate KEY` | Activates an app, as a click on its icon does. An app that has only a menu opens it |
+| `lambentctl call tray.menu KEY` | Opens the menu of an app. The second argument is the monitor |
+| `lambentctl call tray.status` | Prints the number of apps. It is 0 when the bar has no tray and its panel is closed. `lambentctl subscribe tray.changed` follows it |
+| `lambentctl call clipboard.show` | Opens the clipboard history in the launcher |
+| `lambentctl call clipboard.status` | Prints the number of entries in the history |
+| `lambentctl call clipboard.clear true` | Removes each entry. This cannot be undone. The text that was copied last can still be pasted |
+
+No command prints a text of the clipboard. The history never keeps a text that a password manager marks.
+
 ### Media players
 
 | Command | What it does |
@@ -279,16 +293,17 @@ These are the codes of the targets of Lambent:
 | `NO_NETWORK` | The computer found no Wi-Fi network with this name, or the saved network has a password and the one that it found has none |
 | `PASSWORD_REQUIRED` | The Wi-Fi network needs a password or a login that is not saved, or the saved one is not correct |
 | `NOT_PAIRED` | The Bluetooth device is not paired |
-| `NOT_CONFIRMED` | `bluetooth.forget` needs `true` as its second argument |
+| `NOT_CONFIRMED` | `bluetooth.forget` needs `true` as its second argument, and `clipboard.clear` as its first one |
 | `CANCELED` | `network.disconnect` came before the network was connected, or another wallpaper or the end of a preview came before the image was read |
 | `LOCATION_REQUIRED` | The schedule `automatic` of the night light has no location. Set it with `nightlight.setLocation` |
 | `NO_NOTIFICATION` | The list has no notification with this ID, or there is nothing to bring back |
+| `NO_TRAY_APP` | The tray has no app with this key. `tray.list` prints them |
 | `NO_PALETTE` | There is no saved palette for `appearance.setPalette library` |
 | `NO_PRESET` | No preset has this ID. `appearance.presets` prints them |
 | `ALREADY_EXISTS` | The name of the preset or the file exists. Set `replace` to `true` to replace it |
 | `NO_PREVIEW` | Appearance is not open, so `appearance.apply` has nothing to save |
 | `BUSY` | Appearance is open, the shell still reads an image, an app uses the file dialog, an action of the notification still starts, or another change of the radios, the network or the Bluetooth device waits for its answer |
-| `WRITE_FAILED` | The settings, the presets or the file of a preset were not saved |
+| `WRITE_FAILED` | The settings, the presets or the file of a preset were not saved, or the files of the clipboard history were not cleared |
 | `UNAVAILABLE` | Something that the function needs is not there, such as a display, a wallpaper of the preset, the audio service, the settings portal or a radio that is on. The system can also refuse a change of the light. The error also comes when the file of the saved presets cannot be read |
 | `NOT_SUPPORTED` | The compositor cannot lock the session, `appearance.removePreset` has the ID of a preset of the shell, the app does not let its sound move, the media player cannot do the action, the app of the notification waits for no answer anymore, the action needs a text, `radios.restore` has no earlier state, or `config.set` has an idle time that Phosphor runs |
 | `CALL_FAILED` | The function failed for another reason, which the text tells |

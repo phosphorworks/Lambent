@@ -814,6 +814,7 @@ if(TARGET PhosphorShell::PhosphorShellQml AND TARGET PhosphorLayer::PhosphorLaye
             Qt6::Quick
             PhosphorLayer::PhosphorLayer
             PhosphorPaths::PhosphorPaths
+            PhosphorServiceSni::PhosphorServiceSni
             PhosphorShell::PhosphorShell
             PhosphorShell::PhosphorShellQml
             PhosphorShellQmlplugin
@@ -1363,6 +1364,8 @@ add_executable(test_shell_ipc
     ${LAMBENT_SOURCE_DIR}/src/ipc/shellipctarget.cpp
     ${LAMBENT_SOURCE_DIR}/src/ipc/shellscene.cpp
     ${LAMBENT_SOURCE_DIR}/src/ipc/surfaceipctargets.cpp
+    ${LAMBENT_SOURCE_DIR}/src/ipc/TrayIpcTargets.h
+    ${LAMBENT_SOURCE_DIR}/src/ipc/trayipctargets.cpp
 )
 target_include_directories(test_shell_ipc PRIVATE ${LAMBENT_SOURCE_DIR}/src)
 target_link_libraries(test_shell_ipc
@@ -1390,6 +1393,7 @@ target_link_libraries(test_shell_ipc
         PhosphorServiceNightLight::PhosphorServiceNightLight
         PhosphorServiceNotifications::PhosphorServiceNotifications
         PhosphorServicePipeWire::PhosphorServicePipeWire
+        PhosphorServiceSni::PhosphorServiceSni
         PhosphorServiceUPower::PhosphorServiceUPower
         PhosphorShell::PhosphorShell
         PhosphorShellFilePicker::PhosphorShellFilePicker

@@ -1439,6 +1439,63 @@ Result: boolean. True when the shell took the request, also when the session is 
 
 While the session is locked, the function does less.
 
+### clipboard
+
+#### clipboard.status
+
+```text
+lambentctl clipboard status
+```
+
+The size of the clipboard history. No function gives a text of it.
+
+Result: object.
+
+| Field | Value | Description |
+| --- | --- | --- |
+| `count` | integer | The number of entries. A text that a password manager marks is never one of them. |
+
+While the session is locked, the call fails.
+
+#### clipboard.show
+
+```text
+lambentctl clipboard show [output]
+```
+
+Opens the clipboard history in the launcher.
+
+| Argument | Value | Description |
+| --- | --- | --- |
+| `output` | string; default "" | The name of the monitor. An empty text is the focused one. |
+
+| Error | Meaning |
+| --- | --- |
+| `NO_OUTPUT` | No monitor has the name. |
+| `DIALOG_OPEN` | A dialog is open. |
+| `UNAVAILABLE` | The shell shows no surfaces now. |
+
+While the session is locked, the call fails.
+
+#### clipboard.clear
+
+```text
+lambentctl clipboard clear [confirm]
+```
+
+Removes each entry of the clipboard history. This cannot be undone. The text that was copied last can still be pasted.
+
+| Argument | Value | Description |
+| --- | --- | --- |
+| `confirm` | boolean; default false | Must be true. |
+
+| Error | Meaning |
+| --- | --- |
+| `NOT_CONFIRMED` | confirm is not true. |
+| `WRITE_FAILED` | The files of the history were not cleared. |
+
+The value is saved. While the session is locked, the call fails.
+
 ### config
 
 #### config.list
@@ -3448,6 +3505,99 @@ lambentctl shell reload
 Loads the scene of the shell again. Each open panel and dialog closes.
 
 While the session is locked, the call fails.
+
+### tray
+
+#### tray.status
+
+```text
+lambentctl tray status
+```
+
+The number of background apps in the tray.
+
+Result: object.
+
+| Field | Value | Description |
+| --- | --- | --- |
+| `count` | integer | The number of apps. It is 0 when the bar has no tray and its panel is closed. |
+
+While the session is locked, the call fails.
+
+#### tray.list
+
+```text
+lambentctl tray list
+```
+
+The background apps in the order of the tray, also the ones that the user hides.
+
+Result: array.
+
+| Field | Value | Description |
+| --- | --- | --- |
+| `key` | string | Names the app for activate and menu, until the app ends. |
+| `title` | string |  |
+| `status` | string | active, passive or attention. |
+| `hasMenu` | boolean | The app sends a menu that the shell shows. Without it, menu asks the app to show its own. |
+
+While the session is locked, the call fails.
+
+#### tray.activate
+
+```text
+lambentctl tray activate <key>
+```
+
+Activates an app, as a click on its icon does. An app that has only a menu opens it.
+
+| Argument | Value | Description |
+| --- | --- | --- |
+| `key` | string | The key of the app. list gives it. |
+
+| Error | Meaning |
+| --- | --- |
+| `NO_TRAY_APP` | The tray has no app with the key. |
+| `DIALOG_OPEN` | A dialog is open. |
+| `UNAVAILABLE` | The shell shows no surfaces now. |
+
+While the session is locked, the call fails.
+
+#### tray.menu
+
+```text
+lambentctl tray menu <key> [output]
+```
+
+Opens the menu of an app.
+
+| Argument | Value | Description |
+| --- | --- | --- |
+| `key` | string | The key of the app. list gives it. |
+| `output` | string; default "" | The name of the monitor. An empty text is the focused one. |
+
+| Error | Meaning |
+| --- | --- |
+| `NO_TRAY_APP` | The tray has no app with the key. |
+| `NO_OUTPUT` | No monitor has the name. |
+| `DIALOG_OPEN` | A dialog is open. |
+| `UNAVAILABLE` | The shell shows no surfaces now. |
+
+While the session is locked, the call fails.
+
+#### tray.changed
+
+```text
+lambentctl subscribe tray.changed
+```
+
+An app comes into the tray or leaves it.
+
+| Argument | Value | Description |
+| --- | --- | --- |
+| `state` | object | The new state, as status gives it. |
+
+This is an event. With `--initial`, the state comes from `tray.status`.
 
 ## Exit codes
 
