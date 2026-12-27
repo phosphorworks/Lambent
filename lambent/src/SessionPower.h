@@ -54,7 +54,8 @@ public:
             Refused,
         };
         Kind kind;
-        /// The text of logind, or the reason of the program that blocks it.
+        /// The text of logind, or the reason of the program that blocks it. Empty when logind tells only that a program
+        /// blocks it.
         QString text = {};
         /// The program that blocks it.
         QString app = {};
@@ -69,6 +70,8 @@ public:
         QString reason;
         /// It runs as another user, such as an update of the system.
         bool isSystem = false;
+        /// A weak block of an own program. logind lets the user go past it, so it is never why logind refuses.
+        bool isWeak = false;
     };
     /// The programs of the system come first, and in each group those with a reason.
     static void sortHolders(QList<Holder>& holders);
@@ -92,6 +95,9 @@ public:
     /// Does the action when no program blocks it. With @p interactive, the user
     /// can get a question for a password.
     void run(Action action, bool interactive, Answer done);
+    /// A sleep that the user chose in the power menu. Only logind can refuse it, so an app of the Inhibit portal does
+    /// not stop it. The failure names the program that blocks it.
+    void runForMenu(Action action, Answer done);
     /// Restarts or turns off the computer, also when a program blocks it in
     /// logind. The system then asks for a password. Only for an answer of the
     /// user in the message that names the program.
@@ -109,6 +115,8 @@ private Q_SLOTS:
     void onPropertiesChanged(const QString& interface, const QVariantMap& changed, const QStringList& invalidated);
 
 private:
+    /// Asks logind for the action. When it refuses, the failure names a program that blocks the action.
+    void send(Action action, bool interactive, Answer done);
     using Done = std::move_only_function<void(const QDBusMessage& reply)>;
     void call(const QString& method, const QVariantList& arguments, int timeoutMs, Done done,
               bool allowsQuestion = false);

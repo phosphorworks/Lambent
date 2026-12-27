@@ -34,7 +34,9 @@ QtObject {
         const titles = {
             "logout": qsTr("Could not log out"),
             "reboot": qsTr("Could not restart"),
-            "poweroff": qsTr("Could not shut down")
+            "poweroff": qsTr("Could not shut down"),
+            "suspend": qsTr("Could not sleep"),
+            "hibernate": qsTr("Could not hibernate")
         };
         root.failed(titles[action], reason);
     }
@@ -67,7 +69,7 @@ QtObject {
         if (root._handle === "") {
             const action = root.sessionEnd.action;
             root.sessionEnd.cancel();
-            root._tellFailure(action, qsTr("An app or a program is blocking it."));
+            root._tellFailure(action, qsTr("A program is blocking it."));
         }
     }
 

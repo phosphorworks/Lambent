@@ -4833,6 +4833,31 @@ private Q_SLOTS:
         QCOMPARE(shell.idleHolds.holds().size(), 0);
     }
 
+    // The answers of logind while a program blocks the action. systemd 256 and 257 answer "challenge", and systemd 263
+    // has a word for each policy.
+    void aBlockIsNoMissingAbility_data()
+    {
+        QTest::addColumn<QString>("answer");
+        for (const char* answer : {"challenge", "inhibited", "inhibitor-blocked", "challenge-inhibitor-blocked"}) {
+            QTest::newRow(answer) << QString::fromLatin1(answer);
+        }
+    }
+    void aBlockIsNoMissingAbility()
+    {
+        QFETCH(const QString, answer);
+        Shell shell;
+        QVERIFY(shell.start());
+        for (const char* action : {"Suspend", "Hibernate", "Reboot", "PowerOff"}) {
+            shell.logind.can.insert(QString::fromLatin1(action), answer);
+        }
+        const QJsonObject status = shell.call(QStringLiteral("session.status")).result.toObject();
+        QCOMPARE(status,
+                 (QJsonObject{{QStringLiteral("canSuspend"), true},
+                              {QStringLiteral("canHibernate"), true},
+                              {QStringLiteral("canReboot"), true},
+                              {QStringLiteral("canPowerOff"), true}}));
+    }
+
     void theComputerSleepsAndEnds()
     {
         Shell shell;
@@ -5451,6 +5476,7 @@ Item {
         QVERIFY(source.contains("on_LockSupportedChanged: ipcScene.tellLockState()"));
         // The power menu asks the apps, and the message shows the holders.
         QVERIFY(source.contains("onEndRequested: id => sessionHoldMessage.ask(id, root.drawerScreen)"));
+        QVERIFY(source.contains("onSleepRequested: id => SessionEndRegistry.sleep(id)"));
         QVERIFY(source.contains("sessionEnd: SessionEndRegistry"));
         QVERIFY(scene.contains("ShellScene.setTray(ipcScene, ipcScene.tray);"));
         // Only a surface that shows the tray makes the model. Without one, an app would close its window into nothing.

@@ -766,6 +766,7 @@ Item {
             hostEnds: true
             onCloseRequested: root.closeDrawer()
             onEndRequested: id => sessionHoldMessage.ask(id, root.drawerScreen)
+            onSleepRequested: id => SessionEndRegistry.sleep(id)
         }
     }
 

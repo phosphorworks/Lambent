@@ -54,6 +54,9 @@ public:
     void request(Action action, bool interactive, Answer answer);
     /// For the power menu, with the ID of its row.
     Q_INVOKABLE void ask(const QString& action);
+    /// For Sleep ("suspend") and Hibernate ("hibernate") of the power menu. They end nothing, so no app is asked. When
+    /// a program blocks it, failed() names the program.
+    Q_INVOKABLE void sleep(const QString& action);
     /// The user chose "anyway" in the message.
     Q_INVOKABLE void goOn();
     /// The user chose Cancel in the message.
@@ -76,7 +79,7 @@ Q_SIGNALS:
     void busyChanged();
     /// The apps are ready. The shell ends the session now.
     void logoutGranted();
-    /// An action of the power menu did not start, and no holder is the reason.
+    /// An action of the power menu did not start. The message does not show for it.
     void failed(const QString& action, const QString& reason);
 
 private:
@@ -109,6 +112,10 @@ private:
     /// After a restart or a shutdown of the menu that logind did not do.
     void tellMenu(Action action, bool wasAnyway, const Failure& failure);
     void refuse(Request request, const Failure& failure);
+    /// Another request goes first. The menu shows nothing, because that one ends the session.
+    void refuseForAnother(Request request, const QString& reason);
+    /// Tells the user of the menu in simple words why @p action did not start, and nothing after a canceled password.
+    void tellFailure(const QString& action, const Failure& failure);
     /// Drops the choice of the menu that waits. There is one at most, because the last one counts.
     void dropMenuRequest();
     /// The apps that hold each action, and @p programs, which hold a restart and a shutdown.

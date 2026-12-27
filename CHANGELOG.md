@@ -15,6 +15,8 @@ All notable changes to Lambent are documented in this file. The format is based 
   a package update blocks the shutdown, a message names it. The user can cancel or go on. `lambentctl call
   session.reboot true` and `session.powerOff` ask the apps too, and give `BLOCKED` with the ID of the app that holds
   them. (phosphorworks/workspace#206)
+- When a program blocks Sleep or Hibernate, a notification names it. The power menu keeps its rows during a block. Before,
+  it hid Sleep, Hibernate, Restart and Shut down on systemd 263. (phosphorworks/workspace#206)
 - The window map can rename a workspace: with the pen button, or with F2 on a workspace. Enter keeps the name, and Escape
   discards it. (phosphorworks/workspace#229)
 - `lambentctl call audio.setVolume 40` and the other functions of `audio` read and change the volume, the microphone,
