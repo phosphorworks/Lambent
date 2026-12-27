@@ -1428,7 +1428,7 @@ bool PhosphorLiveController::requestLogout()
     const QPointer<PhosphorLiveController> self(this);
     const quint64 gen = m_connectionGeneration;
     const qint64 id = m_client.call(
-        QStringLiteral("session"), QStringLiteral("quit"), {}, [self, gen](const PhosphorIpc::IpcReply& reply) {
+        QStringLiteral("session"), QStringLiteral("quit"), {true}, [self, gen](const PhosphorIpc::IpcReply& reply) {
             if (!self || self->m_connectionGeneration != gen) {
                 return;
             }

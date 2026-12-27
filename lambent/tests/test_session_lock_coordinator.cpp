@@ -283,8 +283,12 @@ public:
         return statusMap;
     }
 
-    Q_INVOKABLE bool quit()
+    Q_INVOKABLE bool quit(bool confirm = false)
     {
+        if (!confirm) {
+            sendErrorReply(QStringLiteral("Give confirm=true"));
+            return false;
+        }
         ++quitCalls;
         if (failNextQuit) {
             failNextQuit = false;
