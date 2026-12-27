@@ -58,7 +58,8 @@ The libraries are LGPL and own no policy. The shell process and its composition 
 | `followSettingsFile()` | Makes `AppearanceStore`, `NotificationRulesModel`, `AppearanceTemplateFanout` or a `ConfigFile` take the edits of the user in its file, and sends a notification for a mistake |
 | `PortalDesktopHost` | Owns the bus name and the object of the portal backend, and gives each call to the backend of its interface |
 | `FileChooserPortal`, `InhibitPortal`, `GlobalShortcutsPortal`, `ScreenshotPortal`, `SettingsPortal` | The portal backends: the file picker, idle inhibition, global shortcuts, screenshots and color picking, and `color-scheme` and `accent-color` |
-| `IdleHolds` | What keeps the session awake: the apps of `InhibitPortal` and the target `idle`. Each hold stops the idle timers of the shell and of the compositor |
+| `IdleHolds` | What keeps the session awake: the apps of `InhibitPortal`, the target `idle` and `KeepAwakeController`. Each hold stops the idle timers of the shell and of the compositor |
+| `KeepAwakeController` | The switch of the user that keeps the session awake, with an end time. It is one hold of `IdleHolds`, and it is on only after Phosphor confirmed the hold |
 | `SessionPower` | Sleep, restart and power off through logind for the target `session` |
 | `NotificationController` | The notification history: retained, bounded snapshots with read state, groups, replies, actions and Do not disturb, whose state and end time stay over a restart |
 | `StatusIconsController` | The configurable status-icon group of the bar. It reads the services through a `StatusIconsSource`, which tests replace with a fake. |

@@ -87,8 +87,11 @@ All notable changes to Lambent are documented in this file. The format is based 
   (phosphorworks/workspace#207)
 - `lambentctl call appearance.toggleColorMode` changes between dark and light. (phosphorworks/workspace#206)
 - `lambentctl call idle.inhibit REASON` keeps the session awake until `idle.release`, or for some minutes.
-  `idle.toggleInhibit` does it for a key. `idle.status` prints the idle times and what holds them, and `idle.changed`
-  tells each change. (phosphorworks/workspace#206)
+  `idle.status` prints the idle times and what holds them, and `idle.changed` tells each change.
+  (phosphorworks/workspace#206)
+- `lambentctl call idle.setKeepAwake true 30` keeps the session awake for 30 minutes, and without a time until the user
+  turns it off or the shell ends. `idle.toggleInhibit` turns the same switch on or off for a key. A script cannot end it
+  with `idle.release`. (phosphorworks/workspace#210)
 - `lambentctl call lock.status` prints the state of the lock, and `lock.lockedChanged` tells each change.
   (phosphorworks/workspace#206)
 - `lambentctl call session.suspend`, `session.hibernate`, `session.logout true`, `session.reboot true` and

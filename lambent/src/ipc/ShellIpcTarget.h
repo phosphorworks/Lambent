@@ -7,6 +7,7 @@
 #include <PhosphorIpc/IpcAccess.h>
 #include <PhosphorIpc/IpcCallContext.h>
 
+#include <QDateTime>
 #include <QJsonObject>
 #include <QJsonValue>
 #include <QList>
@@ -54,6 +55,7 @@ class FileChooserPortal;
 class GlobalShortcutsPortal;
 class IdleController;
 class IdleHolds;
+class KeepAwakeController;
 class LauncherController;
 class NotificationController;
 class OsdController;
@@ -89,6 +91,7 @@ struct ShellIpcContext
     PowerPolicyController* power = nullptr;
     IdleController* idle = nullptr;
     IdleHolds* idleHolds = nullptr;
+    KeepAwakeController* keepAwake = nullptr;
     SessionPower* sessionPower = nullptr;
     SessionEnd* sessionEnd = nullptr;
     SystemBellController* bell = nullptr;
@@ -143,6 +146,9 @@ constexpr auto Blocked = "BLOCKED";
 /// The Bluetooth device is not paired.
 constexpr auto NotPaired = "NOT_PAIRED";
 }
+
+/// @p time in UTC as ISO 8601, or null when it is not valid.
+[[nodiscard]] QJsonValue utcOrNull(const QDateTime& time);
 
 /// A target of the shell's IPC socket (`lambentctl`).
 ///

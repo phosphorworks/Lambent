@@ -20,7 +20,7 @@ class IdleController;
 class PhosphorLiveController;
 
 /// Everything of the shell that keeps the session awake: the apps of the
-/// Inhibit portal and the commands.
+/// Inhibit portal, the commands and the switch of the user (KeepAwakeController).
 ///
 /// The compositor and the shell can both have idle timers, so each hold stops
 /// both. At the compositor it is a hold of Phosphor (`session.inhibitIdle`),
@@ -44,6 +44,7 @@ public:
     enum class Source {
         Command,
         Portal,
+        KeepAwake,
     };
     struct Request
     {

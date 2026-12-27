@@ -20,8 +20,9 @@ public:
     explicit IdleIpcTarget(const ShellIpcContext& context);
 
     [[nodiscard]] QJsonObject status() const override;
-    // Both answer when the hold works.
+    // The three answer when the hold works.
     Q_INVOKABLE void inhibit(const QString& reason, int minutes = 0);
+    Q_INVOKABLE void setKeepAwake(bool enabled, int minutes = 0);
     Q_INVOKABLE void toggleInhibit();
     Q_INVOKABLE void release(const QString& id);
 
@@ -29,8 +30,7 @@ protected:
     [[nodiscard]] QJsonObject eventState() const override;
 
 private:
-    /// The hold of toggleInhibit(). It can have ended.
-    QString m_toggled;
+    [[nodiscard]] QJsonObject keepAwakeState() const;
 };
 
 } // namespace PhosphorShellApp

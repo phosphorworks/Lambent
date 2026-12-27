@@ -506,6 +506,34 @@ target_link_libraries(test_timed_switch PRIVATE Qt6::Test Qt6::Core)
 target_include_directories(test_timed_switch PRIVATE ${LAMBENT_SOURCE_DIR}/src)
 add_test(NAME test_timed_switch COMMAND test_timed_switch)
 
+# The switch that keeps the session awake, against a Phosphor of the test.
+add_executable(test_keep_awake_controller
+    test_keep_awake_controller.cpp
+    ${LAMBENT_SOURCE_DIR}/src/IdleController.h
+    ${LAMBENT_SOURCE_DIR}/src/idlecontroller.cpp
+    ${LAMBENT_SOURCE_DIR}/src/IdleHolds.h
+    ${LAMBENT_SOURCE_DIR}/src/idleholds.cpp
+    ${LAMBENT_SOURCE_DIR}/src/KeepAwakeController.h
+    ${LAMBENT_SOURCE_DIR}/src/keepawakecontroller.cpp
+    ${LAMBENT_SOURCE_DIR}/src/TimedSwitch.h
+    ${LAMBENT_SOURCE_DIR}/src/timedswitch.cpp
+    ${LAMBENT_SOURCE_DIR}/src/ConfigFile.h
+    ${LAMBENT_SOURCE_DIR}/src/configfile.cpp
+)
+target_link_libraries(test_keep_awake_controller
+    PRIVATE
+        Qt6::Test
+        Qt6::Core
+        Qt6::DBus
+        Qt6::Gui
+        PhosphorFsLoader::PhosphorFsLoader
+        PhosphorPaths::PhosphorPaths
+        PhosphorServiceIdle::PhosphorServiceIdle
+        PhosphorWayland::PhosphorWayland
+)
+target_include_directories(test_keep_awake_controller PRIVATE ${LAMBENT_SOURCE_DIR}/src)
+add_test(NAME test_keep_awake_controller COMMAND test_keep_awake_controller)
+
 # --help and --version with no display, and the windows of the shell for screen readers after it.
 add_executable(test_command_line
     test_command_line.cpp
@@ -1408,6 +1436,8 @@ add_executable(test_shell_ipc
     ${LAMBENT_SOURCE_DIR}/src/IdleController.h
     ${LAMBENT_SOURCE_DIR}/src/IdleHolds.h
     ${LAMBENT_SOURCE_DIR}/src/idleholds.cpp
+    ${LAMBENT_SOURCE_DIR}/src/KeepAwakeController.h
+    ${LAMBENT_SOURCE_DIR}/src/keepawakecontroller.cpp
     ${LAMBENT_SOURCE_DIR}/src/InhibitPortal.h
     ${LAMBENT_SOURCE_DIR}/src/PowerPolicyController.h
     ${LAMBENT_SOURCE_DIR}/src/QuickSettingsController.h

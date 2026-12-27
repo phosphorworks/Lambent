@@ -29,6 +29,7 @@
 #include "FocusedScreenProvider.h"
 #include "IdleController.h"
 #include "IdleHolds.h"
+#include "KeepAwakeController.h"
 #include "InhibitPortal.h"
 #include "PhosphorLiveController.h"
 #include "PlacementSettings.h"
@@ -618,6 +619,7 @@ int main(int argc, char* argv[])
     PhosphorShellApp::IdleHolds idleHolds(&idleController, QDBusConnection::sessionBus(),
                                           PhosphorShellApp::phosphorIdle(phosphorLive));
     PhosphorShellApp::followCompositor(idleHolds, phosphorLive);
+    PhosphorShellApp::KeepAwakeController keepAwake(idleHolds);
     // Sleep, restart and power off for `lambentctl`.
     PhosphorShellApp::SessionPower sessionPower(QDBusConnection::systemBus());
 
@@ -652,6 +654,8 @@ int main(int argc, char* argv[])
     // `idleController`, `inhibitPortal`, and `notificationController` so
     // reverse destruction tears it down first while all three are still alive.
     PhosphorShellApp::PowerPolicyController powerPolicy(&idleController, &inhibitPortal, &notificationController);
+    QObject::connect(&powerPolicy, &PhosphorShellApp::PowerPolicyController::resumed, &keepAwake,
+                     &PhosphorShellApp::KeepAwakeController::check);
 
     // org.freedesktop.impl.portal.GlobalShortcuts backend, bridged to Phosphor's
     // `shortcuts` IPC target when PHOSPHOR_SOCKET is set (non-blocking and inert
@@ -803,6 +807,7 @@ int main(int argc, char* argv[])
             .power = &powerPolicy,
             .idle = &idleController,
             .idleHolds = &idleHolds,
+            .keepAwake = &keepAwake,
             .sessionPower = &sessionPower,
             .sessionEnd = &sessionEnd,
             .bell = &systemBellController,

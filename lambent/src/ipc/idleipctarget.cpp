@@ -5,6 +5,7 @@
 
 #include "IdleController.h"
 #include "IdleHolds.h"
+#include "KeepAwakeController.h"
 #include "PhosphorLiveController.h"
 
 #include <PhosphorIpc/IpcPendingReply.h>
@@ -41,6 +42,19 @@ IpcErrorInfo notHeld()
             .description = QStringLiteral("Phosphor refused the hold or did not answer, or there are too many holds.")};
 }
 
+QString kindOf(IdleHolds::Source source)
+{
+    switch (source) {
+    case IdleHolds::Source::Command:
+        return QStringLiteral("command");
+    case IdleHolds::Source::Portal:
+        return QStringLiteral("portal");
+    case IdleHolds::Source::KeepAwake:
+        return QStringLiteral("keepAwake");
+    }
+    Q_UNREACHABLE_RETURN({});
+}
+
 QList<IpcFunctionInfo> idleFunctions()
 {
     const QString boolean = QStringLiteral("boolean");
@@ -64,10 +78,16 @@ QList<IpcFunctionInfo> idleFunctions()
                                                   "be a window or an app that inhibitors does not have. phosphorctl "
                                                   "call session.inhibitors gives all of them."),
                     .type = boolean},
+                   {.name = QStringLiteral("keepAwake"),
+                    .description =
+                        QStringLiteral("Keep awake of the user, with enabled and until. until is the end in UTC, as "
+                                       "ISO 8601, or null when it is off or has no end."),
+                    .type = QStringLiteral("object")},
                    {.name = QStringLiteral("inhibitors"),
                     .description = QStringLiteral("The holds of the shell, each with id, app, kind and reason. kind "
-                                                  "is command for idle.inhibit and idle.toggleInhibit, or portal for "
-                                                  "an app. The reason is absent while the session is locked."),
+                                                  "is command for idle.inhibit, keepAwake for keep awake of the user, "
+                                                  "or portal for an app. The reason is absent while the session is "
+                                                  "locked."),
                     .type = QStringLiteral("array")},
                    {.name = QStringLiteral("timeouts"),
                     .description =
@@ -104,13 +124,39 @@ QList<IpcFunctionInfo> idleFunctions()
          .errors = {{.code = QString::fromLatin1(ShellErrorCode::NoIdleHold),
                      .description = QStringLiteral("There is no such hold, or it ended.")}},
          .effect = IpcEffect::Temporary},
+        {.name = QStringLiteral("setKeepAwake"),
+         .lockClass = IpcLockClass::Allowed,
+         .timeoutMs = IdleHolds::kAnswerMs + 2000,
+         .description =
+             QStringLiteral("Turns keep awake of the user on or off. While it is on, the session does not lock, turn "
+                            "the monitors off or sleep by itself. It ends with the shell. The holds of idle.inhibit "
+                            "do not change."),
+         .arguments = {{.name = QStringLiteral("enabled"), .description = QStringLiteral("true turns it on.")},
+                       {.name = QStringLiteral("minutes"),
+                        .description = QStringLiteral("It ends by itself after this time. 0 is no end."),
+                        .defaultValue = 0,
+                        .minimum = 0,
+                        .maximum = KeepAwakeController::kMaxMinutes,
+                        .unit = QStringLiteral("min")}},
+         .result = {.description = QStringLiteral("The new state."),
+                    .type = QStringLiteral("object"),
+                    .fields = {{.name = QStringLiteral("enabled"), .type = boolean},
+                               {.name = QStringLiteral("until"),
+                                .description =
+                                    QStringLiteral("The end in UTC, as ISO 8601. null when it is off or has no end."),
+                                .type = text}}},
+         .errors = {notHeld()},
+         .effect = IpcEffect::Temporary},
         {.name = QStringLiteral("toggleInhibit"),
          .lockClass = IpcLockClass::Allowed,
          .timeoutMs = IdleHolds::kAnswerMs + 2000,
-         .description = QStringLiteral("Starts one hold of its own without a time limit, or ends it. It is for a key."),
+         .description =
+             QStringLiteral("Turns keep awake of the user off, or on with no end. It is for a key, and it changes "
+                            "the same state as idle.setKeepAwake."),
          .result = {.type = QStringLiteral("object"),
                     .fields = {{.name = QStringLiteral("inhibited"),
-                                .description = QStringLiteral("This hold is on. Others can be on when it is off."),
+                                .description = QStringLiteral(
+                                    "Keep awake is on. A hold of idle.inhibit can be on when it is off."),
                                 .type = boolean}}},
          .errors = {notHeld()},
          .effect = IpcEffect::Temporary},
@@ -122,17 +168,24 @@ QList<IpcFunctionInfo> idleFunctions()
 IdleIpcTarget::IdleIpcTarget(const ShellIpcContext& context)
     : StatusIpcTarget(context, QStringLiteral("idle"), idleFunctions(),
                       QStringLiteral("The session became idle or active, or another hold counts."),
-                      QStringLiteral("idle, stage and inhibited, as status gives them, and inhibitorCount, the number "
-                                     "of the inhibitors."))
+                      QStringLiteral("idle, stage, inhibited and keepAwake, as status gives them, and inhibitorCount, "
+                                     "the number of the inhibitors."))
 {
     QObject::connect(context.idle, &IdleController::idleChanged, this, &IdleIpcTarget::scheduleEvent);
     QObject::connect(context.idle, &IdleController::inhibitedChanged, this, &IdleIpcTarget::scheduleEvent);
     QObject::connect(context.idle, &IdleController::compositorOwnsIdleChanged, this, &IdleIpcTarget::scheduleEvent);
     QObject::connect(context.idle, &IdleController::timeoutsChanged, this, &IdleIpcTarget::scheduleEvent);
     QObject::connect(context.idleHolds, &IdleHolds::changed, this, &IdleIpcTarget::scheduleEvent);
+    QObject::connect(context.keepAwake, &KeepAwakeController::changed, this, &IdleIpcTarget::scheduleEvent);
     QObject::connect(context.compositor, &PhosphorLiveController::idleStateChanged, this,
                      &IdleIpcTarget::scheduleEvent);
     rememberStatus();
+}
+
+QJsonObject IdleIpcTarget::keepAwakeState() const
+{
+    const KeepAwakeController& keepAwake = *context().keepAwake;
+    return {{QStringLiteral("enabled"), keepAwake.isOn()}, {QStringLiteral("until"), utcOrNull(keepAwake.until())}};
 }
 
 QJsonObject IdleIpcTarget::eventState() const
@@ -143,6 +196,7 @@ QJsonObject IdleIpcTarget::eventState() const
     return {{QStringLiteral("idle"), ofCompositor ? phosphor.idle : idle.isIdle()},
             {QStringLiteral("stage"), ofCompositor ? QString() : idle.currentStageName()},
             {QStringLiteral("inhibited"), idle.isInhibited() || (ofCompositor && phosphor.inhibited)},
+            {QStringLiteral("keepAwake"), keepAwakeState()},
             {QStringLiteral("inhibitorCount"), int(context().idleHolds->holds().size())}};
 }
 
@@ -151,11 +205,9 @@ QJsonObject IdleIpcTarget::status() const
     const bool hasReasons = !isReduced();
     QJsonArray inhibitors;
     for (const IdleHolds::Hold& hold : context().idleHolds->holds()) {
-        QJsonObject entry{
-            {QStringLiteral("id"), hold.id},
-            {QStringLiteral("app"), hold.app},
-            {QStringLiteral("kind"),
-             hold.source == IdleHolds::Source::Portal ? QStringLiteral("portal") : QStringLiteral("command")}};
+        QJsonObject entry{{QStringLiteral("id"), hold.id},
+                          {QStringLiteral("app"), hold.app},
+                          {QStringLiteral("kind"), kindOf(hold.source)}};
         if (hasReasons) {
             entry.insert(QStringLiteral("reason"), hold.reason);
         }
@@ -202,25 +254,51 @@ void IdleIpcTarget::inhibit(const QString& reason, int minutes)
     });
 }
 
+void IdleIpcTarget::setKeepAwake(bool enabled, int minutes)
+{
+    const QLatin1StringView argument("minutes");
+    if (!acceptArgument(QLatin1StringView("setKeepAwake"), argument, minutes)) {
+        return;
+    }
+    if (!enabled && minutes > 0) {
+        refuseArgument(argument, QStringLiteral("minutes is only for enabled=true."));
+        return;
+    }
+    KeepAwakeController& keepAwake = *context().keepAwake;
+    auto reply = deferReply();
+    if (!enabled) {
+        keepAwake.turnOff();
+        reply.finish(keepAwakeState());
+        return;
+    }
+    keepAwake.turnOnFor(minutes, [this, reply = std::move(reply)](const std::expected<void, QString>& done) mutable {
+        if (done) {
+            reply.finish(keepAwakeState());
+        } else {
+            reply.fail(QString::fromLatin1(PhosphorIpc::ErrorCode::Unavailable), done.error());
+        }
+    });
+}
+
 void IdleIpcTarget::toggleInhibit()
 {
-    auto reply = deferReply();
     const auto state = [](bool on) {
         return QJsonObject{{QStringLiteral("inhibited"), on}};
     };
-    if (context().idleHolds->release(std::exchange(m_toggled, {}))) {
+    KeepAwakeController& keepAwake = *context().keepAwake;
+    auto reply = deferReply();
+    if (keepAwake.isOn() || keepAwake.isStarting()) {
+        keepAwake.turnOff();
         reply.finish(state(false));
         return;
     }
-    const IdleHolds::Request request{.app = QStringLiteral("Lambent"), .reason = QStringLiteral("Keep awake")};
-    m_toggled = context().idleHolds->add(
-        request, [reply = std::move(reply), state](std::expected<QString, QString> id) mutable {
-            if (id) {
-                reply.finish(state(true));
-            } else {
-                reply.fail(QString::fromLatin1(PhosphorIpc::ErrorCode::Unavailable), id.error());
-            }
-        });
+    keepAwake.turnOnFor(0, [reply = std::move(reply), state](const std::expected<void, QString>& done) mutable {
+        if (done) {
+            reply.finish(state(true));
+        } else {
+            reply.fail(QString::fromLatin1(PhosphorIpc::ErrorCode::Unavailable), done.error());
+        }
+    });
 }
 
 void IdleIpcTarget::release(const QString& id)
