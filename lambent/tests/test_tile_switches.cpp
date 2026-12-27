@@ -9,12 +9,14 @@
 #include "FakeRadios.h"
 #include "NotificationController.h"
 #include "QuickSettingsController.h"
+#include "StatusIconsController.h"
 #include "TileSwitches.h"
 
 #include <PhosphorServiceNightLight/NightLight.h>
 #include <PhosphorServiceNotifications/NotificationServer.h>
 #include <PhosphorTheme/AppearanceStore.h>
 
+#include <QDBusConnectionInterface>
 #include <QDir>
 #include <QFile>
 #include <QProcess>
@@ -43,6 +45,8 @@ private Q_SLOTS:
                         QStringLiteral("--print-address=1")});
         QVERIFY(m_daemon.waitForReadyRead());
         m_address = QString::fromUtf8(m_daemon.readLine()).trimmed();
+        // The icons of the bar read the system bus, which is the private bus here.
+        QVERIFY(qputenv("DBUS_SYSTEM_BUS_ADDRESS", m_address.toUtf8()));
     }
     void init()
     {
@@ -366,6 +370,184 @@ private Q_SLOTS:
         }
         QCOMPARE(m_switches->refusal(), QString());
         QCOMPARE(messages(), QStringList{});
+    }
+
+    void aRefusedRadioTellsTheReason_data()
+    {
+        QTest::addColumn<QString>("tile");
+        QTest::addColumn<QString>("icon");
+        QTest::addColumn<QString>("key");
+        QTest::addColumn<QString>("name");
+        QTest::newRow("Wi-Fi") << QStringLiteral("network") << QStringLiteral("wifi")
+                               << QStringLiteral("WirelessEnabled") << QStringLiteral("Wi-Fi");
+        QTest::newRow("Bluetooth") << QStringLiteral("bluetooth") << QStringLiteral("bluetooth")
+                                   << QStringLiteral("Powered") << QStringLiteral("Bluetooth");
+    }
+    void aRefusedRadioTellsTheReason()
+    {
+        QFETCH(const QString, tile);
+        QFETCH(const QString, icon);
+        QFETCH(const QString, key);
+        QFETCH(const QString, name);
+        QTRY_VERIFY(m_airplane->wifiAvailable());
+        QTRY_VERIFY(m_airplane->bluetoothEnabled());
+        const QString title = QStringLiteral("Could not turn off ") + name;
+        m_radios->denied = key;
+        QObject panel;
+        m_switches->setTilesShown(&panel, true);
+        expectRadioWarning();
+        m_switches->changeRadio(tile, false);
+        QTRY_COMPARE(m_switches->refusal(), title + QStringLiteral(". The system refused it."));
+        QCOMPARE(messages(), QStringList{});
+        // The panel is closed when the user presses the icon of the bar.
+        m_switches->setTilesShown(&panel, false);
+        expectRadioWarning();
+        QVERIFY(m_switches->toggleIcon(icon));
+        const QStringList told{title + QStringLiteral(": The system refused it.")};
+        QTRY_COMPARE(messages(), told);
+        // The next change works, and takes the message away.
+        m_radios->denied.clear();
+        QVERIFY(m_switches->toggleIcon(icon));
+        QTRY_VERIFY(!m_airplane->pending());
+        QCOMPARE(messages(), QStringList{});
+        QVERIFY(tile == QLatin1String("network") ? !m_airplane->wifiEnabled() : !m_airplane->bluetoothEnabled());
+    }
+
+    void aPressDuringAChangeRunsAfterIt_data()
+    {
+        QTest::addColumn<bool>("isFirstRefused");
+        QTest::newRow("the first works") << false;
+        QTest::newRow("the first is refused") << true;
+    }
+    void aPressDuringAChangeRunsAfterIt()
+    {
+        QFETCH(const bool, isFirstRefused);
+        QTRY_VERIFY(m_airplane->wifiAvailable());
+        QTRY_VERIFY(m_airplane->bluetoothEnabled());
+        if (isFirstRefused) {
+            m_radios->denied = QStringLiteral("WirelessEnabled");
+            expectRadioWarning();
+        }
+        m_switches->changeRadio(QStringLiteral("network"), false);
+        QVERIFY(m_airplane->pending());
+        m_switches->changeRadio(QStringLiteral("bluetooth"), false);
+        QTRY_VERIFY(!m_airplane->bluetoothEnabled() && !m_airplane->pending());
+        QCOMPARE(m_airplane->wifiEnabled(), isFirstRefused);
+        // The second one does not hide the refusal of the first.
+        QCOMPARE(messages(),
+                 isFirstRefused ? QStringList{QStringLiteral("Could not turn off Wi-Fi: The system refused it.")}
+                                : QStringList{});
+    }
+
+    /// The radio stays off, so airplane mode stays on.
+    void aRefusedRadioKeepsAirplaneMode_data()
+    {
+        QTest::addColumn<QString>("tile");
+        QTest::addColumn<QString>("key");
+        QTest::newRow("Wi-Fi") << QStringLiteral("network") << QStringLiteral("WirelessEnabled");
+        QTest::newRow("Bluetooth") << QStringLiteral("bluetooth") << QStringLiteral("Powered");
+    }
+    void aRefusedRadioKeepsAirplaneMode()
+    {
+        QFETCH(const QString, tile);
+        QFETCH(const QString, key);
+        QTRY_VERIFY(m_airplane->wifiAvailable());
+        QTRY_VERIFY(m_airplane->bluetoothEnabled());
+        m_switches->toggleAirplaneMode();
+        QTRY_VERIFY(m_airplane->enabled());
+        m_radios->denied = key;
+        // One warning for each Bluetooth adapter.
+        expectRadioWarning();
+        if (tile == QLatin1String("bluetooth"))
+            expectRadioWarning();
+        m_switches->changeRadio(tile, true);
+        QTRY_COMPARE(messages().size(), 1);
+        QVERIFY(!m_airplane->pending());
+        QVERIFY(m_airplane->enabled());
+        // A new adapter goes off, as airplane mode wants.
+        m_radios->denied.clear();
+        const auto added = QStringLiteral("/org/bluez/hci2");
+        m_radios->addAdapter(added);
+        QTRY_VERIFY(!m_radios->adapters[added].value(QStringLiteral("Powered")).toBool());
+        QTRY_VERIFY(!m_airplane->pending() && !m_airplane->bluetoothEnabled());
+        QVERIFY(m_airplane->enabled());
+        m_switches->toggleAirplaneMode();
+        QTRY_VERIFY(!m_airplane->pending());
+        QVERIFY(m_airplane->wifiEnabled() && m_airplane->bluetoothEnabled());
+    }
+
+    void aSwitchOfTheComputerIsAReason()
+    {
+        QTRY_VERIFY(m_airplane->wifiAvailable());
+        m_radios->property(RadioTestSupport::networkPath, QStringLiteral("WirelessEnabled"), false);
+        m_radios->property(RadioTestSupport::networkPath, QStringLiteral("WirelessHardwareEnabled"), false);
+        QTRY_VERIFY(!m_airplane->wifiHardwareEnabled() && !m_airplane->wifiEnabled());
+        m_switches->changeRadio(QStringLiteral("network"), true);
+        QCOMPARE(messages(),
+                 QStringList{QStringLiteral("Could not turn on Wi-Fi: A switch on the computer turns it off.")});
+        QCOMPARE(m_radios->writes, QStringList{});
+    }
+
+    void aPressOnAnIconOfTheBarUsesTheSwitches()
+    {
+        // Only the fakes can be on the bus that the icons read.
+        QCOMPARE(QDBusConnection::systemBus().interface()->serviceOwner(RadioTestSupport::bluez).value(),
+                 m_service->baseService());
+        StatusIconsController icons(m_store.get(), m_quickSettings.get(), m_airplane.get(), m_notifications.get(),
+                                    m_switches.get());
+        QTRY_VERIFY(m_airplane->wifiAvailable());
+        QTRY_VERIFY(m_airplane->bluetoothEnabled());
+        m_radios->denied = QStringLiteral("Powered");
+        expectRadioWarning();
+        QVERIFY(icons.toggle(QStringLiteral("bluetooth")));
+        QTRY_COMPARE(messages(), QStringList{QStringLiteral("Could not turn off Bluetooth: The system refused it.")});
+        m_radios->denied = QStringLiteral("WirelessEnabled");
+        expectRadioWarning();
+        QVERIFY(icons.toggle(QStringLiteral("wifi")));
+        QTRY_COMPARE(messages(), QStringList{QStringLiteral("Could not turn off Wi-Fi: The system refused it.")});
+        QVERIFY(m_airplane->bluetoothEnabled());
+        QVERIFY(m_airplane->wifiEnabled());
+        // The menus of the icons have no button for the way back.
+        expectRadioWarning();
+        QVERIFY(icons.toggle(QStringLiteral("airplane")));
+        QTRY_VERIFY(m_airplane->restoreAvailable());
+        const QString menuError = QStringLiteral("Some radios did not confirm the change. Check their states.");
+        const auto errors = [&icons] {
+            QMap<QString, QString> all;
+            for (const auto& icon : icons.icons()) {
+                const auto entry = icon.toMap();
+                all.insert(entry.value(QStringLiteral("id")).toString(),
+                           entry.value(QStringLiteral("error")).toString());
+            }
+            return all;
+        };
+        for (const auto& id : {QStringLiteral("wifi"), QStringLiteral("bluetooth"), QStringLiteral("airplane")})
+            QTRY_COMPARE(errors().value(id), menuError);
+    }
+
+    void theOtherIconsUseTheSameSwitches()
+    {
+        QVERIFY(m_switches->toggleIcon(QStringLiteral("nightlight")));
+        QVERIFY(m_quickSettings->nightLightEnabled());
+        QVERIFY(m_quickSettings->setNightLightPaused(true));
+        write("nightlight.json", "{\"enabled\": true,}");
+        m_switches->toggleNightLight();
+        QCOMPARE(messages(),
+                 QStringList{QStringLiteral("Could not turn off the night light: nightlight.json has a mistake.")});
+        // The icon ends a pause of the night light, which also answers the message.
+        QVERIFY(m_switches->toggleIcon(QStringLiteral("nightlight")));
+        QVERIFY(!m_quickSettings->nightLightPaused());
+        QCOMPARE(messages(), QStringList{});
+        QVERIFY(m_switches->toggleIcon(QStringLiteral("nightlight")));
+        QCOMPARE(messages(),
+                 QStringList{QStringLiteral("Could not turn off the night light: nightlight.json has a mistake.")});
+        QVERIFY(m_switches->toggleIcon(QStringLiteral("focus")));
+        QVERIFY(m_notifications->doNotDisturb());
+        QCOMPARE(messages(), QStringList{});
+        QTRY_VERIFY(m_airplane->wifiAvailable());
+        QVERIFY(m_switches->toggleIcon(QStringLiteral("airplane")));
+        QTRY_VERIFY(m_airplane->enabled());
+        QVERIFY(!m_switches->toggleIcon(QStringLiteral("audio")));
     }
 
     void aNewPressTakesTheNotificationAway()

@@ -1030,7 +1030,7 @@ Item {
                 wifi.wirelessEnabled = false;
                 airplane.wwanEnabled = false;
                 airplane.restoreAvailable = true;
-                airplane.error = "Some radios could not be changed. Check their states or restore the previous settings.";
+                airplane.error = "Some radios did not confirm the change. Check their states. You can also restore the previous settings.";
             }
             airplane.pending = name === "pending";
             root.view = "airplane";

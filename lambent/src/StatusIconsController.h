@@ -16,6 +16,7 @@ namespace PhosphorShellApp {
 class QuickSettingsController;
 class AirplaneController;
 class NotificationController;
+class TileSwitches;
 class StatusIconsSource;
 
 class StatusIconsController : public QObject
@@ -35,7 +36,7 @@ class StatusIconsController : public QObject
     Q_PROPERTY(QString error READ error NOTIFY changed)
 public:
     StatusIconsController(PhosphorTheme::AppearanceStore* store, QuickSettingsController* quickSettings,
-                          AirplaneController* airplane, NotificationController* notifications,
+                          AirplaneController* airplane, NotificationController* notifications, TileSwitches* switches,
                           QObject* parent = nullptr);
     StatusIconsController(PhosphorTheme::AppearanceStore* store, StatusIconsSource* source, QObject* parent = nullptr);
     ~StatusIconsController() override;

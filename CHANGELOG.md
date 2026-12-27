@@ -22,6 +22,8 @@ All notable changes to Lambent are documented in this file. The format is based 
   keeps its rows during a block. (phosphorworks/workspace#206)
 - When the night light, dark mode or airplane mode cannot change from its tile in Quick Settings, a message in the panel
   tells the reason, such as a mistake in `nightlight.json`. A notification tells it when Quick Settings is closed.
+- The Wi-Fi and Bluetooth tiles tell the reason too, and so do the icons of the bar for Wi-Fi, Bluetooth, airplane mode,
+  the night light and do not disturb.
 - When do not disturb cannot be saved, the shell tells it, because the change is lost at a restart.
 - A notification that the shell did not do what the user asked for, such as "Could not sleep", also shows during do not
   disturb. The next one takes its place.

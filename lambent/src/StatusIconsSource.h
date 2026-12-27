@@ -15,6 +15,7 @@ namespace PhosphorShellApp {
 class QuickSettingsController;
 class AirplaneController;
 class NotificationController;
+class TileSwitches;
 
 struct StatusIconState
 {
@@ -61,5 +62,6 @@ Q_SIGNALS:
 };
 
 StatusIconsSource* createStatusIconsSource(QuickSettingsController* quickSettings, AirplaneController* airplane,
-                                           NotificationController* notifications, QObject* parent);
+                                           NotificationController* notifications, TileSwitches* switches,
+                                           QObject* parent);
 }

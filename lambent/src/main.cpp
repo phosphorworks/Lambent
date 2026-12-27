@@ -468,7 +468,8 @@ int main(int argc, char* argv[])
     // The players for the `media` IPC target and for the display of a track.
     PhosphorServiceMpris::MprisHost mprisHost;
     PhosphorShellApp::StatusIconsController statusIcons(PhosphorTheme::AppearanceStore::create(nullptr, nullptr),
-                                                        &quickSettings, &airplane, &notificationController);
+                                                        &quickSettings, &airplane, &notificationController,
+                                                        &tileSwitches);
     // The appearance library measures the wallpaper and runs PaletteGenerator
     // for the wallpaper palette. Created at start, so that the palette follows
     // a wallpaper that changes outside the picker too.

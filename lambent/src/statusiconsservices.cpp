@@ -6,6 +6,7 @@
 #include "NotificationController.h"
 #include "PhosphorShellI18n.h"
 #include "QuickSettingsController.h"
+#include "TileSwitches.h"
 
 #include <PhosphorServiceBluetooth/BluetoothAdapter.h>
 #include <PhosphorServiceBluetooth/BluetoothDevice.h>
@@ -59,11 +60,12 @@ class LiveStatusIconsSource final : public StatusIconsSource
 {
 public:
     LiveStatusIconsSource(QuickSettingsController* quickSettings, AirplaneController* airplane,
-                          NotificationController* notifications, QObject* parent)
+                          NotificationController* notifications, TileSwitches* switches, QObject* parent)
         : StatusIconsSource(parent)
         , m_quick(quickSettings)
         , m_airplane(airplane)
         , m_notifications(notifications)
+        , m_switches(switches)
         , m_network(new NetworkHost(this))
         , m_bluetooth(new BluetoothHost(this))
         , m_battery(new UPowerHost(this))
@@ -181,7 +183,7 @@ public:
         wifi.available = m_airplane && m_airplane->wifiAvailable();
         wifi.off = !m_network->wirelessEnabled();
         wifi.pending = m_airplane && m_airplane->pending();
-        wifi.error = m_airplane ? m_airplane->error() : QString{};
+        wifi.error = m_airplane ? m_airplane->plainError() : QString{};
         QStringList connections;
         for (auto* device : m_network->devices()) {
             if (device->deviceType() != NetworkDevice::Wifi || device->state() != NetworkDevice::Activated)
@@ -207,7 +209,7 @@ public:
         bluetooth.available = m_airplane && m_airplane->bluetoothAvailable();
         bluetooth.off = !m_airplane || !m_airplane->bluetoothEnabled();
         bluetooth.pending = m_airplane && m_airplane->pending();
-        bluetooth.error = m_airplane ? m_airplane->error() : QString{};
+        bluetooth.error = m_airplane ? m_airplane->plainError() : QString{};
         QStringList devices;
         for (auto* device : m_bluetooth->devices()) {
             if (device->connected())
@@ -278,7 +280,7 @@ public:
             airplane.active = m_airplane->enabled();
             airplane.off = !airplane.active;
             airplane.pending = m_airplane->pending();
-            airplane.error = m_airplane->error();
+            airplane.error = m_airplane->plainError();
             airplane.summary = !airplane.available ? PhosphorI18n::tr("Wireless controls unavailable")
                 : airplane.active && m_airplane->bluetoothEnabled()
                 ? PhosphorI18n::tr("Airplane mode on with Bluetooth")
@@ -309,21 +311,10 @@ public:
 
     bool toggle(const QString& id) override
     {
-        if (id == QLatin1String("wifi") && m_airplane && !m_airplane->pending())
-            m_airplane->setWifiEnabled(!m_airplane->wifiEnabled());
-        else if (id == QLatin1String("bluetooth") && m_airplane && !m_airplane->pending())
-            m_airplane->setBluetoothEnabled(!m_airplane->bluetoothEnabled());
-        else if (id == QLatin1String("airplane") && m_airplane && !m_airplane->pending())
-            m_airplane->setEnabled(!m_airplane->enabled());
-        else if (id == QLatin1String("nightlight") && m_quick && !m_quick->nightLightPending()) {
-            if (m_quick->nightLightPaused())
-                m_quick->toggleNightLightPause();
-            else
-                m_quick->toggleNightLight();
-        } else if (id == QLatin1String("focus") && m_notifications)
-            m_notifications->setDoNotDisturb(!m_notifications->doNotDisturb());
-        else if ((id == QLatin1String("audio") || id == QLatin1String("microphone")) && m_audio
-                 && m_audio->isConnected()) {
+        // They tell the user why a change did not happen.
+        if (m_switches && m_switches->toggleIcon(id))
+            return true;
+        if ((id == QLatin1String("audio") || id == QLatin1String("microphone")) && m_audio && m_audio->isConnected()) {
             const bool input = id == QLatin1String("microphone");
             auto* node = input ? m_audio->defaultSource() : m_audio->defaultSink();
             if (!node)
@@ -537,6 +528,7 @@ private:
     QPointer<QuickSettingsController> m_quick;
     QPointer<AirplaneController> m_airplane;
     QPointer<NotificationController> m_notifications;
+    QPointer<TileSwitches> m_switches;
     NetworkHost* m_network;
     BluetoothHost* m_bluetooth;
     UPowerHost* m_battery;
@@ -555,16 +547,18 @@ private:
 }
 
 StatusIconsSource* createStatusIconsSource(QuickSettingsController* quickSettings, AirplaneController* airplane,
-                                           NotificationController* notifications, QObject* parent)
+                                           NotificationController* notifications, TileSwitches* switches,
+                                           QObject* parent)
 {
-    return new LiveStatusIconsSource(quickSettings, airplane, notifications, parent);
+    return new LiveStatusIconsSource(quickSettings, airplane, notifications, switches, parent);
 }
 
 StatusIconsController::StatusIconsController(PhosphorTheme::AppearanceStore* store,
                                              QuickSettingsController* quickSettings, AirplaneController* airplane,
-                                             NotificationController* notifications, QObject* parent)
+                                             NotificationController* notifications, TileSwitches* switches,
+                                             QObject* parent)
     : StatusIconsController(store, static_cast<StatusIconsSource*>(nullptr), parent)
 {
-    attachSource(createStatusIconsSource(quickSettings, airplane, notifications, this));
+    attachSource(createStatusIconsSource(quickSettings, airplane, notifications, switches, this));
 }
 }
