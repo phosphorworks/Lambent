@@ -413,6 +413,8 @@ private Q_SLOTS:
         FakeLockService lock;
         const std::unique_ptr<QObject> coordinator = createCoordinator(session, lock);
         QVERIFY(coordinator);
+        QObject ending;
+        m_engine->rootContext()->setContextProperty(QStringLiteral("LockScreenEndRegistry"), &ending);
         QQmlComponent screensComponent(m_engine.get(),
                                        QUrl(QStringLiteral("qrc:/qt/qml/Lambent/Shell/SessionLockScreens.qml")));
         std::unique_ptr<QObject> screens(screensComponent.createWithInitialProperties(
@@ -433,6 +435,7 @@ private Q_SLOTS:
         });
         QVERIFY(lockScreen != screensOfWindow.cend());
         QCOMPARE((*lockScreen)->property("player").value<QObject*>(), nullptr);
+        QCOMPARE((*lockScreen)->property("ending").value<QObject*>(), &ending);
 
         lock.lock();
         QTRY_COMPARE((*lockScreen)->property("player").value<QObject*>(), m_player.get());

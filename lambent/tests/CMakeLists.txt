@@ -1232,6 +1232,8 @@ add_executable(test_session_end
     ${LAMBENT_SOURCE_DIR}/src/idleholds.cpp
     ${LAMBENT_SOURCE_DIR}/src/InhibitPortal.h
     ${LAMBENT_SOURCE_DIR}/src/inhibitportal.cpp
+    ${LAMBENT_SOURCE_DIR}/src/LockScreenEnd.h
+    ${LAMBENT_SOURCE_DIR}/src/lockscreenend.cpp
     ${LAMBENT_SOURCE_DIR}/src/SessionEnd.h
     ${LAMBENT_SOURCE_DIR}/src/sessionend.cpp
     ${LAMBENT_SOURCE_DIR}/src/SessionPower.h

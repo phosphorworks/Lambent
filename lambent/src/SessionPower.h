@@ -72,6 +72,8 @@ public:
         bool isSystem = false;
         /// A weak block of an own program. logind lets the user go past it, so it is never why logind refuses.
         bool isWeak = false;
+        /// It blocks the action in logind, so only a password goes past it.
+        bool isProgram = false;
     };
     /// The programs of the system come first, and in each group those with a reason.
     static void sortHolders(QList<Holder>& holders);
@@ -93,11 +95,13 @@ public:
     void setSleepBlocker(std::function<std::optional<Failure>()> blocker);
     void askAbilities(std::move_only_function<void(std::expected<Abilities, Failure>)> done);
     /// Does the action when no program blocks it. With @p interactive, the user
-    /// can get a question for a password.
-    void run(Action action, bool interactive, Answer done);
-    /// A sleep that the user chose in the power menu. Only logind can refuse it, so an app of the Inhibit portal does
-    /// not stop it. The failure names the program that blocks it.
-    void runForMenu(Action action, Answer done);
+    /// can get a question for a password. The questions to logind before the action take time, so @p isWanted tells
+    /// right before the action if the user still wants it.
+    void run(Action action, bool interactive, Answer done, std::function<bool()> isWanted = {});
+    /// A sleep that the user chose in a power menu. Only logind can refuse it, so an app of the Inhibit portal does
+    /// not stop it. The failure names the program that blocks it. With @p interactive, the user can get a question for
+    /// a password.
+    void runForMenu(Action action, bool interactive, Answer done);
     /// Restarts or turns off the computer, also when a program blocks it in
     /// logind. The system then asks for a password. Only for an answer of the
     /// user in the message that names the program.

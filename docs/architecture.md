@@ -254,7 +254,9 @@ is a file in this directory and a line in that function.
   has an ID and does not answer in time cannot hold it. A program that blocks the shutdown in logind holds a restart and
   a shutdown. A command then gets an error with the first holder. The power menu gets the message `SessionHold`, and
   only its "anyway" goes past a holder. The answer of a logout goes out before the request to end the session, because
-  the socket ends with the session.
+  the socket ends with the session. The power menu of the lock screen uses `LockScreenEnd`. Its message has no name and
+  no reason, and "anyway" is there only when no program blocks the action, because the lock screen cannot ask for a
+  password.
 - **Lock state**: the session is locked when the lock service of the scene or `session.status` of Phosphor says so.
 
 `test_shell_ipc` compares the tables with `docs/lambentctl.schemas.json`. The build makes the man page from that file and

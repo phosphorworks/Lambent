@@ -83,7 +83,8 @@ QList<SessionPower::Holder> holdersOf(const QDBusMessage& reply, QLatin1StringVi
                             .name = who,
                             .reason = why,
                             .isSystem = !isOwn,
-                            .isWeak = isOwn && mode == QLatin1StringView("block-weak")});
+                            .isWeak = isOwn && mode == QLatin1StringView("block-weak"),
+                            .isProgram = true});
         }
     }
     list.endArray();
@@ -258,9 +259,9 @@ void SessionPower::runAnyway(Action action, Answer done)
         true);
 }
 
-void SessionPower::runForMenu(Action action, Answer done)
+void SessionPower::runForMenu(Action action, bool interactive, Answer done)
 {
-    send(action, true, std::move(done));
+    send(action, interactive, std::move(done));
 }
 
 void SessionPower::send(Action action, bool interactive, Answer done)
@@ -290,7 +291,7 @@ void SessionPower::send(Action action, bool interactive, Answer done)
          });
 }
 
-void SessionPower::run(Action action, bool interactive, Answer done)
+void SessionPower::run(Action action, bool interactive, Answer done, std::function<bool()> isWanted)
 {
     const bool isSleep = action == Action::Suspend || action == Action::Hibernate;
     if (std::optional<Failure> blocker = isSleep && m_sleepBlocker ? m_sleepBlocker() : std::nullopt) {
@@ -298,7 +299,11 @@ void SessionPower::run(Action action, bool interactive, Answer done)
         return;
     }
     const ActionNames names = namesOf(action);
-    const auto start = [this, action, interactive](Answer answer) {
+    const auto start = [this, action, interactive, isWanted = std::move(isWanted)](Answer answer) {
+        if (isWanted && !isWanted()) {
+            answer(std::unexpected(Failure{.kind = Failure::Kind::Refused, .text = QStringLiteral("Canceled")}));
+            return;
+        }
         send(action, interactive, std::move(answer));
     };
     const auto askPossible = [this, names, start](Answer answer) {

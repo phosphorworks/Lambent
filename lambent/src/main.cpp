@@ -40,6 +40,7 @@
 #include "RoutingPopoutTransport.h"
 #include "ScreenCastPortal.h"
 #include "ScreenshotPortal.h"
+#include "LockScreenEnd.h"
 #include "SessionEnd.h"
 #include "SessionPower.h"
 #include "ShellChrome.h"
@@ -772,6 +773,7 @@ int main(int argc, char* argv[])
     PhosphorShellApp::SessionEnd sessionEnd(&inhibitPortal, &sessionPower, [&launcherController](const QString& id) {
         return launcherController.appName(id);
     });
+    PhosphorShellApp::LockScreenEnd lockScreenEnd(&sessionEnd);
     const auto syncSessionEndLock = [&sessionEnd, &shellScene] {
         sessionEnd.setLocked(shellScene.isLocked());
     };
@@ -1066,8 +1068,9 @@ int main(int argc, char* argv[])
     engine.addEngineHook([&inhibitPortal](QQmlEngine* qmlEngine) {
         qmlEngine->rootContext()->setContextProperty(QStringLiteral("InhibitRegistry"), &inhibitPortal);
     });
-    engine.addEngineHook([&sessionEnd](QQmlEngine* qmlEngine) {
+    engine.addEngineHook([&sessionEnd, &lockScreenEnd](QQmlEngine* qmlEngine) {
         qmlEngine->rootContext()->setContextProperty(QStringLiteral("SessionEndRegistry"), &sessionEnd);
+        qmlEngine->rootContext()->setContextProperty(QStringLiteral("LockScreenEndRegistry"), &lockScreenEnd);
     });
     engine.addEngineHook([&globalShortcutsPortal](QQmlEngine* qmlEngine) {
         qmlEngine->rootContext()->setContextProperty(QStringLiteral("GlobalShortcutsRegistry"), &globalShortcutsPortal);

@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <array>
 #include <iterator>
+#include <optional>
 #include <utility>
 
 namespace PhosphorShellApp {
@@ -35,6 +36,17 @@ SessionPower::Action powerOf(SessionEnd::Action action)
     return action == SessionEnd::Action::Reboot ? SessionPower::Action::Reboot : SessionPower::Action::PowerOff;
 }
 
+std::optional<SessionPower::Action> sleepOf(const QString& action)
+{
+    if (action == QLatin1StringView("suspend")) {
+        return SessionPower::Action::Suspend;
+    }
+    if (action == QLatin1StringView("hibernate")) {
+        return SessionPower::Action::Hibernate;
+    }
+    return std::nullopt;
+}
+
 SessionPower::Failure blockedBy(const SessionPower::Holder& holder)
 {
     return {.kind = SessionPower::Failure::Kind::Blocked, .text = holder.reason, .app = holder.id};
@@ -55,7 +67,7 @@ SessionEnd::SessionEnd(InhibitPortal* portal, SessionPower* power, std::function
                 if (request.answer) {
                     request.answer(std::unexpected(Failure{.kind = Failure::Kind::Blocked}));
                 } else {
-                    Q_EMIT failed(idOf(request.action), PhosphorI18n::tr("The apps did not answer."));
+                    emitFailed(request.origin, idOf(request.action), PhosphorI18n::tr("The apps did not answer."));
                 }
             }
             release();
@@ -98,7 +110,22 @@ void SessionEnd::setLogoutTimeout(std::chrono::milliseconds timeout)
 
 bool SessionEnd::isAsking() const
 {
-    return m_isAsking;
+    return m_isAsking && !m_isOnLockScreen;
+}
+
+bool SessionEnd::isRunning() const
+{
+    return m_step == Step::Runs;
+}
+
+bool SessionEnd::isAskingOnLockScreen() const
+{
+    return m_isAsking && m_isOnLockScreen;
+}
+
+bool SessionEnd::isHeldByAppsOnly() const
+{
+    return std::ranges::none_of(m_holders, &Holder::isProgram);
 }
 
 QString SessionEnd::action() const
@@ -137,10 +164,84 @@ void SessionEnd::tellBusy()
 
 void SessionEnd::request(Action action, bool interactive, Answer answer)
 {
-    add({.action = action, .interactive = interactive, .answer = std::move(answer)});
+    add({.action = action, .interactive = interactive, .origin = Origin::Command, .answer = std::move(answer)});
 }
 
 void SessionEnd::ask(const QString& action)
+{
+    askFrom(Origin::Menu, action);
+}
+
+void SessionEnd::sleep(const QString& action)
+{
+    const auto power = sleepOf(action);
+    if (!power || !m_power) {
+        qCWarning(lcSessionEnd) << "there is no sleep" << action;
+        return;
+    }
+    m_power->runForMenu(*power, true, [guard = QPointer(this), action](const std::expected<void, Failure>& done) {
+        if (guard && !done) {
+            guard->tellFailure(Origin::Menu, action, done.error());
+        }
+    });
+}
+
+void SessionEnd::askOnLockScreen(const QString& action)
+{
+    ++m_press;
+    askFrom(Origin::LockScreen, action);
+}
+
+void SessionEnd::sleepOnLockScreen(const QString& action, std::function<void(const QString&)> failed)
+{
+    const auto power = sleepOf(action);
+    if (!power || !m_power) {
+        qCWarning(lcSessionEnd) << "there is no sleep" << action;
+        return;
+    }
+    const auto tell = [guard = QPointer(this), action, failed = std::move(failed)](const Failure& failure) {
+        if (!guard) {
+            return;
+        }
+        const QString reason = reasonOf(Origin::LockScreen, action, failure);
+        if (guard->m_isLocked) {
+            failed(reason);
+        } else {
+            Q_EMIT guard->failed(action, reason);
+        }
+    };
+    // logind goes past a block without a question when polkit still knows a password from before. So the list comes
+    // first here.
+    m_power->askHolders(*power, [guard = QPointer(this), action = *power, tell](const Holders& holders) {
+        if (!guard || !guard->m_power || !guard->m_isLocked) {
+            return;
+        }
+        if (!holders) {
+            tell(holders.error());
+        } else if (!std::ranges::all_of(*holders, &Holder::isWeak)) {
+            tell({.kind = Failure::Kind::Blocked});
+        } else {
+            guard->m_power->runForMenu(action, false, [tell](const std::expected<void, Failure>& done) {
+                if (!done) {
+                    tell(done.error());
+                }
+            });
+        }
+    });
+}
+
+void SessionEnd::cancelOnLockScreen()
+{
+    ++m_press;
+    std::erase_if(m_requests, [](const Request& request) {
+        return request.origin == Origin::LockScreen;
+    });
+    if (isAskingOnLockScreen()) {
+        cancel();
+    }
+}
+
+void SessionEnd::askFrom(Origin origin, const QString& action)
 {
     const auto known = std::ranges::find(kIds, action, &decltype(kIds)::value_type::second);
     if (known == kIds.end()) {
@@ -148,50 +249,49 @@ void SessionEnd::ask(const QString& action)
         return;
     }
     dropMenuRequest();
-    add({.action = known->first});
+    add({.action = known->first, .interactive = origin != Origin::LockScreen, .origin = origin, .press = m_press});
 }
 
-void SessionEnd::sleep(const QString& action)
+void SessionEnd::emitFailed(Origin origin, const QString& action, const QString& reason)
 {
-    const bool isSuspend = action == QLatin1StringView("suspend");
-    if (!m_power || (!isSuspend && action != QLatin1StringView("hibernate"))) {
-        qCWarning(lcSessionEnd) << "there is no sleep" << action;
-        return;
+    // After an unlock, the menu of the lock screen is gone.
+    if (origin == Origin::LockScreen && m_isLocked) {
+        Q_EMIT failedOnLockScreen(action, reason);
+    } else {
+        Q_EMIT failed(action, reason);
     }
-    m_power->runForMenu(isSuspend ? SessionPower::Action::Suspend : SessionPower::Action::Hibernate,
-                        [guard = QPointer(this), action](const std::expected<void, Failure>& done) {
-                            if (guard && !done) {
-                                guard->tellFailure(action, done.error());
-                            }
-                        });
 }
 
-void SessionEnd::tellFailure(const QString& action, const Failure& failure)
+void SessionEnd::tellFailure(Origin origin, const QString& action, const Failure& failure)
+{
+    if (const QString reason = reasonOf(origin, action, failure); !reason.isEmpty()) {
+        emitFailed(origin, action, reason);
+    }
+}
+
+QString SessionEnd::reasonOf(Origin origin, const QString& action, const Failure& failure)
 {
     // The text of logind is technical and in English, so it is for the log only.
     qCWarning(lcSessionEnd) << action << "did not start:" << failure.app << failure.text;
     switch (failure.kind) {
     case Failure::Kind::Blocked: {
-        // A program chooses its name freely.
-        const QString name = failure.app.simplified().left(60);
-        Q_EMIT failed(action,
-                      name.isEmpty() ? PhosphorI18n::tr("A program is blocking it.")
-                                     : PhosphorI18n::tr("%1 is blocking it.").arg(name));
-        return;
+        // A program chooses its name freely. Anybody can read the lock screen, so the name stays out there.
+        const QString name = origin == Origin::LockScreen ? QString() : failure.app.simplified().left(60);
+        return name.isEmpty() ? PhosphorI18n::tr("A program is blocking it.")
+                              : PhosphorI18n::tr("%1 is blocking it.").arg(name);
     }
     case Failure::Kind::Denied:
-        // The user canceled the password. A policy that never allows it gives the same error.
-        return;
+        // The user canceled the password. A policy that never allows it gives the same error. The lock screen never
+        // asks for a password.
+        return origin == Origin::LockScreen ? PhosphorI18n::tr("The system refused it.") : QString();
     case Failure::Kind::NotSupported:
-        Q_EMIT failed(action, PhosphorI18n::tr("The computer cannot do this."));
-        return;
+        return PhosphorI18n::tr("The computer cannot do this.");
     case Failure::Kind::NoAnswer:
-        Q_EMIT failed(action, PhosphorI18n::tr("The system did not answer."));
-        return;
+        return PhosphorI18n::tr("The system did not answer.");
     case Failure::Kind::Refused:
-        Q_EMIT failed(action, PhosphorI18n::tr("The system refused it."));
-        return;
+        break;
     }
+    return PhosphorI18n::tr("The system refused it.");
 }
 
 void SessionEnd::dropMenuRequest()
@@ -287,10 +387,10 @@ void SessionEnd::settle(const Holders& programs)
             }
         } else if (request.answer) {
             refuse(std::move(request), blockedBy(holders.first()));
-        } else if (m_isLocked) {
+        } else if (m_isLocked && request.origin == Origin::Menu) {
             qCInfo(lcSessionEnd) << "the session locked before the message about" << idOf(request.action);
         } else {
-            show(request.action, std::move(holders));
+            show(request.origin, request.action, std::move(holders));
         }
     }
     if (!free.empty()) {
@@ -304,8 +404,23 @@ void SessionEnd::settle(const Holders& programs)
 void SessionEnd::perform(std::vector<Request> requests)
 {
     const Action action = requests.front().action;
-    const bool interactive = std::ranges::any_of(requests, &Request::interactive);
-    const bool anyway = std::ranges::any_of(requests, &Request::anyway);
+    // The lock screen cannot show the question for a password, also when a command shares the action.
+    const auto isOfLockScreen = [](const Request& request) {
+        return request.origin == Origin::LockScreen;
+    };
+    const bool interactive =
+        std::ranges::any_of(requests, &Request::interactive) && std::ranges::none_of(requests, isOfLockScreen);
+    // The user can still cancel on the lock screen, or unlock, before logind gets the action.
+    std::function<bool()> isWanted;
+    if (std::ranges::all_of(requests, isOfLockScreen)) {
+        isWanted = [guard = QPointer(this), press = requests.front().press] {
+            return guard && guard->m_press == press;
+        };
+    }
+    // From the lock screen, "anyway" goes past the apps only. logind still refuses for a program.
+    const bool anyway = std::ranges::any_of(requests, [](const Request& request) {
+        return request.anyway && request.origin != Origin::LockScreen;
+    });
     hide();
     if (action == Action::Logout) {
         // The shell can end with the session, so the answers go first.
@@ -332,7 +447,7 @@ void SessionEnd::perform(std::vector<Request> requests)
     if (anyway) {
         m_power->runAnyway(powerOf(action), std::move(done));
     } else {
-        m_power->run(powerOf(action), interactive, std::move(done));
+        m_power->run(powerOf(action), interactive, std::move(done), std::move(isWanted));
     }
 }
 
@@ -351,9 +466,9 @@ void SessionEnd::finishRun(std::vector<Request> requests, std::expected<void, Fa
         tellBusy();
         return;
     }
-    const Request* const menu = [&requests] {
-        const auto found = std::ranges::find_if(requests, [](const Request& request) {
-            return !request.answer;
+    const Request* const menu = [this, &requests] {
+        const auto found = std::ranges::find_if(requests, [this](const Request& request) {
+            return !request.answer && !isStale(request);
         });
         return found == requests.end() ? nullptr : &*found;
     }();
@@ -363,7 +478,7 @@ void SessionEnd::finishRun(std::vector<Request> requests, std::expected<void, Fa
         }
     }
     if (menu) {
-        tellMenu(menu->action, menu->anyway, done.error());
+        tellMenu(*menu, done.error());
     }
     if (m_step == Step::Idle) {
         release();
@@ -371,13 +486,23 @@ void SessionEnd::finishRun(std::vector<Request> requests, std::expected<void, Fa
     }
 }
 
-void SessionEnd::tellMenu(Action action, bool wasAnyway, const Failure& failure)
+bool SessionEnd::isStale(const Request& request) const
 {
+    return request.origin == Origin::LockScreen && request.press != m_press;
+}
+
+void SessionEnd::tellMenu(const Request& request, const Failure& failure)
+{
+    const Origin origin = request.origin;
+    const Action action = request.action;
+    const bool wasAnyway = request.anyway;
+    const quint64 press = request.press;
     // A program can start to block between the check and the request. After "anyway", the user can have canceled the
     // password. In both cases the message shows with the holders of now.
-    const bool isCanceled = wasAnyway && failure.kind == Failure::Kind::Denied;
-    if ((failure.kind != Failure::Kind::Blocked && !isCanceled) || m_isLocked || !m_power) {
-        tellFailure(idOf(action), failure);
+    const bool isOnLockScreen = origin == Origin::LockScreen;
+    const bool isCanceled = wasAnyway && !isOnLockScreen && failure.kind == Failure::Kind::Denied;
+    if ((failure.kind != Failure::Kind::Blocked && !isCanceled) || m_isLocked != isOnLockScreen || !m_power) {
+        tellFailure(origin, idOf(action), failure);
         return;
     }
     if (isCanceled) {
@@ -385,25 +510,34 @@ void SessionEnd::tellMenu(Action action, bool wasAnyway, const Failure& failure)
         qCWarning(lcSessionEnd) << "logind denied" << idOf(action) << failure.text;
     }
     setStep(Step::WaitsForLogind);
-    m_power->askHolders(powerOf(action), [guard = QPointer(this), action, isCanceled, failure](Holders programs) {
-        if (!guard) {
-            return;
-        }
-        guard->setStep(Step::Idle);
-        QList<Holder> holders = guard->holdersOf(action, programs.value_or(QList<Holder>{}));
-        if (!holders.isEmpty() && !guard->m_isLocked) {
-            guard->show(action, std::move(holders));
-        } else if (!isCanceled) {
-            guard->tellFailure(idOf(action), failure);
-        }
-        // The requests that came in the meantime.
-        if (!guard->m_requests.empty()) {
-            guard->collect();
-            return;
-        }
-        guard->release();
-        guard->tellBusy();
-    });
+    m_power->askHolders(
+        powerOf(action),
+        [guard = QPointer(this), origin, action, wasAnyway, press, isCanceled, failure](Holders programs) {
+            if (!guard) {
+                return;
+            }
+            guard->setStep(Step::Idle);
+            QList<Holder> holders = guard->holdersOf(action, programs.value_or(QList<Holder>{}));
+            const bool isOnLockScreen = origin == Origin::LockScreen;
+            // The user of the lock screen went past the apps already.
+            if (isOnLockScreen && wasAnyway && std::ranges::none_of(holders, &Holder::isProgram)) {
+                holders.clear();
+            }
+            if (guard->isStale({.origin = origin, .press = press})) {
+                qCInfo(lcSessionEnd) << idOf(action) << "was canceled on the lock screen";
+            } else if (!holders.isEmpty() && guard->m_isLocked == isOnLockScreen) {
+                guard->show(origin, action, std::move(holders));
+            } else if (!isCanceled) {
+                guard->tellFailure(origin, idOf(action), failure);
+            }
+            // The requests that came in the meantime.
+            if (!guard->m_requests.empty()) {
+                guard->collect();
+                return;
+            }
+            guard->release();
+            guard->tellBusy();
+        });
 }
 
 void SessionEnd::refuse(Request request, const Failure& failure)
@@ -411,7 +545,7 @@ void SessionEnd::refuse(Request request, const Failure& failure)
     if (request.answer) {
         request.answer(std::unexpected(failure));
     } else {
-        tellFailure(idOf(request.action), failure);
+        tellFailure(request.origin, idOf(request.action), failure);
     }
 }
 
@@ -421,11 +555,16 @@ void SessionEnd::refuseForAnother(Request request, const QString& reason)
         request.answer(std::unexpected(Failure{.kind = Failure::Kind::Refused, .text = reason}));
     } else {
         qCInfo(lcSessionEnd) << idOf(request.action) << "from the menu is left out:" << reason;
+        // The menu of the lock screen stays open until it has an answer.
+        if (request.origin == Origin::LockScreen) {
+            emitFailed(request.origin, idOf(request.action), PhosphorI18n::tr("Something went wrong. Try again."));
+        }
     }
 }
 
-void SessionEnd::show(Action action, QList<Holder> holders)
+void SessionEnd::show(Origin origin, Action action, QList<Holder> holders)
 {
+    m_isOnLockScreen = origin == Origin::LockScreen;
     m_action = action;
     m_holders = std::move(holders);
     m_isAsking = true;
@@ -488,7 +627,11 @@ void SessionEnd::goOn()
     if (!m_isAsking) {
         return;
     }
-    Request request{.action = m_action, .anyway = true};
+    Request request{.action = m_action,
+                    .interactive = !m_isOnLockScreen,
+                    .origin = m_isOnLockScreen ? Origin::LockScreen : Origin::Menu,
+                    .press = m_press,
+                    .anyway = true};
     if (m_step != Step::Idle) {
         // A command waits for logind. The choice of the user goes on with it, and it is final, so the message goes.
         dropMenuRequest();
@@ -520,6 +663,9 @@ void SessionEnd::setLocked(bool locked)
             return request.anyway;
         });
         cancel();
+    } else {
+        cancelOnLockScreen();
+        Q_EMIT lockScreenLeft();
     }
 }
 
