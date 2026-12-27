@@ -21,7 +21,14 @@ Item {
             implicitWidth: Screen.width
             implicitHeight: Screen.height
             screenName: Screen.name
-            onScreenNameChanged: root.openScreen = sheet.screenName
+            // A popup creates its content outside this file, so the sheet gets this item as a property.
+            property var surface: null
+            onSurfaceChanged: sheet._tellScreen()
+            onScreenNameChanged: sheet._tellScreen()
+            function _tellScreen(): void {
+                if (sheet.surface)
+                    sheet.surface.openScreen = sheet.screenName;
+            }
             map: screenName ? PlacementMap.forScreen(screenName) : null
             readonly property bool _compositorConnected: typeof CompositorLive !== "undefined" && CompositorLive !== null && CompositorLive.connected
             readonly property var _compositorRows: _compositorConnected && CompositorLive.shortcutRows ? CompositorLive.shortcutRows : []
@@ -84,8 +91,11 @@ Item {
             "exclusiveKeyboard": true,
             "dismissOnFocusLoss": false,
             "props": screenName ? {
+                "surface": root,
                 "screenName": screenName
-            } : {}
+            } : {
+                "surface": root
+            }
         }) !== "";
     }
     function toggle(screenName = ""): bool {

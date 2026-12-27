@@ -736,6 +736,17 @@ void TestShellQmlCompiles::quickSettingsForwardsAppearanceFromForeignContext()
     QCOMPARE(direct->property("detailPanelId").toString(), QString());
 
     QCOMPARE(direct->property("mediaPlayer").value<QObject*>(), player.get());
+    {
+        // A window of the shell comes from C++, and the surface knows its monitor.
+        QQuickWindow window;
+        auto* item = qobject_cast<QQuickItem*>(direct.get());
+        QVERIFY(item);
+        item->setParentItem(window.contentItem());
+        QCOMPARE(direct->property("outputName").toString(), QStringLiteral("TEST-0"));
+        window.setScreen(QGuiApplication::screens().at(1));
+        QCOMPARE(direct->property("outputName").toString(), QStringLiteral("TEST-1"));
+        item->setParentItem(nullptr);
+    }
     // The surface says which services are there.
     QVERIFY(direct->property("airplaneAvailable").toBool());
     QVERIFY(direct->property("powerAvailable").toBool());
@@ -3085,9 +3096,15 @@ void TestShellQmlCompiles::cheatsheetSurfaceWiresShellBindings()
     auto* sheet = qobject_cast<QQuickItem*>(popouts.content());
     QVERIFY(sheet);
 
+    // A second monitor. The sheet has no window when it starts, so it names the first one until then.
+    auto* second = QGuiApplication::screens().at(1);
+    window.setGeometry(QRect(second->geometry().topLeft(), QSize(1280, 800)));
     sheet->setParentItem(window.contentItem());
     window.show();
     QVERIFY(QTest::qWaitForWindowExposed(&window));
+    QCOMPARE(window.screen(), second);
+    // The shell can tell on which monitor the sheet is.
+    QCOMPARE(surface->property("openScreen").toString(), QStringLiteral("TEST-1"));
 
     // Wait for ShortcutCatalog's async GetNameOwner probe to finish failing on the
     // isolated bus, then verify non-empty shellBindings still keep the sheet available.

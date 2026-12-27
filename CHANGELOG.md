@@ -403,6 +403,9 @@ All notable changes to Lambent are documented in this file. The format is based 
 
 ### Fixed
 
+- `lambentctl call panels.status` names the monitor of the open shortcut sheet. Before, the name was empty.
+- The Wallpaper page of Quick Settings shows the wallpaper of its own monitor, and "Choose wallpaper" opens that monitor.
+  Before, it always showed the shared one.
 - A change of a setting or of the night light does not write over an empty file. It is refused, and the error names the
   file. Before, every other setting of that file went to its default. (phosphorworks/workspace#251)
 - Appearance no longer tells the background apps that there is a tray when the bar has none. An app that finds a tray can

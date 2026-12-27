@@ -3,7 +3,7 @@
         "SPDX-FileCopyrightText: 2026 Phosphor Works Team",
         "SPDX-License-Identifier: GPL-3.0-or-later",
         "",
-        "Offscreen-QPA screen configuration for two consumers.",
+        "Offscreen-QPA screen configuration for tests with two monitors.",
         "",
         "test_control_center_controller: screenOf resolves an item's window screen",
         "and falls back to the primary; with one output those are the same pointer,",
@@ -13,6 +13,9 @@
         "returns QScreen::name(), and the transport refuses an empty name. The bare",
         "offscreen platform names its screen \"\", so without named outputs that",
         "resolver could only ever take the refusal path.",
+        "",
+        "test_shell_qml_compiles: Quick Settings and the shortcut sheet know their",
+        "monitor by the name.",
         "",
         "The offscreen platform plugin accepts this file via",
         "QT_QPA_PLATFORM=offscreen:configfile=<path>."
