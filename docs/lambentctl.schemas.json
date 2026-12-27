@@ -5660,7 +5660,7 @@
                         },
                         {
                             "default": "",
-                            "description": "The page of the panel. An empty text is the first one. quick-settings has the pages network, bluetooth, audio, microphone, nightlight, power, airplane, darkmode, wallpaper, battery. status has settings, overflow and the ID of each status icon.",
+                            "description": "The page of the panel. An empty text is the first one. quick-settings has the pages network, bluetooth, audio, microphone, nightlight, power, airplane, darkmode, wallpaper, battery, focus, awake. status has settings, overflow and the ID of each status icon.",
                             "name": "page",
                             "optional": true,
                             "type": "string"
@@ -5716,7 +5716,7 @@
                         },
                         {
                             "default": "",
-                            "description": "The page of the panel. An empty text is the first one. quick-settings has the pages network, bluetooth, audio, microphone, nightlight, power, airplane, darkmode, wallpaper, battery. status has settings, overflow and the ID of each status icon.",
+                            "description": "The page of the panel. An empty text is the first one. quick-settings has the pages network, bluetooth, audio, microphone, nightlight, power, airplane, darkmode, wallpaper, battery, focus, awake. status has settings, overflow and the ID of each status icon.",
                             "name": "page",
                             "optional": true,
                             "type": "string"

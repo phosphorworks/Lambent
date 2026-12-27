@@ -21,9 +21,10 @@ QtObject {
     property bool microphoneInUse: false
     property bool microphoneMuted: false
     property bool focusEnabled: false
+    property bool awakeEnabled: false
     property string selectedOutput: "speakers"
     property string error: ""
-    readonly property var ids: ["focus", "wifi", "audio", "battery", "bluetooth", "microphone", "power", "nightlight", "airplane"]
+    readonly property var ids: ["focus", "awake", "wifi", "audio", "battery", "bluetooth", "microphone", "power", "nightlight", "airplane"]
     readonly property int maxVisible: AppearanceStore.values.statusLimit
     readonly property bool showBatteryPercentage: AppearanceStore.values.statusBatteryPercent
     readonly property string powerProfile: quickController.powerProfile
@@ -48,13 +49,14 @@ QtObject {
             microphone: [i18n("Microphone"), i18n("Active input or hardware mute"), i18n("When in use"), "audio-input-microphone", "microphone"],
             nightlight: [i18n("Night light"), i18n("Warmer colors on the screen"), i18n("When on"), "weather-clear-night-symbolic", "nightlight"],
             focus: [i18n("Do not disturb"), i18n("Shows when the bar has no bell"), i18n("When on"), "notifications-disabled", "notification"],
+            awake: [i18n("Keep awake"), i18n("The screen stays on"), i18n("When on"), "preferences-desktop-screensaver-symbolic", "awake"],
             airplane: [i18n("Airplane mode"), i18n("Wireless radio state"), i18n("When on"), "flightmode-on", "airplane"],
             power: [i18n("Power profile"), i18n("Balanced, Power saver or Performance"), i18n("When changed"), "speedometer", "power"]
         })
     readonly property var icons: AppearanceStore.values.statusOrder.map(id => root.entry(id))
     readonly property var eligibleIcons: icons.filter(item => item.visibility === "always" || item.visibility === "auto" && item.active)
-    // As in the app, the limit does not count do not disturb.
-    readonly property var overflowIcons: eligibleIcons.filter(item => item.id !== "focus").slice(maxVisible)
+    // As in the app, the limit does not count do not disturb and keep awake.
+    readonly property var overflowIcons: eligibleIcons.filter(item => !["focus", "awake"].includes(item.id)).slice(maxVisible)
     readonly property var shownIcons: eligibleIcons.filter(item => !overflowIcons.includes(item))
 
     function entry(id: string): var {
@@ -120,6 +122,10 @@ QtObject {
             row.active = focusEnabled;
             row.off = !row.active;
             row.summary = row.active ? i18n("Do not disturb on") : i18n("Do not disturb off");
+        } else if (id === "awake") {
+            row.active = awakeEnabled;
+            row.off = !row.active;
+            row.summary = row.active ? i18n("Keep awake on") : i18n("Keep awake off");
         } else if (id === "airplane") {
             row.available = airplaneController.available;
             row.active = airplaneController.enabled;
@@ -187,6 +193,7 @@ QtObject {
                 microphone: "auto",
                 nightlight: "hidden",
                 focus: "auto",
+                awake: "auto",
                 airplane: "auto",
                 power: "auto"
             },
@@ -213,6 +220,8 @@ QtObject {
             quickController.setNightLightEnabled(!quickController.nightLightEnabled);
         else if (id === "focus")
             focusEnabled = !focusEnabled;
+        else if (id === "awake")
+            awakeEnabled = !awakeEnabled;
         else if (id === "airplane")
             airplaneController.setEnabled(!airplaneController.enabled);
         else

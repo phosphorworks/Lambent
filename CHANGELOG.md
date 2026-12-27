@@ -11,6 +11,12 @@ All notable changes to Lambent are documented in this file. The format is based 
 
 ### Added
 
+- Quick Settings has a tile for keep awake. While it is on, the session does not lock, turn the screen off or sleep by
+  itself. The button of the tile opens a page with the times: 30 minutes, 1 hour, 2 hours, or until the user turns it
+  off. The bar shows a cup while it is on. (phosphorworks/workspace#210)
+- Do not disturb has a page in Quick Settings with the same times and "Until tomorrow", which is 06:00. The tile shows
+  the end. The notification center tells that do not disturb is on, with a button that turns it off.
+  (phosphorworks/workspace#211)
 - Log out, Restart and Shut down in the power menu ask the apps first. When an app has unsaved work, or a program such as
   a package update blocks the shutdown, a message names it. The user can cancel or go on. The message has the text size
   of the user. `lambentctl call session.reboot true` and `session.powerOff` ask the apps too, and give `BLOCKED` with the

@@ -24,10 +24,20 @@ class IdleHolds;
 class KeepAwakeController final : public QObject
 {
     Q_OBJECT
+    Q_PROPERTY(bool enabled READ isOn NOTIFY changed)
+    /// When keep awake ends by itself, in UTC. Not valid while it is off or has no end.
+    Q_PROPERTY(QDateTime until READ until NOTIFY changed)
 
 public:
-    /// Nothing when keep awake is on, or the message of an error.
-    using Answer = std::move_only_function<void(std::expected<void, QString>)>;
+    struct Error
+    {
+        /// For a developer, in English.
+        QString text;
+        /// turnOff() ended the start.
+        bool isCanceled = false;
+    };
+    /// Nothing when keep awake is on, or why it is not.
+    using Answer = std::move_only_function<void(std::expected<void, Error>)>;
 
     /// The longest time that turnOnFor() accepts.
     static constexpr int kMaxMinutes = 24 * 60;
@@ -49,6 +59,12 @@ public:
     [[nodiscard]] const QDateTime& until() const noexcept
     {
         return m_switch.until();
+    }
+
+    /// The minutes that turnOnFor() got, while keep awake is on. 0 is no end.
+    [[nodiscard]] int minutes() const noexcept
+    {
+        return m_switch.minutes();
     }
 
     /// Turns keep awake on for @p minutes, from 0 to kMaxMinutes. 0 is no end. The last call decides the end.
@@ -79,8 +95,10 @@ private:
     QString m_hold;
     /// The end that the switch gets with the answer.
     QDateTime m_nextUntil;
+    int m_nextMinutes = 0;
     std::vector<Answer> m_answers;
     bool m_isStarting = false;
+    bool m_isCanceled = false;
 };
 
 } // namespace PhosphorShellApp

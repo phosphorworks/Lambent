@@ -324,7 +324,7 @@ const QStringList& PanelsIpcTarget::quickSettingsPages()
         QStringLiteral("network"),    QStringLiteral("bluetooth"),  QStringLiteral("audio"),
         QStringLiteral("microphone"), QStringLiteral("nightlight"), QStringLiteral("power"),
         QStringLiteral("airplane"),   QStringLiteral("darkmode"),   QStringLiteral("wallpaper"),
-        QStringLiteral("battery"),
+        QStringLiteral("battery"),    QStringLiteral("focus"),      QStringLiteral("awake"),
     };
     return pages;
 }

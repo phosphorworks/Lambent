@@ -7,6 +7,9 @@
 #include "ColorModeController.h"
 #include "FakeQuickSettings.h"
 #include "FakeRadios.h"
+#include "IdleController.h"
+#include "IdleHolds.h"
+#include "KeepAwakeController.h"
 #include "NotificationController.h"
 #include "QuickSettingsController.h"
 #include "StatusIconsController.h"
@@ -25,6 +28,10 @@
 #include <QTemporaryDir>
 #include <QTest>
 
+#include <algorithm>
+#include <deque>
+#include <expected>
+#include <functional>
 #include <memory>
 #include <utility>
 
@@ -68,14 +75,37 @@ private Q_SLOTS:
         m_store = std::make_unique<AppearanceStore>(filePath("appearance.json"));
         m_colorMode = std::make_unique<ColorModeController>(m_store.get(), *m_client, QStringLiteral("test.NoPortal"));
         m_airplane = std::make_unique<AirplaneController>(*m_client);
+        m_answers.clear();
+        m_idle = std::make_unique<IdleController>(filePath("idle.json"), IdleController::PowerBackend{});
+        m_holds = std::make_unique<IdleHolds>(m_idle.get(), QDBusConnection(QStringLiteral("no bus")),
+                                              IdleHolds::Phosphor{.isCompositor =
+                                                                      [] {
+                                                                          return true;
+                                                                      },
+                                                                  .isConnected =
+                                                                      [] {
+                                                                          return true;
+                                                                      },
+                                                                  .inhibit =
+                                                                      [this](const QString&, auto done) {
+                                                                          m_answers.push_back(std::move(done));
+                                                                      },
+                                                                  .release = [](const QString&) { }});
+        m_keepAwake = std::make_unique<KeepAwakeController>(*m_holds);
+        m_keepAwake->setClock([] {
+            return localNow();
+        });
         m_server = std::make_unique<NotificationServer>(*m_client, QStringLiteral("test.Notifications"));
         m_notifications = std::make_unique<NotificationController>(m_server.get());
         m_switches = std::make_unique<TileSwitches>(*m_quickSettings, *m_colorMode, *m_airplane, *m_notifications,
-                                                    filePath("appearance.json"));
+                                                    *m_keepAwake, filePath("appearance.json"));
     }
     void cleanup()
     {
         m_switches.reset();
+        m_keepAwake.reset();
+        m_holds.reset();
+        m_idle.reset();
         m_notifications.reset();
         m_server.reset();
         m_airplane.reset();
@@ -162,7 +192,7 @@ private Q_SLOTS:
         m_store = std::make_unique<AppearanceStore>(filePath("appearance.json"));
         m_colorMode = std::make_unique<ColorModeController>(m_store.get(), *m_client, QStringLiteral("test.NoPortal"));
         m_switches = std::make_unique<TileSwitches>(*m_quickSettings, *m_colorMode, *m_airplane, *m_notifications,
-                                                    filePath("appearance.json"));
+                                                    *m_keepAwake, filePath("appearance.json"));
         m_switches->toggleDarkMode();
         QCOMPARE(m_colorMode->effectiveDark(), wasDark);
         QCOMPARE(messages(),
@@ -494,7 +524,18 @@ private Q_SLOTS:
         QCOMPARE(QDBusConnection::systemBus().interface()->serviceOwner(RadioTestSupport::bluez).value(),
                  m_service->baseService());
         StatusIconsController icons(m_store.get(), m_quickSettings.get(), m_airplane.get(), m_notifications.get(),
-                                    m_switches.get());
+                                    m_keepAwake.get(), m_switches.get());
+        const auto shows = [&icons](const QString& id) {
+            return std::ranges::any_of(icons.shownIcons(), [&id](const QVariant& icon) {
+                return icon.toMap().value(QStringLiteral("id")) == id;
+            });
+        };
+        QVERIFY(!shows(QStringLiteral("awake")));
+        QVERIFY(icons.toggle(QStringLiteral("awake")));
+        answerPhosphor(QStringLiteral("hold-1"));
+        QVERIFY(shows(QStringLiteral("awake")));
+        QVERIFY(icons.toggle(QStringLiteral("awake")));
+        QVERIFY(!shows(QStringLiteral("awake")));
         QTRY_VERIFY(m_airplane->wifiAvailable());
         QTRY_VERIFY(m_airplane->bluetoothEnabled());
         m_radios->denied = QStringLiteral("Powered");
@@ -643,7 +684,118 @@ private Q_SLOTS:
         QCOMPARE(messages(), QStringList{QStringLiteral("Could not turn on airplane mode: The system refused it.")});
     }
 
+    void keepAwakeIsOnWhenPhosphorConfirms()
+    {
+        QSignalSpy choices(m_switches.get(), &TileSwitches::keepAwakeChoiceChanged);
+        m_switches->pickKeepAwake(QStringLiteral("30"));
+        QVERIFY(!m_keepAwake->isOn());
+        answerPhosphor(QStringLiteral("hold-1"));
+        QVERIFY(m_keepAwake->isOn());
+        QCOMPARE(m_keepAwake->until(), localNow().addSecs(1800));
+        QCOMPARE(m_switches->keepAwakeChoice(), QStringLiteral("30"));
+        m_switches->pickKeepAwake(QStringLiteral("always"));
+        QVERIFY(!m_keepAwake->until().isValid());
+        QCOMPARE(m_switches->keepAwakeChoice(), QStringLiteral("always"));
+        QCOMPARE(choices.count(), 2);
+        // Neither one is a time of its page.
+        m_switches->pickKeepAwake(QStringLiteral("tomorrow"));
+        m_switches->pickKeepAwake(QStringLiteral("-5"));
+        QCOMPARE(m_switches->keepAwakeChoice(), QStringLiteral("always"));
+        QVERIFY(m_switches->toggleIcon(QStringLiteral("awake")));
+        QVERIFY(!m_keepAwake->isOn());
+        QCOMPARE(messages(), QStringList{});
+    }
+
+    void aRefusedKeepAwakeTellsIt()
+    {
+        QObject panel;
+        m_switches->setTilesShown(&panel, true);
+        m_switches->toggleKeepAwake();
+        expectHoldWarnings();
+        answerPhosphor(std::unexpected(QStringLiteral("There are 256 holds already.")));
+        QVERIFY(!m_keepAwake->isOn());
+        // The text of Phosphor is only in the log.
+        QCOMPARE(m_switches->refusal(), QStringLiteral("Could not turn on keep awake. The system refused it."));
+        m_switches->setTilesShown(&panel, false);
+
+        m_switches->toggleKeepAwake();
+        expectHoldWarnings();
+        answerPhosphor(std::unexpected(QStringLiteral("There are 256 holds already.")));
+        QCOMPARE(messages(), QStringList{QStringLiteral("Could not turn on keep awake: The system refused it.")});
+    }
+
+    void aSecondPressBeforeTheAnswerTellsNothing()
+    {
+        m_switches->toggleKeepAwake();
+        QVERIFY(m_keepAwake->isStarting());
+        m_switches->toggleKeepAwake();
+        QVERIFY(!m_keepAwake->isStarting());
+        QVERIFY(!m_keepAwake->isOn());
+        QCOMPARE(messages(), QStringList{});
+        QCOMPARE(m_switches->refusal(), QString());
+    }
+
+    void aLostKeepAwakeTellsIt()
+    {
+        m_switches->toggleKeepAwake();
+        answerPhosphor(QStringLiteral("hold-1"));
+        QVERIFY(m_keepAwake->isOn());
+        // Phosphor started again, and does not take the hold.
+        m_holds->compositorChanged();
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression(QStringLiteral("a hold of the idle time ended")));
+        answerPhosphor(std::unexpected(QStringLiteral("There are 256 holds already.")));
+        QVERIFY(!m_keepAwake->isOn());
+        QCOMPARE(messages(), QStringList{QStringLiteral("Keep awake is off: The system refused it.")});
+    }
+
+    void doNotDisturbHasTheTimeThatTheUserPicked()
+    {
+        m_notifications->setStateFilePath(filePath("notifications.json"));
+        m_notifications->setClock([] {
+            return localNow();
+        });
+        m_switches->pickDoNotDisturb(QStringLiteral("60"));
+        QVERIFY(m_notifications->doNotDisturb());
+        QCOMPARE(m_notifications->doNotDisturbUntil(), localNow().addSecs(3600));
+        QCOMPARE(m_switches->doNotDisturbChoice(), QStringLiteral("60"));
+        // After a restart only the end is known.
+        m_notifications->setStateFilePath(filePath("notifications.json"));
+        QVERIFY(m_notifications->doNotDisturb());
+        QCOMPARE(m_switches->doNotDisturbChoice(), QString());
+
+        m_switches->pickDoNotDisturb(QStringLiteral("tomorrow"));
+        QCOMPARE(m_notifications->doNotDisturbUntil(), QDateTime(QDate(2026, 12, 28), QTime(6, 0)));
+        QCOMPARE(m_switches->doNotDisturbChoice(), QStringLiteral("tomorrow"));
+        m_notifications->setStateFilePath(filePath("notifications.json"));
+        QCOMPARE(m_switches->doNotDisturbChoice(), QStringLiteral("tomorrow"));
+
+        m_switches->pickDoNotDisturb(QStringLiteral("later"));
+        QCOMPARE(m_switches->doNotDisturbChoice(), QStringLiteral("tomorrow"));
+        m_switches->pickDoNotDisturb(QStringLiteral("always"));
+        QVERIFY(m_notifications->doNotDisturb());
+        QVERIFY(!m_notifications->doNotDisturbUntil().isValid());
+        QCOMPARE(m_switches->doNotDisturbChoice(), QStringLiteral("always"));
+    }
+
 private:
+    using HoldAnswer = std::expected<QString, QString>;
+    [[nodiscard]] static QDateTime localNow()
+    {
+        return {QDate(2026, 12, 27), QTime(12, 0)};
+    }
+    /// Answers the first request that Phosphor got.
+    void answerPhosphor(const HoldAnswer& answer)
+    {
+        QVERIFY(!m_answers.empty());
+        const auto done = std::move(m_answers.front());
+        m_answers.pop_front();
+        done(answer);
+    }
+    static void expectHoldWarnings()
+    {
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression(QStringLiteral("a hold of the idle time ended")));
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression(QStringLiteral("keep awake did not turn on.*256")));
+    }
     static inline const QString serviceName = QStringLiteral("tiles-service");
     static inline const QString clientName = QStringLiteral("tiles-client");
 
@@ -696,6 +848,10 @@ private:
     std::unique_ptr<AirplaneController> m_airplane;
     std::unique_ptr<NotificationServer> m_server;
     std::unique_ptr<NotificationController> m_notifications;
+    std::deque<std::function<void(HoldAnswer)>> m_answers;
+    std::unique_ptr<IdleController> m_idle;
+    std::unique_ptr<IdleHolds> m_holds;
+    std::unique_ptr<KeepAwakeController> m_keepAwake;
     std::unique_ptr<TileSwitches> m_switches;
 };
 

@@ -84,6 +84,11 @@ public:
     {
         return m_quiet.until();
     }
+    /// The minutes that the user picked, while do not disturb is on. 0 after a restart too.
+    int doNotDisturbMinutes() const
+    {
+        return m_quiet.minutes();
+    }
     /// Turns do not disturb off, or on with no end.
     void setDoNotDisturb(bool enabled);
     /// The longest time that setDoNotDisturbFor() accepts.
@@ -204,7 +209,7 @@ private:
     void trim();
     void onQuietChanged();
     /// Turns do not disturb on or off for the user, and tells when it cannot be saved.
-    void changeQuiet(bool on, const QDateTime& until = {});
+    void changeQuiet(bool on, const QDateTime& until = {}, int minutes = 0);
     /// Writes the state to the file. True also when there is no file to write.
     bool saveState(bool on, const QDateTime& until) const;
     void finishActivation(uint id, quint64 generation, const QString& key, const QString& token);
