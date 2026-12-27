@@ -53,8 +53,9 @@ IpcFunctionInfo radioSetter(const QString& name, const QString& description, con
                    {.code = QString::fromLatin1(PhosphorIpc::ErrorCode::Busy),
                     .description = QStringLiteral("Another change of the radios waits for its answer.")},
                    {.code = QString::fromLatin1(PhosphorIpc::ErrorCode::CallFailed),
-                    .description = QStringLiteral("A service refused the change or did not confirm it in 10 seconds. "
-                                                  "Some radios can have changed.")}}};
+                    .description =
+                        QStringLiteral("A service refused the change or did not confirm it in 10 seconds, or another "
+                                       "radio came on during airplane mode. Some radios can have changed.")}}};
     if (!enabled.isEmpty()) {
         info.arguments = {{.name = QStringLiteral("enabled"), .description = enabled}};
     }
@@ -142,9 +143,10 @@ RadioDone RadiosIpcTarget::answer(const QString& radio)
                        QStringLiteral("There is no earlier state of the radios to go back to."));
             return;
         case RadioError::Failed:
-            reply.fail(QString::fromLatin1(PhosphorIpc::ErrorCode::CallFailed),
-                       QStringLiteral("A service refused the change or did not confirm it. Some radios can have "
-                                      "changed. radios.status prints their state."));
+            reply.fail(
+                QString::fromLatin1(PhosphorIpc::ErrorCode::CallFailed),
+                QStringLiteral("A service refused the change or did not confirm it, or another radio came on. Some "
+                               "radios can have changed. radios.status prints their state."));
             return;
         }
     };

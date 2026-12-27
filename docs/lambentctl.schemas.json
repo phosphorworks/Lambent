@@ -5945,7 +5945,7 @@
                         },
                         {
                             "code": "CALL_FAILED",
-                            "description": "A service refused the change or did not confirm it in 10 seconds. Some radios can have changed."
+                            "description": "A service refused the change or did not confirm it in 10 seconds, or another radio came on during airplane mode. Some radios can have changed."
                         }
                     ],
                     "lockClass": "refused",
@@ -5986,7 +5986,7 @@
                         },
                         {
                             "code": "CALL_FAILED",
-                            "description": "A service refused the change or did not confirm it in 10 seconds. Some radios can have changed."
+                            "description": "A service refused the change or did not confirm it in 10 seconds, or another radio came on during airplane mode. Some radios can have changed."
                         }
                     ],
                     "lockClass": "refused",
@@ -6027,7 +6027,7 @@
                         },
                         {
                             "code": "CALL_FAILED",
-                            "description": "A service refused the change or did not confirm it in 10 seconds. Some radios can have changed."
+                            "description": "A service refused the change or did not confirm it in 10 seconds, or another radio came on during airplane mode. Some radios can have changed."
                         }
                     ],
                     "lockClass": "refused",
@@ -6068,7 +6068,7 @@
                         },
                         {
                             "code": "CALL_FAILED",
-                            "description": "A service refused the change or did not confirm it in 10 seconds. Some radios can have changed."
+                            "description": "A service refused the change or did not confirm it in 10 seconds, or another radio came on during airplane mode. Some radios can have changed."
                         }
                     ],
                     "lockClass": "refused",
@@ -6109,7 +6109,7 @@
                         },
                         {
                             "code": "CALL_FAILED",
-                            "description": "A service refused the change or did not confirm it in 10 seconds. Some radios can have changed."
+                            "description": "A service refused the change or did not confirm it in 10 seconds, or another radio came on during airplane mode. Some radios can have changed."
                         },
                         {
                             "code": "NOT_SUPPORTED",
