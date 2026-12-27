@@ -5,8 +5,10 @@
 #include "WindowEntries.h"
 
 #include <PhosphorIdentity/WindowId.h>
+#include <PhosphorIpc/IpcProtocol.h>
 #include <PhosphorShell/PlacementMap.h>
 #include <PhosphorShell/PlacementMapParser.h>
+#include <PhosphorShell/Workspaces.h>
 
 #include <QDir>
 #include <QFileInfo>
@@ -586,6 +588,56 @@ void PhosphorLiveController::attachPlacementMap(PhosphorShell::PlacementMap* map
             map->setWindowMetadataSnapshot(m_lastPlacementMetadata.values());
         }
     }
+}
+
+void PhosphorLiveController::attachWorkspaces(PhosphorShell::Workspaces* workspaces)
+{
+    if (!workspaces) {
+        return;
+    }
+    const auto update = [this, workspaces] {
+        if (!m_connected) {
+            workspaces->setRenameFunction({});
+            return;
+        }
+        workspaces->setRenameFunction([self = QPointer(this)](const QString& id, const QString& name,
+                                                              const PhosphorShell::Workspaces::RenameDone& done) {
+            if (self) {
+                self->renameWorkspace(id, name, done);
+            } else {
+                done(tr("The workspace did not get the new name."));
+            }
+        });
+    };
+    QObject::connect(this, &PhosphorLiveController::connectedChanged, workspaces, update);
+    update();
+}
+
+void PhosphorLiveController::renameWorkspace(const QString& id, const QString& name,
+                                             const std::function<void(const QString&)>& done, int timeLimitMs)
+{
+    const QString failed = tr("The workspace did not get the new name.");
+    if (!m_connected) {
+        done(failed);
+        return;
+    }
+    m_client.call(
+        QStringLiteral("workspaces"), QStringLiteral("rename"), QJsonArray{id, name},
+        [done, failed](const PhosphorIpc::IpcReply& reply) {
+            if (!reply.isError()) {
+                done({});
+                return;
+            }
+            qCWarning(lcPhosphorLive) << "workspaces.rename failed:" << reply.errorCode << reply.errorMessage;
+            if (reply.errorCode == QLatin1String(PhosphorIpc::ClientErrorCode::Timeout)) {
+                done(tr("The compositor did not answer."));
+                return;
+            }
+            // The length of the name is the only argument that the compositor refuses.
+            done(reply.errorCode == QLatin1String(PhosphorIpc::ErrorCode::InvalidArg) ? tr("This name is too long.")
+                                                                                      : failed);
+        },
+        timeLimitMs);
 }
 
 void PhosphorLiveController::detachPlacementMap(PhosphorShell::PlacementMap* map)

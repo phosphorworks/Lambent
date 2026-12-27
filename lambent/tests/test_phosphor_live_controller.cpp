@@ -5,6 +5,7 @@
 
 #include <PhosphorIdentity/WindowId.h>
 #include <PhosphorIpc/IpcCallContext.h>
+#include <PhosphorIpc/IpcPendingReply.h>
 #include <PhosphorIpc/IpcRouter.h>
 #include <PhosphorShell/PlacementMap.h>
 #include <PhosphorShell/PlacementMapParser.h>
@@ -52,6 +53,24 @@ public:
         return true;
     }
 
+    /// "long" and "gone" give the errors of the compositor. "slow" gets its answer from the test.
+    Q_INVOKABLE bool rename(const QString& workspace, const QString& name)
+    {
+        renames.append(workspace + QLatin1Char('=') + name);
+        if (name == QLatin1String("long")) {
+            sendErrorReply(QStringLiteral("INVALID_ARG"), QStringLiteral("The name is longer than 128 bytes"));
+            return false;
+        }
+        if (name == QLatin1String("gone")) {
+            sendErrorReply(QStringLiteral("NO_WORKSPACE"), QStringLiteral("Unknown workspace"));
+            return false;
+        }
+        if (name == QLatin1String("slow")) {
+            slowRename = deferReply();
+        }
+        return true;
+    }
+
     Q_INVOKABLE bool toggleActiveTag(const QString& tag)
     {
         toggledTags.append(tag);
@@ -90,6 +109,8 @@ public:
     bool failNextSnapshot = false;
     bool failSnapshots = false;
     QStringList cycledWorkspaces;
+    QStringList renames;
+    PhosphorIpc::IpcPendingReply slowRename;
     QStringList toggledTags;
     int clearedTagCalls = 0;
     QStringList activatedWorkspaces;
@@ -554,6 +575,39 @@ private Q_SLOTS:
         const QFuture<QString> refused = ctrl.requestCommandToken(QStringLiteral("refused"));
         QTRY_VERIFY(refused.isFinished());
         QCOMPARE(refused.result(), QString());
+
+        // A rename tells its end each time, with a reason for the user after a failure.
+        QStringList ends;
+        const auto rename = [&](const QString& name) {
+            ctrl.renameWorkspace(QStringLiteral("ws-uuid"), name, [&ends](const QString& error) {
+                ends.append(error);
+            });
+        };
+        rename(QStringLiteral("Mail"));
+        QTRY_COMPARE(ends.size(), 1);
+        rename(QStringLiteral("long"));
+        QTRY_COMPARE(ends.size(), 2);
+        rename(QStringLiteral("gone"));
+        QTRY_COMPARE(ends.size(), 3);
+        QCOMPARE(wsTarget.renames.first(), QStringLiteral("ws-uuid=Mail"));
+        QCOMPARE(ends,
+                 QStringList({QString(), QStringLiteral("This name is too long."),
+                              QStringLiteral("The workspace did not get the new name.")}));
+
+        // Without an answer, the rename ends after its time limit. A later answer does not end it again.
+        ends.clear();
+        ctrl.renameWorkspace(
+            QStringLiteral("ws-uuid"), QStringLiteral("slow"),
+            [&ends](const QString& error) {
+                ends.append(error);
+            },
+            /*timeLimitMs=*/50);
+        QTRY_COMPARE(ends, QStringList{QStringLiteral("The compositor did not answer.")});
+        QTRY_COMPARE(wsTarget.renames.last(), QStringLiteral("ws-uuid=slow"));
+        wsTarget.slowRename.finish(true);
+        rename(QStringLiteral("Mail"));
+        QTRY_COMPARE(ends.size(), 2);
+        QCOMPARE(ends.last(), QString());
 
         // Explicit refreshNow() recovers cleanly after initial snapshot error.
         ctrl.refreshNow();

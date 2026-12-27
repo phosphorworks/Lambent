@@ -92,6 +92,7 @@
 #include <PhosphorShell/PlacementMap.h>
 #include <PhosphorShell/ShellEngine.h>
 #include <PhosphorShell/ShellLoader.h>
+#include <PhosphorShell/Workspaces.h>
 #include <PhosphorWayland/LayerShellPluginLoader.h>
 
 #include <PhosphorLayer/SurfaceFactory.h>
@@ -956,6 +957,8 @@ int main(int argc, char* argv[])
                 QStringLiteral("Phosphor.Shell"), QStringLiteral("PlacementMap"))) {
             phosphorLive.attachPlacementMap(placementMap);
         }
+        phosphorLive.attachWorkspaces(qmlEngine->singletonInstance<PhosphorShell::Workspaces*>(
+            QStringLiteral("Phosphor.Shell"), QStringLiteral("Workspaces")));
     });
     engine.addEngineHook([&idleController](QQmlEngine* qmlEngine) {
         qmlEngine->rootContext()->setContextProperty(QStringLiteral("IdleRegistry"), &idleController);
