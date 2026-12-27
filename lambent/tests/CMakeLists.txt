@@ -1025,7 +1025,7 @@ if(TARGET PhosphorShellLauncher::PhosphorShellLauncher AND TARGET PhosphorServic
     add_test(NAME test_launcher_controller COMMAND test_launcher_controller)
 endif()
 
-# Compositor blur and overview mask regions.
+# The blur of the compositor behind a surface.
 add_executable(test_shell_effects
     test_shell_effects.cpp
     ${LAMBENT_SOURCE_DIR}/src/ShellEffects.h

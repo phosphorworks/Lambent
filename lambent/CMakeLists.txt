@@ -276,9 +276,9 @@ target_link_libraries(lambent
         # panel of the bar.
         PhosphorShellNotifications::PhosphorShellNotificationsQml
         PhosphorShellNotificationsQmlplugin
-        # Phosphor.Dashboard + its registrar: the dashboard and the
-        # cheatsheet popouts shell.qml opens, and the ShortcutCatalog
-        # the sheet reads its chords through.
+        # Phosphor.Dashboard + its registrar: the cheatsheet popout
+        # shell.qml opens, and the ShortcutCatalog the sheet reads its
+        # chords through.
         PhosphorShellDashboard::PhosphorShellDashboardQml
         PhosphorShellDashboardQmlplugin
         # Phosphor.Lock + its registrar, for the per-screen lock

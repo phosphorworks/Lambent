@@ -207,17 +207,13 @@ public:
     {
         return notes(QStringLiteral("hide cheatsheet"));
     }
-    Q_INVOKABLE bool showOverview(const QString& output)
+    Q_INVOKABLE bool showOverview()
     {
-        return opens(QStringLiteral("show overview ") + output);
+        return opens(QStringLiteral("show overview"));
     }
-    Q_INVOKABLE bool toggleOverview(const QString& output)
+    Q_INVOKABLE bool toggleOverview()
     {
-        return opens(QStringLiteral("toggle overview ") + output);
-    }
-    Q_INVOKABLE bool hideOverview()
-    {
-        return notes(QStringLiteral("hide overview"));
+        return opens(QStringLiteral("toggle overview"));
     }
     Q_INVOKABLE bool closeDrawer()
     {
@@ -388,6 +384,7 @@ public:
     {
         QVERIFY(dir.isValid());
         QVERIFY(router.registerTarget(QStringLiteral("windows"), this));
+        QVERIFY(router.registerTarget(QStringLiteral("effects"), this));
         QVERIFY(router.start(socket()));
     }
     [[nodiscard]] QString socket() const
@@ -399,7 +396,13 @@ public:
         appIds.append(appId);
         return QStringLiteral("token %1").arg(appIds.size());
     }
+    Q_INVOKABLE bool setOverview(bool active)
+    {
+        overviews.append(active);
+        return active;
+    }
     QStringList appIds;
+    QList<bool> overviews;
 
 private:
     QTemporaryDir dir;
@@ -959,6 +962,7 @@ QList<Row> rows(const QString& image)
 {
     const Lock allowed = Lock::Allowed;
     const Lock refused = Lock::Refused;
+    const QString noOverview = QStringLiteral("NOT_SUPPORTED");
     const QString output = QGuiApplication::screens().constLast()->name();
     const QString look = image + QStringLiteral(".json");
     return {
@@ -1039,11 +1043,11 @@ QList<Row> rows(const QString& image)
         {QStringLiteral("config.validate"), {}},
         {QStringLiteral("config.validate"), {QStringLiteral("power")}},
         {QStringLiteral("config.diagnostics"), {}},
-        {QStringLiteral("dashboard.show"), {}, refused, {}, true},
-        {QStringLiteral("dashboard.show"), {output}, refused, {}, true},
-        {QStringLiteral("dashboard.toggle"), {}, refused, {}, true},
-        {QStringLiteral("dashboard.toggle"), {output}, refused, {}, true},
-        {QStringLiteral("dashboard.hide"), {}, allowed},
+        {QStringLiteral("dashboard.show"), {}, refused, noOverview},
+        {QStringLiteral("dashboard.show"), {output}, refused, noOverview},
+        {QStringLiteral("dashboard.toggle"), {}, refused, noOverview},
+        {QStringLiteral("dashboard.toggle"), {output}, refused, noOverview},
+        {QStringLiteral("dashboard.hide"), {}, allowed, noOverview},
         {QStringLiteral("dock.status"), {}},
         {QStringLiteral("dock.pin"), {kApp}},
         {QStringLiteral("dock.openApp"), {kApp}, refused, {}, true},
@@ -1319,7 +1323,6 @@ private Q_SLOTS:
                                     QString(QStringLiteral("app ") + kApp),
                                     QStringLiteral("toggle cheatsheet DP-1"),
                                     QString(QStringLiteral("show cheatsheet ") + output),
-                                    QString(QStringLiteral("show overview ") + output),
                                     QStringLiteral("toggle notification//"),
                                     QStringLiteral("lock"),
                                     QStringLiteral("show power//"),
@@ -1360,7 +1363,7 @@ private Q_SLOTS:
             if (row.lock == Lock::Refused) {
                 QVERIFY2(reply.errorCode == QLatin1String("SESSION_LOCKED"), qPrintable(row.name));
             } else {
-                QVERIFY2(!reply.isError(), qPrintable(row.name + reply.errorCode));
+                QVERIFY2(reply.errorCode == row.error, qPrintable(row.name + reply.errorCode));
             }
             // Of the settings, only the color mode changes.
             QVERIFY2(settingsFile() == before || row.name.endsWith(QLatin1String("ColorMode")), qPrintable(row.name));
@@ -1400,26 +1403,39 @@ private Q_SLOTS:
         }
     }
 
-    // A click on the bar closes the overview of the shell, except on the
-    // window map. The overview then blocks the click as another dialog does.
-    void theOverviewGivesWayToAWidget()
+    // Only Phosphor has an overview. Another compositor gives an error that names the reason.
+    void theOverviewIsTheOneOfPhosphor()
     {
         Shell shell;
         QVERIFY(shell.start());
-        shell.openDialog(QStringLiteral("dashboard"));
-        const auto activate = [&shell](const QString& id) {
-            return shell.call(QStringLiteral("bar.activate"), {id}).errorCode;
+        const QStringList functions{QStringLiteral("show"), QStringLiteral("toggle"), QStringLiteral("hide")};
+        const auto call = [&shell](const QString& function) {
+            return shell.call(QStringLiteral("dashboard.") + function);
         };
-        QSignalSpy activated(&shell.bar, &BarController::widgetActivated);
-        // The bar shows no spacer that a click activates.
-        QCOMPARE(activate(QStringLiteral("spacer")), QStringLiteral("NO_WIDGET"));
-        QCOMPARE(activate(QStringLiteral("placementmap")), QStringLiteral("DIALOG_OPEN"));
-        QVERIFY(shell.popouts.isOpen(QStringLiteral("dashboard")));
-        QCOMPARE(activated.count(), 0);
-        QCOMPARE(activate(QStringLiteral("clock")), QString());
-        QVERIFY(!shell.popouts.isOpen(QStringLiteral("dashboard")));
-        QCOMPARE(activated.count(), 1);
-        QCOMPARE(activated.constFirst().constFirst().toString(), QStringLiteral("clock"));
+        for (const QString& function : functions) {
+            const IpcReply reply = call(function);
+            QCOMPARE(reply.errorCode, QStringLiteral("NOT_SUPPORTED"));
+            QVERIFY(reply.errorMessage.contains(QStringLiteral("not connected to Phosphor")));
+        }
+        QCOMPARE(shell.scene->calls, QStringList{});
+
+        FakeCompositor phosphor;
+        shell.compositor.setSocketPathOverride(phosphor.socket());
+        shell.compositor.start();
+        QTRY_VERIFY(shell.compositor.connected());
+        for (const QString& function : functions) {
+            const IpcReply reply = call(function);
+            QVERIFY2(!reply.isError(), qPrintable(reply.errorMessage));
+        }
+        QCOMPARE(shell.scene->calls, (QStringList{QStringLiteral("show overview"), QStringLiteral("toggle overview")}));
+
+        // A dialog blocks the start of the overview.
+        QVERIFY(!shell.openDialog(QStringLiteral("polkit")).isEmpty());
+        QCOMPARE(call(QStringLiteral("show")).errorCode, QStringLiteral("DIALOG_OPEN"));
+        // An end needs no scene.
+        shell.shellScene.detach(shell.scene.get());
+        QCOMPARE(call(QStringLiteral("hide")).errorCode, QString());
+        QTRY_COMPARE(phosphor.overviews, (QList<bool>{false, false}));
     }
 
     void theVolumeChanges()
@@ -4702,12 +4718,12 @@ Item {
             return to >= 0;
         };
         for (const char* name : {"openDrawer", "toggleDrawer", "togglePowerMenu", "toggleControlCenter",
-                                 "openLauncherWith", "toggleLauncher", "closeDrawer"}) {
+                                 "openLauncherWith", "toggleLauncher", "closeDrawer", "toggleOverview"}) {
             QVERIFY2(take(QString::fromLatin1(name), 4), name);
         }
         for (const char* name :
              {"findOpenSurface", "openPageOf", "showPanel", "togglePanel", "outputFor", "drawerHasScreen", "shows",
-              "hidePanel", "openLauncher", "activateTrayApp", "showTrayMenu", "middleOf"}) {
+              "hidePanel", "openLauncher", "activateTrayApp", "showTrayMenu", "middleOf", "showOverview"}) {
             QVERIFY2(take(QString::fromLatin1(name), 8), name);
         }
         for (const char* name : {"onPopoutOpened", "onPopoutClosed", "onControlCenterRequested"}) {
@@ -4748,12 +4764,15 @@ Item {
     readonly property var popouts: ({ "modalActive": root.modal, "isOpen": id => root.sheet === id })
     property string polkitHandle: ""
     property var polkitRequest: null
-    property string _openModal: ""
-    property string _dashboardScreen: "C"
+    property bool _cheatsheetOpen: false
     property bool nativeOverviewAvailable: true
     property bool overview: false
     property string picker: ""
-    readonly property var live: ({ "overviewActive": root.overview })
+    readonly property var live: ({
+        "overviewActive": root.overview,
+        "setOverview": active => { root.overview = active; return true; },
+        "toggleOverview": () => { root.overview = !root.overview; return true; }
+    })
     readonly property var pickerRegistry: ({
         "openScreen": root.picker,
         "screens": ["A", "B"].filter(name => name !== root.gone).map(name => ({ "value": name }))
@@ -4894,6 +4913,30 @@ Item {
         QVERIFY(call("togglePanel", center, audio));
         QCOMPARE(drawer(), QStringLiteral("//"));
 
+        // The overview opens only on Phosphor, without a lock and without a dialog. It takes the place of the drawer.
+        const auto overview = [&scene](const char* function) {
+            bool done = false;
+            return QMetaObject::invokeMethod(scene.get(), function, qReturnArg(done)) && done;
+        };
+        const auto isOverview = [&scene] {
+            return scene->property("overview").toBool();
+        };
+        for (const char* function : {"showOverview", "toggleOverview"}) {
+            for (const auto& [name, blocks] : {std::pair{"sessionLocked", true}, std::pair{"modal", true},
+                                               std::pair{"nativeOverviewAvailable", false}}) {
+                QVERIFY(scene->setProperty(name, blocks));
+                QVERIFY2(!overview(function) && !isOverview(), name);
+                QVERIFY(scene->setProperty(name, !blocks));
+            }
+            QVERIFY(call("showPanel", QStringLiteral("clock")));
+            QVERIFY(overview(function));
+            QVERIFY(isOverview());
+            QCOMPARE(drawer(), QStringLiteral("//"));
+            QVERIFY(overview(function));
+            QCOMPARE(isOverview(), qstrcmp(function, "showOverview") == 0);
+            QVERIFY(scene->setProperty("overview", false));
+        }
+
         // What panels.status tells follows each part.
         const auto open = [&scene] {
             return scene->property("open").toString();
@@ -4913,14 +4956,11 @@ Item {
         const auto popout = [&scene](const char* handler, const QString& id) {
             return QMetaObject::invokeMethod(scene.get(), handler, id, QStringLiteral("handle"));
         };
-        QVERIFY(scene->setProperty("sheet", QStringLiteral("dashboard")));
-        QVERIFY(popout("onPopoutOpened", QStringLiteral("dashboard")));
-        QCOMPARE(open(), QStringLiteral("dashboard//C"));
         QVERIFY(scene->setProperty("sheet", QStringLiteral("cheatsheet")));
         QVERIFY(popout("onPopoutOpened", QStringLiteral("cheatsheet")));
         QCOMPARE(open(), QStringLiteral("cheatsheet//D"));
         // The end of another one, and a dialog above it, change nothing.
-        QVERIFY(popout("onPopoutClosed", QStringLiteral("dashboard")));
+        QVERIFY(popout("onPopoutClosed", QStringLiteral("filepicker")));
         QVERIFY(popout("onPopoutOpened", QStringLiteral("polkit")));
         QCOMPARE(open(), QStringLiteral("cheatsheet//D"));
         QVERIFY(scene->setProperty("sheet", QString()));

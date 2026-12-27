@@ -5,6 +5,7 @@
 
 #include "BarController.h"
 #include "OsdController.h"
+#include "PhosphorLiveController.h"
 
 #include <PhosphorIpc/IpcProtocol.h>
 #include <PhosphorLayer/IScreenProvider.h>
@@ -54,9 +55,23 @@ IpcFunctionInfo opens(const QString& name, const QString& description, const QSt
 
 QString overviewOutput()
 {
-    return QStringLiteral(
-        "The name of the monitor. An empty text is the focused one. Phosphor shows its own overview on "
-        "every monitor.");
+    return QStringLiteral("The name of a monitor. The overview is on every monitor, so the name changes nothing.");
+}
+
+/// The error of each function of the overview.
+IpcErrorInfo noOverviewError()
+{
+    return {.code = QString::fromLatin1(PhosphorIpc::ErrorCode::NotSupported),
+            .description =
+                QStringLiteral("The shell is not connected to Phosphor. No other compositor has the overview.")};
+}
+
+/// A function that opens the overview.
+IpcFunctionInfo opensOverview(const QString& name, const QString& description)
+{
+    IpcFunctionInfo info = opens(name, description, overviewOutput());
+    info.errors.append(noOverviewError());
+    return info;
 }
 
 /// The monitor of a display.
@@ -156,12 +171,6 @@ void BarIpcTarget::activate(const QString& id, const QString& output)
         fail(ShellErrorCode::NoWidget, QStringLiteral("The bar has no widget \"%1\" to activate.").arg(id));
         return;
     }
-    // A click on the bar closes the overview of the shell first, except on the
-    // window map.
-    if (id != QLatin1StringView("placementmap")) {
-        auto* popouts = context().popouts;
-        popouts->close(popouts->handleFor(QStringLiteral("dashboard")));
-    }
     if (dialogBlocks()) {
         return;
     }
@@ -228,32 +237,45 @@ bool CheatsheetIpcTarget::toggleForScreen(const QString& screenName)
 
 DashboardIpcTarget::DashboardIpcTarget(const ShellIpcContext& context)
     : ShellIpcTarget(context, QStringLiteral("dashboard"),
-                     {opens(QStringLiteral("show"), QStringLiteral("Opens the overview."), overviewOutput()),
-                      opens(QStringLiteral("toggle"),
-                            QStringLiteral("Opens the overview, or closes it when it is open."), overviewOutput()),
+                     {opensOverview(QStringLiteral("show"), QStringLiteral("Opens the overview of Phosphor.")),
+                      opensOverview(QStringLiteral("toggle"),
+                                    QStringLiteral("Opens the overview of Phosphor, or closes it when it is open.")),
                       {.name = QStringLiteral("hide"),
                        .lockClass = IpcLockClass::Allowed,
-                       .description = QStringLiteral("Closes the overview.")}})
+                       .description = QStringLiteral("Closes the overview of Phosphor."),
+                       .errors = {noOverviewError()}}})
 {
+}
+
+bool DashboardIpcTarget::overviewMissing()
+{
+    if (context().compositor->connected()) {
+        return false;
+    }
+    fail(PhosphorIpc::ErrorCode::NotSupported,
+         QStringLiteral("The overview is a part of Phosphor, and the shell is not connected to Phosphor."));
+    return true;
 }
 
 void DashboardIpcTarget::show(const QString& output)
 {
-    if (acceptOutput(output)) {
-        expectDone(context().scene->ask("showOverview", output));
+    if (acceptOutput(output) && !overviewMissing()) {
+        expectDone(context().scene->ask("showOverview"));
     }
 }
 
 void DashboardIpcTarget::toggle(const QString& output)
 {
-    if (acceptOutput(output)) {
-        expectDone(context().scene->ask("toggleOverview", output));
+    if (acceptOutput(output) && !overviewMissing()) {
+        expectDone(context().scene->ask("toggleOverview"));
     }
 }
 
 void DashboardIpcTarget::hide()
 {
-    context().scene->ask("hideOverview");
+    if (!overviewMissing()) {
+        context().compositor->setOverview(false);
+    }
 }
 
 OsdIpcTarget::OsdIpcTarget(const ShellIpcContext& context)
