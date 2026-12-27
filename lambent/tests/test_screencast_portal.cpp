@@ -13,6 +13,7 @@
 
 #include "FileChooserPortal.h"
 #include "IdleController.h"
+#include "IdleHolds.h"
 #include "InhibitPortal.h"
 #include "PortalDesktopHost.h"
 #include "ScreenCastPortal.h"
@@ -1773,7 +1774,8 @@ private Q_SLOTS:
         PhosphorShellApp::IdleController idle(QString{}, noopScreenCastPowerBackend());
         PhosphorShellApp::PortalDesktopHost host(hostConn, sharedService);
         PhosphorShellApp::FileChooserPortal fileChooser(hostConn, sharedService);
-        PhosphorShellApp::InhibitPortal inhibit(hostConn, sharedService, &idle);
+        PhosphorShellApp::IdleHolds idleHolds(&idle, hostConn);
+        PhosphorShellApp::InhibitPortal inhibit(hostConn, sharedService, &idleHolds);
         PhosphorShellApp::ScreenshotPortal screenshot(hostConn, sharedService);
         PhosphorShellApp::ScreenCastPortal screenCast(hostConn, sharedService);
 

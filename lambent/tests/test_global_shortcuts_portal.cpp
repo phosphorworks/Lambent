@@ -12,6 +12,7 @@
 #include "FileChooserPortal.h"
 #include "GlobalShortcutsPortal.h"
 #include "IdleController.h"
+#include "IdleHolds.h"
 #include "InhibitPortal.h"
 #include "PortalDesktopHost.h"
 
@@ -1108,7 +1109,8 @@ private Q_SLOTS:
         PhosphorShellApp::IdleController idle(m_tempDir->filePath(QStringLiteral("idle.json")), noopPowerBackend());
         PhosphorShellApp::PortalDesktopHost host(*hostConn, sharedService);
         PhosphorShellApp::FileChooserPortal fileChooser(*hostConn, sharedService);
-        PhosphorShellApp::InhibitPortal inhibit(*hostConn, sharedService, &idle);
+        PhosphorShellApp::IdleHolds idleHolds(&idle, *hostConn);
+        PhosphorShellApp::InhibitPortal inhibit(*hostConn, sharedService, &idleHolds);
         PhosphorShellApp::GlobalShortcutsPortal globalShortcuts(*hostConn, sharedService);
         globalShortcuts.setSocketPathOverride(m_socketPath);
         globalShortcuts.start();

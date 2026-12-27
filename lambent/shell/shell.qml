@@ -47,6 +47,7 @@ Item {
             ShellScene.attach(ipcScene);
             ShellScene.setSceneLocked(ipcScene, root.sessionLocked);
             ShellScene.setLockInUse(ipcScene, root.lockInUse);
+            ipcScene.tellLockState();
             ipcScene.tellOpenSurface();
             ShellScene.setTray(ipcScene, ipcScene.tray);
         }
@@ -220,6 +221,14 @@ Item {
             root.closeDrawer();
             return true;
         }
+        // The coordinator tells later whether the logout goes on.
+        function requestLogout(): bool {
+            sessionCoordinator.requestLogout();
+            return true;
+        }
+        function tellLockState(): void {
+            ShellScene.setLockState(ipcScene, root._lockState, root._lockSupported);
+        }
     }
 
     // ─── Unified One-Drawer State ───────────────────────────────────────
@@ -267,7 +276,11 @@ Item {
         BarRegistry.setOpenPanel("", null);
     }
 
-    readonly property bool sessionLocked: sessionCoordinator.lock ? sessionCoordinator.lock.state !== 0 : false
+    readonly property int _lockState: sessionCoordinator.lock ? sessionCoordinator.lock.state : 0
+    readonly property bool _lockSupported: sessionCoordinator.lock ? sessionCoordinator.lock.supported : false
+    on_LockStateChanged: ipcScene.tellLockState()
+    on_LockSupportedChanged: ipcScene.tellLockState()
+    readonly property bool sessionLocked: root._lockState !== 0
     // A reload of the shell waits for this.
     readonly property bool lockInUse: sessionCoordinator.lockInUse
 
@@ -744,6 +757,7 @@ Item {
 
     SessionLockCoordinator {
         id: sessionCoordinator
+        onLogoutAnswered: (goesOn, app) => ShellScene.tellLogout(ipcScene, goesOn, app)
     }
 
     SessionLockScreens {

@@ -58,6 +58,8 @@ The libraries are LGPL and own no policy. The shell process and its composition 
 | `followSettingsFile()` | Makes `AppearanceStore`, `NotificationRulesModel`, `AppearanceTemplateFanout` or a `ConfigFile` take the edits of the user in its file, and sends a notification for a mistake |
 | `PortalDesktopHost` | Owns the bus name and the object of the portal backend, and gives each call to the backend of its interface |
 | `FileChooserPortal`, `InhibitPortal`, `GlobalShortcutsPortal`, `ScreenshotPortal`, `SettingsPortal` | The portal backends: the file picker, idle inhibition, global shortcuts, screenshots and color picking, and `color-scheme` and `accent-color` |
+| `IdleHolds` | What keeps the session awake: the apps of `InhibitPortal` and the target `idle`. Each hold stops the idle timers of the shell and of the compositor |
+| `SessionPower` | Sleep, restart and power off through logind for the target `session` |
 | `NotificationController` | The notification history: retained, bounded snapshots with read state, groups, replies, actions and Do not disturb, whose state and end time stay over a restart |
 | `StatusIconsController` | The configurable status-icon group of the bar. It reads the services through a `StatusIconsSource`, which tests replace with a fake. |
 | `LauncherController` | Owns the provider registry and the result model |
@@ -247,6 +249,10 @@ is a file in this directory and a line in that function.
 - **Tray**: the scene gives `ShellScene` the `TrayItems` of `TrayModel` only while the bar or the drawer shows the tray.
   The first use of `TrayModel` tells the apps that a tray is there, and an app can then close its window. So a target
   must not make a tray of its own.
+- **Logout**: `session.logout` goes through `SessionLockCoordinator.requestLogout()`. The apps get the time to save, and
+  an app that then has an inhibitor of the logout stops it. An app that has an ID and does not answer in time
+  cannot stop it. The logout of the power menu does not stop for an app. The answer goes out before the request to end
+  the session, because the socket ends with the session.
 - **Lock state**: the session is locked when the lock service of the scene or `session.status` of Phosphor says so.
 
 `test_shell_ipc` compares the tables with `docs/lambentctl.schemas.json`. The build makes the man page from that file and

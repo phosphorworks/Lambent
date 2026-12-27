@@ -3,7 +3,7 @@
 
 #include "InhibitPortal.h"
 
-#include "IdleController.h"
+#include "IdleHolds.h"
 
 #include <QDBusArgument>
 #include <QDBusError>
@@ -281,17 +281,16 @@ private:
     QString m_sessionHandle;
 };
 
-InhibitPortal::InhibitPortal(IdleController* idleController, QObject* parent)
-    : InhibitPortal(QDBusConnection::sessionBus(), QString::fromLatin1(kDefaultServiceName), idleController, parent)
+InhibitPortal::InhibitPortal(IdleHolds* idleHolds, QObject* parent)
+    : InhibitPortal(QDBusConnection::sessionBus(), QString::fromLatin1(kDefaultServiceName), idleHolds, parent)
 {
 }
 
-InhibitPortal::InhibitPortal(QDBusConnection connection, QString serviceName, IdleController* idleController,
-                             QObject* parent)
+InhibitPortal::InhibitPortal(QDBusConnection connection, QString serviceName, IdleHolds* idleHolds, QObject* parent)
     : QObject(parent)
     , m_connection(std::move(connection))
     , m_serviceName(std::move(serviceName))
-    , m_idleController(idleController)
+    , m_idleHolds(idleHolds)
 {
     m_serviceWatcher.setWatchMode(QDBusServiceWatcher::WatchForUnregistration);
     if (m_connection.isConnected()) {
@@ -420,6 +419,28 @@ QVariantList InhibitPortal::activeInhibitors() const
     return out;
 }
 
+QStringList InhibitPortal::logoutBlockers() const
+{
+    QStringList apps;
+    for (const ActiveInhibitor& entry : m_inhibitors) {
+        const App app{.ownerService = entry.ownerService, .appId = entry.appId};
+        if ((entry.flags & InhibitLogout) != 0u && !m_silentApps.contains(app)) {
+            apps.append(entry.appId);
+        }
+    }
+    return apps;
+}
+
+std::optional<InhibitPortal::Blocker> InhibitPortal::sleepBlocker() const
+{
+    for (const ActiveInhibitor& entry : m_inhibitors) {
+        if ((entry.flags & InhibitSuspend) != 0u) {
+            return Blocker{.appId = entry.appId, .reason = entry.reason};
+        }
+    }
+    return std::nullopt;
+}
+
 void InhibitPortal::setScreensaverActive(bool active)
 {
     if (m_screensaverActive == active) {
@@ -444,6 +465,7 @@ bool InhibitPortal::beginSessionQueryEnd()
         return true;
     }
     const QPointer<InhibitPortal> guard(this);
+    m_silentApps.clear();
     const bool stateChanged = (m_sessionState != SessionState::QueryEnd);
     m_sessionState = SessionState::QueryEnd;
 
@@ -480,6 +502,7 @@ bool InhibitPortal::beginSessionQueryEnd()
 
 void InhibitPortal::cancelSessionQueryEnd()
 {
+    m_silentApps.clear();
     const QPointer<InhibitPortal> guard(this);
     m_queryEndTimer.stop();
     m_pendingQueryEndSessions.clear();
@@ -506,6 +529,7 @@ void InhibitPortal::cancelSessionQueryEnd()
 
 void InhibitPortal::markSessionEnding()
 {
+    m_silentApps.clear();
     const QPointer<InhibitPortal> guard(this);
     m_queryEndTimer.stop();
     m_pendingQueryEndSessions.clear();
@@ -737,20 +761,21 @@ bool InhibitPortal::handleInhibitCall(const QDBusMessage& message)
     }
 
     const QPointer<InhibitPortal> guard(this);
-    const QPointer<IdleController> idleCtrl = m_idleController;
+    const QPointer<IdleHolds> idleHolds = m_idleHolds;
     QDBusConnection conn = m_connection;
 
-    int idleCookie = 0;
-    if ((flags & InhibitIdle) != 0u && idleCtrl) {
-        idleCookie = idleCtrl->inhibit();
+    QString idleHold;
+    if ((flags & InhibitIdle) != 0u && idleHolds) {
+        idleHold =
+            idleHolds->add({.app = args.at(1).toString(), .reason = reason, .source = IdleHolds::Source::Portal});
         if (!guard) {
             conn.unregisterObject(handlePath);
-            if (idleCookie != 0 && idleCtrl) {
-                idleCtrl->release(idleCookie);
+            if (idleHolds) {
+                (void)idleHolds->release(idleHold);
             }
             return true;
         }
-        if (idleCookie == 0) {
+        if (idleHold.isEmpty()) {
             m_connection.unregisterObject(handlePath);
             m_connection.send(
                 message.createErrorReply(QDBusError::LimitsExceeded, QStringLiteral("Idle inhibitor limit reached")));
@@ -767,7 +792,7 @@ bool InhibitPortal::handleInhibitCall(const QDBusMessage& message)
         .window = args.at(2).toString(),
         .reason = reason,
         .flags = flags,
-        .idleCookie = idleCookie,
+        .idleHold = idleHold,
         .requestObject = reqObj.release(),
     });
     watchPeer(ownerService);
@@ -993,6 +1018,20 @@ void InhibitPortal::handleQueryEndTimeout()
     if (!m_queryEndActive) {
         return;
     }
+    const auto appOf = [](const MonitorSession& session) {
+        return App{.ownerService = session.ownerService, .appId = session.appId};
+    };
+    QList<App> answered;
+    for (const MonitorSession& session : m_sessions) {
+        if (!m_pendingQueryEndSessions.contains(session.sessionHandle)) {
+            answered.append(appOf(session));
+        }
+    }
+    for (const MonitorSession& session : m_sessions) {
+        if (!session.appId.isEmpty() && !answered.contains(appOf(session))) {
+            m_silentApps.append(appOf(session));
+        }
+    }
     const QPointer<InhibitPortal> guard(this);
     m_queryEndActive = false;
     m_pendingQueryEndSessions.clear();
@@ -1085,9 +1124,9 @@ void InhibitPortal::releaseInhibitorEntry(ActiveInhibitor& entry, bool synchrono
             obj->deleteLater();
         }
     }
-    const int cookie = std::exchange(entry.idleCookie, 0);
-    if (cookie != 0 && m_idleController) {
-        m_idleController->release(cookie);
+    const QString hold = std::exchange(entry.idleHold, {});
+    if (!hold.isEmpty() && m_idleHolds) {
+        (void)m_idleHolds->release(hold);
     }
 }
 
@@ -1111,78 +1150,12 @@ void InhibitPortal::closeSessionEntry(MonitorSession& entry, bool emitClosedSign
 void InhibitPortal::recomputeActiveFlags(bool emitSignals)
 {
     quint32 nextFlags = 0u;
-    QString idleReason;
     for (const ActiveInhibitor& entry : m_inhibitors) {
         nextFlags |= entry.flags;
-        if ((entry.flags & InhibitIdle) != 0u && idleReason.isEmpty() && !entry.reason.isEmpty()) {
-            idleReason = entry.reason;
-        }
     }
     m_activeFlags = nextFlags;
-    syncScreenSaverInhibit((nextFlags & InhibitIdle) != 0u, idleReason);
     if (emitSignals) {
         Q_EMIT inhibitorsChanged();
-    }
-}
-
-void InhibitPortal::syncScreenSaverInhibit(bool wantInhibited, const QString& reason)
-{
-    if (wantInhibited) {
-        if (m_screenSaverCookie != 0u || m_screenSaverPending || !m_connection.isConnected()) {
-            return;
-        }
-        const quint64 gen = ++m_screenSaverGeneration;
-        m_screenSaverPending = true;
-
-        QDBusMessage call = QDBusMessage::createMethodCall(
-            QString::fromLatin1(kScreenSaverService), QString::fromLatin1(kScreenSaverObjectPath),
-            QString::fromLatin1(kScreenSaverInterface), QStringLiteral("Inhibit"));
-        call << QStringLiteral("lambent") << (reason.isEmpty() ? QStringLiteral("Application inhibited idle") : reason);
-
-        auto* watcher = new QDBusPendingCallWatcher(m_connection.asyncCall(call), this);
-        const QPointer<InhibitPortal> guard(this);
-        QObject::connect(
-            watcher, &QDBusPendingCallWatcher::finished, this, [guard, gen](QDBusPendingCallWatcher* done) {
-                done->deleteLater();
-                if (!guard) {
-                    return;
-                }
-                const QDBusPendingReply<quint32> reply = *done;
-                if (reply.isError()) {
-                    if (gen == guard->m_screenSaverGeneration) {
-                        guard->m_screenSaverPending = false;
-                    }
-                    return;
-                }
-                const quint32 cookie = reply.value();
-                if (gen != guard->m_screenSaverGeneration || !guard->isIdleInhibited()) {
-                    if (cookie != 0u && guard->m_connection.isConnected()) {
-                        QDBusMessage uninhibit = QDBusMessage::createMethodCall(
-                            QString::fromLatin1(kScreenSaverService), QString::fromLatin1(kScreenSaverObjectPath),
-                            QString::fromLatin1(kScreenSaverInterface), QStringLiteral("UnInhibit"));
-                        uninhibit << cookie;
-                        guard->m_connection.asyncCall(uninhibit);
-                    }
-                    return;
-                }
-                guard->m_screenSaverPending = false;
-                guard->m_screenSaverCookie = cookie;
-            });
-        return;
-    }
-
-    if (m_screenSaverCookie == 0u && !m_screenSaverPending) {
-        return;
-    }
-    ++m_screenSaverGeneration;
-    m_screenSaverPending = false;
-    const quint32 cookie = std::exchange(m_screenSaverCookie, 0u);
-    if (cookie != 0u && m_connection.isConnected()) {
-        QDBusMessage uninhibit = QDBusMessage::createMethodCall(
-            QString::fromLatin1(kScreenSaverService), QString::fromLatin1(kScreenSaverObjectPath),
-            QString::fromLatin1(kScreenSaverInterface), QStringLiteral("UnInhibit"));
-        uninhibit << cookie;
-        m_connection.asyncCall(uninhibit);
     }
 }
 
@@ -1247,8 +1220,6 @@ void InhibitPortal::clearAll(bool synchronous, bool emitSignals)
         m_serviceWatcher.removeWatchedService(peer);
     }
     m_watchedPeers.clear();
-
-    syncScreenSaverInhibit(false, {});
 
     for (ActiveInhibitor& entry : inhibitors) {
         if (!guard && !synchronous) {

@@ -31,6 +31,7 @@
 #include <QWindow>
 
 #include <algorithm>
+#include <functional>
 #include <memory>
 #include <optional>
 
@@ -54,6 +55,9 @@ public:
     Q_INVOKABLE void terminateSession()
     {
         ++terminateCalls;
+        if (onTerminate) {
+            onTerminate();
+        }
     }
 
     void triggerAboutToSleep()
@@ -73,6 +77,7 @@ public:
 
     int allowSleepCalls = 0;
     int terminateCalls = 0;
+    std::function<void()> onTerminate;
 
 Q_SIGNALS:
     void lockRequested();
@@ -161,6 +166,16 @@ public:
         return true;
     }
 
+    Q_INVOKABLE QStringList logoutBlockers() const
+    {
+        return blockers;
+    }
+
+    Q_INVOKABLE void cancelSessionQueryEnd()
+    {
+        ++cancelCalls;
+    }
+
     Q_INVOKABLE void markSessionEnding()
     {
         ++endingCalls;
@@ -184,6 +199,8 @@ public:
         Q_EMIT queryEndCanceled();
     }
 
+    QStringList blockers;
+    int cancelCalls = 0;
     bool screensaverActive = false;
     bool failNextQueryEnd = false;
     QList<bool> screensaverHistory;
@@ -770,9 +787,17 @@ private Q_SLOTS:
         QVERIFY(coord->findChildren<PhosphorServiceSession::SessionHost*>().isEmpty());
         QVERIFY(coord->findChildren<PhosphorServiceLock::LockService*>().isEmpty());
 
+        QSignalSpy firstAnswer(coord.get(), SIGNAL(logoutAnswered(bool, QString)));
+        // The shell can be gone right after the request, so the answer comes first.
+        qsizetype answersBeforeTheEnd = 0;
+        fakeSession.onTerminate = [&firstAnswer, &answersBeforeTheEnd] {
+            answersBeforeTheEnd = firstAnswer.size();
+        };
         // 1. Disconnected (non-Phosphor): logout falls back to logind terminateSession().
         fakeSession.triggerLogoutRequested();
         QCOMPARE(fakeSession.terminateCalls, 1);
+        QCOMPARE(answersBeforeTheEnd, 1);
+        fakeSession.onTerminate = {};
         QCOMPARE(sessionIpc.quitCalls, 0);
 
         // 2. Disconnected: PrepareForSleep locks once, avoids double-lock while Locking,
@@ -964,6 +989,46 @@ private Q_SLOTS:
         QCOMPARE(fakeInhibit.queryEndCalls, 6);
         QCOMPARE(fakeInhibit.endingCalls, 5);
         QTRY_COMPARE_WITH_TIMEOUT(sessionIpc.quitCalls, quitsBeforeFail + 1, 2000);
+
+        // A command: an app stops it with an inhibitor of the logout. The power menu does not stop for it.
+        QSignalSpy answered(coord.get(), SIGNAL(logoutAnswered(bool, QString)));
+        const auto requestLogout = [&coord] {
+            return QMetaObject::invokeMethod(coord.get(), "requestLogout");
+        };
+        const int quitsBeforeCommand = sessionIpc.quitCalls;
+        fakeInhibit.blockers = {QStringLiteral("org.example.Editor")};
+        QVERIFY(requestLogout());
+        QCOMPARE(answered.size(), 0);
+        fakeInhibit.completeQueryEnd(true);
+        QCOMPARE(answered.size(), 1);
+        QCOMPARE(answered.takeFirst(), (QVariantList{false, QStringLiteral("org.example.Editor")}));
+        QCOMPARE(fakeInhibit.cancelCalls, 1);
+        QCOMPARE(fakeInhibit.endingCalls, 5);
+        // The menu and a command together: no app stops it, in both orders.
+        QVERIFY(requestLogout());
+        QVERIFY(coord->property("lockInUse").toBool());
+        fakeSession.triggerLogoutRequested();
+        fakeInhibit.completeQueryEnd(true);
+        QCOMPARE(fakeInhibit.endingCalls, 6);
+        QTRY_COMPARE_WITH_TIMEOUT(answered.size(), 1, 2000);
+        QCOMPARE(answered.takeFirst(), (QVariantList{true, QString()}));
+        fakeSession.triggerLogoutRequested();
+        QVERIFY(requestLogout());
+        fakeInhibit.completeQueryEnd(true);
+        QCOMPARE(fakeInhibit.endingCalls, 7);
+        QTRY_COMPARE_WITH_TIMEOUT(sessionIpc.quitCalls, quitsBeforeCommand + 2, 2000);
+        QTRY_COMPARE_WITH_TIMEOUT(answered.size(), 1, 2000);
+        QCOMPARE(answered.takeFirst(), (QVariantList{true, QString()}));
+        // The portal leaves out an app that does not answer in time.
+        fakeInhibit.blockers.clear();
+        QVERIFY(requestLogout());
+        fakeInhibit.completeQueryEnd(false);
+        QTRY_COMPARE_WITH_TIMEOUT(answered.size(), 1, 2000);
+        QCOMPARE(answered.takeFirst(), (QVariantList{true, QString()}));
+        QVERIFY(requestLogout());
+        fakeInhibit.cancelQueryEnd();
+        QCOMPARE(answered.size(), 1);
+        QCOMPARE(answered.takeFirst(), (QVariantList{false, QString()}));
 
         coord.reset();
         live.stop();

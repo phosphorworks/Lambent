@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "IdleController.h"
+#include "IdleHolds.h"
 #include "InhibitPortal.h"
 #include "NotificationController.h"
 #include "PowerPolicyController.h"
@@ -523,7 +524,8 @@ private Q_SLOTS:
         QList<bool> dpmsCalls;
         PhosphorShellApp::IdleController idle(dir.filePath(QStringLiteral("idle.json")), makeDpmsBackend(&dpmsCalls));
         const QString portalService = QStringLiteral("org.phosphor.test.InhibitPower");
-        PhosphorShellApp::InhibitPortal portal(serverBus, portalService, &idle);
+        PhosphorShellApp::IdleHolds idleHolds(&idle, serverBus);
+        PhosphorShellApp::InhibitPortal portal(serverBus, portalService, &idleHolds);
         QVERIFY(portal.registerPortal());
 
         RecordedSystemBackend sys;

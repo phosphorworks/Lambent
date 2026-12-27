@@ -3273,6 +3273,151 @@
         {
             "functions": [
                 {
+                    "description": "The state of the idle time. While the session is locked, it has no reasons.",
+                    "lockClass": "reduced",
+                    "name": "status",
+                    "params": [
+                    ],
+                    "returns": {
+                        "fields": [
+                            {
+                                "description": "The first idle time ended, with no input since.",
+                                "name": "idle",
+                                "type": "boolean"
+                            },
+                            {
+                                "description": "The last step of the shell: dim, lock, dpms or suspend. Empty: there was none, or the compositor owns the idle times.",
+                                "name": "stage",
+                                "type": "string"
+                            },
+                            {
+                                "description": "Something stops the idle time. With the owner compositor, it can be a window or an app that inhibitors does not have. phosphorctl call session.inhibitors gives all of them.",
+                                "name": "inhibited",
+                                "type": "boolean"
+                            },
+                            {
+                                "description": "The holds of the shell, each with id, app, kind and reason. kind is command for idle.inhibit and idle.toggleInhibit, or portal for an app. The reason is absent while the session is locked.",
+                                "name": "inhibitors",
+                                "type": "array"
+                            },
+                            {
+                                "description": "The idle times in seconds, as dim, lock, dpms and suspend. 0: never.",
+                                "name": "timeouts",
+                                "type": "object"
+                            },
+                            {
+                                "description": "Who has the idle times: compositor or shell.",
+                                "name": "owner",
+                                "type": "string"
+                            }
+                        ],
+                        "type": "object"
+                    }
+                },
+                {
+                    "description": "Keeps the session awake: it does not lock, turn the monitors off or sleep by itself. The hold ends with idle.release, after its time, or with the shell.",
+                    "effect": "temporary",
+                    "errors": [
+                        {
+                            "code": "UNAVAILABLE",
+                            "description": "Phosphor refused the hold or did not answer, or there are too many holds."
+                        }
+                    ],
+                    "lockClass": "allowed",
+                    "name": "inhibit",
+                    "params": [
+                        {
+                            "description": "Why the session must stay awake, for idle.status. The first 256 characters count.",
+                            "name": "reason",
+                            "type": "string"
+                        },
+                        {
+                            "default": 0,
+                            "description": "The hold ends after this time. 0: no limit.",
+                            "maximum": 10080,
+                            "minimum": 0,
+                            "name": "minutes",
+                            "optional": true,
+                            "type": "integer",
+                            "unit": "min"
+                        }
+                    ],
+                    "returns": {
+                        "fields": [
+                            {
+                                "description": "The ID for idle.release.",
+                                "name": "id",
+                                "type": "string"
+                            }
+                        ],
+                        "type": "object"
+                    },
+                    "timeoutMs": 7000
+                },
+                {
+                    "description": "Starts one hold of its own without a time limit, or ends it. It is for a key.",
+                    "effect": "temporary",
+                    "errors": [
+                        {
+                            "code": "UNAVAILABLE",
+                            "description": "Phosphor refused the hold or did not answer, or there are too many holds."
+                        }
+                    ],
+                    "lockClass": "allowed",
+                    "name": "toggleInhibit",
+                    "params": [
+                    ],
+                    "returns": {
+                        "fields": [
+                            {
+                                "description": "This hold is on. Others can be on when it is off.",
+                                "name": "inhibited",
+                                "type": "boolean"
+                            }
+                        ],
+                        "type": "object"
+                    },
+                    "timeoutMs": 7000
+                },
+                {
+                    "description": "Ends one hold of a command. The other holds stay. An app ends its own holds.",
+                    "effect": "temporary",
+                    "errors": [
+                        {
+                            "code": "NO_IDLE_HOLD",
+                            "description": "There is no such hold, or it ended."
+                        }
+                    ],
+                    "lockClass": "allowed",
+                    "name": "release",
+                    "params": [
+                        {
+                            "description": "The ID that idle.inhibit gave.",
+                            "name": "id",
+                            "type": "string"
+                        }
+                    ]
+                }
+            ],
+            "signals": [
+                {
+                    "description": "The session became idle or active, or another hold counts.",
+                    "name": "changed",
+                    "params": [
+                        {
+                            "description": "idle, stage and inhibited, as status gives them, and inhibitorCount, the number of the inhibitors.",
+                            "name": "state",
+                            "type": "object"
+                        }
+                    ],
+                    "query": "status"
+                }
+            ],
+            "target": "idle"
+        },
+        {
+            "functions": [
+                {
                     "description": "Opens the launcher.",
                     "errors": [
                         {
@@ -3427,9 +3572,48 @@
                     "name": "lock",
                     "params": [
                     ]
+                },
+                {
+                    "description": "The state of the lock.",
+                    "lockClass": "allowed",
+                    "name": "status",
+                    "params": [
+                    ],
+                    "returns": {
+                        "fields": [
+                            {
+                                "description": "The session is locked, or the lock starts.",
+                                "name": "locked",
+                                "type": "boolean"
+                            },
+                            {
+                                "description": "The step of the lock screen: unlocked, locking, locked, authenticating or releasing.",
+                                "name": "state",
+                                "type": "string"
+                            },
+                            {
+                                "description": "The compositor can lock the session.",
+                                "name": "supported",
+                                "type": "boolean"
+                            }
+                        ],
+                        "type": "object"
+                    }
                 }
             ],
             "signals": [
+                {
+                    "description": "The session locked or unlocked.",
+                    "name": "lockedChanged",
+                    "params": [
+                        {
+                            "description": "locked, as status gives it.",
+                            "name": "state",
+                            "type": "object"
+                        }
+                    ],
+                    "query": "status"
+                }
             ],
             "target": "lock"
         },
@@ -5968,6 +6152,211 @@
                 }
             ],
             "target": "radios"
+        },
+        {
+            "functions": [
+                {
+                    "description": "What the computer can do. The system can ask for a password first.",
+                    "errors": [
+                        {
+                            "code": "UNAVAILABLE",
+                            "description": "The service of the system for the session, logind, does not answer."
+                        }
+                    ],
+                    "lockClass": "allowed",
+                    "name": "status",
+                    "params": [
+                    ],
+                    "returns": {
+                        "fields": [
+                            {
+                                "description": "The computer can sleep.",
+                                "name": "canSuspend",
+                                "type": "boolean"
+                            },
+                            {
+                                "description": "The computer can save its memory to the disk and turn off.",
+                                "name": "canHibernate",
+                                "type": "boolean"
+                            },
+                            {
+                                "description": "The computer can start again.",
+                                "name": "canReboot",
+                                "type": "boolean"
+                            },
+                            {
+                                "description": "The computer can turn off.",
+                                "name": "canPowerOff",
+                                "type": "boolean"
+                            }
+                        ],
+                        "type": "object"
+                    },
+                    "timeoutMs": 5000
+                },
+                {
+                    "description": "Lets the computer sleep. The session locks first, unless the settings turn that off.",
+                    "errors": [
+                        {
+                            "code": "NOT_SUPPORTED",
+                            "description": "The computer cannot do it."
+                        },
+                        {
+                            "code": "BLOCKED",
+                            "description": "A program does not let it happen. The detail has its name as app, which can be empty. It has the reason too, when there is one and the session is not locked."
+                        },
+                        {
+                            "code": "CALL_FAILED",
+                            "description": "The system refused it."
+                        },
+                        {
+                            "code": "UNAVAILABLE",
+                            "description": "The service of the system for the session, logind, does not answer."
+                        }
+                    ],
+                    "lockClass": "allowed",
+                    "name": "suspend",
+                    "params": [
+                    ],
+                    "timeoutMs": 68000
+                },
+                {
+                    "description": "Saves the memory to the disk and turns the computer off. The session locks first, unless the settings turn that off.",
+                    "errors": [
+                        {
+                            "code": "NOT_SUPPORTED",
+                            "description": "The computer cannot do it."
+                        },
+                        {
+                            "code": "BLOCKED",
+                            "description": "A program does not let it happen. The detail has its name as app, which can be empty. It has the reason too, when there is one and the session is not locked."
+                        },
+                        {
+                            "code": "CALL_FAILED",
+                            "description": "The system refused it."
+                        },
+                        {
+                            "code": "UNAVAILABLE",
+                            "description": "The service of the system for the session, logind, does not answer."
+                        }
+                    ],
+                    "lockClass": "allowed",
+                    "name": "hibernate",
+                    "params": [
+                    ],
+                    "timeoutMs": 68000
+                },
+                {
+                    "description": "Ends the session. The apps get the time to save first. The answer comes when they agree, before the session ends. An app can stop the logout. One that has an ID and does not answer in time cannot.",
+                    "errors": [
+                        {
+                            "code": "NOT_CONFIRMED",
+                            "description": "confirm is not true."
+                        },
+                        {
+                            "code": "CANCELED",
+                            "description": "An app stopped the logout. The detail has its ID as app."
+                        },
+                        {
+                            "code": "CALL_FAILED",
+                            "description": "The logout did not start."
+                        },
+                        {
+                            "code": "UNAVAILABLE",
+                            "description": "The shell shows no surfaces now."
+                        }
+                    ],
+                    "lockClass": "refused",
+                    "name": "logout",
+                    "params": [
+                        {
+                            "default": false,
+                            "description": "true ends the session and closes its apps. Without it, nothing changes.",
+                            "name": "confirm",
+                            "optional": true,
+                            "type": "boolean"
+                        }
+                    ],
+                    "timeoutMs": 15000
+                },
+                {
+                    "description": "Starts the computer again.",
+                    "errors": [
+                        {
+                            "code": "NOT_CONFIRMED",
+                            "description": "confirm is not true."
+                        },
+                        {
+                            "code": "NOT_SUPPORTED",
+                            "description": "The computer cannot do it."
+                        },
+                        {
+                            "code": "BLOCKED",
+                            "description": "A program does not let it happen. The detail has its name as app, which can be empty. It has the reason too, when there is one and the session is not locked."
+                        },
+                        {
+                            "code": "CALL_FAILED",
+                            "description": "The system refused it."
+                        },
+                        {
+                            "code": "UNAVAILABLE",
+                            "description": "The service of the system for the session, logind, does not answer."
+                        }
+                    ],
+                    "lockClass": "refused",
+                    "name": "reboot",
+                    "params": [
+                        {
+                            "default": false,
+                            "description": "true closes all apps and starts the computer again. Without it, nothing changes.",
+                            "name": "confirm",
+                            "optional": true,
+                            "type": "boolean"
+                        }
+                    ],
+                    "timeoutMs": 68000
+                },
+                {
+                    "description": "Turns the computer off.",
+                    "errors": [
+                        {
+                            "code": "NOT_CONFIRMED",
+                            "description": "confirm is not true."
+                        },
+                        {
+                            "code": "NOT_SUPPORTED",
+                            "description": "The computer cannot do it."
+                        },
+                        {
+                            "code": "BLOCKED",
+                            "description": "A program does not let it happen. The detail has its name as app, which can be empty. It has the reason too, when there is one and the session is not locked."
+                        },
+                        {
+                            "code": "CALL_FAILED",
+                            "description": "The system refused it."
+                        },
+                        {
+                            "code": "UNAVAILABLE",
+                            "description": "The service of the system for the session, logind, does not answer."
+                        }
+                    ],
+                    "lockClass": "refused",
+                    "name": "powerOff",
+                    "params": [
+                        {
+                            "default": false,
+                            "description": "true closes all apps and turns the computer off. Without it, nothing changes.",
+                            "name": "confirm",
+                            "optional": true,
+                            "type": "boolean"
+                        }
+                    ],
+                    "timeoutMs": 68000
+                }
+            ],
+            "signals": [
+            ],
+            "target": "session"
         },
         {
             "functions": [

@@ -21,9 +21,9 @@ ShellScene::~ShellScene() = default;
 
 QList<QByteArrayView> ShellScene::functions()
 {
-    return {"showPanel",      "togglePanel",      "hidePanel",       "openLauncher", "openAppWindows",
-            "showCheatsheet", "toggleCheatsheet", "hideCheatsheet",  "showOverview", "toggleOverview",
-            "closeDrawer",    "lockSession",      "activateTrayApp", "showTrayMenu"};
+    return {"showPanel",      "togglePanel",      "hidePanel",      "openLauncher",    "openAppWindows",
+            "showCheatsheet", "toggleCheatsheet", "hideCheatsheet", "showOverview",    "toggleOverview",
+            "closeDrawer",    "lockSession",      "requestLogout",  "activateTrayApp", "showTrayMenu"};
 }
 
 void ShellScene::attach(QObject* scene)
@@ -104,6 +104,31 @@ void ShellScene::changeOpenSurface(OpenSurface surface)
 bool ShellScene::lockInUse() const
 {
     return m_lockInUse;
+}
+
+void ShellScene::setLockState(QObject* scene, int state, bool supported)
+{
+    if (scene && m_scene == scene) {
+        m_lockState = state;
+        m_lockSupported = supported;
+    }
+}
+
+int ShellScene::lockState() const
+{
+    return m_lockState;
+}
+
+bool ShellScene::lockSupported() const
+{
+    return m_lockSupported;
+}
+
+void ShellScene::tellLogout(QObject* scene, bool goesOn, const QString& app)
+{
+    if (scene && m_scene == scene) {
+        Q_EMIT logoutAnswered(goesOn, app);
+    }
 }
 
 void ShellScene::setTray(QObject* scene, QObject* tray)

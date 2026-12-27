@@ -9,6 +9,7 @@
 #include "ipc/BrightnessIpcTarget.h"
 #include "ipc/ConfigIpcTarget.h"
 #include "ipc/DockIpcTarget.h"
+#include "ipc/IdleIpcTarget.h"
 #include "ipc/MediaIpcTarget.h"
 #include "ipc/NetworkIpcTarget.h"
 #include "ipc/NotificationsIpcTarget.h"
@@ -49,6 +50,7 @@ std::vector<std::unique_ptr<ShellIpcTarget>> registerShellIpcTargets(PhosphorIpc
     } else {
         targets.push_back(std::make_unique<GlobalShortcutsIpcTarget>(context));
     }
+    targets.push_back(std::make_unique<IdleIpcTarget>(context));
     targets.push_back(std::make_unique<LauncherIpcTarget>(context));
     targets.push_back(std::make_unique<LockIpcTarget>(context));
     targets.push_back(std::make_unique<MediaIpcTarget>(context));
@@ -59,6 +61,7 @@ std::vector<std::unique_ptr<ShellIpcTarget>> registerShellIpcTargets(PhosphorIpc
     targets.push_back(std::make_unique<PanelsIpcTarget>(context));
     targets.push_back(std::make_unique<PowerProfileIpcTarget>(context));
     targets.push_back(std::make_unique<RadiosIpcTarget>(context));
+    targets.push_back(std::make_unique<SessionIpcTarget>(context));
     targets.push_back(std::make_unique<ShellControlTarget>(context));
     targets.push_back(std::make_unique<TrayIpcTarget>(context));
     for (const auto& target : targets) {

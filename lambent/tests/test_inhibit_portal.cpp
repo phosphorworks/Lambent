@@ -9,6 +9,7 @@
 
 #include "FileChooserPortal.h"
 #include "IdleController.h"
+#include "IdleHolds.h"
 #include "InhibitPortal.h"
 #include "PortalDesktopHost.h"
 
@@ -186,6 +187,7 @@ private:
     std::unique_ptr<QDBusConnection> m_client;
     std::unique_ptr<QDBusConnection> m_otherClient;
     std::unique_ptr<PhosphorShellApp::IdleController> m_idle;
+    std::unique_ptr<PhosphorShellApp::IdleHolds> m_holds;
     std::unique_ptr<PhosphorShellApp::InhibitPortal> m_portal;
 
     const QString m_serviceName = QStringLiteral("org.freedesktop.impl.portal.desktop.testinhibit");
@@ -286,7 +288,8 @@ private Q_SLOTS:
 
         m_idle = std::make_unique<PhosphorShellApp::IdleController>(m_tempDir->filePath(QStringLiteral("idle.json")),
                                                                     noopPowerBackend());
-        m_portal = std::make_unique<PhosphorShellApp::InhibitPortal>(*m_service, m_serviceName, m_idle.get());
+        m_holds = std::make_unique<PhosphorShellApp::IdleHolds>(m_idle.get(), *m_service);
+        m_portal = std::make_unique<PhosphorShellApp::InhibitPortal>(*m_service, m_serviceName, m_holds.get());
         QVERIFY(m_portal->registerPortal());
         QVERIFY(m_portal->isRegistered());
     }
@@ -294,6 +297,7 @@ private Q_SLOTS:
     void cleanup()
     {
         m_portal.reset();
+        m_holds.reset();
         m_idle.reset();
         m_otherClient.reset();
         m_client.reset();
@@ -388,16 +392,15 @@ private Q_SLOTS:
     {
         QDBusConnection ssConn = QDBusConnection::connectToBus(m_address, QStringLiteral("fake-screensaver"));
         auto cleanupSs = qScopeGuard([&]() {
-            ssConn.unregisterObject(QString::fromLatin1(PhosphorShellApp::InhibitPortal::kScreenSaverObjectPath));
-            ssConn.unregisterService(QString::fromLatin1(PhosphorShellApp::InhibitPortal::kScreenSaverService));
+            ssConn.unregisterObject(QString::fromLatin1(PhosphorShellApp::IdleHolds::kScreenSaverObjectPath));
+            ssConn.unregisterService(QString::fromLatin1(PhosphorShellApp::IdleHolds::kScreenSaverService));
             QDBusConnection::disconnectFromBus(QStringLiteral("fake-screensaver"));
         });
         QVERIFY(ssConn.isConnected());
         FakeScreenSaverObject fakeSs(ssConn);
-        QVERIFY(ssConn.registerService(QString::fromLatin1(PhosphorShellApp::InhibitPortal::kScreenSaverService)));
-        QVERIFY(
-            ssConn.registerVirtualObject(QString::fromLatin1(PhosphorShellApp::InhibitPortal::kScreenSaverObjectPath),
-                                         &fakeSs, QDBusConnection::SingleNode));
+        QVERIFY(ssConn.registerService(QString::fromLatin1(PhosphorShellApp::IdleHolds::kScreenSaverService)));
+        QVERIFY(ssConn.registerVirtualObject(QString::fromLatin1(PhosphorShellApp::IdleHolds::kScreenSaverObjectPath),
+                                             &fakeSs, QDBusConnection::SingleNode));
 
         // Non-idle inhibit does not call org.freedesktop.ScreenSaver.Inhibit.
         const QString logoutHandle = QStringLiteral("/org/freedesktop/portal/desktop/request/ss/logout");
@@ -420,25 +423,22 @@ private Q_SLOTS:
         QCOMPARE(fakeSs.inhibitCalls.first().second, QStringLiteral("Playing video"));
         roundTripBus(*m_service);
 
-        // Overlapping second idle inhibit keeps one aggregate ScreenSaver cookie.
+        // Each idle inhibit has a cookie of its own, so its end does not touch the others. An app needs no reason.
         const QString idle2 = QStringLiteral("/org/freedesktop/portal/desktop/request/ss/idle2");
         QCOMPARE(callInhibit(*m_otherClient, idle2, QStringLiteral("org.example.Game"), QString(),
                              PhosphorShellApp::InhibitPortal::InhibitIdle)
                      .type(),
                  QDBusMessage::ReplyMessage);
+        QTRY_COMPARE_WITH_TIMEOUT(fakeSs.inhibitCalls.size(), 2, 2000);
+        QVERIFY(!fakeSs.inhibitCalls.last().second.isEmpty());
+        QCOMPARE(m_holds->holds().size(), 2);
+        QCOMPARE(m_holds->holds().first().app, QStringLiteral("org.example.Player"));
         roundTripBus(*m_service);
-        QCOMPARE(fakeSs.inhibitCalls.size(), 1);
-        QCOMPARE(fakeSs.uninhibitCookies.size(), 0);
 
-        // Closing first idle inhibit keeps ScreenSaver cookie active.
         QCOMPARE(callRequestClose(*m_client, idle1).type(), QDBusMessage::ReplyMessage);
-        roundTripBus(*m_service);
-        QCOMPARE(fakeSs.uninhibitCookies.size(), 0);
-
-        // Closing last idle inhibit sends ScreenSaver.UnInhibit(101).
+        QTRY_COMPARE_WITH_TIMEOUT(fakeSs.uninhibitCookies, QList<quint32>{101u}, 2000);
         QCOMPARE(callRequestClose(*m_otherClient, idle2).type(), QDBusMessage::ReplyMessage);
-        QTRY_COMPARE_WITH_TIMEOUT(fakeSs.uninhibitCookies.size(), 1, 2000);
-        QCOMPARE(fakeSs.uninhibitCookies.first(), 101u);
+        QTRY_COMPARE_WITH_TIMEOUT(fakeSs.uninhibitCookies, (QList<quint32>{101u, 102u}), 2000);
 
         // Late ScreenSaver.Inhibit reply after idle inhibit already ended must immediately UnInhibit.
         fakeSs.deferNextInhibitReply = true;
@@ -447,13 +447,12 @@ private Q_SLOTS:
                              PhosphorShellApp::InhibitPortal::InhibitIdle)
                      .type(),
                  QDBusMessage::ReplyMessage);
-        QTRY_COMPARE_WITH_TIMEOUT(fakeSs.inhibitCalls.size(), 2, 2000);
+        QTRY_COMPARE_WITH_TIMEOUT(fakeSs.inhibitCalls.size(), 3, 2000);
         QCOMPARE(callRequestClose(*m_client, idle3).type(), QDBusMessage::ReplyMessage);
         QVERIFY(!m_portal->isIdleInhibited());
 
         fakeSs.flushDeferredInhibitReply();
-        QTRY_COMPARE_WITH_TIMEOUT(fakeSs.uninhibitCookies.size(), 2, 2000);
-        QCOMPARE(fakeSs.uninhibitCookies.last(), 102u);
+        QTRY_COMPARE_WITH_TIMEOUT(fakeSs.uninhibitCookies, (QList<quint32>{101u, 102u, 103u}), 2000);
 
         QCOMPARE(callRequestClose(*m_client, logoutHandle).type(), QDBusMessage::ReplyMessage);
     }
@@ -613,6 +612,89 @@ private Q_SLOTS:
         m_portal->unregisterPortal();
         QTRY_COMPARE_WITH_TIMEOUT(receiver.closedCount, 1, 2000);
         QCOMPARE(m_portal->monitorCount(), 0);
+    }
+
+    // An app that answers can stop the logout. One that is stuck cannot, also with an inhibitor from before.
+    void onlyAnAppThatAnswersStopsTheLogout()
+    {
+        const QString editor = QStringLiteral("org.example.Editor");
+        const QString stuck = QStringLiteral("org.example.Stuck");
+        const QString request = QStringLiteral("/org/freedesktop/portal/desktop/request/block/");
+        const QString session = QStringLiteral("/org/freedesktop/portal/desktop/session/block/");
+        // One connection for both, as the portal of the desktop has.
+        for (const QString& app : {editor, stuck}) {
+            const QString name = app.section(u'.', -1);
+            QCOMPARE(callCreateMonitor(*m_client, request + name, session + name, app).type(),
+                     QDBusMessage::ReplyMessage);
+            QCOMPARE(callInhibit(*m_client, request + name + QStringLiteral("_logout"), app, QString(),
+                                 PhosphorShellApp::InhibitPortal::InhibitLogout)
+                         .type(),
+                     QDBusMessage::ReplyMessage);
+        }
+        QCOMPARE(m_portal->logoutBlockers(), (QStringList{editor, stuck}));
+
+        QSignalSpy completed(m_portal.get(), &PhosphorShellApp::InhibitPortal::queryEndCompleted);
+        m_portal->setQueryEndTimeoutMs(300);
+        QVERIFY(m_portal->beginSessionQueryEnd());
+        QCOMPARE(callQueryEndResponse(*m_client, session + QStringLiteral("Editor")).type(),
+                 QDBusMessage::ReplyMessage);
+        QTRY_COMPARE_WITH_TIMEOUT(completed.count(), 1, 3000);
+        QCOMPARE(completed.first().first().toBool(), false);
+        QCOMPARE(m_portal->logoutBlockers(), QStringList{editor});
+        m_portal->cancelSessionQueryEnd();
+        QCOMPARE(m_portal->logoutBlockers(), (QStringList{editor, stuck}));
+
+        // It is not stuck when it answers on its other session.
+        QCOMPARE(
+            callCreateMonitor(*m_client, request + QStringLiteral("Second"), session + QStringLiteral("Second"), stuck)
+                .type(),
+            QDBusMessage::ReplyMessage);
+        completed.clear();
+        QVERIFY(m_portal->beginSessionQueryEnd());
+        QCOMPARE(callQueryEndResponse(*m_client, session + QStringLiteral("Second")).type(),
+                 QDBusMessage::ReplyMessage);
+        QTRY_COMPARE_WITH_TIMEOUT(completed.count(), 1, 3000);
+        QCOMPARE(m_portal->logoutBlockers(), QStringList{stuck});
+        m_portal->cancelSessionQueryEnd();
+    }
+
+    // Two apps with no ID look the same, so the one that does not answer does not take the say of the other.
+    void anAppWithNoIdCanAlwaysStopTheLogout()
+    {
+        const QString request = QStringLiteral("/org/freedesktop/portal/desktop/request/noid/");
+        const QString session = QStringLiteral("/org/freedesktop/portal/desktop/session/noid/");
+        for (const QString& name : {QStringLiteral("editor"), QStringLiteral("stuck")}) {
+            QCOMPARE(callCreateMonitor(*m_client, request + name, session + name, QString()).type(),
+                     QDBusMessage::ReplyMessage);
+        }
+        QCOMPARE(callInhibit(*m_client, request + QStringLiteral("logout"), QString(), QString(),
+                             PhosphorShellApp::InhibitPortal::InhibitLogout)
+                     .type(),
+                 QDBusMessage::ReplyMessage);
+        QSignalSpy completed(m_portal.get(), &PhosphorShellApp::InhibitPortal::queryEndCompleted);
+        m_portal->setQueryEndTimeoutMs(300);
+        QVERIFY(m_portal->beginSessionQueryEnd());
+        QTRY_COMPARE_WITH_TIMEOUT(completed.count(), 1, 3000);
+        QCOMPARE(m_portal->logoutBlockers(), QStringList{QString()});
+        m_portal->cancelSessionQueryEnd();
+    }
+
+    void theFirstAppThatBlocksTheSleepHasItsName()
+    {
+        const QString app = QStringLiteral("org.example.Backup");
+        const QString request = QStringLiteral("/org/freedesktop/portal/desktop/request/sleep/");
+        QVERIFY(!m_portal->sleepBlocker());
+        QCOMPARE(callInhibit(*m_client, request + QStringLiteral("idle"), QStringLiteral("org.example.Video"),
+                             QString(), PhosphorShellApp::InhibitPortal::InhibitIdle)
+                     .type(),
+                 QDBusMessage::ReplyMessage);
+        QVERIFY(!m_portal->sleepBlocker());
+        QCOMPARE(callInhibit(*m_client, request + QStringLiteral("suspend"), app, QString(),
+                             PhosphorShellApp::InhibitPortal::InhibitSuspend)
+                     .type(),
+                 QDBusMessage::ReplyMessage);
+        QVERIFY(m_portal->sleepBlocker());
+        QCOMPARE(m_portal->sleepBlocker()->appId, app);
     }
 
     void queryEndResponseEarlyCompletionCancelAndTimeout()
@@ -799,7 +881,7 @@ private Q_SLOTS:
 
         PhosphorShellApp::PortalDesktopHost host(hostConn, sharedService);
         PhosphorShellApp::FileChooserPortal fileChooser(hostConn, sharedService);
-        PhosphorShellApp::InhibitPortal inhibit(hostConn, sharedService, m_idle.get());
+        PhosphorShellApp::InhibitPortal inhibit(hostConn, sharedService, m_holds.get());
 
         host.addInterface(QString::fromLatin1(PhosphorShellApp::FileChooserPortal::kFileChooserInterface),
                           PhosphorShellApp::FileChooserPortal::desktopIntrospectionXml(), &fileChooser,

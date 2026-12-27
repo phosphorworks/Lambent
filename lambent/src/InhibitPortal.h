@@ -5,10 +5,12 @@
 #include <QDBusConnection>
 #include <QDBusMessage>
 #include <QDBusServiceWatcher>
+#include <QList>
 #include <QObject>
 #include <QPointer>
 #include <QSet>
 #include <QString>
+#include <QStringList>
 #include <QTimer>
 #include <QVariantList>
 #include <QVariantMap>
@@ -16,11 +18,12 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <vector>
 
 namespace PhosphorShellApp {
 
-class IdleController;
+class IdleHolds;
 
 /// D-Bus `org.freedesktop.impl.portal.Inhibit` backend (version 3), published
 /// to QML as `InhibitRegistry`.
@@ -29,11 +32,10 @@ class IdleController;
 /// per-inhibit `org.freedesktop.impl.portal.Request` (`Close`), and per-monitor
 /// `org.freedesktop.impl.portal.Session` (`Close`, `Closed`, `version`).
 ///
-/// Idle inhibitions (`flags & InhibitIdle`) acquire reference-counted cookies
-/// on `IdleController` and maintain an aggregate `org.freedesktop.ScreenSaver`
-/// inhibition so both Lambent's idle ladder and compositor idle timers stay
-/// inhibited. Active logout, user-switch, suspend, and idle states are exposed
-/// as properties for shell session coordination.
+/// Each idle inhibition (`flags & InhibitIdle`) is a hold of `IdleHolds`, which
+/// stops the idle timers of Lambent and of the compositor. Active logout,
+/// user-switch, suspend, and idle states are exposed as properties for shell
+/// session coordination.
 class InhibitPortal final : public QObject
 {
     Q_OBJECT
@@ -58,9 +60,6 @@ public:
     static constexpr const char* kRequestInterface = "org.freedesktop.impl.portal.Request";
     static constexpr const char* kSessionInterface = "org.freedesktop.impl.portal.Session";
     static constexpr const char* kPropertiesInterface = "org.freedesktop.DBus.Properties";
-    static constexpr const char* kScreenSaverService = "org.freedesktop.ScreenSaver";
-    static constexpr const char* kScreenSaverObjectPath = "/org/freedesktop/ScreenSaver";
-    static constexpr const char* kScreenSaverInterface = "org.freedesktop.ScreenSaver";
 
     static constexpr quint32 kInhibitVersion = 3u;
     static constexpr quint32 kSessionVersion = 1u;
@@ -83,8 +82,8 @@ public:
     };
     Q_ENUM(SessionState)
 
-    explicit InhibitPortal(IdleController* idleController = nullptr, QObject* parent = nullptr);
-    InhibitPortal(QDBusConnection connection, QString serviceName, IdleController* idleController = nullptr,
+    explicit InhibitPortal(IdleHolds* idleHolds = nullptr, QObject* parent = nullptr);
+    InhibitPortal(QDBusConnection connection, QString serviceName, IdleHolds* idleHolds = nullptr,
                   QObject* parent = nullptr);
     ~InhibitPortal() override;
 
@@ -127,6 +126,18 @@ public:
         return static_cast<int>(m_inhibitors.size());
     }
     [[nodiscard]] QVariantList activeInhibitors() const;
+    /// The IDs of the apps that stop a logout. An ID can be empty. An app that
+    /// did not answer the last query in time cannot stop it, because its
+    /// inhibitor can be from before. An app with no ID always can: another app
+    /// with no ID looks the same, and it can have work to save.
+    [[nodiscard]] Q_INVOKABLE QStringList logoutBlockers() const;
+    struct Blocker
+    {
+        QString appId;
+        QString reason;
+    };
+    /// The first app that does not let the computer sleep.
+    [[nodiscard]] std::optional<Blocker> sleepBlocker() const;
 
     [[nodiscard]] bool isScreensaverActive() const noexcept
     {
@@ -191,7 +202,8 @@ private:
         QString window;
         QString reason;
         quint32 flags = 0u;
-        int idleCookie = 0;
+        /// The ID of the hold in `IdleHolds`.
+        QString idleHold;
         QPointer<RequestVirtualObject> requestObject;
     };
 
@@ -220,7 +232,6 @@ private:
     void releaseInhibitorEntry(ActiveInhibitor& entry, bool synchronous);
     void closeSessionEntry(MonitorSession& entry, bool emitClosedSignal, bool synchronous);
     void recomputeActiveFlags(bool emitSignals);
-    void syncScreenSaverInhibit(bool wantInhibited, const QString& reason);
     void sendStateChangedFor(const QString& sessionHandle) const;
     void broadcastStateChanged() const;
     void checkQueryEndCompletion();
@@ -229,23 +240,29 @@ private:
 
     QDBusConnection m_connection;
     QString m_serviceName;
-    QPointer<IdleController> m_idleController;
+    QPointer<IdleHolds> m_idleHolds;
     QDBusServiceWatcher m_serviceWatcher;
     QSet<QString> m_watchedPeers;
     std::unique_ptr<DesktopVirtualObject> m_desktopObject;
     std::vector<ActiveInhibitor> m_inhibitors;
     std::vector<MonitorSession> m_sessions;
     QSet<QString> m_pendingQueryEndSessions;
+    struct App
+    {
+        QString ownerService;
+        QString appId;
+
+        bool operator==(const App&) const = default;
+    };
+    /// The apps that did not answer the last query in time.
+    QList<App> m_silentApps;
     QTimer m_queryEndTimer;
 
     quint32 m_activeFlags = 0u;
-    quint32 m_screenSaverCookie = 0u;
-    quint64 m_screenSaverGeneration = 0u;
     SessionState m_sessionState = SessionState::Running;
     int m_queryEndTimeoutMs = kDefaultQueryEndTimeoutMs;
     bool m_screensaverActive = false;
     bool m_queryEndActive = false;
-    bool m_screenSaverPending = false;
     bool m_registered = false;
     bool m_ownsDesktopRegistration = false;
 };
