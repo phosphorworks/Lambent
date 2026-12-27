@@ -12,14 +12,14 @@ All notable changes to Lambent are documented in this file. The format is based 
 ### Added
 
 - Log out, Restart and Shut down in the power menu ask the apps first. When an app has unsaved work, or a program such as
-  a package update blocks the shutdown, a message names it. The user can cancel or go on. `lambentctl call
-  session.reboot true` and `session.powerOff` ask the apps too, and give `BLOCKED` with the ID of the app that holds
-  them. (phosphorworks/workspace#206)
+  a package update blocks the shutdown, a message names it. The user can cancel or go on. The message has the text size
+  of the user. `lambentctl call session.reboot true` and `session.powerOff` ask the apps too, and give `BLOCKED` with the
+  ID of the app that holds them. (phosphorworks/workspace#206)
 - When a program blocks Sleep or Hibernate, a notification names it. The power menu keeps its rows during a block. Before,
   it hid Sleep, Hibernate, Restart and Shut down on systemd 263. (phosphorworks/workspace#206)
 - Restart and Shut down in the power menu of the lock screen ask the apps first too. A message then tells that an app has
-  unsaved work, or that a program blocks the action. It has no names, because anybody can read the lock screen. The menu
-  keeps its rows during a block. (phosphorworks/workspace#206)
+  unsaved work, or that a program blocks the action. It has no names, because anybody can read the lock screen. The
+  message has the text size of the user. The menu keeps its rows during a block. (phosphorworks/workspace#206)
 - When the night light, dark mode or airplane mode cannot change from its tile in Quick Settings, a message in the panel
   tells the reason, such as a mistake in `nightlight.json`. A notification tells it when Quick Settings is closed.
 - The Wi-Fi and Bluetooth tiles tell the reason too, and so do the icons of the bar for Wi-Fi, Bluetooth, airplane mode,

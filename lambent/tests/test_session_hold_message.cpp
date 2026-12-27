@@ -4,6 +4,7 @@
 // SessionHoldMessage.qml with a fake SessionEnd and a fake popout host.
 
 #include <PhosphorPopout/PopoutRequest.h>
+#include <PhosphorTheme/AppearanceStore.h>
 
 #include <QQmlComponent>
 #include <QQmlContext>
@@ -12,6 +13,7 @@
 #include <QQuickItem>
 #include <QScreen>
 #include <QSignalSpy>
+#include <QTemporaryDir>
 #include <QTest>
 #include <QVariantMap>
 
@@ -87,6 +89,11 @@ class TestSessionHoldMessage : public QObject
     Q_OBJECT
 
 private Q_SLOTS:
+    void initTestCase()
+    {
+        QVERIFY(m_config.isValid());
+        PhosphorTheme::AppearanceStore::setSingletonPath(m_config.filePath(QStringLiteral("appearance.json")));
+    }
     void init()
     {
         m_end = std::make_unique<FakeEnd>();
@@ -144,6 +151,18 @@ private Q_SLOTS:
         m_end->show(false);
         QCOMPARE(m_popouts->closed, QStringList{QStringLiteral("handle-1")});
         QCOMPARE(m_end->calls.size(), 1);
+    }
+
+    void theMessageHasTheTextSizeOfTheUser()
+    {
+        auto* const store = PhosphorTheme::AppearanceStore::create(nullptr, nullptr);
+        QVERIFY(store->setValue(QStringLiteral("textScale"), 115));
+        m_end->show(true);
+        const std::unique_ptr<QObject> surface = content();
+        QVERIFY(surface);
+        QCOMPARE(surface->property("textScale").toDouble(), 1.15);
+        QVERIFY(store->setValue(QStringLiteral("textScale"), 100));
+        QCOMPARE(surface->property("textScale").toDouble(), 1.0);
     }
 
     void theAnswersReachTheEndOfTheSession_data()
@@ -230,6 +249,7 @@ private:
                       : nullptr);
     }
 
+    QTemporaryDir m_config;
     std::unique_ptr<FakeEnd> m_end;
     std::unique_ptr<FakePopouts> m_popouts;
     std::unique_ptr<QQmlEngine> m_engine;
