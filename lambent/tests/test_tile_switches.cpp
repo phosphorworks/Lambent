@@ -525,6 +525,31 @@ private Q_SLOTS:
             QTRY_COMPARE(errors().value(id), menuError);
     }
 
+    /// Quick Settings of each of two monitors opens and closes around a press on an icon of the bar.
+    void twoMonitorsGiveOneNotification()
+    {
+        QTRY_VERIFY(m_airplane->wifiAvailable());
+        QObject firstPanel;
+        QObject secondPanel;
+        m_switches->setTilesShown(&firstPanel, true);
+        m_switches->setTilesShown(&secondPanel, true);
+        m_switches->setTilesShown(&firstPanel, false);
+        m_switches->setTilesShown(&secondPanel, false);
+        m_radios->denied = QStringLiteral("WirelessEnabled");
+        expectRadioWarning();
+        QVERIFY(m_switches->toggleIcon(QStringLiteral("wifi")));
+        const QStringList once{QStringLiteral("Could not turn off Wi-Fi: The system refused it.")};
+        QTRY_COMPARE(messages(), once);
+        QCOMPARE(m_notifications->unreadCount(), 1);
+        for (auto* panel : {&firstPanel, &secondPanel}) {
+            m_switches->setTilesShown(panel, true);
+            QCOMPARE(m_switches->refusal(), QString());
+            m_switches->setTilesShown(panel, false);
+        }
+        QCOMPARE(messages(), once);
+        QCOMPARE(m_notifications->unreadCount(), 1);
+    }
+
     void theOtherIconsUseTheSameSwitches()
     {
         QVERIFY(m_switches->toggleIcon(QStringLiteral("nightlight")));

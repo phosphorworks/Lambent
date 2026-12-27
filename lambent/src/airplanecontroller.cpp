@@ -240,7 +240,14 @@ void AirplaneController::forgetSaved(const QString& key)
     m_snapshot = m_savedWifi || m_savedWwan || !m_savedBluetooth.isEmpty();
 }
 
-QStringList AirplaneController::noteRadios()
+void AirplaneController::keepOn(const QString& adapter)
+{
+    if (m_savedBluetooth.contains(adapter))
+        m_savedBluetooth.insert(adapter, true);
+    m_newBluetooth.remove(adapter);
+}
+
+QStringList AirplaneController::noteRadios(QStringList& unwanted)
 {
     QHash<QString, bool> now;
     if (m_network->available()) {
@@ -263,24 +270,26 @@ QStringList AirplaneController::noteRadios()
             // A radio that comes with its service is no choice of the user. BlueZ can turn an adapter on after it
             // appears.
             if (!adapter.isEmpty() && !*it && (m_snapshot || m_owed.contains(adapter)))
-                m_late.insert(it.key(), {.value = true, .until = QDeadlineTimer(kCallMs)});
+                m_late.insert(
+                    it.key(),
+                    {.value = true, .until = QDeadlineTimer(m_lateMs), .serviceUntil = QDeadlineTimer(m_lateMs)});
             continue;
         }
         if (*old == *it)
             continue;
+        const bool isRepeated = *it && m_replaced.take(it.key()).isWanted;
         m_replaced.remove(it.key());
         const auto late = m_late.constFind(it.key());
         const bool isAwaited = late != m_late.cend() && late->value == *it && !late->until.hasExpired();
-        const bool isWanted = isAwaited && late->isWanted;
+        const bool isWanted = isRepeated || (isAwaited && late->isWanted);
         const bool isLate = isAwaited && !isWanted;
         if (isLate && late->generation == 0)
-            turnedOn.append(it.key());
+            (late->isUnwanted && !late->serviceUntil.hasExpired() ? unwanted : turnedOn).append(it.key());
         m_late.remove(it.key());
-        // The change that runs can still need the saved states.
-        if (isWanted && m_pending && m_savedBluetooth.contains(adapter)) {
-            m_savedBluetooth.insert(adapter, true);
-            m_newBluetooth.remove(adapter);
-        }
+        // The change that runs can still need the saved states. An adapter with a state from before airplane mode keeps
+        // it, unless its service refused the user.
+        if (isWanted && m_pending && (m_newBluetooth.contains(adapter) || m_refused.contains(it.key())))
+            keepOn(adapter);
         if (isLate || m_pending)
             continue;
         m_owed.remove(adapter);
@@ -292,17 +301,25 @@ QStringList AirplaneController::noteRadios()
 
 void AirplaneController::followRadios()
 {
-    const QStringList turnedOn = noteRadios();
+    QStringList unwanted;
+    QStringList turnedOn = noteRadios(unwanted);
     for (const QString& path : turnedOn) {
         // Without airplane mode, this new adapter would be on.
         const QString key = adapterKeyAt(path);
         if (m_newBluetooth.remove(key) && m_savedBluetooth.contains(key))
             m_savedBluetooth.insert(key, true);
     }
-    if (turnedOn.isEmpty() || !wantsBluetoothOff())
+    // Also a single change or the way back can want this adapter off.
+    if (!wantsBluetoothOff()) {
+        turnedOn.removeIf([this](const QString& path) {
+            return !m_pending || m_targets.value(path, true);
+        });
+    }
+    turnedOn += unwanted;
+    if (turnedOn.isEmpty())
         return;
     if (!m_pending)
-        begin(true);
+        begin(m_enabled);
     for (const QString& key : turnedOn)
         write(key, false);
     m_batch = false;
@@ -410,6 +427,7 @@ void AirplaneController::begin(bool desiredMode, RadioDone done)
     m_error.clear();
     m_wayBack.clear();
     m_refused.clear();
+    m_busy.clear();
     m_replaced.clear();
     m_wasEnabled = m_enabled;
     m_isModeRequest = false;
@@ -462,12 +480,18 @@ void AirplaneController::write(const QString& key, bool value)
     const bool isWritten = late != m_late.cend() && late->generation != 0;
     const bool isUndone = isWritten && late->value != value;
     const bool canComeOn = value && isComingOn(key);
-    if (isWritten)
-        m_replaced.insert(key, *late);
-    if (isWritten || value)
+    if (isWritten) {
+        // The user still wants the adapter on when this change asks for it again.
+        Late replaced = *late;
+        replaced.isWanted = replaced.isWanted && value;
+        m_replaced.insert(key, replaced);
+    }
+    if (isWritten || (value && !canComeOn))
         m_late.remove(key);
-    else if (late != m_late.cend())
-        m_late[key].isWanted = false;
+    else if (late != m_late.cend()) {
+        m_late[key].isWanted = value;
+        m_late[key].isUnwanted = false;
+    }
     if (radioValue(key) == value && !isUndone)
         return;
     const bool network = key == wifiKey || key == wwanKey;
@@ -495,6 +519,18 @@ void AirplaneController::write(const QString& key, bool value)
             return;
         }
         --m_calls;
+        // The service refused this write, but it can still turn the adapter on itself.
+        if (reply.isError() && !isUnanswered(reply.error()) && canComeOn) {
+            if (isBusy(reply.error()))
+                m_busy.insert(key);
+            else if (radioValue(key))
+                keepOn(adapterKeyAt(key));
+            if (!radioValue(key)) {
+                m_late[key].value = true;
+                m_late[key].until = QDeadlineTimer(m_lateMs);
+                m_late[key].isWanted = true;
+            }
+        }
         // The service already turns this adapter on, so its new state is the answer.
         if (reply.isError() && !(canComeOn && isBusy(reply.error()))) {
             // Other writes may already have succeeded. Keep the snapshot so
@@ -505,9 +541,6 @@ void AirplaneController::write(const QString& key, bool value)
             m_failureReason = reasonOf(error);
             if (!isUnanswered(error)) {
                 m_refused.insert(key);
-                // The service refused this write, but it can still turn the adapter on itself.
-                if (canComeOn && !radioValue(key))
-                    m_late.insert(key, {.value = true, .until = QDeadlineTimer(kCallMs), .isWanted = true});
             }
             qCWarning(lcAirplane) << "Could not change" << key << error.name() << error.message();
         }
@@ -523,6 +556,11 @@ void AirplaneController::finishIfReady()
     if (!m_pending || m_batch || m_calls > 0)
         return;
     if (!m_error.isEmpty()) {
+        if (m_error == networkMissing() && m_network->available()) {
+            m_error = PhosphorI18n::tr("Some radios did not confirm the change. Check their states.");
+            m_wayBack = PhosphorI18n::tr("You can also restore the previous settings.");
+            m_failureReason = PhosphorI18n::tr("The radio service restarted.");
+        }
         fail(m_error, m_failureReason);
         return;
     }
@@ -573,8 +611,14 @@ void AirplaneController::fail(const QString& message, const QString& reason)
     m_calls = 0;
     // A service can still do these after the failure.
     for (auto it = m_targets.cbegin(); it != m_targets.cend(); ++it) {
-        if (!m_refused.contains(it.key()) && radioValue(it.key()) != *it)
-            m_late.insert(it.key(), {.value = *it, .generation = generation});
+        if (m_refused.contains(it.key()) || radioValue(it.key()) == *it)
+            continue;
+        const Late old = m_late.value(it.key());
+        if (m_busy.contains(it.key()) && old.isWanted && !old.until.hasExpired())
+            continue;
+        m_late.insert(
+            it.key(),
+            {.value = *it, .generation = generation, .isWanted = old.isWanted || m_replaced.value(it.key()).isWanted});
     }
     // The write before can still arrive when the service refused the new one.
     for (auto it = m_replaced.cbegin(); it != m_replaced.cend(); ++it) {
@@ -600,6 +644,15 @@ void AirplaneController::fail(const QString& message, const QString& reason)
     m_error = message;
     m_failureReason = reason;
     end(std::unexpected(RadioError::Failed));
+}
+
+void AirplaneController::noteAdapterRequest(const QString& path, bool enabled)
+{
+    // A change that runs already decides about the adapter.
+    if (!isComingOn(path) || (m_pending && m_targets.contains(path)))
+        return;
+    m_late[path].isWanted = enabled;
+    m_late[path].isUnwanted = !enabled;
 }
 
 void AirplaneController::setEnabled(bool value)
@@ -634,7 +687,8 @@ void AirplaneController::requestAirplaneMode(bool value, RadioDone done)
         const auto key = adapterKey(adapter);
         if (!m_savedBluetooth.contains(key)) {
             m_savedBluetooth.insert(key, adapter->powered());
-            if (isComingOn(adapter->dbusPath()) && !m_owed.contains(key))
+            if (isComingOn(adapter->dbusPath()) && !m_late.value(adapter->dbusPath()).isUnwanted
+                && !m_owed.contains(key))
                 m_newBluetooth.insert(key);
         }
     }
@@ -684,6 +738,9 @@ void AirplaneController::requestRestore(RadioDone done)
     }
     for (auto* adapter : m_bluetooth->adapters()) {
         const QString key = adapterKey(adapter);
+        // The way back is the last request now.
+        if (const auto late = m_late.find(adapter->dbusPath()); late != m_late.end())
+            late->isUnwanted = false;
         // Its service still decides the state of a new adapter.
         if (m_newBluetooth.contains(key) && isComingOn(adapter->dbusPath()))
             m_savedBluetooth.remove(key);
@@ -760,8 +817,11 @@ void AirplaneController::requestBluetooth(bool value, RadioDone done)
     }
     begin(m_enabled, std::move(done));
     m_allowBluetooth = value;
-    for (auto* adapter : m_bluetooth->adapters())
+    for (auto* adapter : m_bluetooth->adapters()) {
         write(adapter->dbusPath(), value);
+        if (!value && isComingOn(adapter->dbusPath()))
+            m_late[adapter->dbusPath()].isUnwanted = true;
+    }
     m_batch = false;
     finishIfReady();
     publish();

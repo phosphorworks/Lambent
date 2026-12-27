@@ -110,6 +110,8 @@ public:
     Q_INVOKABLE void setWifiEnabled(bool enabled);
     Q_INVOKABLE void setWwanEnabled(bool enabled);
     Q_INVOKABLE void setBluetoothEnabled(bool enabled);
+    /// The user turns the adapter at @p path on or off in the Bluetooth page, which writes it itself.
+    Q_INVOKABLE void noteAdapterRequest(const QString& path, bool enabled);
     Q_INVOKABLE void restoreRadios();
 
     // The services, for a caller that shows or changes more than the radios.
@@ -137,6 +139,11 @@ public:
     {
         m_callMs = ms;
     }
+    /// How long a service can turn a new adapter on. For tests.
+    void setLateTime(int ms)
+    {
+        m_lateMs = ms;
+    }
     void requestAirplaneMode(bool enabled, RadioDone done);
     void requestWifi(bool enabled, RadioDone done);
     void requestWwan(bool enabled, RadioDone done);
@@ -157,13 +164,15 @@ private:
     void clearSnapshot();
     /// Finds the radios that changed. When no change of the shell runs, someone wants the new state.
     /// Returns the adapters that their service turned on after they appeared.
-    QStringList noteRadios();
+    QStringList noteRadios(QStringList& unwanted);
     /// Notes the changes, and turns off what airplane mode wants off.
     void followRadios();
     /// Gives the adapters that were away at the end of airplane mode their states from before it.
     void settleOwed();
     /// The user or another program changed this radio after airplane mode failed, so its saved state is old.
     void forgetSaved(const QString& key);
+    /// The way back leaves this adapter on.
+    void keepOn(const QString& adapter);
     std::optional<RadioError> refusal(bool isAvailable, bool isHardwareOn) const;
     bool radioValue(const QString& key) const;
     /// Airplane mode is on or goes on, and Bluetooth is not allowed. It is false while the radios go back on.
@@ -187,6 +196,8 @@ private:
     QHash<QString, bool> m_radios;
     /// The writes that a service refused.
     QSet<QString> m_refused;
+    /// The adapters that their service already turns on, so it did not do the write.
+    QSet<QString> m_busy;
     /// A change of a radio that can still come.
     struct Late
     {
@@ -196,6 +207,10 @@ private:
         QDeadlineTimer until = QDeadlineTimer(QDeadlineTimer::Forever);
         /// The user asked for it, so the way back leaves the radio alone after it. Nobody chose the other ones.
         bool isWanted = false;
+        /// The last request of the user was Bluetooth off, so the shell turns the adapter off again until serviceUntil.
+        bool isUnwanted = false;
+        /// Until then, its service can turn the adapter on after it appeared. A refusal does not make it longer.
+        QDeadlineTimer serviceUntil = QDeadlineTimer(0);
     };
     QHash<QString, Late> m_late;
     /// The late changes of the radios that the change that runs writes again.
@@ -210,6 +225,7 @@ private:
     quint64 m_generation = 0;
     int m_calls = 0;
     int m_callMs = kCallMs;
+    int m_lateMs = kCallMs;
     bool m_batch = false;
     /// The change is airplane mode itself, not one radio.
     bool m_isModeRequest = false;
