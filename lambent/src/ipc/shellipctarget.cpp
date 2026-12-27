@@ -26,6 +26,11 @@ ShellIpcTarget::ShellIpcTarget(const ShellIpcContext& context, const QString& na
 {
 }
 
+QJsonValue utcOrNull(const QDateTime& time)
+{
+    return time.isValid() ? QJsonValue(time.toUTC().toString(Qt::ISODate)) : QJsonValue(QJsonValue::Null);
+}
+
 ShellIpcTarget::~ShellIpcTarget()
 {
     if (m_router) {

@@ -3296,7 +3296,12 @@
                                 "type": "boolean"
                             },
                             {
-                                "description": "The holds of the shell, each with id, app, kind and reason. kind is command for idle.inhibit and idle.toggleInhibit, or portal for an app. The reason is absent while the session is locked.",
+                                "description": "Keep awake of the user, with enabled and until. until is the end in UTC, as ISO 8601, or null when it is off or has no end.",
+                                "name": "keepAwake",
+                                "type": "object"
+                            },
+                            {
+                                "description": "The holds of the shell, each with id, app, kind and reason. kind is command for idle.inhibit, keepAwake for keep awake of the user, or portal for an app. The reason is absent while the session is locked.",
                                 "name": "inhibitors",
                                 "type": "array"
                             },
@@ -3355,7 +3360,52 @@
                     "timeoutMs": 7000
                 },
                 {
-                    "description": "Starts one hold of its own without a time limit, or ends it. It is for a key.",
+                    "description": "Turns keep awake of the user on or off. While it is on, the session does not lock, turn the monitors off or sleep by itself. It ends with the shell. The holds of idle.inhibit do not change.",
+                    "effect": "temporary",
+                    "errors": [
+                        {
+                            "code": "UNAVAILABLE",
+                            "description": "Phosphor refused the hold or did not answer, or there are too many holds."
+                        }
+                    ],
+                    "lockClass": "allowed",
+                    "name": "setKeepAwake",
+                    "params": [
+                        {
+                            "description": "true turns it on.",
+                            "name": "enabled",
+                            "type": "boolean"
+                        },
+                        {
+                            "default": 0,
+                            "description": "It ends by itself after this time. 0 is no end.",
+                            "maximum": 1440,
+                            "minimum": 0,
+                            "name": "minutes",
+                            "optional": true,
+                            "type": "integer",
+                            "unit": "min"
+                        }
+                    ],
+                    "returns": {
+                        "description": "The new state.",
+                        "fields": [
+                            {
+                                "name": "enabled",
+                                "type": "boolean"
+                            },
+                            {
+                                "description": "The end in UTC, as ISO 8601. null when it is off or has no end.",
+                                "name": "until",
+                                "type": "string"
+                            }
+                        ],
+                        "type": "object"
+                    },
+                    "timeoutMs": 7000
+                },
+                {
+                    "description": "Turns keep awake of the user off, or on with no end. It is for a key, and it changes the same state as idle.setKeepAwake.",
                     "effect": "temporary",
                     "errors": [
                         {
@@ -3370,7 +3420,7 @@
                     "returns": {
                         "fields": [
                             {
-                                "description": "This hold is on. Others can be on when it is off.",
+                                "description": "Keep awake is on. A hold of idle.inhibit can be on when it is off.",
                                 "name": "inhibited",
                                 "type": "boolean"
                             }
@@ -3405,7 +3455,7 @@
                     "name": "changed",
                     "params": [
                         {
-                            "description": "idle, stage and inhibited, as status gives them, and inhibitorCount, the number of the inhibitors.",
+                            "description": "idle, stage, inhibited and keepAwake, as status gives them, and inhibitorCount, the number of the inhibitors.",
                             "name": "state",
                             "type": "object"
                         }

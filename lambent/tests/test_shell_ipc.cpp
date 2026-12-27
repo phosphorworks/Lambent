@@ -20,6 +20,7 @@
 #include "GlobalShortcutsPortal.h"
 #include "IdleController.h"
 #include "IdleHolds.h"
+#include "KeepAwakeController.h"
 #include "InhibitPortal.h"
 #include "LauncherController.h"
 #include "NotificationController.h"
@@ -754,6 +755,7 @@ struct Shell
                             .power = &power,
                             .idle = &idle,
                             .idleHolds = &idleHolds,
+                            .keepAwake = &keepAwake,
                             .sessionPower = &sessionPower,
                             .sessionEnd = &sessionEnd,
                             .bell = &bell,
@@ -906,6 +908,7 @@ struct Shell
     SystemBellController bell;
     PhosphorLiveController compositor;
     IdleHolds idleHolds{&idle, QDBusConnection::sessionBus(), phosphorIdle(compositor)};
+    KeepAwakeController keepAwake{idleHolds};
     SessionTestSupport::FakeLogind logind;
     SessionPower sessionPower{QDBusConnection::sessionBus(), SessionTestSupport::FakeLogind::Service};
     // Not on the connection of the file dialog, which has the same object path.
@@ -1116,6 +1119,7 @@ QList<Row> rows(const QString& image)
         {QStringLiteral("idle.status"), {}, Lock::Reduced},
         {QStringLiteral("idle.inhibit"), {QStringLiteral("Film")}, allowed},
         {QStringLiteral("idle.release"), {QStringLiteral("1")}, allowed},
+        {QStringLiteral("idle.setKeepAwake"), {true, 30}, allowed},
         {QStringLiteral("idle.toggleInhibit"), {}, allowed},
         {QStringLiteral("launcher.show"), {}, refused, {}, true},
         {QStringLiteral("launcher.show"), {output}, refused, {}, true},
@@ -4678,7 +4682,7 @@ private Q_SLOTS:
         QTRY_COMPARE(told, (QList<bool>{true, false}));
     }
 
-    // Two holds, and the one of the key. Each ends alone.
+    // Two holds, and keep awake with the key. Each ends alone.
     void aHoldKeepsTheSessionAwake()
     {
         Shell shell;
@@ -4748,6 +4752,58 @@ private Q_SLOTS:
         QVERIFY(!shell.idle.isInhibited());
     }
 
+    // The key, the command and the tile of the user have one state, and a hold of a script is separate.
+    void keepAwakeIsOneState()
+    {
+        Shell shell;
+        QVERIFY(shell.start());
+        const QDateTime now(QDate(2026, 12, 23), QTime(10, 24), QTimeZone::UTC);
+        shell.keepAwake.setClock([now] {
+            return now;
+        });
+        const auto events = shell.changesOf(QStringLiteral("idle"));
+        QVERIFY(events);
+        const auto set = [&shell](const QJsonArray& arguments) {
+            return shell.call(QStringLiteral("idle.setKeepAwake"), arguments);
+        };
+        const auto state = [&shell] {
+            return shell.call(QStringLiteral("idle.status")).result[QLatin1String("keepAwake")].toObject();
+        };
+        const QJsonObject off{{QStringLiteral("enabled"), false}, {QStringLiteral("until"), QJsonValue::Null}};
+        const QJsonObject on{{QStringLiteral("enabled"), true}, {QStringLiteral("until"), QJsonValue::Null}};
+        const QJsonObject timed{{QStringLiteral("enabled"), true},
+                                {QStringLiteral("until"), QStringLiteral("2026-12-23T10:54:00Z")}};
+        QCOMPARE(state(), off);
+        QCOMPARE(set({true, 30}).result.toObject(), timed);
+        QCOMPARE(state(), timed);
+        QVERIFY(shell.keepAwake.isOn());
+        QVERIFY(shell.idle.isInhibited());
+        QTRY_VERIFY(!events->isEmpty() && events->last().value(QStringLiteral("keepAwake")) == timed);
+        QCOMPARE(set({true}).result.toObject(), on);
+
+        // A script cannot turn off the choice of the user.
+        const QJsonObject hold =
+            shell.call(QStringLiteral("idle.status")).result[QLatin1String("inhibitors")][0].toObject();
+        QCOMPARE(hold.value(QStringLiteral("kind")), QJsonValue(QStringLiteral("keepAwake")));
+        QCOMPARE(shell.call(QStringLiteral("idle.release"), {hold.value(QStringLiteral("id"))}).errorCode,
+                 QStringLiteral("NO_IDLE_HOLD"));
+        QCOMPARE(state(), on);
+
+        QCOMPARE(shell.call(QStringLiteral("idle.toggleInhibit")).result[QLatin1String("inhibited")],
+                 QJsonValue(false));
+        QCOMPARE(state(), off);
+        QVERIFY(!shell.idle.isInhibited());
+        QCOMPARE(shell.call(QStringLiteral("idle.toggleInhibit")).result[QLatin1String("inhibited")], QJsonValue(true));
+        QCOMPARE(state(), on);
+        QCOMPARE(set({false}).result.toObject(), off);
+        QTRY_COMPARE(events->last().value(QStringLiteral("keepAwake")), QJsonValue(off));
+
+        for (const QJsonArray& wrong : {QJsonArray{true, -1}, QJsonArray{true, 24 * 60 + 1}, QJsonArray{false, 5}}) {
+            QCOMPARE(set(wrong).errorCode, QStringLiteral("INVALID_ARG"));
+        }
+        QCOMPARE(state(), off);
+    }
+
     // Phosphor has idle times of its own, so the command works only when it holds them too.
     void aHoldReachesPhosphor()
     {
@@ -4807,6 +4863,8 @@ private Q_SLOTS:
         QVERIFY(shell.idleHolds.release(video));
         QVERIFY(!shell.idle.isInhibited());
         QCOMPARE(shell.call(QStringLiteral("idle.toggleInhibit")).errorCode, QStringLiteral("UNAVAILABLE"));
+        QCOMPARE(shell.call(QStringLiteral("idle.setKeepAwake"), {true}).errorCode, QStringLiteral("UNAVAILABLE"));
+        QVERIFY(!shell.keepAwake.isOn());
         phosphor.refuses = false;
         QCOMPARE(shell.call(QStringLiteral("idle.toggleInhibit")).result[QLatin1String("inhibited")], QJsonValue(true));
         QCOMPARE(phosphor.holds.size(), 1);

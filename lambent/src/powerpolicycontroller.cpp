@@ -423,6 +423,10 @@ void PowerPolicyController::handlePrepareForSleep(bool beforeSleep)
             return;
         }
     }
+    Q_EMIT resumed();
+    if (!self) {
+        return;
+    }
     const bool warningCleared = m_criticalWarningSent;
     m_criticalActionTaken = false;
     m_criticalWarningSent = false;

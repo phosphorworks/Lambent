@@ -1959,7 +1959,8 @@ Result: object.
 | `idle` | boolean | The first idle time ended, with no input since. |
 | `stage` | string | The last step of the shell: dim, lock, dpms or suspend. Empty: there was none, or the compositor owns the idle times. |
 | `inhibited` | boolean | Something stops the idle time. With the owner compositor, it can be a window or an app that inhibitors does not have. phosphorctl call session.inhibitors gives all of them. |
-| `inhibitors` | array | The holds of the shell, each with id, app, kind and reason. kind is command for idle.inhibit and idle.toggleInhibit, or portal for an app. The reason is absent while the session is locked. |
+| `keepAwake` | object | Keep awake of the user, with enabled and until. until is the end in UTC, as ISO 8601, or null when it is off or has no end. |
+| `inhibitors` | array | The holds of the shell, each with id, app, kind and reason. kind is command for idle.inhibit, keepAwake for keep awake of the user, or portal for an app. The reason is absent while the session is locked. |
 | `timeouts` | object | The idle times in seconds, as dim, lock, dpms and suspend. 0: never. |
 | `owner` | string | Who has the idle times: compositor or shell. |
 
@@ -1990,19 +1991,45 @@ Result: object.
 
 The value is temporary. The function also works while the session is locked. The answer can take 7 seconds.
 
+#### idle.setKeepAwake
+
+```text
+lambentctl idle setKeepAwake <enabled> [minutes]
+```
+
+Turns keep awake of the user on or off. While it is on, the session does not lock, turn the monitors off or sleep by itself. It ends with the shell. The holds of idle.inhibit do not change.
+
+| Argument | Value | Description |
+| --- | --- | --- |
+| `enabled` | boolean | true turns it on. |
+| `minutes` | integer in min; from 0 to 1440; default 0 | It ends by itself after this time. 0 is no end. |
+
+Result: object. The new state.
+
+| Field | Value | Description |
+| --- | --- | --- |
+| `enabled` | boolean |  |
+| `until` | string | The end in UTC, as ISO 8601. null when it is off or has no end. |
+
+| Error | Meaning |
+| --- | --- |
+| `UNAVAILABLE` | Phosphor refused the hold or did not answer, or there are too many holds. |
+
+The value is temporary. The function also works while the session is locked. The answer can take 7 seconds.
+
 #### idle.toggleInhibit
 
 ```text
 lambentctl idle toggleInhibit
 ```
 
-Starts one hold of its own without a time limit, or ends it. It is for a key.
+Turns keep awake of the user off, or on with no end. It is for a key, and it changes the same state as idle.setKeepAwake.
 
 Result: object.
 
 | Field | Value | Description |
 | --- | --- | --- |
-| `inhibited` | boolean | This hold is on. Others can be on when it is off. |
+| `inhibited` | boolean | Keep awake is on. A hold of idle.inhibit can be on when it is off. |
 
 | Error | Meaning |
 | --- | --- |
@@ -2038,7 +2065,7 @@ The session became idle or active, or another hold counts.
 
 | Argument | Value | Description |
 | --- | --- | --- |
-| `state` | object | idle, stage and inhibited, as status gives them, and inhibitorCount, the number of the inhibitors. |
+| `state` | object | idle, stage, inhibited and keepAwake, as status gives them, and inhibitorCount, the number of the inhibitors. |
 
 This is an event. With `--initial`, the state comes from `idle.status`.
 

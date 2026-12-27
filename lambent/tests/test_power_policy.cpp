@@ -1270,6 +1270,8 @@ private Q_SLOTS:
 
         QVERIFY(notifications.setDoNotDisturbFor(60));
         QSignalSpy changed(&notifications, &PhosphorShellApp::NotificationController::doNotDisturbChanged);
+        // Keep awake follows this one.
+        QSignalSpy resumed(&policy, &PhosphorShellApp::PowerPolicyController::resumed);
 
         // The bus keeps the order of the messages of the fake, so each signal arrives before this answer.
         const auto signalsArrived = [&] {
@@ -1289,13 +1291,17 @@ private Q_SLOTS:
         QVERIFY(notifications.doNotDisturb());
         QCOMPARE(changed.count(), 0);
 
+        QCOMPARE(resumed.count(), 1);
+
         fakeLogind.emitPrepareForSleep(true);
         now = now.addSecs(30 * 60);
         QVERIFY(signalsArrived());
+        QCOMPARE(resumed.count(), 1);
         QVERIFY(notifications.doNotDisturb());
         fakeLogind.emitPrepareForSleep(false);
         QTRY_VERIFY_WITH_TIMEOUT(!notifications.doNotDisturb(), 2000);
         QCOMPARE(changed.count(), 1);
+        QCOMPARE(resumed.count(), 2);
     }
 };
 

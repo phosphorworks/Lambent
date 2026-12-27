@@ -239,6 +239,8 @@ public Q_SLOTS:
     void handlePrepareForSleep(bool beforeSleep);
 
 Q_SIGNALS:
+    /// The computer slept and is awake again.
+    void resumed();
     void batteryStateChanged();
     void policyChanged();
     void criticalGraceActiveChanged();

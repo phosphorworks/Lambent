@@ -142,6 +142,8 @@ add_executable(lambent
     src/filechooserportal.cpp
     src/IdleHolds.h
     src/idleholds.cpp
+    src/KeepAwakeController.h
+    src/keepawakecontroller.cpp
     src/phosphoridle.cpp
     src/LockScreenEnd.h
     src/lockscreenend.cpp

@@ -285,11 +285,6 @@ QList<IpcFunctionInfo> functions()
 /// The action of a reply. It runs only with the text, in the panel.
 constexpr QLatin1StringView kReplyAction("inline-reply");
 
-QJsonValue utc(const QDateTime& time)
-{
-    return time.isValid() ? QJsonValue(time.toUTC().toString(Qt::ISODate)) : QJsonValue(QJsonValue::Null);
-}
-
 QJsonObject ruleObject(const QVariantMap& rule)
 {
     if (rule.isEmpty()) {
@@ -335,7 +330,7 @@ QJsonObject NotificationsIpcTarget::status() const
     return {{QStringLiteral("count"), notifications->rowCount()},
             {QStringLiteral("unread"), notifications->unreadCount()},
             {QStringLiteral("doNotDisturb"), notifications->doNotDisturb()},
-            {QStringLiteral("doNotDisturbUntil"), utc(notifications->doNotDisturbUntil())},
+            {QStringLiteral("doNotDisturbUntil"), utcOrNull(notifications->doNotDisturbUntil())},
             {QStringLiteral("canUndo"), notifications->canUndo()}};
 }
 
@@ -358,7 +353,7 @@ QJsonArray NotificationsIpcTarget::list(int limit)
             {QStringLiteral("name"), text(QLatin1StringView("appName"))},
             {QStringLiteral("summary"), text(QLatin1StringView("summary"))},
             {QStringLiteral("body"), text(QLatin1StringView("body"))},
-            {QStringLiteral("time"), utc(entry.value(QStringLiteral("timestamp")).toDateTime())},
+            {QStringLiteral("time"), utcOrNull(entry.value(QStringLiteral("timestamp")).toDateTime())},
             {QStringLiteral("urgency"), urgencies().value(entry.value(QStringLiteral("urgency")).toInt())},
             {QStringLiteral("unread"), entry.value(QStringLiteral("unread")).toBool()},
             {QStringLiteral("actions"), QJsonArray::fromVariantList(entry.value(QStringLiteral("actions")).toList())}});
