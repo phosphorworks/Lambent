@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "TileSwitches.h"
 
-#include "AirplaneController.h"
 #include "ColorModeController.h"
 #include "NotificationController.h"
 #include "PhosphorShellI18n.h"
@@ -43,6 +42,8 @@ TileSwitches::TileSwitches(QuickSettingsController& quickSettings, ColorModeCont
     connect(&m_notifications, &NotificationController::doNotDisturbNotSaved, this, [this](const QString& path) {
         tell(PhosphorI18n::tr("Could not save do not disturb"), whyNotSaved(path, false));
     });
+    // Queued, so that the change before tells its own refusal first.
+    connect(&m_airplane, &AirplaneController::changed, this, &TileSwitches::runWaiting, Qt::QueuedConnection);
 }
 
 const QString& TileSwitches::refusal() const
@@ -84,17 +85,87 @@ void TileSwitches::toggleAirplaneMode()
         return;
     forgetRefusal();
     const bool enable = !m_airplane.enabled();
+    m_airplane.requestAirplaneMode(enable,
+                                   tellFailure(enable ? PhosphorI18n::tr("Could not turn on airplane mode")
+                                                      : PhosphorI18n::tr("Could not turn off airplane mode")));
+}
+
+void TileSwitches::changeRadio(const QString& tileId, bool enable)
+{
+    if (tileId != QLatin1String("network") && tileId != QLatin1String("bluetooth"))
+        return;
+    forgetRefusal();
+    if (!m_airplane.pending()) {
+        requestRadio(tileId, enable);
+        return;
+    }
+    m_waiting.removeIf([&tileId](const RadioChange& change) {
+        return change.tileId == tileId;
+    });
+    m_waiting.append({.tileId = tileId, .enable = enable});
+}
+
+void TileSwitches::runWaiting()
+{
+    if (m_waiting.isEmpty() || m_airplane.pending())
+        return;
+    const RadioChange next = m_waiting.takeFirst();
+    requestRadio(next.tileId, next.enable);
+    // A change that ends at once can tell no end.
+    if (!m_waiting.isEmpty() && !m_airplane.pending())
+        QMetaObject::invokeMethod(this, &TileSwitches::runWaiting, Qt::QueuedConnection);
+}
+
+void TileSwitches::requestRadio(const QString& tileId, bool enable)
+{
+    if (tileId == QLatin1String("network")) {
+        m_airplane.requestWifi(enable,
+                               tellFailure(enable ? PhosphorI18n::tr("Could not turn on Wi-Fi")
+                                                  : PhosphorI18n::tr("Could not turn off Wi-Fi")));
+    } else {
+        m_airplane.requestBluetooth(enable,
+                                    tellFailure(enable ? PhosphorI18n::tr("Could not turn on Bluetooth")
+                                                       : PhosphorI18n::tr("Could not turn off Bluetooth")));
+    }
+}
+
+bool TileSwitches::toggleIcon(const QString& id)
+{
+    if (id == QLatin1String("wifi"))
+        changeRadio(QStringLiteral("network"), !m_airplane.wifiEnabled());
+    else if (id == QLatin1String("bluetooth"))
+        changeRadio(id, !m_airplane.bluetoothEnabled());
+    else if (id == QLatin1String("airplane"))
+        toggleAirplaneMode();
+    else if (id == QLatin1String("nightlight") && m_quickSettings.nightLightPaused()) {
+        forgetRefusal();
+        m_quickSettings.toggleNightLightPause();
+    } else if (id == QLatin1String("nightlight"))
+        toggleNightLight();
+    else if (id == QLatin1String("focus"))
+        toggleDoNotDisturb();
+    else
+        return false;
+    return true;
+}
+
+RadioDone TileSwitches::tellFailure(const QString& title)
+{
     // The answer can come while the shell ends.
-    const QPointer<TileSwitches> self(this);
-    m_airplane.requestAirplaneMode(enable, [self, enable](const std::expected<void, RadioError>& done) {
+    return [self = QPointer<TileSwitches>(this), title](const std::expected<void, RadioError>& done) {
         if (!self || done)
             return;
-        self->tell(enable ? PhosphorI18n::tr("Could not turn on airplane mode")
-                          : PhosphorI18n::tr("Could not turn off airplane mode"),
-                   done.error() == RadioError::Failed
-                       ? self->m_airplane.failureReason()
-                       : PhosphorI18n::tr("The radios of this computer are not available."));
-    });
+        switch (done.error()) {
+        case RadioError::Failed:
+            self->tell(title, self->m_airplane.failureReason());
+            break;
+        case RadioError::HardwareBlocked:
+            self->tell(title, PhosphorI18n::tr("A switch on the computer turns it off."));
+            break;
+        default:
+            self->tell(title, PhosphorI18n::tr("The radios of this computer are not available."));
+        }
+    };
 }
 
 void TileSwitches::forgetRefusal()

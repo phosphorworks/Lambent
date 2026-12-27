@@ -75,7 +75,10 @@ public:
     {
         return m_pending;
     }
-    QString error() const
+    /// Why the last change failed. It names the way back only while restoreAvailable() is true, as its button.
+    QString error() const;
+    /// error() without the way back, for a place that has no button for it.
+    const QString& plainError() const
     {
         return m_error;
     }
@@ -184,13 +187,15 @@ private:
     QHash<QString, bool> m_radios;
     /// The writes that a service refused.
     QSet<QString> m_refused;
-    /// A change of a radio that can still come, and that nobody chooses.
+    /// A change of a radio that can still come.
     struct Late
     {
         bool value = false;
         /// The change of the shell that wrote it, or 0 for a service that turns an adapter on after it appears.
         quint64 generation = 0;
         QDeadlineTimer until = QDeadlineTimer(QDeadlineTimer::Forever);
+        /// The user asked for it, so the way back leaves the radio alone after it. Nobody chose the other ones.
+        bool isWanted = false;
     };
     QHash<QString, Late> m_late;
     /// The late changes of the radios that the change that runs writes again.
@@ -200,6 +205,8 @@ private:
     QByteArray m_published;
     QString m_error;
     QString m_failureReason;
+    /// The sentence of error() about the way back, or empty.
+    QString m_wayBack;
     quint64 m_generation = 0;
     int m_calls = 0;
     int m_callMs = kCallMs;
@@ -210,6 +217,8 @@ private:
     bool m_enabled = false;
     bool m_desiredMode = false;
     bool m_allowBluetooth = false;
+    /// The value from before the change that runs.
+    bool m_allowedBluetooth = false;
     bool m_snapshot = false;
     /// The network service was there at the last change.
     bool m_isNetworkKnown = false;

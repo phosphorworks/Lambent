@@ -325,6 +325,10 @@ public:
     {
         calls.append(QStringLiteral("darkMode"));
     }
+    Q_INVOKABLE void changeRadio(const QString& tileId, bool enable)
+    {
+        calls.append(tileId + (enable ? QStringLiteral(" on") : QStringLiteral(" off")));
+    }
     Q_INVOKABLE void toggleAirplaneMode()
     {
         calls.append(QStringLiteral("airplaneMode"));
@@ -781,6 +785,13 @@ void TestShellQmlCompiles::quickSettingsForwardsAppearanceFromForeignContext()
     QCOMPARE(switches.calls,
              (QStringList{QStringLiteral("focus"), QStringLiteral("nightLight"), QStringLiteral("darkMode"),
                           QStringLiteral("airplaneMode")}));
+    // The shell also changes the radios, because their answer can come after the panel closed.
+    switches.calls.clear();
+    QVERIFY(QMetaObject::invokeMethod(direct.get(), "tileChangeRequested", Q_ARG(QString, QStringLiteral("network")),
+                                      Q_ARG(bool, true)));
+    QCOMPARE(switches.calls, QStringList{QStringLiteral("network on")});
+    QCOMPARE(direct->property("hostTileIds").toStringList(),
+             (QStringList{QStringLiteral("network"), QStringLiteral("bluetooth")}));
     // It shows the message of the shell next to its tiles.
     auto* directItem = qobject_cast<QQuickItem*>(direct.get());
     QVERIFY(directItem);

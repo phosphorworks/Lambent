@@ -2,13 +2,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include "AirplaneController.h"
+
+#include <QList>
 #include <QObject>
 #include <QSet>
 #include <QString>
 
 namespace PhosphorShellApp {
 
-class AirplaneController;
 class ColorModeController;
 class NotificationController;
 class QuickSettingsController;
@@ -35,6 +37,11 @@ public:
     Q_INVOKABLE void toggleDarkMode();
     /// A press while the radios change does nothing: the tile says that they change.
     Q_INVOKABLE void toggleAirplaneMode();
+    /// Turns the radio of the tile "network" or "bluetooth" on or off. The tile does not do it itself, because its
+    /// answer is lost when the panel closes. A press while the radios change runs after that change.
+    Q_INVOKABLE void changeRadio(const QString& tileId, bool enable);
+    /// A press on the icon of the bar with this ID. Returns false for an icon that has no switch here.
+    bool toggleIcon(const QString& id);
     /// Each monitor can have its own Quick Settings, so @p panel tells which one shows its tiles now. The message goes
     /// when no panel shows them, or when another one starts to.
     Q_INVOKABLE void setTilesShown(QObject* panel, bool shown);
@@ -46,7 +53,13 @@ private:
     /// A new press answers the message of the one before, in Quick Settings and as a notification.
     void forgetRefusal();
     void tell(const QString& title, const QString& reason);
+    /// Tells @p title when the radios refuse the change.
+    [[nodiscard]] RadioDone tellFailure(const QString& title);
     void setRefusal(const QString& text);
+    /// Asks for the change of a radio tile, and says nothing about the messages of before.
+    void requestRadio(const QString& tileId, bool enable);
+    /// Runs the first radio change that waits.
+    void runWaiting();
 
     QuickSettingsController& m_quickSettings;
     ColorModeController& m_colorMode;
@@ -56,6 +69,13 @@ private:
     /// Only compared, never used as objects.
     QSet<const QObject*> m_panels;
     QString m_refusal;
+    struct RadioChange
+    {
+        QString tileId;
+        bool enable = false;
+    };
+    /// The changes that wait for the end of another one, at most one for each tile.
+    QList<RadioChange> m_waiting;
     /// The notification of the last refusal without tiles.
     uint m_notification = 0;
 };

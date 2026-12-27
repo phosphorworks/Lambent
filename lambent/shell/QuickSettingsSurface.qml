@@ -147,4 +147,6 @@ ControlCenter {
     onNightLightToggled: TileSwitches.toggleNightLight()
     onDarkModeToggled: TileSwitches.toggleDarkMode()
     onAirplaneToggled: TileSwitches.toggleAirplaneMode()
+    hostTileIds: ["network", "bluetooth"]
+    onTileChangeRequested: (tileId, enable) => TileSwitches.changeRadio(tileId, enable)
 }

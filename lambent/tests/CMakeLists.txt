@@ -453,6 +453,10 @@ if(TARGET PhosphorServiceNotifications::PhosphorServiceNotifications)
         ${LAMBENT_SOURCE_DIR}/src/notificationcontroller.cpp
         ${LAMBENT_SOURCE_DIR}/src/QuickSettingsController.h
         ${LAMBENT_SOURCE_DIR}/src/quicksettingscontroller.cpp
+        ${LAMBENT_SOURCE_DIR}/src/StatusIconsController.h
+        ${LAMBENT_SOURCE_DIR}/src/StatusIconsSource.h
+        ${LAMBENT_SOURCE_DIR}/src/statusiconscontroller.cpp
+        ${LAMBENT_SOURCE_DIR}/src/statusiconsservices.cpp
         ${LAMBENT_SOURCE_DIR}/src/TimedSwitch.h
         ${LAMBENT_SOURCE_DIR}/src/timedswitch.cpp
     )
@@ -469,6 +473,8 @@ if(TARGET PhosphorServiceNotifications::PhosphorServiceNotifications)
             PhosphorServiceNetwork::PhosphorServiceNetwork
             PhosphorServiceNightLight::PhosphorServiceNightLight
             PhosphorServiceNotifications::PhosphorServiceNotifications
+            PhosphorServicePipeWire::PhosphorServicePipeWire
+            PhosphorServiceUPower::PhosphorServiceUPower
             PhosphorTheme::PhosphorTheme
             PhosphorWayland::PhosphorWayland
     )

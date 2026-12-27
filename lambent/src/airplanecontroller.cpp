@@ -18,6 +18,7 @@
 #include <QJsonDocument>
 #include <QLoggingCategory>
 
+#include <algorithm>
 #include <utility>
 
 Q_LOGGING_CATEGORY(lcAirplane, "phosphorshell.airplane")
@@ -57,6 +58,31 @@ QString reasonOf(const QDBusError& error)
     default:
         return PhosphorI18n::tr("The system refused it.");
     }
+}
+
+/// The error of requestRestore() while the network service is away.
+QString networkMissing()
+{
+    return PhosphorI18n::tr("The network service is not available.");
+}
+
+/// The error of a write for the user. A radio that can still change did not fail for certain.
+QString writeError(const QHash<QString, bool>& targets, const QString& key, bool canStillChange)
+{
+    if (targets.size() > 1) {
+        // The services can give different answers.
+        return targets.contains(wifiKey) || targets.contains(wwanKey)
+            ? PhosphorI18n::tr("Some radios did not confirm the change. Check their states.")
+            : PhosphorI18n::tr("Some Bluetooth adapters did not confirm the change. Check their states.");
+    }
+    if (key == wifiKey)
+        return canStillChange ? PhosphorI18n::tr("Wi-Fi did not confirm the change. Check its state.")
+                              : PhosphorI18n::tr("Wi-Fi did not change.");
+    if (key == wwanKey)
+        return canStillChange ? PhosphorI18n::tr("Mobile broadband did not confirm the change. Check its state.")
+                              : PhosphorI18n::tr("Mobile broadband did not change.");
+    return canStillChange ? PhosphorI18n::tr("Bluetooth did not confirm the change. Check its state.")
+                          : PhosphorI18n::tr("Bluetooth did not change.");
 }
 
 // A request that no caller waits for has no function.
@@ -102,11 +128,13 @@ AirplaneController::AirplaneController(QDBusConnection system, QObject* parent)
     watcher->addWatchedService(bluetoothService);
     connect(watcher, &QDBusServiceWatcher::serviceOwnerChanged, this,
             [this](const QString&, const QString& oldOwner, const QString& newOwner) {
-                if (!oldOwner.isEmpty() && (m_pending || m_enabled))
+                if (!oldOwner.isEmpty() && (m_pending || m_enabled)) {
+                    m_enabled = false;
                     fail(PhosphorI18n::tr(
                              "A radio service restarted. Check the radio states before enabling airplane mode again."),
                          newOwner.isEmpty() ? PhosphorI18n::tr("The radio service stopped.")
                                             : PhosphorI18n::tr("The radio service restarted."));
+                }
             });
     m_timeout.setSingleShot(true);
     m_timeout.setInterval(kAnswerMs);
@@ -170,10 +198,15 @@ bool AirplaneController::bluetoothEnabled() const
     return false;
 }
 
+QString AirplaneController::error() const
+{
+    return m_wayBack.isEmpty() || !restoreAvailable() ? m_error : m_error + QLatin1Char(' ') + m_wayBack;
+}
+
 void AirplaneController::publish()
 {
     const auto value =
-        QJsonDocument(QJsonArray{available(), enabled(), pending(), error(), wifiAvailable(), wifiEnabled(),
+        QJsonDocument(QJsonArray{available(), enabled(), pending(), error(), m_error, wifiAvailable(), wifiEnabled(),
                                  wifiHardwareEnabled(), wwanAvailable(), wwanEnabled(), wwanHardwareEnabled(),
                                  bluetoothAvailable(), bluetoothEnabled(), restoreAvailable()})
             .toJson(QJsonDocument::Compact);
@@ -237,10 +270,17 @@ QStringList AirplaneController::noteRadios()
             continue;
         m_replaced.remove(it.key());
         const auto late = m_late.constFind(it.key());
-        const bool isLate = late != m_late.cend() && late->value == *it && !late->until.hasExpired();
+        const bool isAwaited = late != m_late.cend() && late->value == *it && !late->until.hasExpired();
+        const bool isWanted = isAwaited && late->isWanted;
+        const bool isLate = isAwaited && !isWanted;
         if (isLate && late->generation == 0)
             turnedOn.append(it.key());
         m_late.remove(it.key());
+        // The change that runs can still need the saved states.
+        if (isWanted && m_pending && m_savedBluetooth.contains(adapter)) {
+            m_savedBluetooth.insert(adapter, true);
+            m_newBluetooth.remove(adapter);
+        }
         if (isLate || m_pending)
             continue;
         m_owed.remove(adapter);
@@ -306,6 +346,11 @@ void AirplaneController::radiosChanged()
     const bool isNetworkNew = !std::exchange(m_isNetworkKnown, m_network->available());
     if (m_pending && isNetworkNew && m_isNetworkKnown)
         m_isNetworkLate = true;
+    if (!m_pending && m_isNetworkKnown && m_error == networkMissing()) {
+        m_error.clear();
+        m_wayBack.clear();
+        m_failureReason.clear();
+    }
     if (!m_pending && m_enabled && (wifiEnabled() || wwanEnabled() || (!m_allowBluetooth && bluetoothEnabled()))) {
         // Respect another client's explicit radio change. Do not restore other
         // radios or immediately fight the new value by writing it back.
@@ -363,12 +408,14 @@ void AirplaneController::begin(bool desiredMode, RadioDone done)
     m_calls = 0;
     m_targets.clear();
     m_error.clear();
+    m_wayBack.clear();
     m_refused.clear();
     m_replaced.clear();
     m_wasEnabled = m_enabled;
     m_isModeRequest = false;
     m_isNetworkLate = false;
     m_clearOnSuccess = false;
+    m_allowedBluetooth = m_allowBluetooth;
     m_timeout.start();
 }
 
@@ -419,6 +466,8 @@ void AirplaneController::write(const QString& key, bool value)
         m_replaced.insert(key, *late);
     if (isWritten || value)
         m_late.remove(key);
+    else if (late != m_late.cend())
+        m_late[key].isWanted = false;
     if (radioValue(key) == value && !isUndone)
         return;
     const bool network = key == wifiKey || key == wwanKey;
@@ -450,12 +499,16 @@ void AirplaneController::write(const QString& key, bool value)
         if (reply.isError() && !(canComeOn && isBusy(reply.error()))) {
             // Other writes may already have succeeded. Keep the snapshot so
             // the explicit Restore action can undo just this operation.
-            m_error = PhosphorI18n::tr(
-                "Some radios could not be changed. Check their states or restore the previous settings.");
+            m_wayBack = PhosphorI18n::tr("You can also restore the previous settings.");
             const QDBusError error = reply.error();
+            m_error = writeError(m_targets, key, isUnanswered(error) || canComeOn);
             m_failureReason = reasonOf(error);
-            if (!isUnanswered(error))
+            if (!isUnanswered(error)) {
                 m_refused.insert(key);
+                // The service refused this write, but it can still turn the adapter on itself.
+                if (canComeOn && !radioValue(key))
+                    m_late.insert(key, {.value = true, .until = QDeadlineTimer(kCallMs), .isWanted = true});
+            }
             qCWarning(lcAirplane) << "Could not change" << key << error.name() << error.message();
         }
         if (network)
@@ -516,8 +569,6 @@ void AirplaneController::fail(const QString& message, const QString& reason)
     const auto generation = m_generation++;
     m_timeout.stop();
     m_pending = false;
-    m_enabled = false;
-    m_restoring = false;
     m_batch = false;
     m_calls = 0;
     // A service can still do these after the failure.
@@ -531,7 +582,21 @@ void AirplaneController::fail(const QString& message, const QString& reason)
             m_late.insert(it.key(), *it);
     }
     m_replaced.clear();
+    // One radio that a service refuses does not end airplane mode. But when a radio can still come on later, because
+    // its service did not answer or turns a new adapter on, airplane mode ends and the way back stays.
+    const bool canStillChange = std::ranges::any_of(m_late, [](const Late& late) {
+        return !late.until.hasExpired();
+    });
+    const bool isOneRadio = !m_isModeRequest && !m_restoring;
+    if (isOneRadio)
+        m_allowBluetooth = m_allowedBluetooth;
+    m_enabled = m_enabled && isOneRadio && !canStillChange && !wifiEnabled() && !wwanEnabled()
+        && (m_allowBluetooth || !bluetoothEnabled());
+    m_restoring = false;
     m_targets.clear();
+    // Another failure can come after a refused write.
+    if (message != m_error)
+        m_wayBack.clear();
     m_error = message;
     m_failureReason = reason;
     end(std::unexpected(RadioError::Failed));
@@ -607,8 +672,9 @@ void AirplaneController::requestRestore(RadioDone done)
     m_restoring = true;
     if (m_savedWifi || m_savedWwan) {
         if (!m_network->available()) {
-            m_error = PhosphorI18n::tr("NetworkManager is unavailable. Restore the radio settings when it returns.");
-            m_failureReason = PhosphorI18n::tr("The network service is not available.");
+            m_error = networkMissing();
+            m_wayBack = PhosphorI18n::tr("Restore the previous settings when it returns.");
+            m_failureReason = m_error;
         } else {
             if (m_savedWifi)
                 write(wifiKey, *m_savedWifi);
