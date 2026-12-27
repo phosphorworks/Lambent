@@ -109,7 +109,10 @@ public:
         {secondAdapter,
          {{QStringLiteral("Address"), QStringLiteral("00:11:22:33:44:66")}, {QStringLiteral("Powered"), false}}}};
     QStringList writes;
+    /// How many of them turn a radio off.
+    int writesOff = 0;
     QString denied;
+    QString deniedError = QStringLiteral("org.freedesktop.DBus.Error.AccessDenied");
     bool delayed = false;
     QList<QDBusMessage> held;
 
@@ -228,27 +231,35 @@ public:
         signal << QVariant::fromValue(QDBusObjectPath(path)) << QVariant::fromValue(Interfaces{{interface, values}});
         bus.send(signal);
     }
-    void addAdapter(const QString& path)
+    void addAdapter(const QString& path, bool isOn = true)
     {
         adapters.insert(
             path,
-            {{QStringLiteral("Address"), QStringLiteral("00:11:22:33:44:77")}, {QStringLiteral("Powered"), true}});
+            {{QStringLiteral("Address"), QStringLiteral("00:11:22:33:44:77")}, {QStringLiteral("Powered"), isOn}});
         addObject(path, adapterInterface, adapters.value(path));
+    }
+    void removeAdapter(const QString& path)
+    {
+        adapters.remove(path);
+        removeObject(path, adapterInterface);
     }
     void removeDevice(const QString& path)
     {
         devices.remove(path);
+        removeObject(path, bluetoothInterface);
+    }
+    void removeObject(const QString& path, const QString& interface)
+    {
         auto signal =
             QDBusMessage::createSignal(QStringLiteral("/"), objectManager, QStringLiteral("InterfacesRemoved"));
-        signal << QVariant::fromValue(QDBusObjectPath(path)) << QStringList{bluetoothInterface};
+        signal << QVariant::fromValue(QDBusObjectPath(path)) << QStringList{interface};
         bus.send(signal);
     }
     void finishWrite(const QDBusMessage& message)
     {
         const auto key = message.arguments().at(1).toString();
         if (denied == key) {
-            bus.send(message.createErrorReply(QStringLiteral("org.freedesktop.DBus.Error.AccessDenied"),
-                                              QStringLiteral("Fixture refusal")));
+            bus.send(message.createErrorReply(deniedError, QStringLiteral("Fixture refusal")));
             return;
         }
         property(message.path(), key, qvariant_cast<QDBusVariant>(message.arguments().at(2)).variant().toBool());
@@ -282,6 +293,7 @@ public:
         }
         if (method == QLatin1String("Set")) {
             writes.append(message.arguments().at(1).toString());
+            writesOff += qvariant_cast<QDBusVariant>(message.arguments().at(2)).variant().toBool() ? 0 : 1;
             if (delayed) {
                 message.setDelayedReply(true);
                 held.append(message);

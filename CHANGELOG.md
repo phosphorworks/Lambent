@@ -403,6 +403,12 @@ All notable changes to Lambent are documented in this file. The format is based 
 
 ### Fixed
 
+- When airplane mode fails and the user then changes a radio, the way back keeps that choice.
+- When the network service starts during airplane mode with its radio on, the other radios can still go back on.
+- An answer of a radio that comes after airplane mode failed no longer counts as a choice of the user.
+- Airplane mode stays on when a Bluetooth adapter comes on by itself after it appears. The adapter goes off again, and
+  a new one is on after airplane mode.
+- A Bluetooth adapter that was away when airplane mode ended gets its state from before when it comes back.
 - `lambentctl call panels.status` names the monitor of the open shortcut sheet. Before, the name was empty.
 - The Wallpaper page of Quick Settings shows the wallpaper of its own monitor, and "Choose wallpaper" opens that monitor.
   Before, it always showed the shared one.

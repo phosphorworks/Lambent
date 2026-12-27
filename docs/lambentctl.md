@@ -3488,7 +3488,7 @@ Result: object. The state before and after the change, as status gives it.
 | --- | --- |
 | `UNAVAILABLE` | The computer has no such radio, its service does not run, or a switch of the computer turns the radio off. |
 | `BUSY` | Another change of the radios waits for its answer. |
-| `CALL_FAILED` | A service refused the change or did not confirm it in 10 seconds. Some radios can have changed. |
+| `CALL_FAILED` | A service refused the change or did not confirm it in 10 seconds, or another radio came on during airplane mode. Some radios can have changed. |
 
 While the session is locked, the call fails. The answer can take 12 seconds.
 
@@ -3515,7 +3515,7 @@ Result: object. The state before and after the change, as status gives it.
 | --- | --- |
 | `UNAVAILABLE` | The computer has no such radio, its service does not run, or a switch of the computer turns the radio off. |
 | `BUSY` | Another change of the radios waits for its answer. |
-| `CALL_FAILED` | A service refused the change or did not confirm it in 10 seconds. Some radios can have changed. |
+| `CALL_FAILED` | A service refused the change or did not confirm it in 10 seconds, or another radio came on during airplane mode. Some radios can have changed. |
 
 While the session is locked, the call fails. The answer can take 12 seconds.
 
@@ -3542,7 +3542,7 @@ Result: object. The state before and after the change, as status gives it.
 | --- | --- |
 | `UNAVAILABLE` | The computer has no such radio, its service does not run, or a switch of the computer turns the radio off. |
 | `BUSY` | Another change of the radios waits for its answer. |
-| `CALL_FAILED` | A service refused the change or did not confirm it in 10 seconds. Some radios can have changed. |
+| `CALL_FAILED` | A service refused the change or did not confirm it in 10 seconds, or another radio came on during airplane mode. Some radios can have changed. |
 
 While the session is locked, the call fails. The answer can take 12 seconds.
 
@@ -3569,7 +3569,7 @@ Result: object. The state before and after the change, as status gives it.
 | --- | --- |
 | `UNAVAILABLE` | The computer has no such radio, its service does not run, or a switch of the computer turns the radio off. |
 | `BUSY` | Another change of the radios waits for its answer. |
-| `CALL_FAILED` | A service refused the change or did not confirm it in 10 seconds. Some radios can have changed. |
+| `CALL_FAILED` | A service refused the change or did not confirm it in 10 seconds, or another radio came on during airplane mode. Some radios can have changed. |
 
 While the session is locked, the call fails. The answer can take 12 seconds.
 
@@ -3592,7 +3592,7 @@ Result: object. The state before and after the change, as status gives it.
 | --- | --- |
 | `UNAVAILABLE` | The computer has no such radio, its service does not run, or a switch of the computer turns the radio off. |
 | `BUSY` | Another change of the radios waits for its answer. |
-| `CALL_FAILED` | A service refused the change or did not confirm it in 10 seconds. Some radios can have changed. |
+| `CALL_FAILED` | A service refused the change or did not confirm it in 10 seconds, or another radio came on during airplane mode. Some radios can have changed. |
 | `NOT_SUPPORTED` | There is no earlier state to go back to. |
 
 While the session is locked, the call fails. The answer can take 12 seconds.

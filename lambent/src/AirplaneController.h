@@ -3,9 +3,12 @@
 #pragma once
 
 #include <QDBusConnection>
+#include <QDeadlineTimer>
 #include <QHash>
 #include <QObject>
+#include <QSet>
 #include <QString>
+#include <QStringList>
 #include <QTimer>
 
 #include <cstdint>
@@ -33,8 +36,9 @@ enum class RadioError : std::uint8_t {
     Busy,
     /// There is no earlier state to go back to.
     NothingToRestore,
-    /// A service refused the change or did not confirm it. Other radios can
-    /// have changed. AirplaneController::error() has the text.
+    /// A service refused the change or did not confirm it, or another radio
+    /// came on during airplane mode. Other radios can have changed.
+    /// AirplaneController::error() has the text.
     Failed,
 };
 /// Called one time, when the radios have the new state or after an error. It can
@@ -112,11 +116,18 @@ public:
 
     /// The time after which a change without a confirmation fails.
     static constexpr int kAnswerMs = 10000;
+    /// The time after which one write has no answer.
+    static constexpr int kCallMs = 8000;
     // The functions above for a caller that needs the end of the change.
     /// Another time than kAnswerMs, for a test.
     void setAnswerTime(int ms)
     {
         m_timeout.setInterval(ms);
+    }
+    /// Another time than kCallMs, for a test.
+    void setCallTime(int ms)
+    {
+        m_callMs = ms;
     }
     void requestAirplaneMode(bool enabled, RadioDone done);
     void requestWifi(bool enabled, RadioDone done);
@@ -136,9 +147,24 @@ private:
     void finishIfReady();
     void fail(const QString& message);
     void clearSnapshot();
+    /// Finds the radios that changed. When no change of the shell runs, someone wants the new state.
+    /// Returns the adapters that their service turned on after they appeared.
+    QStringList noteRadios();
+    /// Notes the changes, and turns off what airplane mode wants off.
+    void followRadios();
+    /// Gives the adapters that were away at the end of airplane mode their states from before it.
+    void settleOwed();
+    /// The user or another program changed this radio after airplane mode failed, so its saved state is old.
+    void forgetSaved(const QString& key);
     std::optional<RadioError> refusal(bool isAvailable, bool isHardwareOn) const;
     bool radioValue(const QString& key) const;
+    /// Airplane mode is on or goes on, and Bluetooth is not allowed. It is false while the radios go back on.
+    bool wantsBluetoothOff() const;
+    /// The adapter at this path appeared off, and its service can still turn it on.
+    bool isComingOn(const QString& path) const;
     QString adapterKey(PhosphorServiceBluetooth::BluetoothAdapter* adapter) const;
+    /// The key of the adapter at this D-Bus path, or an empty text for another radio.
+    QString adapterKeyAt(const QString& path) const;
 
     QDBusConnection m_bus;
     PhosphorServiceNetwork::NetworkHost* m_network;
@@ -147,21 +173,47 @@ private:
     RadioDone m_done;
     QHash<QString, bool> m_targets;
     QHash<QString, bool> m_savedBluetooth;
+    /// The adapters that appeared off during airplane mode, with no state from before. Their service can turn them on.
+    QSet<QString> m_newBluetooth;
+    /// The radios that are there, and whether each is on.
+    QHash<QString, bool> m_radios;
+    /// The writes that a service refused.
+    QSet<QString> m_refused;
+    /// A change of a radio that can still come, and that nobody chooses.
+    struct Late
+    {
+        bool value = false;
+        /// The change of the shell that wrote it, or 0 for a service that turns an adapter on after it appears.
+        quint64 generation = 0;
+        QDeadlineTimer until = QDeadlineTimer(QDeadlineTimer::Forever);
+    };
+    QHash<QString, Late> m_late;
+    /// The late changes of the radios that the change that runs writes again.
+    QHash<QString, Late> m_replaced;
+    /// The saved states of the adapters that were away when airplane mode ended.
+    QHash<QString, bool> m_owed;
     QByteArray m_published;
     QString m_error;
     quint64 m_generation = 0;
     int m_calls = 0;
+    int m_callMs = kCallMs;
     bool m_batch = false;
+    /// The change is airplane mode itself, not one radio.
+    bool m_isModeRequest = false;
     bool m_pending = false;
     bool m_enabled = false;
     bool m_desiredMode = false;
     bool m_allowBluetooth = false;
     bool m_snapshot = false;
-    bool m_savedNetwork = false;
-    bool m_savedWifi = false;
-    bool m_savedWwanSupported = false;
-    bool m_savedWwan = false;
+    /// The network service was there at the last change.
+    bool m_isNetworkKnown = false;
+    std::optional<bool> m_savedWifi;
+    std::optional<bool> m_savedWwan;
     bool m_restoring = false;
+    /// The change that runs started during airplane mode.
+    bool m_wasEnabled = false;
+    /// The network service came during the change that runs.
+    bool m_isNetworkLate = false;
     bool m_clearOnSuccess = false;
 };
 }
