@@ -31,7 +31,6 @@
 #include <QWindow>
 
 #include <algorithm>
-#include <functional>
 #include <memory>
 #include <optional>
 
@@ -55,9 +54,6 @@ public:
     Q_INVOKABLE void terminateSession()
     {
         ++terminateCalls;
-        if (onTerminate) {
-            onTerminate();
-        }
     }
 
     void triggerAboutToSleep()
@@ -77,7 +73,6 @@ public:
 
     int allowSleepCalls = 0;
     int terminateCalls = 0;
-    std::function<void()> onTerminate;
 
 Q_SIGNALS:
     void lockRequested();
@@ -119,103 +114,40 @@ public:
 class FakeInhibitPortal final : public QObject
 {
     Q_OBJECT
-    Q_PROPERTY(int monitorCount READ monitorCount NOTIFY monitorCountChanged)
-    Q_PROPERTY(bool queryEndActive READ queryEndActive NOTIFY queryEndActiveChanged)
 
 public:
-    explicit FakeInhibitPortal(QObject* parent = nullptr)
-        : QObject(parent)
-    {
-    }
-
-    [[nodiscard]] int monitorCount() const noexcept
-    {
-        return m_monitorCount;
-    }
-
-    [[nodiscard]] bool queryEndActive() const noexcept
-    {
-        return m_queryEndActive;
-    }
-
-    void setMonitorCount(int count)
-    {
-        if (m_monitorCount != count) {
-            m_monitorCount = count;
-            Q_EMIT monitorCountChanged();
-        }
-    }
-
     Q_INVOKABLE void setScreensaverActive(bool active)
     {
         screensaverHistory.append(active);
         screensaverActive = active;
     }
 
-    Q_INVOKABLE bool beginSessionQueryEnd()
-    {
-        ++queryEndCalls;
-        if (failNextQueryEnd) {
-            failNextQueryEnd = false;
-            return false;
-        }
-        if (!m_queryEndActive) {
-            m_queryEndActive = true;
-            Q_EMIT queryEndActiveChanged();
-        }
-        return true;
-    }
-
-    Q_INVOKABLE QStringList logoutBlockers() const
-    {
-        return blockers;
-    }
-
-    Q_INVOKABLE void cancelSessionQueryEnd()
-    {
-        ++cancelCalls;
-    }
-
-    Q_INVOKABLE void markSessionEnding()
-    {
-        ++endingCalls;
-    }
-
-    void completeQueryEnd(bool allResponded)
-    {
-        if (m_queryEndActive) {
-            m_queryEndActive = false;
-            Q_EMIT queryEndActiveChanged();
-        }
-        Q_EMIT queryEndCompleted(allResponded);
-    }
-
-    void cancelQueryEnd()
-    {
-        if (m_queryEndActive) {
-            m_queryEndActive = false;
-            Q_EMIT queryEndActiveChanged();
-        }
-        Q_EMIT queryEndCanceled();
-    }
-
-    QStringList blockers;
-    int cancelCalls = 0;
     bool screensaverActive = false;
-    bool failNextQueryEnd = false;
     QList<bool> screensaverHistory;
-    int queryEndCalls = 0;
-    int endingCalls = 0;
+};
+
+class FakeSessionEnd final : public QObject
+{
+    Q_OBJECT
+    Q_PROPERTY(bool busy MEMBER busy NOTIFY busyChanged)
+
+public:
+    Q_INVOKABLE void ask(const QString& action)
+    {
+        asked.append(action);
+    }
+    void setBusy(bool now)
+    {
+        busy = now;
+        Q_EMIT busyChanged();
+    }
+
+    bool busy = false;
+    QStringList asked;
 
 Q_SIGNALS:
-    void monitorCountChanged();
-    void queryEndActiveChanged();
-    void queryEndCompleted(bool allResponded);
-    void queryEndCanceled();
-
-private:
-    int m_monitorCount = 0;
-    bool m_queryEndActive = false;
+    void busyChanged();
+    void logoutGranted();
 };
 
 class FakeHeapTrim final : public QObject
@@ -787,17 +719,9 @@ private Q_SLOTS:
         QVERIFY(coord->findChildren<PhosphorServiceSession::SessionHost*>().isEmpty());
         QVERIFY(coord->findChildren<PhosphorServiceLock::LockService*>().isEmpty());
 
-        QSignalSpy firstAnswer(coord.get(), SIGNAL(logoutAnswered(bool, QString)));
-        // The shell can be gone right after the request, so the answer comes first.
-        qsizetype answersBeforeTheEnd = 0;
-        fakeSession.onTerminate = [&firstAnswer, &answersBeforeTheEnd] {
-            answersBeforeTheEnd = firstAnswer.size();
-        };
         // 1. Disconnected (non-Phosphor): logout falls back to logind terminateSession().
         fakeSession.triggerLogoutRequested();
         QCOMPARE(fakeSession.terminateCalls, 1);
-        QCOMPARE(answersBeforeTheEnd, 1);
-        fakeSession.onTerminate = {};
         QCOMPARE(sessionIpc.quitCalls, 0);
 
         // 2. Disconnected: PrepareForSleep locks once, avoids double-lock while Locking,
@@ -911,8 +835,7 @@ private Q_SLOTS:
         QCOMPARE(fakeLock.lockCalls, 3);
         QCOMPARE(fakeSession.allowSleepCalls, 7);
 
-        // 4. InhibitPortal coordination: lock state drives screensaverActive,
-        //    and logout runs QueryEnd -> queryEndCompleted -> Ending -> session.quit.
+        // 4. InhibitPortal coordination: lock state drives screensaverActive.
         //    Attaching while already locked must sync screensaverActive immediately.
         fakeLock.setState(PhosphorServiceLock::LockService::State::Locked);
         coord->setProperty("inhibitPortal", QVariant::fromValue<QObject*>(&fakeInhibit));
@@ -923,112 +846,22 @@ private Q_SLOTS:
         QCOMPARE(fakeInhibit.screensaverActive, false);
         QCOMPARE(fakeInhibit.screensaverHistory, (QList<bool>{true, false}));
 
-        // With monitorCount == 0, logout skips QueryEnd and proceeds directly to Ending + session.quit.
-        const int quitsBeforeDirect = sessionIpc.quitCalls;
+        // 5. SessionEnd asks the apps first. The session ends only when it says so, and a reload waits for it.
+        FakeSessionEnd fakeEnd;
+        coord->setProperty("sessionEnd", QVariant::fromValue<QObject*>(&fakeEnd));
+        const int quits = sessionIpc.quitCalls;
         fakeSession.triggerLogoutRequested();
-        QCOMPARE(fakeInhibit.queryEndCalls, 0);
-        QCOMPARE(fakeInhibit.endingCalls, 1);
-        QTRY_COMPARE_WITH_TIMEOUT(sessionIpc.quitCalls, quitsBeforeDirect + 1, 2000);
-
-        // Unsolicited queryEndCompleted when not awaiting logout must be ignored.
-        fakeInhibit.completeQueryEnd(true);
-        QCOMPARE(fakeInhibit.endingCalls, 1);
-        QCOMPARE(sessionIpc.quitCalls, quitsBeforeDirect + 1);
-
-        // With monitors active, logout runs QueryEnd -> queryEndCompleted(true) -> Ending -> session.quit.
-        fakeInhibit.setMonitorCount(1);
-        const int quitsBeforeQueryEnd = sessionIpc.quitCalls;
-        fakeSession.triggerLogoutRequested();
-        QCOMPARE(fakeInhibit.queryEndCalls, 1);
-        QCOMPARE(fakeInhibit.endingCalls, 1);
-        QCOMPARE(sessionIpc.quitCalls, quitsBeforeQueryEnd);
-
-        // Duplicate logout request while QueryEnd is active must be ignored.
-        fakeSession.triggerLogoutRequested();
-        QCOMPARE(fakeInhibit.queryEndCalls, 1);
-
-        fakeInhibit.completeQueryEnd(true);
-        QCOMPARE(fakeInhibit.endingCalls, 2);
-        QTRY_COMPARE_WITH_TIMEOUT(sessionIpc.quitCalls, quitsBeforeQueryEnd + 1, 2000);
-
-        // Timeout completion (allResponded=false) also proceeds to Ending + session.quit.
-        const int quitsBeforeTimeout = sessionIpc.quitCalls;
-        fakeSession.triggerLogoutRequested();
-        QCOMPARE(fakeInhibit.queryEndCalls, 2);
-        fakeInhibit.completeQueryEnd(false);
-        QCOMPARE(fakeInhibit.endingCalls, 3);
-        QTRY_COMPARE_WITH_TIMEOUT(sessionIpc.quitCalls, quitsBeforeTimeout + 1, 2000);
-
-        // Canceling QueryEnd clears awaiting state so the next logout works cleanly.
-        const int quitsBeforeCancel = sessionIpc.quitCalls;
-        fakeSession.triggerLogoutRequested();
-        QCOMPARE(fakeInhibit.queryEndCalls, 3);
-        fakeInhibit.cancelQueryEnd();
-        QCOMPARE(fakeInhibit.endingCalls, 3);
-        QCOMPARE(sessionIpc.quitCalls, quitsBeforeCancel);
-
-        fakeSession.triggerLogoutRequested();
-        QCOMPARE(fakeInhibit.queryEndCalls, 4);
-        fakeInhibit.completeQueryEnd(true);
-        QCOMPARE(fakeInhibit.endingCalls, 4);
-        QTRY_COMPARE_WITH_TIMEOUT(sessionIpc.quitCalls, quitsBeforeCancel + 1, 2000);
-
-        // Detaching inhibitPortal while QueryEnd is in flight clears awaiting state so next logout works.
-        const int quitsBeforeDetach = sessionIpc.quitCalls;
-        fakeSession.triggerLogoutRequested();
-        QCOMPARE(fakeInhibit.queryEndCalls, 5);
-        coord->setProperty("inhibitPortal", QVariant::fromValue<QObject*>(nullptr));
-        fakeSession.triggerLogoutRequested();
-        QTRY_COMPARE_WITH_TIMEOUT(sessionIpc.quitCalls, quitsBeforeDetach + 1, 2000);
-
-        // Failed beginSessionQueryEnd() falls through to Ending + session.quit instead of wedging.
-        coord->setProperty("inhibitPortal", QVariant::fromValue<QObject*>(&fakeInhibit));
-        fakeInhibit.failNextQueryEnd = true;
-        const int quitsBeforeFail = sessionIpc.quitCalls;
-        fakeSession.triggerLogoutRequested();
-        QCOMPARE(fakeInhibit.queryEndCalls, 6);
-        QCOMPARE(fakeInhibit.endingCalls, 5);
-        QTRY_COMPARE_WITH_TIMEOUT(sessionIpc.quitCalls, quitsBeforeFail + 1, 2000);
-
-        // A command: an app stops it with an inhibitor of the logout. The power menu does not stop for it.
-        QSignalSpy answered(coord.get(), SIGNAL(logoutAnswered(bool, QString)));
-        const auto requestLogout = [&coord] {
-            return QMetaObject::invokeMethod(coord.get(), "requestLogout");
-        };
-        const int quitsBeforeCommand = sessionIpc.quitCalls;
-        fakeInhibit.blockers = {QStringLiteral("org.example.Editor")};
-        QVERIFY(requestLogout());
-        QCOMPARE(answered.size(), 0);
-        fakeInhibit.completeQueryEnd(true);
-        QCOMPARE(answered.size(), 1);
-        QCOMPARE(answered.takeFirst(), (QVariantList{false, QStringLiteral("org.example.Editor")}));
-        QCOMPARE(fakeInhibit.cancelCalls, 1);
-        QCOMPARE(fakeInhibit.endingCalls, 5);
-        // The menu and a command together: no app stops it, in both orders.
-        QVERIFY(requestLogout());
+        QCOMPARE(fakeEnd.asked, QStringList{QStringLiteral("logout")});
+        QVERIFY(!coord->property("lockInUse").toBool());
+        fakeEnd.setBusy(true);
         QVERIFY(coord->property("lockInUse").toBool());
-        fakeSession.triggerLogoutRequested();
-        fakeInhibit.completeQueryEnd(true);
-        QCOMPARE(fakeInhibit.endingCalls, 6);
-        QTRY_COMPARE_WITH_TIMEOUT(answered.size(), 1, 2000);
-        QCOMPARE(answered.takeFirst(), (QVariantList{true, QString()}));
-        fakeSession.triggerLogoutRequested();
-        QVERIFY(requestLogout());
-        fakeInhibit.completeQueryEnd(true);
-        QCOMPARE(fakeInhibit.endingCalls, 7);
-        QTRY_COMPARE_WITH_TIMEOUT(sessionIpc.quitCalls, quitsBeforeCommand + 2, 2000);
-        QTRY_COMPARE_WITH_TIMEOUT(answered.size(), 1, 2000);
-        QCOMPARE(answered.takeFirst(), (QVariantList{true, QString()}));
-        // The portal leaves out an app that does not answer in time.
-        fakeInhibit.blockers.clear();
-        QVERIFY(requestLogout());
-        fakeInhibit.completeQueryEnd(false);
-        QTRY_COMPARE_WITH_TIMEOUT(answered.size(), 1, 2000);
-        QCOMPARE(answered.takeFirst(), (QVariantList{true, QString()}));
-        QVERIFY(requestLogout());
-        fakeInhibit.cancelQueryEnd();
-        QCOMPARE(answered.size(), 1);
-        QCOMPARE(answered.takeFirst(), (QVariantList{false, QString()}));
+        fakeEnd.setBusy(false);
+        QVERIFY(!coord->property("lockInUse").toBool());
+        QTest::qWait(50);
+        QCOMPARE(sessionIpc.quitCalls, quits);
+        Q_EMIT fakeEnd.logoutGranted();
+        QTRY_COMPARE_WITH_TIMEOUT(sessionIpc.quitCalls, quits + 1, 2000);
+        QCOMPARE(fakeEnd.asked.size(), 1);
 
         coord.reset();
         live.stop();

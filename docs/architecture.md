@@ -249,10 +249,12 @@ is a file in this directory and a line in that function.
 - **Tray**: the scene gives `ShellScene` the `TrayItems` of `TrayModel` only while the bar or the drawer shows the tray.
   The first use of `TrayModel` tells the apps that a tray is there, and an app can then close its window. So a target
   must not make a tray of its own.
-- **Logout**: `session.logout` goes through `SessionLockCoordinator.requestLogout()`. The apps get the time to save, and
-  an app that then has an inhibitor of the logout stops it. An app that has an ID and does not answer in time
-  cannot stop it. The logout of the power menu does not stop for an app. The answer goes out before the request to end
-  the session, because the socket ends with the session.
+- **The end of the session**: `SessionEnd` owns each logout, restart and shutdown, from a command and from the power
+  menu. The apps get the time to save, and an app that then has an inhibitor of the logout holds the action. An app that
+  has an ID and does not answer in time cannot hold it. A program that blocks the shutdown in logind holds a restart and
+  a shutdown. A command then gets an error with the first holder. The power menu gets the message `SessionHold`, and
+  only its "anyway" goes past a holder. The answer of a logout goes out before the request to end the session, because
+  the socket ends with the session.
 - **Lock state**: the session is locked when the lock service of the scene or `session.status` of Phosphor says so.
 
 `test_shell_ipc` compares the tables with `docs/lambentctl.schemas.json`. The build makes the man page from that file and

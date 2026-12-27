@@ -2,16 +2,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include "SessionEnd.h"
 #include "SessionPower.h"
 #include "ipc/ShellIpcTarget.h"
 
-#include <PhosphorIpc/IpcPendingReply.h>
-
 #include <QJsonObject>
-#include <QTimer>
-
-#include <chrono>
-#include <vector>
 
 namespace PhosphorShellApp {
 
@@ -34,16 +29,10 @@ class SessionIpcTarget final : public ShellIpcTarget
 {
     Q_OBJECT
 public:
-    /// How long the apps can take for their answer to a logout.
-    static constexpr int kLogoutMs = 10000;
+    /// How long a command waits for the answer of the apps. The Inhibit portal gives them less.
+    static constexpr int kAppsMs = 10000;
 
     explicit SessionIpcTarget(const ShellIpcContext& context);
-
-    /// For tests: how long the apps can take. Call it while no logout waits.
-    void setLogoutTimeout(std::chrono::milliseconds timeout)
-    {
-        m_end.setInterval(timeout);
-    }
 
     // Each of them answers later.
     Q_INVOKABLE void status();
@@ -56,12 +45,9 @@ public:
 private:
     /// False: the error is sent.
     bool confirmed(bool confirm, const QString& what);
-    void run(SessionPower::Action action);
-    void answerLogout(bool goesOn, const QString& app);
-
-    /// The calls of logout() that wait for the apps.
-    std::vector<PhosphorIpc::IpcPendingReply> m_logouts;
-    QTimer m_end;
+    [[nodiscard]] bool canAskPassword() const;
+    /// Sends the reply of the call that runs now.
+    [[nodiscard]] SessionPower::Answer powerAnswer();
 };
 
 } // namespace PhosphorShellApp

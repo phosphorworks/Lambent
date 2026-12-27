@@ -427,6 +427,22 @@ bool LauncherController::knowsApp(const QString& id) const
     return m_appStrip->appById(wanted).value(QStringLiteral("running")).toBool();
 }
 
+QString LauncherController::appName(const QString& id) const
+{
+    if (id.isEmpty()) {
+        return {};
+    }
+    // Not by the last part, as above: a wrong name is worse than none.
+    const auto entries = m_apps->entries();
+    for (const auto& entry : entries) {
+        if (entry.id.compare(id, Qt::CaseInsensitive) == 0
+            || entry.startupWMClass.compare(id, Qt::CaseInsensitive) == 0) {
+            return entry.name;
+        }
+    }
+    return {};
+}
+
 QVariantList LauncherController::pinnedApplications() const
 {
     QVariantList result;

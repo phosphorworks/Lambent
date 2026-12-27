@@ -20,6 +20,7 @@
 #include "GlobalShortcutsPortal.h"
 #include "IdleController.h"
 #include "IdleHolds.h"
+#include "InhibitPortal.h"
 #include "LauncherController.h"
 #include "NotificationController.h"
 #include "OsdController.h"
@@ -28,6 +29,7 @@
 #include "PortalDesktopHost.h"
 #include "PowerPolicyController.h"
 #include "QuickSettingsController.h"
+#include "SessionEnd.h"
 #include "SessionPower.h"
 #include "SettingsFiles.h"
 #include "StatusIconsController.h"
@@ -120,6 +122,7 @@ using PhosphorTheme::AppearanceStore;
 namespace ShellIpcTest {
 
 const QString kPortal = QStringLiteral("org.example.TestPortal");
+const QString kInhibitPortal = QStringLiteral("org.example.InhibitPortal");
 const QString kApp = QStringLiteral("org.example.Editor");
 
 class FakeTransport : public PhosphorPopout::IPopoutTransport
@@ -230,13 +233,6 @@ public:
     Q_INVOKABLE bool lockSession()
     {
         return notes(QStringLiteral("lock")) && lockSupported;
-    }
-    /// What the scene does with a logout. It answers through ShellScene.
-    std::function<void()> endSession = [] { };
-    Q_INVOKABLE bool requestLogout()
-    {
-        endSession();
-        return notes(QStringLiteral("logout"));
     }
     /// What the scene does with the app.
     std::function<void()> useTrayApp = [] { };
@@ -726,9 +722,7 @@ struct Shell
         shortcuts.setSocketPathOverride(QString());
         osd.attachHost(&osdHost);
         shellScene.attach(scene.get());
-        scene->endSession = [this] {
-            shellScene.tellLogout(scene.get(), true, {});
-        };
+        (void)inhibit.registerPortal();
         followCompositor(idleHolds, compositor);
         tray.add(
             QStringLiteral("org.example.Chat"),
@@ -761,6 +755,7 @@ struct Shell
                             .idle = &idle,
                             .idleHolds = &idleHolds,
                             .sessionPower = &sessionPower,
+                            .sessionEnd = &sessionEnd,
                             .bell = &bell,
                             .compositor = &compositor,
                             .portals = &portals,
@@ -913,6 +908,12 @@ struct Shell
     IdleHolds idleHolds{&idle, QDBusConnection::sessionBus(), phosphorIdle(compositor)};
     SessionTestSupport::FakeLogind logind;
     SessionPower sessionPower{QDBusConnection::sessionBus(), SessionTestSupport::FakeLogind::Service};
+    // Not on the connection of the file dialog, which has the same object path.
+    InhibitPortal inhibit{QDBusConnection::connectToBus(QDBusConnection::SessionBus, QStringLiteral("inhibit")),
+                          kInhibitPortal};
+    SessionEnd sessionEnd{&inhibit, &sessionPower, [this](const QString& id) {
+                              return launcher.appName(id);
+                          }};
     PortalDesktopHost portals;
     QDBusConnection radioBus = QDBusConnection::connectToBus(QDBusConnection::SessionBus, QStringLiteral("radios"));
     SampleRadios fakeRadios{radioBus};
@@ -4925,49 +4926,46 @@ private Q_SLOTS:
         QCOMPARE(*sleep, SessionPower::Failure::Kind::NoAnswer);
     }
 
-    void aLogoutAnswersWhenTheAppsAgree()
+    // Each command that ends the session asks the apps of the portal, and names the one that holds it.
+    void anAppHoldsTheEndOfTheSession_data()
     {
-        const QString logout = QStringLiteral("session.logout");
-        auto shell = std::make_unique<Shell>();
-        QVERIFY(shell->start());
-        QCOMPARE(shell->call(logout).errorCode, QStringLiteral("NOT_CONFIRMED"));
-        QVERIFY(!shell->scene->calls.contains(QStringLiteral("logout")));
+        QTest::addColumn<QString>("code");
+        QTest::newRow("logout") << QStringLiteral("CANCELED");
+        QTest::newRow("reboot") << QStringLiteral("BLOCKED");
+        QTest::newRow("powerOff") << QStringLiteral("BLOCKED");
+    }
+    void anAppHoldsTheEndOfTheSession()
+    {
+        QFETCH(const QString, code);
+        const QString function = QStringLiteral("session.") + QString::fromLatin1(QTest::currentDataTag());
+        Shell shell;
+        QVERIFY(shell.start());
+        const QSignalSpy granted(&shell.sessionEnd, &SessionEnd::logoutGranted);
+        QCOMPARE(shell.call(function).errorCode, QStringLiteral("NOT_CONFIRMED"));
 
-        shell->scene->endSession = [] { };
-        auto reply = shell->begin(logout, {true});
-        QTRY_VERIFY(shell->scene->calls.contains(QStringLiteral("logout")));
+        SessionTestSupport::PortalApp app(kInhibitPortal, kApp);
+        app.watch();
+        app.hold(QStringLiteral("Not saved: letter.txt"));
+        QTRY_VERIFY(shell.inhibit.monitorCount() == 1 && shell.inhibit.isLogoutInhibited());
+        auto reply = shell.begin(function, {true});
+        QTRY_VERIFY(shell.inhibit.isQueryEndActive());
         QVERIFY(!reply->has_value());
-        shell->shellScene.tellLogout(shell->scene.get(), true, {});
+        app.answer();
         QTRY_VERIFY(reply->has_value());
-        QVERIFY(!(*reply)->isError());
-
-        reply = shell->begin(logout, {true});
-        QTRY_COMPARE(shell->scene->calls.count(QStringLiteral("logout")), 2);
-        shell->shellScene.tellLogout(shell->scene.get(), false, kApp);
-        QTRY_VERIFY(reply->has_value());
-        QCOMPARE((*reply)->errorCode, QStringLiteral("CANCELED"));
+        QCOMPARE((*reply)->errorCode, code);
         QCOMPARE((*reply)->errorDetail.value(QStringLiteral("app")), QJsonValue(kApp));
+        QCOMPARE(granted.size(), 0);
+        QVERIFY(shell.logind.actions.isEmpty());
+        QCOMPARE(shell.inhibit.sessionState(), InhibitPortal::SessionState::Running);
 
-        // The apps and the scene give no answer.
-        const auto session = std::ranges::find_if(shell->targets, [](const auto& target) {
-            return qobject_cast<SessionIpcTarget*>(target.get()) != nullptr;
-        });
-        QVERIFY(session != shell->targets.cend());
-        auto* const target = static_cast<SessionIpcTarget*>(session->get());
-        target->setLogoutTimeout(std::chrono::milliseconds(50));
-        reply = shell->begin(logout, {true});
+        app.letGo();
+        QTRY_VERIFY(!shell.inhibit.isLogoutInhibited());
+        reply = shell.begin(function, {true});
+        QTRY_VERIFY(shell.inhibit.isQueryEndActive());
+        app.answer();
         QTRY_VERIFY(reply->has_value());
-        target->setLogoutTimeout(std::chrono::milliseconds(SessionIpcTarget::kLogoutMs));
-        QCOMPARE((*reply)->errorCode, QStringLiteral("CALL_FAILED"));
-
-        // Two calls wait for the same answer.
-        reply = shell->begin(logout, {true});
-        const auto second = shell->begin(logout, {true});
-        QTRY_COMPARE(shell->scene->calls.count(QStringLiteral("logout")), 5);
-        QVERIFY(!reply->has_value() && !second->has_value());
-        shell->shellScene.tellLogout(shell->scene.get(), true, {});
-        QTRY_VERIFY(reply->has_value() && second->has_value());
-        QVERIFY(!(*reply)->isError() && !(*second)->isError());
+        QVERIFY2(!(*reply)->isError(), qPrintable((*reply)->errorMessage));
+        QCOMPARE(granted.size() + shell.logind.actions.size(), 1);
     }
 
     // The file dialog belongs to an app: a command does not take it over.
@@ -5451,7 +5449,9 @@ Item {
         QVERIFY(scene.contains("ipcScene.tellLockState();"));
         QVERIFY(source.contains("on_LockStateChanged: ipcScene.tellLockState()"));
         QVERIFY(source.contains("on_LockSupportedChanged: ipcScene.tellLockState()"));
-        QVERIFY(source.contains("onLogoutAnswered: (goesOn, app) => ShellScene.tellLogout(ipcScene, goesOn, app)"));
+        // The power menu asks the apps, and the message shows the holders.
+        QVERIFY(source.contains("onEndRequested: id => sessionHoldMessage.ask(id, root.drawerScreen)"));
+        QVERIFY(source.contains("sessionEnd: SessionEndRegistry"));
         QVERIFY(scene.contains("ShellScene.setTray(ipcScene, ipcScene.tray);"));
         // Only a surface that shows the tray makes the model. Without one, an app would close its window into nothing.
         QVERIFY(

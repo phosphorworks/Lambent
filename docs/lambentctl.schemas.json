@@ -6195,7 +6195,7 @@
                     "timeoutMs": 5000
                 },
                 {
-                    "description": "Lets the computer sleep. The session locks first, unless the settings turn that off.",
+                    "description": "Lets the computer sleep. The session locks first, unless the settings turn that off. The policy of the system can ask for a password first, such as for a session that is not active. The call then waits for the user, for 10 minutes at most. While the session is locked, nothing asks.",
                     "errors": [
                         {
                             "code": "NOT_SUPPORTED",
@@ -6203,7 +6203,7 @@
                         },
                         {
                             "code": "BLOCKED",
-                            "description": "A program does not let it happen. The detail has its name as app, which can be empty. It has the reason too, when there is one and the session is not locked."
+                            "description": "An app or a program does not let it happen. The detail has the ID of the app or the name of the program as app, which can be empty. It has the reason too, when there is one and the session is not locked."
                         },
                         {
                             "code": "CALL_FAILED",
@@ -6218,10 +6218,10 @@
                     "name": "suspend",
                     "params": [
                     ],
-                    "timeoutMs": 68000
+                    "timeoutMs": 624000
                 },
                 {
-                    "description": "Saves the memory to the disk and turns the computer off. The session locks first, unless the settings turn that off.",
+                    "description": "Saves the memory to the disk and turns the computer off. The session locks first, unless the settings turn that off. The policy of the system can ask for a password first, such as for a session that is not active. The call then waits for the user, for 10 minutes at most. While the session is locked, nothing asks.",
                     "errors": [
                         {
                             "code": "NOT_SUPPORTED",
@@ -6229,7 +6229,7 @@
                         },
                         {
                             "code": "BLOCKED",
-                            "description": "A program does not let it happen. The detail has its name as app, which can be empty. It has the reason too, when there is one and the session is not locked."
+                            "description": "An app or a program does not let it happen. The detail has the ID of the app or the name of the program as app, which can be empty. It has the reason too, when there is one and the session is not locked."
                         },
                         {
                             "code": "CALL_FAILED",
@@ -6244,7 +6244,7 @@
                     "name": "hibernate",
                     "params": [
                     ],
-                    "timeoutMs": 68000
+                    "timeoutMs": 624000
                 },
                 {
                     "description": "Ends the session. The apps get the time to save first. The answer comes when they agree, before the session ends. An app can stop the logout. One that has an ID and does not answer in time cannot.",
@@ -6259,7 +6259,7 @@
                         },
                         {
                             "code": "CALL_FAILED",
-                            "description": "The logout did not start."
+                            "description": "The session already ends in another way."
                         },
                         {
                             "code": "UNAVAILABLE",
@@ -6280,7 +6280,7 @@
                     "timeoutMs": 15000
                 },
                 {
-                    "description": "Starts the computer again.",
+                    "description": "Starts the computer again. The apps get the time to save first. The policy of the system can ask for a password first, such as for a session that is not active. The call then waits for the user, for 10 minutes at most. While the session is locked, nothing asks.",
                     "errors": [
                         {
                             "code": "NOT_CONFIRMED",
@@ -6292,7 +6292,7 @@
                         },
                         {
                             "code": "BLOCKED",
-                            "description": "A program does not let it happen. The detail has its name as app, which can be empty. It has the reason too, when there is one and the session is not locked."
+                            "description": "An app or a program does not let it happen. The detail has the ID of the app or the name of the program as app, which can be empty. It has the reason too, when there is one and the session is not locked."
                         },
                         {
                             "code": "CALL_FAILED",
@@ -6314,10 +6314,10 @@
                             "type": "boolean"
                         }
                     ],
-                    "timeoutMs": 68000
+                    "timeoutMs": 624000
                 },
                 {
-                    "description": "Turns the computer off.",
+                    "description": "Turns the computer off. The apps get the time to save first. The policy of the system can ask for a password first, such as for a session that is not active. The call then waits for the user, for 10 minutes at most. While the session is locked, nothing asks.",
                     "errors": [
                         {
                             "code": "NOT_CONFIRMED",
@@ -6329,7 +6329,7 @@
                         },
                         {
                             "code": "BLOCKED",
-                            "description": "A program does not let it happen. The detail has its name as app, which can be empty. It has the reason too, when there is one and the session is not locked."
+                            "description": "An app or a program does not let it happen. The detail has the ID of the app or the name of the program as app, which can be empty. It has the reason too, when there is one and the session is not locked."
                         },
                         {
                             "code": "CALL_FAILED",
@@ -6351,7 +6351,7 @@
                             "type": "boolean"
                         }
                     ],
-                    "timeoutMs": 68000
+                    "timeoutMs": 624000
                 }
             ],
             "signals": [

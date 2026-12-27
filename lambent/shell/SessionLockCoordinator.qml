@@ -25,24 +25,16 @@ QtObject {
     property QtObject compositorLive: typeof CompositorLive !== "undefined" ? CompositorLive : null
     property QtObject idleController: typeof IdleRegistry !== "undefined" ? IdleRegistry : null
     property QtObject inhibitPortal: typeof InhibitRegistry !== "undefined" ? InhibitRegistry : null
+    property QtObject sessionEnd: typeof SessionEndRegistry !== "undefined" ? SessionEndRegistry : null
     property bool _awaitingSleepLock: false
     // The lock surfaces are on screen: from the lock request to the end of the
     // unlock fade. SessionLockScreens sets it.
     property bool surfacesShown: false
     property bool _relockOnUnlocked: false
     // From a lock request until the lock surfaces are gone and no other request
-    // waits, and while a logout waits for the apps. A reload of the shell would
-    // lose a request that waits.
-    readonly property bool lockInUse: (coordinator.lock && coordinator.lock.state !== LockService.Unlocked) || coordinator.surfacesShown || coordinator._relockOnUnlocked || coordinator._awaitingLogoutQueryEnd
-    property bool _awaitingLogoutQueryEnd: false
-    // An app can stop the logout of requestLogout(). It cannot stop the one of
-    // the power menu, which has no place to show that.
-    property bool _appsCanStopLogout: false
-
-    // The logout goes on, or the app with this ID stopped it. The ID can be
-    // empty. The answer goes out before the session ends, because the shell and
-    // its socket end with the session.
-    signal logoutAnswered(goesOn: bool, app: string)
+    // waits, and while the end of the session waits for the apps or for the user.
+    // A reload of the shell would lose a request that waits.
+    readonly property bool lockInUse: (coordinator.lock && coordinator.lock.state !== LockService.Unlocked) || coordinator.surfacesShown || coordinator._relockOnUnlocked || coordinator.sessionEnd?.busy === true
 
     property Component _defaultLockComponent: Component {
         LockService {}
@@ -66,10 +58,7 @@ QtObject {
     onLockChanged: coordinator._syncScreensaverState()
     onSurfacesShownChanged: Qt.callLater(coordinator._relock)
 
-    onInhibitPortalChanged: {
-        coordinator._awaitingLogoutQueryEnd = false;
-        coordinator._syncScreensaverState();
-    }
+    onInhibitPortalChanged: coordinator._syncScreensaverState()
 
     function _syncScreensaverState(): void {
         if (coordinator.inhibitPortal)
@@ -187,51 +176,6 @@ QtObject {
             coordinator.session.terminateSession();
     }
 
-    // Ends the session, unless an app stops it. A logout of the power menu that
-    // waits for the apps already stays one that they cannot stop.
-    function requestLogout(): void {
-        if (!coordinator._awaitingLogoutQueryEnd)
-            coordinator._appsCanStopLogout = true;
-        coordinator._startLogout();
-    }
-
-    function handleLogoutRequested(): void {
-        coordinator._appsCanStopLogout = false;
-        coordinator._startLogout();
-    }
-
-    // The apps had their time to save.
-    function _finishLogoutQuery(): void {
-        const portal = coordinator.inhibitPortal;
-        const blockers = portal && coordinator._appsCanStopLogout ? portal.logoutBlockers() : [];
-        if (blockers.length > 0) {
-            portal.cancelSessionQueryEnd();
-            coordinator.logoutAnswered(false, blockers[0]);
-            return;
-        }
-        if (portal)
-            portal.markSessionEnding();
-        coordinator.logoutAnswered(true, "");
-        coordinator._performLogout();
-    }
-
-    function _startLogout(): void {
-        if (coordinator._awaitingLogoutQueryEnd) {
-            if (coordinator.inhibitPortal && coordinator.inhibitPortal.queryEndActive)
-                return;
-            coordinator._awaitingLogoutQueryEnd = false;
-        }
-        if (coordinator.inhibitPortal && (coordinator.inhibitPortal.queryEndActive || coordinator.inhibitPortal.monitorCount > 0)) {
-            coordinator._awaitingLogoutQueryEnd = true;
-            if (!coordinator.inhibitPortal.beginSessionQueryEnd() && coordinator._awaitingLogoutQueryEnd) {
-                coordinator._awaitingLogoutQueryEnd = false;
-                coordinator._finishLogoutQuery();
-            }
-            return;
-        }
-        coordinator._finishLogoutQuery();
-    }
-
     property Connections sessionConnections: Connections {
         target: coordinator.session
 
@@ -269,7 +213,19 @@ QtObject {
         // Prefer graceful compositor shutdown (`session.quit` over Phosphor IPC)
         // and fall back to logind `Session.Terminate` on other compositors.
         function onLogoutRequested(): void {
-            coordinator.handleLogoutRequested();
+            if (coordinator.sessionEnd)
+                coordinator.sessionEnd.ask("logout");
+            else
+                coordinator._performLogout();
+        }
+    }
+
+    // The apps are ready, or the user chose to go on without them.
+    property Connections endConnections: Connections {
+        target: coordinator.sessionEnd
+
+        function onLogoutGranted(): void {
+            coordinator._performLogout();
         }
     }
 
@@ -279,24 +235,6 @@ QtObject {
         function onLogoutFailed(): void {
             if (coordinator.session)
                 coordinator.session.terminateSession();
-        }
-    }
-
-    property Connections inhibitConnections: Connections {
-        target: coordinator.inhibitPortal
-
-        function onQueryEndCompleted(): void {
-            if (!coordinator._awaitingLogoutQueryEnd)
-                return;
-            coordinator._awaitingLogoutQueryEnd = false;
-            coordinator._finishLogoutQuery();
-        }
-
-        function onQueryEndCanceled(): void {
-            if (!coordinator._awaitingLogoutQueryEnd)
-                return;
-            coordinator._awaitingLogoutQueryEnd = false;
-            coordinator.logoutAnswered(false, "");
         }
     }
 

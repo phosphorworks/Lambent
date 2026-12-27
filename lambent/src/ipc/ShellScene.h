@@ -79,8 +79,6 @@ public:
     /// A LockService::State. Without a scene it is the last one.
     [[nodiscard]] int lockState() const;
     [[nodiscard]] bool lockSupported() const;
-    /// The logout that `requestLogout` of @p scene started goes on. With an @p app, that app stopped it.
-    Q_INVOKABLE void tellLogout(QObject* scene, bool goesOn, const QString& app);
     /// The surface that is open in @p scene. Nothing is open without a scene.
     Q_INVOKABLE void setOpenSurface(QObject* scene, const QString& id, const QString& page, const QString& output);
     [[nodiscard]] const OpenSurface& openSurface() const;
@@ -113,7 +111,6 @@ public:
 
 Q_SIGNALS:
     void lockInUseChanged();
-    void logoutAnswered(bool goesOn, const QString& app);
     void openSurfaceChanged();
     /// tray() is another object.
     void trayChanged();

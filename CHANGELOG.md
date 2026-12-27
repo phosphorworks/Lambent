@@ -11,6 +11,10 @@ All notable changes to Lambent are documented in this file. The format is based 
 
 ### Added
 
+- Log out, Restart and Shut down in the power menu ask the apps first. When an app has unsaved work, or a program such as
+  a package update blocks the shutdown, a message names it. The user can cancel or go on. `lambentctl call
+  session.reboot true` and `session.powerOff` ask the apps too, and give `BLOCKED` with the ID of the app that holds
+  them. (phosphorworks/workspace#206)
 - The window map can rename a workspace: with the pen button, or with F2 on a workspace. Enter keeps the name, and Escape
   discards it. (phosphorworks/workspace#229)
 - `lambentctl call audio.setVolume 40` and the other functions of `audio` read and change the volume, the microphone,

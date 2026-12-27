@@ -126,16 +126,16 @@ public:
         return static_cast<int>(m_inhibitors.size());
     }
     [[nodiscard]] QVariantList activeInhibitors() const;
-    /// The IDs of the apps that stop a logout. An ID can be empty. An app that
-    /// did not answer the last query in time cannot stop it, because its
-    /// inhibitor can be from before. An app with no ID always can: another app
-    /// with no ID looks the same, and it can have work to save.
-    [[nodiscard]] Q_INVOKABLE QStringList logoutBlockers() const;
     struct Blocker
     {
         QString appId;
         QString reason;
     };
+    /// The apps that stop the end of the session. An ID can be empty. An app that
+    /// did not answer the last query in time cannot stop it, because its
+    /// inhibitor can be from before. An app with no ID always can: another app
+    /// with no ID looks the same, and it can have work to save.
+    [[nodiscard]] QList<Blocker> logoutBlockers() const;
     /// The first app that does not let the computer sleep.
     [[nodiscard]] std::optional<Blocker> sleepBlocker() const;
 

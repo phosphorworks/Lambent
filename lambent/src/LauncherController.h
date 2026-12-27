@@ -97,6 +97,8 @@ public:
     /// AppStripModel takes: a desktop file ID, its last part, or the window
     /// class of the app.
     [[nodiscard]] bool knowsApp(const QString& id) const;
+    /// The name of the installed app with this desktop file ID or window class, or no text.
+    [[nodiscard]] QString appName(const QString& id) const;
     void attachAppearanceStore(PhosphorTheme::AppearanceStore* store);
     void attachCompositorLive(PhosphorLiveController* compositorLive);
     [[nodiscard]] QVariantList pinnedApplications() const;

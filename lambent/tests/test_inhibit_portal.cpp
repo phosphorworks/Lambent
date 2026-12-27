@@ -211,6 +211,16 @@ private:
                                                     QStringLiteral("org.freedesktop.DBus"), QStringLiteral("GetId")));
     }
 
+    [[nodiscard]] QStringList blockers() const
+    {
+        QStringList apps;
+        const auto list = m_portal->logoutBlockers();
+        for (const auto& app : list) {
+            apps.append(app.appId);
+        }
+        return apps;
+    }
+
     QDBusMessage callInhibit(QDBusConnection& conn, const QString& handlePath, const QString& appId,
                              const QString& window, quint32 flags, const QVariantMap& options = {})
     {
@@ -631,7 +641,7 @@ private Q_SLOTS:
                          .type(),
                      QDBusMessage::ReplyMessage);
         }
-        QCOMPARE(m_portal->logoutBlockers(), (QStringList{editor, stuck}));
+        QCOMPARE(blockers(), (QStringList{editor, stuck}));
 
         QSignalSpy completed(m_portal.get(), &PhosphorShellApp::InhibitPortal::queryEndCompleted);
         m_portal->setQueryEndTimeoutMs(300);
@@ -640,9 +650,9 @@ private Q_SLOTS:
                  QDBusMessage::ReplyMessage);
         QTRY_COMPARE_WITH_TIMEOUT(completed.count(), 1, 3000);
         QCOMPARE(completed.first().first().toBool(), false);
-        QCOMPARE(m_portal->logoutBlockers(), QStringList{editor});
+        QCOMPARE(blockers(), QStringList{editor});
         m_portal->cancelSessionQueryEnd();
-        QCOMPARE(m_portal->logoutBlockers(), (QStringList{editor, stuck}));
+        QCOMPARE(blockers(), (QStringList{editor, stuck}));
 
         // It is not stuck when it answers on its other session.
         QCOMPARE(
@@ -654,7 +664,7 @@ private Q_SLOTS:
         QCOMPARE(callQueryEndResponse(*m_client, session + QStringLiteral("Second")).type(),
                  QDBusMessage::ReplyMessage);
         QTRY_COMPARE_WITH_TIMEOUT(completed.count(), 1, 3000);
-        QCOMPARE(m_portal->logoutBlockers(), QStringList{stuck});
+        QCOMPARE(blockers(), QStringList{stuck});
         m_portal->cancelSessionQueryEnd();
     }
 
@@ -675,7 +685,7 @@ private Q_SLOTS:
         m_portal->setQueryEndTimeoutMs(300);
         QVERIFY(m_portal->beginSessionQueryEnd());
         QTRY_COMPARE_WITH_TIMEOUT(completed.count(), 1, 3000);
-        QCOMPARE(m_portal->logoutBlockers(), QStringList{QString()});
+        QCOMPARE(blockers(), QStringList{QString()});
         m_portal->cancelSessionQueryEnd();
     }
 
