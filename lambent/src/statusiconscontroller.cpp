@@ -48,7 +48,7 @@ QVariantMap catalog(const QString& id)
         detail = id;
     } else if (id == QLatin1String("battery")) {
         title = PhosphorI18n::tr("Battery");
-        description = PhosphorI18n::tr("Remaining charge and charging state");
+        description = PhosphorI18n::tr("Charge and charging state");
         condition = PhosphorI18n::tr("When present");
         icon = QStringLiteral("battery-good-symbolic");
         detail = id;
@@ -84,7 +84,7 @@ QVariantMap catalog(const QString& id)
         detail = id;
     } else {
         title = PhosphorI18n::tr("Power profile");
-        description = PhosphorI18n::tr("Balanced, Power saver or Performance");
+        description = PhosphorI18n::tr("Power saver or Performance");
         condition = PhosphorI18n::tr("When changed");
         icon = QStringLiteral("speedometer");
         detail = id;

@@ -45,13 +45,13 @@ QtObject {
             wifi: [i18n("Wi-Fi"), i18n("Wireless connection and signal"), i18n("When active"), "network-wireless", "network"],
             audio: [i18n("Sound"), i18n("Output volume and mute state"), i18n("When muted"), "audio-volume-high", "audio"],
             bluetooth: [i18n("Bluetooth"), i18n("Headphones and accessories"), i18n("When connected"), "network-bluetooth-symbolic", "bluetooth"],
-            battery: [i18n("Battery"), i18n("Remaining charge and charging state"), i18n("When present"), "battery-good-symbolic", "battery"],
+            battery: [i18n("Battery"), i18n("Charge and charging state"), i18n("When present"), "battery-good-symbolic", "battery"],
             microphone: [i18n("Microphone"), i18n("Active input or hardware mute"), i18n("When in use"), "audio-input-microphone", "microphone"],
             nightlight: [i18n("Night light"), i18n("Warmer colors on the screen"), i18n("When on"), "weather-clear-night-symbolic", "nightlight"],
             focus: [i18n("Do not disturb"), i18n("Shows when the bar has no bell"), i18n("When on"), "notifications-disabled", "notification"],
             awake: [i18n("Keep awake"), i18n("The screen stays on"), i18n("When on"), "preferences-desktop-screensaver-symbolic", "awake"],
             airplane: [i18n("Airplane mode"), i18n("Wireless radio state"), i18n("When on"), "flightmode-on", "airplane"],
-            power: [i18n("Power profile"), i18n("Balanced, Power saver or Performance"), i18n("When changed"), "speedometer", "power"]
+            power: [i18n("Power profile"), i18n("Power saver or Performance"), i18n("When changed"), "speedometer", "power"]
         })
     readonly property var icons: AppearanceStore.values.statusOrder.map(id => root.entry(id))
     readonly property var eligibleIcons: icons.filter(item => item.visibility === "always" || item.visibility === "auto" && item.active)

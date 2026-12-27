@@ -162,6 +162,10 @@ private Q_SLOTS:
         QCOMPARE(wifi.value(QStringLiteral("description")).toString(),
                  QStringLiteral("Wireless connection and signal"));
         QCOMPARE(wifi.value(QStringLiteral("condition")).toString(), QStringLiteral("When active"));
+        QCOMPARE(row(controller, QStringLiteral("battery")).value(QStringLiteral("description")).toString(),
+                 QStringLiteral("Charge and charging state"));
+        QCOMPARE(row(controller, QStringLiteral("power")).value(QStringLiteral("description")).toString(),
+                 QStringLiteral("Power saver or Performance"));
         QCOMPARE(row(controller, QStringLiteral("power")).value(QStringLiteral("condition")).toString(),
                  QStringLiteral("When changed"));
     }
