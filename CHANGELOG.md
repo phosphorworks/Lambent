@@ -17,6 +17,9 @@ All notable changes to Lambent are documented in this file. The format is based 
   them. (phosphorworks/workspace#206)
 - When a program blocks Sleep or Hibernate, a notification names it. The power menu keeps its rows during a block. Before,
   it hid Sleep, Hibernate, Restart and Shut down on systemd 263. (phosphorworks/workspace#206)
+- Restart and Shut down in the power menu of the lock screen ask the apps first too. A message then tells that an app has
+  unsaved work, or that a program blocks the action. It has no names, because anybody can read the lock screen. The menu
+  keeps its rows during a block. (phosphorworks/workspace#206)
 - The window map can rename a workspace: with the pen button, or with F2 on a workspace. Enter keeps the name, and Escape
   discards it. (phosphorworks/workspace#229)
 - `lambentctl call audio.setVolume 40` and the other functions of `audio` read and change the volume, the microphone,

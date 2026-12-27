@@ -89,6 +89,9 @@ public:
             message.setDelayedReply(true);
             return true;
         }
+        if (onQuestion) {
+            onQuestion(member);
+        }
         QDBusMessage reply = message.createReply();
         if (member == QLatin1String("ListInhibitors")) {
             reply << QVariant::fromValue(inhibitors);
@@ -131,6 +134,8 @@ public:
     QString refusal = QStringLiteral("org.freedesktop.DBus.Error.AccessDenied");
     /// What a systemd without the flags answers to an action with flags. Empty: it knows them.
     QString flagsError;
+    /// What happens when any call comes, with its name.
+    std::function<void(const QString&)> onQuestion;
     /// What happens when an action comes, before its answer.
     std::function<void()> onAction;
     /// The answers of CanSuspend and the others, by the name of the action.

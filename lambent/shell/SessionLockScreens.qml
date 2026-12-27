@@ -47,6 +47,7 @@ Item {
                 keyboard: keyboardState
                 battery: batteryHost
                 session: root.coordinator.session
+                ending: LockScreenEndRegistry
                 notificationCount: root.notificationCount
                 player: Appearance.lockMedia && authController.surfacesWanted ? MprisRegistry.currentPlayer : null
             }
