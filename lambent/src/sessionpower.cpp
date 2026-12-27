@@ -78,7 +78,12 @@ QList<SessionPower::Holder> holdersOf(const QDBusMessage& reply, QLatin1StringVi
         list.endStructure();
         const bool blocks = mode == QLatin1StringView("block") || mode == QLatin1StringView("block-weak");
         if (blocks && blocked.split(u':').contains(what)) {
-            holders.append({.id = who, .name = who, .reason = why, .isSystem = user != getuid()});
+            const bool isOwn = user == getuid();
+            holders.append({.id = who,
+                            .name = who,
+                            .reason = why,
+                            .isSystem = !isOwn,
+                            .isWeak = isOwn && mode == QLatin1StringView("block-weak")});
         }
     }
     list.endArray();
@@ -93,15 +98,24 @@ std::unexpected<SessionPower::Failure> failure(const QDBusMessage& error)
     const bool isSilent = type == QDBusError::NoReply || type == QDBusError::Timeout || type == QDBusError::TimedOut
         || type == QDBusError::ServiceUnknown || type == QDBusError::Disconnected || type == QDBusError::NoServer;
     // logind gives AccessDenied for a canceled password too. systemd 258 and later has a name of its own for a block.
+    if (error.errorName() == QLatin1StringView("org.freedesktop.login1.BlockedByInhibitorLock")) {
+        // The text is for the reason of the program, and this one is of logind.
+        return std::unexpected(SessionPower::Failure{.kind = Kind::Blocked});
+    }
     static constexpr std::array denials{
         QLatin1StringView("org.freedesktop.DBus.Error.AccessDenied"),
-        QLatin1StringView("org.freedesktop.DBus.Error.InteractiveAuthorizationRequired"),
-        QLatin1StringView("org.freedesktop.login1.BlockedByInhibitorLock")};
+        QLatin1StringView("org.freedesktop.DBus.Error.InteractiveAuthorizationRequired")};
     const bool isDenied = std::ranges::contains(denials, error.errorName());
     return std::unexpected(SessionPower::Failure{.kind = isSilent ? Kind::NoAnswer
                                                      : isDenied   ? Kind::Denied
                                                                   : Kind::Refused,
                                                  .text = error.errorMessage()});
+}
+
+std::unexpected<SessionPower::Failure> heldBy(const SessionPower::Holder& holder)
+{
+    return std::unexpected(
+        SessionPower::Failure{.kind = SessionPower::Failure::Kind::Blocked, .text = holder.reason, .app = holder.id});
 }
 
 } // namespace
@@ -244,40 +258,48 @@ void SessionPower::runAnyway(Action action, Answer done)
         true);
 }
 
+void SessionPower::runForMenu(Action action, Answer done)
+{
+    send(action, true, std::move(done));
+}
+
+void SessionPower::send(Action action, bool interactive, Answer done)
+{
+    call(namesOf(action).method, {interactive}, interactive ? kQuestionMs : kActionMs,
+         [this, action, answer = std::move(done)](const QDBusMessage& reply) mutable {
+             if (reply.type() != QDBusMessage::ErrorMessage) {
+                 answer({});
+                 return;
+             }
+             auto refused = failure(reply);
+             if (refused.error().kind != Failure::Kind::Denied && refused.error().kind != Failure::Kind::Blocked) {
+                 answer(std::move(refused));
+                 return;
+             }
+             askHolders(action,
+                        [refused = std::move(refused),
+                         answer = std::move(answer)](const std::expected<QList<Holder>, Failure>& holders) mutable {
+                            const QList<Holder> all = holders.value_or(QList<Holder>{});
+                            const auto blocker = std::ranges::find(all, false, &Holder::isWeak);
+                            if (blocker != all.end()) {
+                                answer(heldBy(*blocker));
+                            } else {
+                                answer(std::move(refused));
+                            }
+                        });
+         });
+}
+
 void SessionPower::run(Action action, bool interactive, Answer done)
 {
-    const ActionNames names = namesOf(action);
     const bool isSleep = action == Action::Suspend || action == Action::Hibernate;
     if (std::optional<Failure> blocker = isSleep && m_sleepBlocker ? m_sleepBlocker() : std::nullopt) {
         done(std::unexpected(std::move(*blocker)));
         return;
     }
-    const auto blockedBy = [](const Holder& holder) {
-        return std::unexpected(Failure{.kind = Failure::Kind::Blocked, .text = holder.reason, .app = holder.id});
-    };
-    const auto start = [this, action, names, interactive, blockedBy](Answer answer) {
-        call(names.method, {interactive}, interactive ? kQuestionMs : kActionMs,
-             [this, action, blockedBy, answer = std::move(answer)](const QDBusMessage& reply) mutable {
-                 if (reply.type() != QDBusMessage::ErrorMessage) {
-                     answer({});
-                     return;
-                 }
-                 auto refused = failure(reply);
-                 if (refused.error().kind != Failure::Kind::Denied) {
-                     answer(std::move(refused));
-                     return;
-                 }
-                 // A program can block it after the check below.
-                 askHolders(action,
-                            [refused = std::move(refused), blockedBy,
-                             answer = std::move(answer)](const std::expected<QList<Holder>, Failure>& holders) mutable {
-                                if (holders && !holders->isEmpty()) {
-                                    answer(blockedBy(holders->first()));
-                                } else {
-                                    answer(std::move(refused));
-                                }
-                            });
-             });
+    const ActionNames names = namesOf(action);
+    const auto start = [this, action, interactive](Answer answer) {
+        send(action, interactive, std::move(answer));
     };
     const auto askPossible = [this, names, start](Answer answer) {
         call(names.query, {}, kAnswerMs, [start, answer = std::move(answer)](const QDBusMessage& reply) mutable {
@@ -291,12 +313,11 @@ void SessionPower::run(Action action, bool interactive, Answer done)
         });
     };
     askHolders(action,
-               [askPossible, blockedBy,
-                answer = std::move(done)](const std::expected<QList<Holder>, Failure>& holders) mutable {
+               [askPossible, answer = std::move(done)](const std::expected<QList<Holder>, Failure>& holders) mutable {
                    if (!holders) {
                        answer(std::unexpected(holders.error()));
                    } else if (!holders->isEmpty()) {
-                       answer(blockedBy(holders->first()));
+                       answer(heldBy(holders->first()));
                    } else {
                        askPossible(std::move(answer));
                    }

@@ -52,9 +52,11 @@ SessionEnd::SessionEnd(InhibitPortal* portal, SessionPower* power, std::function
         const auto refuseAll = [this] {
             setStep(Step::Idle);
             for (Request& request : std::exchange(m_requests, {})) {
-                const QString text =
-                    request.answer ? QString() : PhosphorI18n::tr("The apps did not tell if they have unsaved work.");
-                refuse(std::move(request), {.kind = Failure::Kind::Blocked, .text = text});
+                if (request.answer) {
+                    request.answer(std::unexpected(Failure{.kind = Failure::Kind::Blocked}));
+                } else {
+                    Q_EMIT failed(idOf(request.action), PhosphorI18n::tr("The apps did not answer."));
+                }
             }
             release();
             tellBusy();
@@ -85,7 +87,7 @@ SessionEnd::SessionEnd(InhibitPortal* portal, SessionPower* power, std::function
     connect(&m_logout, &QTimer::timeout, this, [this] {
         qCWarning(lcSessionEnd) << "the session did not end";
         release();
-        Q_EMIT failed(idOf(Action::Logout), PhosphorI18n::tr("The session did not end."));
+        Q_EMIT failed(idOf(Action::Logout), PhosphorI18n::tr("Something went wrong. Try again."));
     });
 }
 
@@ -149,6 +151,49 @@ void SessionEnd::ask(const QString& action)
     add({.action = known->first});
 }
 
+void SessionEnd::sleep(const QString& action)
+{
+    const bool isSuspend = action == QLatin1StringView("suspend");
+    if (!m_power || (!isSuspend && action != QLatin1StringView("hibernate"))) {
+        qCWarning(lcSessionEnd) << "there is no sleep" << action;
+        return;
+    }
+    m_power->runForMenu(isSuspend ? SessionPower::Action::Suspend : SessionPower::Action::Hibernate,
+                        [guard = QPointer(this), action](const std::expected<void, Failure>& done) {
+                            if (guard && !done) {
+                                guard->tellFailure(action, done.error());
+                            }
+                        });
+}
+
+void SessionEnd::tellFailure(const QString& action, const Failure& failure)
+{
+    // The text of logind is technical and in English, so it is for the log only.
+    qCWarning(lcSessionEnd) << action << "did not start:" << failure.app << failure.text;
+    switch (failure.kind) {
+    case Failure::Kind::Blocked: {
+        // A program chooses its name freely.
+        const QString name = failure.app.simplified().left(60);
+        Q_EMIT failed(action,
+                      name.isEmpty() ? PhosphorI18n::tr("A program is blocking it.")
+                                     : PhosphorI18n::tr("%1 is blocking it.").arg(name));
+        return;
+    }
+    case Failure::Kind::Denied:
+        // The user canceled the password. A policy that never allows it gives the same error.
+        return;
+    case Failure::Kind::NotSupported:
+        Q_EMIT failed(action, PhosphorI18n::tr("The computer cannot do this."));
+        return;
+    case Failure::Kind::NoAnswer:
+        Q_EMIT failed(action, PhosphorI18n::tr("The system did not answer."));
+        return;
+    case Failure::Kind::Refused:
+        Q_EMIT failed(action, PhosphorI18n::tr("The system refused it."));
+        return;
+    }
+}
+
 void SessionEnd::dropMenuRequest()
 {
     std::erase_if(m_requests, [](const Request& request) {
@@ -159,9 +204,7 @@ void SessionEnd::dropMenuRequest()
 void SessionEnd::add(Request request)
 {
     if (m_step == Step::Runs) {
-        const QString text = request.answer ? QStringLiteral("The end of the session already runs.")
-                                            : PhosphorI18n::tr("The end of the session already runs.");
-        refuse(std::move(request), {.kind = Failure::Kind::Refused, .text = text});
+        refuseForAnother(std::move(request), QStringLiteral("The end of the session already runs."));
         return;
     }
     m_logout.stop();
@@ -240,9 +283,7 @@ void SessionEnd::settle(const Holders& programs)
             if (free.empty() || free.front().action == request.action) {
                 free.push_back(std::move(request));
             } else {
-                const QString text = request.answer ? QStringLiteral("The session ends in another way now.")
-                                                    : PhosphorI18n::tr("The session ends in another way now.");
-                refuse(std::move(request), {.kind = Failure::Kind::Refused, .text = text});
+                refuseForAnother(std::move(request), QStringLiteral("The session ends in another way now."));
             }
         } else if (request.answer) {
             refuse(std::move(request), blockedBy(holders.first()));
@@ -336,7 +377,7 @@ void SessionEnd::tellMenu(Action action, bool wasAnyway, const Failure& failure)
     // password. In both cases the message shows with the holders of now.
     const bool isCanceled = wasAnyway && failure.kind == Failure::Kind::Denied;
     if ((failure.kind != Failure::Kind::Blocked && !isCanceled) || m_isLocked || !m_power) {
-        Q_EMIT failed(idOf(action), failure.text);
+        tellFailure(idOf(action), failure);
         return;
     }
     if (isCanceled) {
@@ -353,7 +394,7 @@ void SessionEnd::tellMenu(Action action, bool wasAnyway, const Failure& failure)
         if (!holders.isEmpty() && !guard->m_isLocked) {
             guard->show(action, std::move(holders));
         } else if (!isCanceled) {
-            Q_EMIT guard->failed(idOf(action), failure.text);
+            guard->tellFailure(idOf(action), failure);
         }
         // The requests that came in the meantime.
         if (!guard->m_requests.empty()) {
@@ -370,7 +411,16 @@ void SessionEnd::refuse(Request request, const Failure& failure)
     if (request.answer) {
         request.answer(std::unexpected(failure));
     } else {
-        Q_EMIT failed(idOf(request.action), failure.text);
+        tellFailure(idOf(request.action), failure);
+    }
+}
+
+void SessionEnd::refuseForAnother(Request request, const QString& reason)
+{
+    if (request.answer) {
+        request.answer(std::unexpected(Failure{.kind = Failure::Kind::Refused, .text = reason}));
+    } else {
+        qCInfo(lcSessionEnd) << idOf(request.action) << "from the menu is left out:" << reason;
     }
 }
 

@@ -193,8 +193,7 @@ private Q_SLOTS:
         QCOMPARE(m_end->calls, (QStringList{QStringLiteral("ask poweroff"), QStringLiteral("cancel")}));
         QCOMPARE(failed.size(), 1);
         QCOMPARE(failed.first(),
-                 (QVariantList{QStringLiteral("Could not shut down"),
-                               QStringLiteral("An app or a program is blocking it.")}));
+                 (QVariantList{QStringLiteral("Could not shut down"), QStringLiteral("A program is blocking it.")}));
     }
 
     void aFailureHasTheNameOfTheAction_data()
@@ -203,6 +202,8 @@ private Q_SLOTS:
         QTest::newRow("logout") << QStringLiteral("Could not log out");
         QTest::newRow("reboot") << QStringLiteral("Could not restart");
         QTest::newRow("poweroff") << QStringLiteral("Could not shut down");
+        QTest::newRow("suspend") << QStringLiteral("Could not sleep");
+        QTest::newRow("hibernate") << QStringLiteral("Could not hibernate");
     }
     void aFailureHasTheNameOfTheAction()
     {

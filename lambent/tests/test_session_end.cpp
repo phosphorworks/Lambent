@@ -9,6 +9,7 @@
 #include "SessionEnd.h"
 #include "SessionPower.h"
 
+#include <QRegularExpression>
 #include <QSignalSpy>
 #include <QTest>
 
@@ -312,6 +313,22 @@ private Q_SLOTS:
         QVERIFY(!f.end.isAsking());
     }
 
+    // The program is gone when logind lists the blocks. The text of logind is no reason of a program.
+    void aBlockEndsRightAfterTheRefusal()
+    {
+        Fixture f;
+        f.logind.refuses = true;
+        f.logind.refusal = QStringLiteral("org.freedesktop.login1.BlockedByInhibitorLock");
+        f.end.ask(kReboot);
+        QTRY_COMPARE(f.failed.size(), 1);
+        QCOMPARE(f.failed.first(), (QVariantList{kReboot, QStringLiteral("A program is blocking it.")}));
+        const auto result = f.request(SessionEnd::Action::Reboot);
+        QTRY_VERIFY(result->has_value());
+        QVERIFY(!(*result)->has_value());
+        QCOMPARE((*result)->error().kind, SessionPower::Failure::Kind::Blocked);
+        QCOMPARE((*result)->error().text, QString());
+    }
+
     // After a canceled password, the message is there again.
     void theUserCancelsThePassword()
     {
@@ -339,7 +356,7 @@ private Q_SLOTS:
         QTRY_VERIFY(f.end.isAsking());
         f.end.goOn();
         QTRY_COMPARE(f.failed.size(), 1);
-        QCOMPARE(f.failed.first(), (QVariantList{kPowerOff, QStringLiteral("Not today")}));
+        QCOMPARE(f.failed.first(), (QVariantList{kPowerOff, QStringLiteral("The system refused it.")}));
         QVERIFY(!f.end.isAsking());
         QVERIFY(!f.end.isBusy());
     }
@@ -353,7 +370,7 @@ private Q_SLOTS:
         QCOMPARE(f.granted.size(), 1);
         QCOMPARE(f.portal.sessionState(), InhibitPortal::SessionState::Ending);
         QTRY_COMPARE(f.failed.size(), 1);
-        QCOMPARE(f.failed.first().first().toString(), kLogout);
+        QCOMPARE(f.failed.first(), (QVariantList{kLogout, QStringLiteral("Something went wrong. Try again.")}));
         QCOMPARE(f.portal.sessionState(), InhibitPortal::SessionState::Running);
     }
 
@@ -456,15 +473,135 @@ private Q_SLOTS:
     {
         Fixture f;
         f.logind.refuses = true;
+        f.logind.refusal = QStringLiteral("org.freedesktop.login1.OperationInProgress");
         f.end.ask(kReboot);
         QTRY_COMPARE(f.failed.size(), 1);
-        QCOMPARE(f.failed.takeFirst(), (QVariantList{kReboot, QStringLiteral("Not today")}));
+        QCOMPARE(f.failed.takeFirst(), (QVariantList{kReboot, QStringLiteral("The system refused it.")}));
         QVERIFY(!f.end.isBusy());
         QCOMPARE(f.portal.sessionState(), InhibitPortal::SessionState::Running);
         f.logind.silent = true;
         f.end.ask(kPowerOff);
         QTRY_COMPARE_WITH_TIMEOUT(f.failed.size(), 1, SessionPower::kAnswerMs + 3000);
-        QCOMPARE(f.failed.first().first().toString(), kPowerOff);
+        QCOMPARE(f.failed.takeFirst(), (QVariantList{kPowerOff, QStringLiteral("The system did not answer.")}));
+        f.logind.silent = false;
+        f.logind.can = {{QStringLiteral("PowerOff"), QStringLiteral("na")}};
+        f.end.ask(kPowerOff);
+        QTRY_COMPARE(f.failed.size(), 1);
+        QCOMPARE(f.failed.takeFirst(), (QVariantList{kPowerOff, QStringLiteral("The computer cannot do this.")}));
+    }
+
+    // Without a program that blocks, a canceled password needs no text.
+    void aCanceledPasswordIsSilent()
+    {
+        Fixture f;
+        f.logind.refuses = true;
+        f.end.ask(kReboot);
+        QTRY_COMPARE(f.logind.actions.size(), 1);
+        QTRY_VERIFY(!f.end.isBusy());
+        QVERIFY(!f.end.isAsking());
+        QCOMPARE(f.failed.size(), 0);
+    }
+
+    // The second press comes while logind works on the first one, for example while it asks for a password.
+    void aSecondPressIsSilent()
+    {
+        Fixture f;
+        f.logind.onAction = [&end = f.end] {
+            end.ask(kPowerOff);
+        };
+        f.end.ask(kReboot);
+        QTRY_COMPARE(f.logind.actions.size(), 1);
+        QTRY_VERIFY(!f.end.isBusy());
+        QCOMPARE(f.logind.actions, QStringList{QStringLiteral("Reboot true")});
+        QCOMPARE(f.failed.size(), 0);
+    }
+
+    void theMenuSleeps()
+    {
+        Fixture f;
+        // The user chose it, so an app that keeps the computer awake does not stop it.
+        f.power.setSleepBlocker([] {
+            return std::optional(
+                SessionPower::Failure{.kind = SessionPower::Failure::Kind::Blocked, .app = QStringLiteral("Player")});
+        });
+        f.end.sleep(QStringLiteral("suspend"));
+        QTRY_COMPARE(f.logind.actions, QStringList{QStringLiteral("Suspend true")});
+        f.end.sleep(QStringLiteral("hibernate"));
+        QTRY_COMPARE(f.logind.actions.size(), 2);
+        QCOMPARE(f.logind.actions.last(), QStringLiteral("Hibernate true"));
+        QCOMPARE(f.failed.size(), 0);
+        QVERIFY(!f.end.isAsking());
+    }
+
+    // The errors of logind for a block.
+    void aProgramBlocksTheSleepOfTheMenu_data()
+    {
+        QTest::addColumn<QString>("refusal");
+        QTest::addColumn<bool>("isGone");
+        const QString old = QStringLiteral("org.freedesktop.DBus.Error.AccessDenied");
+        const QString now = QStringLiteral("org.freedesktop.login1.BlockedByInhibitorLock");
+        QTest::newRow("systemd 257") << old << false;
+        QTest::newRow("systemd 263") << now << false;
+        QTest::newRow("systemd 263, the block just ended") << now << true;
+    }
+    void aProgramBlocksTheSleepOfTheMenu()
+    {
+        QFETCH(const QString, refusal);
+        QFETCH(const bool, isGone);
+        Fixture f;
+        f.logind.refuses = true;
+        f.logind.refusal = refusal;
+        if (!isGone) {
+            f.logind.inhibitors = {updater()};
+        }
+        f.end.sleep(QStringLiteral("suspend"));
+        QTRY_COMPARE(f.failed.size(), 1);
+        QCOMPARE(f.failed.first(),
+                 (QVariantList{QStringLiteral("suspend"),
+                               isGone ? QStringLiteral("A program is blocking it.")
+                                      : QStringLiteral("Updater is blocking it.")}));
+        QVERIFY(!f.end.isAsking());
+    }
+
+    // logind lets the user go past a weak block of an own program.
+    void aWeakBlockDoesNotStopTheSleepOfTheMenu()
+    {
+        Fixture f;
+        f.logind.inhibitors = {updater(QStringLiteral("block-weak"))};
+        f.logind.inhibitors.first().user = getuid();
+        f.end.sleep(QStringLiteral("suspend"));
+        QTRY_COMPARE(f.logind.actions, QStringList{QStringLiteral("Suspend true")});
+        QCOMPARE(f.failed.size(), 0);
+    }
+
+    void aStrongBlockHasItsNameNextToAWeakOne()
+    {
+        Fixture f;
+        f.logind.refuses = true;
+        SessionTestSupport::Inhibitor weak = updater(QStringLiteral("block-weak"));
+        weak.who = QStringLiteral("Weak");
+        weak.user = getuid();
+        SessionTestSupport::Inhibitor strong = updater();
+        strong.why.clear();
+        strong.user = getuid();
+        f.logind.inhibitors = {weak, strong};
+        f.end.sleep(QStringLiteral("suspend"));
+        QTRY_COMPARE(f.failed.size(), 1);
+        QCOMPARE(f.failed.first().last().toString(), QStringLiteral("Updater is blocking it."));
+    }
+
+    // Also when an own program has a weak block, because that one is no reason for logind.
+    void aCanceledPasswordOfTheSleepIsSilent()
+    {
+        Fixture f;
+        f.logind.refuses = true;
+        f.logind.inhibitors = {updater(QStringLiteral("block-weak"))};
+        f.logind.inhibitors.first().user = getuid();
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression(QStringLiteral("\"suspend\" did not start")));
+        f.end.sleep(QStringLiteral("suspend"));
+        QTRY_COMPARE(f.logind.actions.size(), 1);
+        QTest::qWait(100);
+        QCOMPARE(f.failed.size(), 0);
     }
 
     void thePortalGoesAwayDuringTheQuestion_data()
@@ -482,6 +619,7 @@ private Q_SLOTS:
         QTRY_COMPARE(f.portal.monitorCount(), 1);
         const auto result = f.request(SessionEnd::Action::Logout);
         QTRY_VERIFY(f.portal.isQueryEndActive());
+        f.end.ask(kReboot);
         if (isGone) {
             f.portal.unregisterPortal();
         } else {
@@ -493,6 +631,8 @@ private Q_SLOTS:
         QCOMPARE((*result)->error().kind, SessionPower::Failure::Kind::Blocked);
         QVERIFY(!f.end.isBusy());
         QCOMPARE(f.granted.size(), 0);
+        QCOMPARE(f.failed.size(), 1);
+        QCOMPARE(f.failed.first(), (QVariantList{kReboot, QStringLiteral("The apps did not answer.")}));
     }
 };
 
