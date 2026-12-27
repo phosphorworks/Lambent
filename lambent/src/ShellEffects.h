@@ -4,7 +4,6 @@
 
 #include <QObject>
 #include <QRect>
-#include <QVariantList>
 
 QT_BEGIN_NAMESPACE
 class QQuickItem;
@@ -43,13 +42,6 @@ public:
     /// A negative secondaryRadius uses the primary radius for both regions.
     Q_INVOKABLE static bool setBlurBehind(QQuickItem* item, const QRect& region, const QRect& secondary = {},
                                           qreal radius = 0, qreal secondaryRadius = -1);
-
-    /// Leave a visible region, such as the bar, available to the surface below.
-    Q_INVOKABLE static bool setOverviewRegions(QQuickItem* item, const QRect& bar, qreal radius = 0);
-
-    /// Compatibility overload for callers that still pass unused preview/window aperture arguments.
-    Q_INVOKABLE static bool setOverviewRegions(QQuickItem* item, const QRect& bar, const QRect& preview,
-                                               const QVariantList& windows, qreal radius = 0);
 };
 
 } // namespace PhosphorShellApp

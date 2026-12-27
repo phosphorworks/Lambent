@@ -29,6 +29,7 @@ Item {
             readonly property bool _hasCompositorShortcuts: _compositorRows.length > 0 || Object.keys(_compositorShellBindings).length > 0
             catalog: _compositorConnected && _compositorRows.length > 0 ? CompositorLive.mergeShortcutCatalog(chords.rows) : chords.rows
             shellBindings: _compositorShellBindings
+            overviewAvailable: _compositorConnected
             catalogAvailable: chords.available || _hasCompositorShortcuts
             catalogLoading: chords.loading
             catalogError: _hasCompositorShortcuts ? "" : chords.error

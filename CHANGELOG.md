@@ -76,7 +76,7 @@ All notable changes to Lambent are documented in this file. The format is based 
   option `LAMBENT_ZSH_COMPLETION_DIR` sets the folder of the zsh script. (phosphorworks/workspace#208)
 - `osd.show` takes `muted` and `output`, and `osd.showText` shows a line of text with an icon.
   (phosphorworks/workspace#205)
-- A choice of the mode or the layout in the map panel or the overview turns the placement of the desktop on again. When
+- A choice of the mode or the layout in the map panel turns the placement of the desktop on again. When
   the desktop cannot get the mode, a message near the choice tells why, for example "Tiling is off for this screen".
   This needs a placement host that has the call `assignments.choose`.
 - The window map and the shortcut reference use the socket `phosphor-placement` of the placement host, not D-Bus. A host
@@ -225,15 +225,9 @@ All notable changes to Lambent are documented in this file. The format is based 
   (phosphorworks/workspace#204)
 - **Breaking:** while Appearance is open, each function that changes the appearance or a pin fails with `BUSY`. Before,
   it changed the preview. (phosphorworks/workspace#204)
-- The overview of Lambent has a new look. The windows have title bars, a strip has a bar that shows the part in view,
-  and one control sets the placement mode. The side panel, the title, the key hints and "Return to desktop" are gone.
-  Escape or a press on the ground closes the overview. A compositor with an overview of its own, such as Phosphor, shows
-  that one.
-- In the overview of Lambent, the context menu of a window moves it to a workspace or a zone. A drag also moves a window
-  that is in no zone or off the screen. A column of tabs shows its tabs. With placement off, the windows have cards.
-- On another compositor with wlr-layer-shell that has no overview of its own, the overview shows a red dot for a window
-  that wants attention when it is off the screen, behind a tab, or behind another window.
-- The window map of the bar shows the same red dot on the front window of a tab group when a window behind it wants
+- **Breaking:** `dashboard.show`, `dashboard.toggle` and `dashboard.hide` work only on Phosphor. On another compositor they
+  fail with `NOT_SUPPORTED`, the window map has no button for the overview, and the shortcut reference does not list it.
+- The window map of the bar shows a red dot on the front window of a tab group when a window behind it wants
   attention. (phosphorworks/phosphor-shell-libs#154)
 - A surface that a key or a command opens goes to the focused monitor, not to the primary one. A toggle closes it on
   each monitor. (phosphorworks/workspace#204)
@@ -307,9 +301,6 @@ All notable changes to Lambent are documented in this file. The format is based 
   stays, and the next read finishes the choice.
 - Shell surfaces render theme and app icons with native `ThemeIcon` through `Qt6::Svg` instead of `KF6::Kirigami`.
   (phosphorworks/workspace#152)
-- `StageOverview` receives `screenName` from `shell.qml` for live window and workspace thumbnails.
-  `ShellEffects::setOverviewRegions` drops dead window-aperture subtraction while keeping compatibility with existing
-  callers. (phosphorworks/workspace#151)
 - `CheatsheetSurface` passes live compositor `shellBindings` to `Cheatsheet`, so shell actions display their bound
   keycaps. The cheatsheet stays available when only compositor shell bindings exist. (phosphorworks/workspace#151)
 - The brand is a part of the theme. The shell gives the roles of its appearance to Phosphor.Design, so every surface,
@@ -373,6 +364,7 @@ All notable changes to Lambent are documented in this file. The format is based 
   looks in all of them.
 - The decoration paths `shell.phosphor.osd` and `shell.phosphor.notification`. The drawer of the bar draws both, so the
   paths had no effect. A configuration that has them still loads.
+- The overview of Lambent. Phosphor has the only overview.
 - The IPC function `appearance.presentation` and its setting. The design has one overview.
 - The text "PHOSPHOR" and "your windows, in place" on the default wallpaper.
 - "Surface effects" and "Match desktop windows" in Appearance, which had no effect.
@@ -386,9 +378,8 @@ All notable changes to Lambent are documented in this file. The format is based 
   not draw. The binary no longer contains the `Phosphor.OSD` module, so a `shell.qml` of your own cannot import it.
 - The unused `IdleTile` registration from `ControlCenterController`. (phosphorworks/workspace#62)
 - The "Match desktop windows" style, which wrote KWin's window decoration and PlasmaZones' gaps.
-- Stage's native desktop preview through the KWin effect. Stage shows the placement-map preview.
 - The touchpad gesture relay from the KWin effect. Bind the compositor's gestures to `lambentctl call launcher.toggle`
-  or `lambentctl call dashboard.toggle` instead.
+  instead.
 
 ### Fixed
 
@@ -418,8 +409,7 @@ All notable changes to Lambent are documented in this file. The format is based 
 - A reload of the shell waits while the session is locked, and runs after the unlock. Before, a change of the bar edge
   just before a lock left a black screen with no password field. Nobody could unlock the session.
 - The small preview of a scrolling workspace has no frame that cuts through a window.
-- On a compositor that gives no list of workspaces, the overview and the window map show no workspace parts. Before, the
-  overview showed "WORKSPACE 00" and an empty section.
+- On a compositor that gives no list of workspaces, the window map shows no workspace parts.
 - A lock request during the check of a password is no longer lost. When the password is right, the session locks again.
   Sleep during the check or during the unlock fade does the same when the session locks before sleep. Before, the
   session stayed unlocked, or the computer went to sleep unlocked.

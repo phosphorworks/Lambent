@@ -22,26 +22,20 @@ typography and quiet color washes give that field depth.
 apart from the accent and the focus. Do not copy a private dark palette into a popup. Paper must stay readable in
 all of the shell.
 
-## The navigator and the overview
+## The navigator
 
-| Surface | What it shows |
-| --- | --- |
-| Navigator | A bounded popup anchored to the workspace map. It shows the screen in its real shape, the names of the windows, and a small picture of each workspace. The user activates a window directly, or drags it to a workspace. |
-| Overview | Workspace maps on the left and a live desktop preview in the center. An inspector for the selected window is on the right, and a bounded window strip is below. |
+The navigator is a bounded popup anchored to the workspace map. It shows the screen in its real shape, the names of the
+windows, and a small picture of each workspace. The user activates a window directly, or drags it to a workspace.
 
-The workspace overview does not set the popup geometry. Quick settings is a compact vertical panel that opens next to the
-status area of the bar, and the launcher opens near the top center. Custom composers can still use wide content
-layouts.
+Quick settings is a compact vertical panel that opens next to the status area of the bar, and the launcher opens near
+the top center. Custom composers can still use wide content layouts.
 
-The overview shows a preview of the desktop from the placement map. The QML surface stays full-screen, so its hit areas
-match its preview. Selection and activation are different actions. The arrow keys select a window, and Enter opens
-it.
+Phosphor draws the overview of the workspaces. The shell has none of its own.
 
 The bar stays compact with four, ten or twenty scrolling windows. Its miniature shows a viewport and capped markers
 with counts for the windows off the screen. The navigator keeps its width. It shows a scrolling workspace in the sizes
-of the screen, and the wheel moves the strip. The overview uses cards of a fixed width and scrolls the list. It does
-not make the cards smaller. Minimized windows, inactive tabs and columns off the screen stay in the full navigation
-model.
+of the screen, and the wheel moves the strip. Minimized windows, inactive tabs and columns off the screen stay in the
+full navigation model.
 
 ## Materials and customization
 

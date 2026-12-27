@@ -1635,17 +1635,18 @@ This is an event. With `--initial`, the state comes from `config.list`.
 lambentctl dashboard show [output]
 ```
 
-Opens the overview.
+Opens the overview of Phosphor.
 
 | Argument | Value | Description |
 | --- | --- | --- |
-| `output` | string; default "" | The name of the monitor. An empty text is the focused one. Phosphor shows its own overview on every monitor. |
+| `output` | string; default "" | The name of a monitor. The overview is on every monitor, so the name changes nothing. |
 
 | Error | Meaning |
 | --- | --- |
 | `DIALOG_OPEN` | Another dialog is open. |
 | `NO_OUTPUT` | No monitor has the name. |
 | `UNAVAILABLE` | The shell shows no surfaces now. |
+| `NOT_SUPPORTED` | The shell is not connected to Phosphor. No other compositor has the overview. |
 
 While the session is locked, the call fails.
 
@@ -1655,17 +1656,18 @@ While the session is locked, the call fails.
 lambentctl dashboard toggle [output]
 ```
 
-Opens the overview, or closes it when it is open.
+Opens the overview of Phosphor, or closes it when it is open.
 
 | Argument | Value | Description |
 | --- | --- | --- |
-| `output` | string; default "" | The name of the monitor. An empty text is the focused one. Phosphor shows its own overview on every monitor. |
+| `output` | string; default "" | The name of a monitor. The overview is on every monitor, so the name changes nothing. |
 
 | Error | Meaning |
 | --- | --- |
 | `DIALOG_OPEN` | Another dialog is open. |
 | `NO_OUTPUT` | No monitor has the name. |
 | `UNAVAILABLE` | The shell shows no surfaces now. |
+| `NOT_SUPPORTED` | The shell is not connected to Phosphor. No other compositor has the overview. |
 
 While the session is locked, the call fails.
 
@@ -1675,7 +1677,11 @@ While the session is locked, the call fails.
 lambentctl dashboard hide
 ```
 
-Closes the overview.
+Closes the overview of Phosphor.
+
+| Error | Meaning |
+| --- | --- |
+| `NOT_SUPPORTED` | The shell is not connected to Phosphor. No other compositor has the overview. |
 
 The function also works while the session is locked.
 

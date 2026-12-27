@@ -33,7 +33,7 @@ public:
     Q_INVOKABLE bool toggleForScreen(const QString& screenName);
 };
 
-/// `dashboard`: the overview of the workspaces.
+/// `dashboard`: the overview of Phosphor. On another compositor each function fails.
 class DashboardIpcTarget final : public ShellIpcTarget
 {
     Q_OBJECT
@@ -42,6 +42,10 @@ public:
     Q_INVOKABLE void show(const QString& output = {});
     Q_INVOKABLE void toggle(const QString& output = {});
     Q_INVOKABLE void hide();
+
+private:
+    /// True when no Phosphor answers. The error is sent.
+    bool overviewMissing();
 };
 
 /// `osd`: the small displays of a value.

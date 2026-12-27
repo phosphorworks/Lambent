@@ -9,7 +9,6 @@
 
 import Phosphor.Bar
 import Phosphor.ControlCenter
-import Phosphor.Dashboard
 import Phosphor.Design as Design
 import Phosphor.Launcher
 import Phosphor.Lock
@@ -24,8 +23,8 @@ import Phosphor.Widgets as Widgets
 import QtQuick
 import org.phosphor.surface as PhosphorSurface
 
-// Composition root for the floating bar, unified ShellBody drawer, Stage
-// overview and system modal surfaces.
+// Composition root for the floating bar, unified ShellBody drawer and system
+// modal surfaces. The overview is the one of Phosphor.
 Item {
     id: root
 
@@ -62,10 +61,8 @@ Item {
             ShellScene.setOpenSurface(ipcScene, ipcScene.openSurface[0], ipcScene.openSurface[1], ipcScene.openSurface[2]);
         }
         function findOpenSurface(): list<string> {
-            if (root._openModal === "cheatsheet")
+            if (root._cheatsheetOpen)
                 return ["cheatsheet", "", cheatsheet.openScreen];
-            if (root._openModal === "dashboard")
-                return ["dashboard", "", root._dashboardScreen];
             if (root.nativeOverviewAvailable && CompositorLive.overviewActive)
                 return ["dashboard", "", ""];
             if (PickerRegistry.openScreen !== "")
@@ -204,25 +201,14 @@ Item {
             cheatsheet.hide();
             return true;
         }
-        function showOverview(output: string): bool {
-            if (Popouts.isOpen("dashboard"))
-                return true;
-            if (root.sessionLocked || Popouts.modalActive)
+        function showOverview(): bool {
+            if (root.sessionLocked || Popouts.modalActive || !root.nativeOverviewAvailable)
                 return false;
-            if (!root.nativeOverviewAvailable)
-                return root.toggleDashboard(output ? BarRegistry.screenNamed(output) : null);
             root.closeDrawer();
-            CompositorLive.setOverview(true);
-            return true;
+            return CompositorLive.setOverview(true);
         }
-        function toggleOverview(output: string): bool {
-            return root.toggleDashboard(output ? BarRegistry.screenNamed(output) : null);
-        }
-        function hideOverview(): bool {
-            if (root.nativeOverviewAvailable)
-                CompositorLive.setOverview(false);
-            Popouts.close(Popouts.handleFor("dashboard"));
-            return true;
+        function toggleOverview(): bool {
+            return root.toggleOverview();
         }
         function closeDrawer(): bool {
             root.closeDrawer();
@@ -408,7 +394,6 @@ Item {
         function onOverviewActiveChanged(): void {
             if (CompositorLive && CompositorLive.overviewActive) {
                 root.closeDrawer();
-                Popouts.close(Popouts.handleFor("dashboard"));
             } else if (!root._whatsNewToastChecked) {
                 Qt.callLater(root._checkStartupWhatsNewToast);
             }
@@ -504,7 +489,8 @@ Item {
             paneDepth: Tokens.pane_depth
             paneOpen: bar.screen ? ControlCenterRegistry.openScreen === bar.screen.name : false
 
-            onOverviewRequested: root.toggleDashboard(bar.screen)
+            overviewAvailable: root.nativeOverviewAvailable
+            onOverviewRequested: root.toggleOverview()
 
             readonly property string blurMaterial: Appearance.settings.material
             onBlurMaterialChanged: applyBlur()
@@ -1119,11 +1105,8 @@ Item {
         target: BarRegistry
 
         function onWidgetActivated(id: string, source: Item): void {
-            if (id !== "placementmap") {
-                Popouts.close(Popouts.handleFor("dashboard"));
-                if (root.nativeOverviewAvailable && CompositorLive.overviewActive)
-                    CompositorLive.setOverview(false);
-            }
+            if (id !== "placementmap" && root.nativeOverviewAvailable && CompositorLive.overviewActive)
+                CompositorLive.setOverview(false);
             if (Popouts.modalActive && id !== "power")
                 return;
             if (id === "placementmap" && source)
@@ -1398,19 +1381,17 @@ Item {
     property string polkitHandle: ""
     property var polkitRequest: null
 
-    // The cheatsheet or the overview of the shell, while one of them is open.
-    property string _openModal: ""
-    property string _dashboardScreen: ""
+    property bool _cheatsheetOpen: false
 
     Connections {
         target: Popouts
         function onPopoutOpened(popoutId: string, handle: string): void {
-            if (popoutId === "cheatsheet" || popoutId === "dashboard")
-                root._openModal = popoutId;
+            if (popoutId === "cheatsheet")
+                root._cheatsheetOpen = true;
         }
         function onPopoutClosed(popoutId: string, handle: string): void {
-            if (popoutId === root._openModal && !Popouts.isOpen(popoutId))
-                root._openModal = "";
+            if (popoutId === "cheatsheet" && !Popouts.isOpen(popoutId))
+                root._cheatsheetOpen = false;
             if (popoutId !== "polkit" || handle !== root.polkitHandle)
                 return;
             const request = root.polkitRequest;
@@ -1522,66 +1503,15 @@ Item {
         }
     }
 
-    Component {
-        id: dashboardComponent
-
-        StageOverview {
-            id: stageOverview
-
-            property Item _popoutHost: null
-
-            implicitWidth: Screen.width
-            implicitHeight: Screen.height
-            screenName: Screen.name || ""
-            onScreenNameChanged: root._dashboardScreen = stageOverview.screenName
-            workspaces: Workspaces
-            surfaceEffects: ShellEffects
-            mapFor: index => Screen.name ? PlacementMap.forScreenDesktop(Screen.name, index) : null
-            open: true
-            onCloseRequested: open = false
-            onReleased: Popouts.close(Popouts.handleFor("dashboard"))
-
-            Connections {
-                target: stageOverview._popoutHost
-                function onOpenChanged(): void {
-                    if (stageOverview._popoutHost && !stageOverview._popoutHost.open)
-                        stageOverview.open = false;
-                }
-            }
-        }
-    }
-
-    function toggleDashboard(target = null): bool {
-        if (root.sessionLocked)
+    function toggleOverview(): bool {
+        if (root.sessionLocked || !root.nativeOverviewAvailable)
             return false;
-        if (root.nativeOverviewAvailable) {
-            if (CompositorLive.overviewActive) {
-                CompositorLive.setOverview(false);
-                return true;
-            }
-            if (Popouts.modalActive)
-                return false;
-            root.closeDrawer();
-            Popouts.close(Popouts.handleFor("dashboard"));
-            CompositorLive.toggleOverview();
-            return true;
-        }
-        if (!Popouts.isOpen("dashboard") && Popouts.modalActive)
+        if (CompositorLive.overviewActive)
+            return CompositorLive.setOverview(false);
+        if (Popouts.modalActive)
             return false;
         root.closeDrawer();
-        const request = {
-            "popoutId": "dashboard",
-            "content": dashboardComponent,
-            "anchor": PhosphorPopout.Anchor.ScreenCenter,
-            "exclusive": PhosphorPopout.ExclusiveMode.Modal,
-            "keyboardFocus": true,
-            "dismissOnFocusLoss": true
-        };
-        if (target)
-            request.targetScreen = target;
-        // An empty handle is a refusal, or the end of an open one.
-        const wasOpen = Popouts.isOpen("dashboard");
-        return Popouts.toggle(request) !== "" || wasOpen;
+        return CompositorLive.toggleOverview();
     }
 
     CheatsheetSurface {

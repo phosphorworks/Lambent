@@ -62,7 +62,7 @@ such as `--arg output=DP-1`. `show` leaves an open surface open, `toggle` closes
 | `lambentctl call bar.list` | Prints the widgets of each bar, with the region and the place in it |
 | `lambentctl call bar.activate clock` | Activates a widget of the bar, as a click on it does |
 | `lambentctl call dock.status` | Prints if the dock shows, its edge and the pinned apps |
-| `lambentctl call dashboard.toggle` | Opens or closes the overview. Phosphor shows its own overview, on every monitor |
+| `lambentctl call dashboard.toggle` | Opens or closes the overview of Phosphor, on every monitor. Another compositor has no overview, and the command fails |
 | `lambentctl call cheatsheet.toggle` | Opens or closes the sheet of the shortcuts |
 
 The focused monitor is the one with the focused window. When no window has the focus, it is the one below the pointer,
@@ -345,8 +345,6 @@ in sway:
 bindsym $mod+d exec lambentctl call launcher.toggle
 bindgesture swipe:3:up exec lambentctl call launcher.toggle
 bindgesture swipe:3:down exec lambentctl call launcher.hide
-bindgesture swipe:4:up exec lambentctl call dashboard.toggle
-bindgesture pinch:4:outward exec lambentctl call dashboard.hide
 ```
 
 ## See also

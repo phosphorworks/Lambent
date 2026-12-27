@@ -30,7 +30,7 @@ The libraries are LGPL and own no policy. The shell process and its composition 
 | `phosphor-shell-notifications` | `Phosphor.Notifications`: `NotificationCenter`, `NotificationCard`, `NotificationRulesPanel`, `NotificationRulesModel` |
 | `phosphor-shell-power` | `Phosphor.Power`: `PowerMenu`, the word column |
 | `phosphor-shell-lock` | `Phosphor.Lock`: `LockScreen`, `LockController`, `LockCard`, `LockBackdrop`, `LockClock`, `LockAuthField`, `LockMedia`, `LockPowerMenu` |
-| `phosphor-shell-dashboard` | `Phosphor.Dashboard`: `StageOverview`, `Cheatsheet` |
+| `phosphor-shell-dashboard` | `Phosphor.Dashboard`: `Cheatsheet` |
 | `phosphor-shell-picker` | `Phosphor.Picker`: `AppearanceWorkspace`, `AppearanceLibrary`, `WallpaperSurface`, `WallpaperCandidates`, `RetintController`, `ThemePresets` |
 | `phosphor-shell-polkit` | `Phosphor.Polkit`: `PolkitSurface`, `PolkitPrompt`, `PolkitPasswordField`, `PolkitDim` |
 | `phosphor-popout` | `PopoutController` and the `IPopoutTransport` interface, and `Phosphor.Popout`: `PopoutHost` |
@@ -77,7 +77,6 @@ The libraries are LGPL and own no policy. The shell process and its composition 
 | --- | --- | --- |
 | Floating bar and placement miniature | `Phosphor.Bar` | The placement map of each output, a workspace caption, saved widget groups and bounded overflow |
 | Navigator | `Phosphor.Bar.MapPane`, `Phosphor.Widgets.WorkspaceNavigator` | An anchored picture of the screen with the windows that float, the list of the window names and a picture of each workspace. It has drag, keyboard activation and a page for the layouts |
-| Stage | `Phosphor.Dashboard.StageOverview` | The workspaces, the windows in their places and the choice of the placement mode. A compositor with its own overview, such as Phosphor, shows that one |
 | Quick settings | `Phosphor.ControlCenter`, the detail panels of `Phosphor.Bar` | A compact panel anchored to the status area. It has pages for Wi-Fi, Bluetooth, Output, Input, Apps, Night light, Dark mode, Airplane mode, Power profiles, Wallpaper and Battery. |
 | Status icons | `Phosphor.Bar.Status`, `StatusIconsController` | A group of nine icons. Each icon has an order, a policy (Always, When active or Hidden) and its own context menu. The group has a visible limit, overflow and a battery percentage. |
 | Calendar | `Phosphor.Bar.CalendarPanel` | Local time and date, month navigation, Today, and day selection with the keyboard |
@@ -151,7 +150,7 @@ state. `PHOSPHOR_PLACEMENT_SOCKET` gives another path. The shell uses these targ
 | `settings` | The gap between windows and the decoration of the chrome (`PlacementSettings`) |
 
 `PlacementMap` in `phosphor-shell` puts these into one model for each screen (`PlacementMap.forScreen(name)`). The
-bar miniature, Navigator, Stage and the shortcut reference read it. Actions go back through the same socket
+bar miniature, Navigator and the shortcut reference read it. Actions go back through the same socket
 (`activateWindow`, `moveColumnTo`, `switchDesktop`, the drop proxies). If no placement host runs, the bar shows no
 window map and each popout opens at its anchor.
 
@@ -163,12 +162,13 @@ locked. A shell that starts then gets it at the unlock.
 
 `PopoutController` arbitrates the transient surfaces and their exclusivity. `RoutingPopoutTransport` sends each
 popout to the layer transport, except the popout ids that it routes to the socket transport. Quick settings uses the
-layer transport and is anchored to its bar control in Navigator and in Stage. `PopoutHost` keeps it inside the
-output and outside the reserved bar margins. Stage takes the full output.
+layer transport and is anchored to its bar control. `PopoutHost` keeps it inside the output and outside the reserved
+bar margins.
 
-## Stage preview
+## Overview
 
-Stage draws its desktop preview from the placement map. The compositor does not transform its own windows.
+The overview is a part of Phosphor. `PhosphorLiveController` opens and closes it over the socket of Phosphor. On another
+compositor, the functions of `dashboard` fail with `NOT_SUPPORTED`, and the window map has no button for it.
 
 ## Feedback
 

@@ -21,9 +21,9 @@ ShellScene::~ShellScene() = default;
 
 QList<QByteArrayView> ShellScene::functions()
 {
-    return {"showPanel",      "togglePanel",      "hidePanel",      "openLauncher",    "openAppWindows",
-            "showCheatsheet", "toggleCheatsheet", "hideCheatsheet", "showOverview",    "toggleOverview",
-            "hideOverview",   "closeDrawer",      "lockSession",    "activateTrayApp", "showTrayMenu"};
+    return {"showPanel",      "togglePanel",      "hidePanel",       "openLauncher", "openAppWindows",
+            "showCheatsheet", "toggleCheatsheet", "hideCheatsheet",  "showOverview", "toggleOverview",
+            "closeDrawer",    "lockSession",      "activateTrayApp", "showTrayMenu"};
 }
 
 void ShellScene::attach(QObject* scene)
