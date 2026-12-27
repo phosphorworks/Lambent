@@ -11,6 +11,8 @@ All notable changes to Lambent are documented in this file. The format is based 
 
 ### Added
 
+- The window map can rename a workspace: with the pen button, or with F2 on a workspace. Enter keeps the name, and Escape
+  discards it. (phosphorworks/workspace#229)
 - `lambentctl call audio.setVolume 40` and the other functions of `audio` read and change the volume, the microphone,
   the default devices and the sound of each app. They also work while the session is locked, except for the sound of an
   app. `audio.changed` tells each change of the default output and input. (phosphorworks/workspace#205)

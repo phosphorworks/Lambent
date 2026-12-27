@@ -24,6 +24,7 @@
 
 namespace PhosphorShell {
 class PlacementMap;
+class Workspaces;
 }
 
 namespace PhosphorShellApp {
@@ -101,6 +102,14 @@ public:
     /// and window events. Destroyed maps detach automatically via QPointer.
     void attachPlacementMap(PhosphorShell::PlacementMap* map);
     void detachPlacementMap(PhosphorShell::PlacementMap* map);
+
+    /// Lets @p workspaces rename a workspace while the compositor is connected. ext-workspace-v1 has no request for it.
+    void attachWorkspaces(PhosphorShell::Workspaces* workspaces);
+    /// Gives the workspace with the ext-workspace id @p id a name. @p done gets an empty text, or the reason of the
+    /// failure for the user. It is called once, unless this object is destroyed first. No answer within
+    /// @p timeLimitMs is a failure.
+    void renameWorkspace(const QString& id, const QString& name, const std::function<void(const QString&)>& done,
+                         int timeLimitMs = 5000);
 
     [[nodiscard]] bool available() const noexcept
     {
