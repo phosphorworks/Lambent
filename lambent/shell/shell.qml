@@ -899,6 +899,7 @@ Item {
         id: bluetoothPanelComponent
 
         BluetoothPanel {
+            onAdapterRequested: (path, enable) => Airplane.noteAdapterRequest(path, enable)
             onBackRequested: ControlCenterRegistry.requestControlCenter("bluetooth")
             onCloseRequested: root.closeDrawer()
         }

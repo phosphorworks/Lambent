@@ -593,6 +593,429 @@ private Q_SLOTS:
         QVERIFY(controller.wifiEnabled());
         QVERIFY(isOn());
     }
+    void anAdapterThatComesOnBeforeItsAnswerStaysOn_data()
+    {
+        QTest::addColumn<QString>("error");
+        QTest::addColumn<bool>("isNew");
+        QTest::newRow("refused") << QStringLiteral("org.freedesktop.DBus.Error.AccessDenied") << true;
+        QTest::newRow("refused, off before airplane mode")
+            << QStringLiteral("org.freedesktop.DBus.Error.AccessDenied") << false;
+        QTest::newRow("busy") << QStringLiteral("org.bluez.Error.Busy") << true;
+    }
+    /// The user turns Bluetooth on. The service turns an adapter on itself before it answers the write.
+    void anAdapterThatComesOnBeforeItsAnswerStaysOn()
+    {
+        QFETCH(const QString, error);
+        QFETCH(const bool, isNew);
+        PhosphorShellApp::AirplaneController controller(*m_client);
+        QTRY_VERIFY(controller.wifiAvailable());
+        QTRY_VERIFY(controller.bluetoothEnabled());
+        const auto added = QStringLiteral("/org/bluez/hci2");
+        if (!isNew) {
+            m_fixture->addAdapter(added, false);
+            QTRY_COMPARE(controller.bluetooth()->adapterCount(), 3);
+        }
+        controller.setEnabled(true);
+        QTRY_VERIFY(controller.enabled());
+        if (!isNew) {
+            m_fixture->removeAdapter(added);
+            QTRY_COMPARE(controller.bluetooth()->adapterCount(), 2);
+        }
+        m_fixture->addAdapter(added, false);
+        QTRY_COMPARE(controller.bluetooth()->adapterCount(), 3);
+        QTRY_VERIFY(!controller.pending());
+        m_fixture->delayed = true;
+        controller.setBluetoothEnabled(true);
+        QTRY_COMPARE(m_fixture->held.size(), 3);
+        m_fixture->property(added, QStringLiteral("Powered"), true);
+        QTRY_VERIFY(controller.bluetoothEnabled());
+        m_fixture->delayed = false;
+        for (const auto& write : std::exchange(m_fixture->held, {})) {
+            m_fixture->denied = write.path() == added ? QStringLiteral("Powered") : QString{};
+            m_fixture->deniedError = error;
+            m_fixture->finishWrite(write);
+        }
+        m_fixture->denied.clear();
+        QTRY_VERIFY(!controller.pending());
+        controller.setEnabled(false);
+        QTRY_VERIFY(!controller.pending());
+        QVERIFY(controller.wifiEnabled());
+        QVERIFY(m_fixture->adapters.value(added).value(QStringLiteral("Powered")).toBool());
+    }
+    /// An adapter was off before airplane mode, and its service turns it on during the way back.
+    void anAdapterThatComesOnDuringTheWayBackGoesOff()
+    {
+        PhosphorShellApp::AirplaneController controller(*m_client);
+        QTRY_VERIFY(controller.wifiAvailable());
+        QTRY_VERIFY(controller.bluetoothEnabled());
+        const auto added = QStringLiteral("/org/bluez/hci2");
+        m_fixture->addAdapter(added, false);
+        QTRY_COMPARE(controller.bluetooth()->adapterCount(), 3);
+        controller.setEnabled(true);
+        QTRY_VERIFY(controller.enabled());
+        m_fixture->removeAdapter(added);
+        QTRY_COMPARE(controller.bluetooth()->adapterCount(), 2);
+        m_fixture->addAdapter(added, false);
+        QTRY_COMPARE(controller.bluetooth()->adapterCount(), 3);
+        QTRY_VERIFY(!controller.pending());
+        m_fixture->delayed = true;
+        controller.setEnabled(false);
+        QTRY_VERIFY(!m_fixture->held.isEmpty());
+        const auto isTurnedOff = [this, &added] {
+            return std::ranges::contains(m_fixture->held, added, &QDBusMessage::path);
+        };
+        QVERIFY(!isTurnedOff());
+        m_fixture->property(added, QStringLiteral("Powered"), true);
+        QTRY_VERIFY(isTurnedOff());
+        m_fixture->delayed = false;
+        m_fixture->releaseWrites();
+        QTRY_VERIFY(!controller.pending());
+        QCOMPARE(controller.error(), QString{});
+        QVERIFY(controller.wifiEnabled());
+        QVERIFY(!m_fixture->adapters.value(added).value(QStringLiteral("Powered")).toBool());
+    }
+    /// The network service comes back while the way back waits for Bluetooth.
+    void theErrorDoesNotNameAServiceThatIsBack()
+    {
+        PhosphorShellApp::AirplaneController controller(*m_client);
+        QTRY_VERIFY(controller.wifiAvailable());
+        QTRY_VERIFY(controller.bluetoothEnabled());
+        controller.setEnabled(true);
+        QTRY_VERIFY(controller.enabled());
+        m_service->unregisterService(manager);
+        QTRY_VERIFY(!controller.wifiAvailable() && !controller.enabled() && !controller.pending());
+        m_fixture->delayed = true;
+        controller.restoreRadios();
+        QTRY_VERIFY(!m_fixture->held.isEmpty());
+        QVERIFY(m_service->registerService(manager));
+        QTRY_VERIFY(controller.wifiAvailable());
+        QVERIFY(controller.pending());
+        m_fixture->delayed = false;
+        m_fixture->releaseWrites();
+        QTRY_VERIFY(!controller.pending());
+        QVERIFY(controller.restoreAvailable());
+        QCOMPARE(controller.plainError(),
+                 QStringLiteral("Some radios did not confirm the change. Check their states."));
+    }
+    void bluetoothOffHoldsForAnAdapterThatComesOn_data()
+    {
+        QTest::addColumn<bool>("isInTime");
+        QTest::newRow("its service turns it on") << true;
+        QTest::newRow("somebody turns it on later") << false;
+    }
+    /// Airplane mode failed, and the user turns Bluetooth off while a new adapter is still off.
+    void bluetoothOffHoldsForAnAdapterThatComesOn()
+    {
+        QFETCH(const bool, isInTime);
+        PhosphorShellApp::AirplaneController controller(*m_client);
+        QTRY_VERIFY(controller.wifiAvailable());
+        QTRY_VERIFY(controller.bluetoothEnabled());
+        m_fixture->denied = QStringLiteral("WirelessEnabled");
+        controller.setEnabled(true);
+        QTRY_VERIFY(!controller.pending() && !controller.error().isEmpty());
+        m_fixture->denied.clear();
+        if (!isInTime)
+            controller.setLateTime(500);
+        const auto added = QStringLiteral("/org/bluez/hci2");
+        m_fixture->addAdapter(added, false);
+        QTRY_COMPARE(controller.bluetooth()->adapterCount(), 3);
+        controller.setBluetoothEnabled(false);
+        QTRY_VERIFY(!controller.pending());
+        if (!isInTime)
+            QTest::qWait(600);
+        const auto isOn = [this, &added] {
+            return m_fixture->adapters.value(added).value(QStringLiteral("Powered")).toBool();
+        };
+        m_fixture->property(added, QStringLiteral("Powered"), true);
+        if (!isInTime) {
+            QTRY_VERIFY(controller.bluetoothEnabled());
+            QVERIFY(!controller.pending());
+            QVERIFY(isOn());
+            return;
+        }
+        QTRY_VERIFY(!isOn());
+        QTRY_VERIFY(!controller.pending() && !controller.bluetoothEnabled());
+        // The shell does it once. Now somebody turns it on.
+        m_fixture->property(added, QStringLiteral("Powered"), true);
+        QTRY_VERIFY(controller.bluetoothEnabled());
+        QVERIFY(!controller.pending());
+        QVERIFY(isOn());
+    }
+    void theLastRequestDecidesForANewAdapter_data()
+    {
+        QTest::addColumn<QString>("last");
+        QTest::addColumn<bool>("isOnAfter");
+        QTest::newRow("on in the Bluetooth page") << QStringLiteral("page") << true;
+        QTest::newRow("the way back") << QStringLiteral("way back") << true;
+        QTest::newRow("airplane mode and the way back") << QStringLiteral("airplane") << false;
+    }
+    /// Airplane mode failed. The user turns Bluetooth off and does one more thing before a new adapter comes on.
+    void theLastRequestDecidesForANewAdapter()
+    {
+        QFETCH(const QString, last);
+        QFETCH(const bool, isOnAfter);
+        PhosphorShellApp::AirplaneController controller(*m_client);
+        QTRY_VERIFY(controller.wifiAvailable());
+        QTRY_VERIFY(controller.bluetoothEnabled());
+        m_fixture->denied = QStringLiteral("WirelessEnabled");
+        controller.setEnabled(true);
+        QTRY_VERIFY(!controller.pending() && !controller.error().isEmpty());
+        m_fixture->denied.clear();
+        const auto added = QStringLiteral("/org/bluez/hci2");
+        m_fixture->addAdapter(added, false);
+        QTRY_COMPARE(controller.bluetooth()->adapterCount(), 3);
+        controller.setBluetoothEnabled(false);
+        QTRY_VERIFY(!controller.pending());
+        if (last == QLatin1String("page")) {
+            controller.noteAdapterRequest(added, true);
+        } else if (last == QLatin1String("way back")) {
+            controller.restoreRadios();
+            QTRY_VERIFY(!controller.pending() && !controller.restoreAvailable());
+        } else {
+            controller.setEnabled(true);
+            QTRY_VERIFY(!controller.pending() && controller.enabled());
+        }
+        const auto isOn = [&controller, &added] {
+            return std::ranges::any_of(controller.bluetooth()->adapters(), [&added](const auto* adapter) {
+                return adapter->dbusPath() == added && adapter->powered();
+            });
+        };
+        const auto writes = m_fixture->writes.size();
+        m_fixture->property(added, QStringLiteral("Powered"), true);
+        if (last == QLatin1String("airplane")) {
+            QTRY_VERIFY(m_fixture->writes.size() > writes);
+            QTRY_VERIFY(!controller.pending() && !isOn());
+            controller.setEnabled(false);
+        } else {
+            QTRY_VERIFY(isOn());
+        }
+        QTRY_VERIFY(!controller.pending());
+        QCOMPARE(isOn(), isOnAfter);
+        QCOMPARE(m_fixture->adapters.value(added).value(QStringLiteral("Powered")).toBool(), isOnAfter);
+    }
+    /// The user turns Bluetooth on, and the change fails because another adapter goes away.
+    void aNewAdapterStaysOnAfterAnotherOneGoesAway()
+    {
+        PhosphorShellApp::AirplaneController controller(*m_client);
+        QTRY_VERIFY(controller.wifiAvailable());
+        QTRY_VERIFY(controller.bluetoothEnabled());
+        controller.setEnabled(true);
+        QTRY_VERIFY(controller.enabled());
+        const auto added = QStringLiteral("/org/bluez/hci2");
+        m_fixture->addAdapter(added, false);
+        QTRY_COMPARE(controller.bluetooth()->adapterCount(), 3);
+        QTRY_VERIFY(!controller.pending());
+        m_fixture->delayed = true;
+        controller.setBluetoothEnabled(true);
+        QTRY_COMPARE(m_fixture->held.size(), 3);
+        m_fixture->held.clear();
+        m_fixture->removeAdapter(secondAdapter);
+        QTRY_VERIFY(!controller.pending());
+        QVERIFY(controller.restoreAvailable());
+        m_fixture->delayed = false;
+        m_fixture->property(added, QStringLiteral("Powered"), true);
+        QTRY_VERIFY(controller.bluetoothEnabled());
+        controller.setEnabled(false);
+        QTRY_VERIFY(!controller.pending());
+        QVERIFY(controller.wifiEnabled());
+        QVERIFY(m_fixture->adapters.value(added).value(QStringLiteral("Powered")).toBool());
+    }
+    void theLastBluetoothRequestDecidesAfterNoAnswer_data()
+    {
+        QTest::addColumn<QString>("second");
+        QTest::addColumn<bool>("isOnAfter");
+        QTest::newRow("on, no answer again") << QStringLiteral("no answer") << true;
+        QTest::newRow("on, another adapter refuses") << QStringLiteral("another refuses") << true;
+        QTest::newRow("off, refused") << QStringLiteral("off") << false;
+    }
+    /// The user turns Bluetooth on during airplane mode, and a new adapter does not answer. The next request fails too.
+    void theLastBluetoothRequestDecidesAfterNoAnswer()
+    {
+        QFETCH(const QString, second);
+        QFETCH(const bool, isOnAfter);
+        PhosphorShellApp::AirplaneController controller(*m_client);
+        QTRY_VERIFY(controller.wifiAvailable());
+        QTRY_VERIFY(controller.bluetoothEnabled());
+        controller.setEnabled(true);
+        QTRY_VERIFY(controller.enabled());
+        const auto added = QStringLiteral("/org/bluez/hci2");
+        m_fixture->addAdapter(added, false);
+        QTRY_COMPARE(controller.bluetooth()->adapterCount(), 3);
+        QTRY_VERIFY(!controller.pending());
+        const auto isOn = [&controller, &added] {
+            return std::ranges::any_of(controller.bluetooth()->adapters(), [&added](const auto* adapter) {
+                return adapter->dbusPath() == added && adapter->powered();
+            });
+        };
+        const bool isOff = second == QLatin1String("off");
+        m_fixture->delayed = true;
+        controller.setCallTime(500);
+        controller.setBluetoothEnabled(true);
+        QTRY_COMPARE(m_fixture->held.size(), 3);
+        for (const auto& write : std::exchange(m_fixture->held, {})) {
+            if (isOff && write.path() != added)
+                m_fixture->finishWrite(write);
+        }
+        QTRY_VERIFY(!controller.pending() && !controller.error().isEmpty());
+        QVERIFY(!isOn());
+        if (second != QLatin1String("no answer"))
+            controller.setCallTime(PhosphorShellApp::AirplaneController::kCallMs);
+        controller.setBluetoothEnabled(!isOff);
+        QTRY_COMPARE(m_fixture->held.size(), 3);
+        const auto writes = std::exchange(m_fixture->held, {});
+        if (second == QLatin1String("another refuses")) {
+            m_fixture->property(added, QStringLiteral("Powered"), true);
+            QTRY_VERIFY(isOn());
+        }
+        if (second != QLatin1String("no answer")) {
+            const auto refused = isOff ? added : QString(secondAdapter);
+            for (const auto& write : writes) {
+                m_fixture->denied = write.path() == refused ? QStringLiteral("Powered") : QString{};
+                m_fixture->finishWrite(write);
+            }
+            m_fixture->denied.clear();
+        }
+        QTRY_VERIFY(!controller.pending());
+        QVERIFY(!controller.error().isEmpty());
+        controller.setCallTime(PhosphorShellApp::AirplaneController::kCallMs);
+        m_fixture->delayed = false;
+        m_fixture->property(added, QStringLiteral("Powered"), true);
+        QTRY_VERIFY(isOn());
+        controller.setEnabled(false);
+        QTRY_VERIFY(!controller.pending());
+        QVERIFY(controller.wifiEnabled());
+        QCOMPARE(m_fixture->adapters.value(added).value(QStringLiteral("Powered")).toBool(), isOnAfter);
+    }
+    /// The user turns a new adapter on in the Bluetooth page while airplane mode turns it off.
+    void aRequestOfThePageDoesNotStopAirplaneMode()
+    {
+        PhosphorShellApp::AirplaneController controller(*m_client);
+        QTRY_VERIFY(controller.wifiAvailable());
+        QTRY_VERIFY(controller.bluetoothEnabled());
+        m_fixture->denied = QStringLiteral("WirelessEnabled");
+        controller.setEnabled(true);
+        QTRY_VERIFY(!controller.pending() && !controller.error().isEmpty());
+        m_fixture->denied.clear();
+        const auto added = QStringLiteral("/org/bluez/hci2");
+        m_fixture->addAdapter(added, false);
+        QTRY_COMPARE(controller.bluetooth()->adapterCount(), 3);
+        m_fixture->delayed = true;
+        controller.setEnabled(true);
+        QTRY_VERIFY(!m_fixture->held.isEmpty());
+        QVERIFY(controller.pending());
+        m_fixture->delayed = false;
+        controller.noteAdapterRequest(added, true);
+        m_fixture->property(added, QStringLiteral("Powered"), true);
+        QTRY_VERIFY(!m_fixture->adapters.value(added).value(QStringLiteral("Powered")).toBool());
+        m_fixture->releaseWrites();
+        QTRY_VERIFY(!controller.pending());
+        QVERIFY(controller.enabled());
+    }
+    /// A refusal does not give the service of a new adapter more time.
+    void bluetoothOffHoldsOnlyForTheTimeOfTheService()
+    {
+        PhosphorShellApp::AirplaneController controller(*m_client);
+        QTRY_VERIFY(controller.wifiAvailable());
+        QTRY_VERIFY(controller.bluetoothEnabled());
+        controller.setEnabled(true);
+        QTRY_VERIFY(controller.enabled());
+        controller.setLateTime(1000);
+        const auto added = QStringLiteral("/org/bluez/hci2");
+        m_fixture->addAdapter(added, false);
+        QTRY_COMPARE(controller.bluetooth()->adapterCount(), 3);
+        QTRY_VERIFY(!controller.pending());
+        controller.setLateTime(PhosphorShellApp::AirplaneController::kCallMs);
+        m_fixture->denied = QStringLiteral("Powered");
+        controller.setBluetoothEnabled(true);
+        QTRY_VERIFY(!controller.pending() && !controller.enabled());
+        m_fixture->denied.clear();
+        controller.setBluetoothEnabled(false);
+        QTRY_VERIFY(!controller.pending());
+        QTest::qWait(1100);
+        m_fixture->property(added, QStringLiteral("Powered"), true);
+        QTRY_VERIFY(controller.bluetoothEnabled());
+        QVERIFY(!controller.pending());
+    }
+    /// The service is busy with the only adapter, but it never turns it on in time.
+    void aBusyAdapterThatNeverComesOnKeepsTheWayBack()
+    {
+        PhosphorShellApp::AirplaneController controller(*m_client);
+        QTRY_VERIFY(controller.wifiAvailable());
+        controller.setEnabled(true);
+        QTRY_VERIFY(controller.enabled());
+        m_fixture->removeAdapter(firstAdapter);
+        m_fixture->removeAdapter(secondAdapter);
+        QTRY_COMPARE(controller.bluetooth()->adapterCount(), 0);
+        const auto added = QStringLiteral("/org/bluez/hci2");
+        m_fixture->addAdapter(added, false);
+        QTRY_COMPARE(controller.bluetooth()->adapterCount(), 1);
+        QTRY_VERIFY(!controller.pending());
+        m_fixture->denied = QStringLiteral("Powered");
+        m_fixture->deniedError = QStringLiteral("org.bluez.Error.Busy");
+        controller.setLateTime(100);
+        controller.setAnswerTime(500);
+        controller.setBluetoothEnabled(true);
+        QTRY_VERIFY(!controller.pending());
+        controller.setAnswerTime(PhosphorShellApp::AirplaneController::kAnswerMs);
+        m_fixture->property(added, QStringLiteral("Powered"), true);
+        QTRY_VERIFY(controller.bluetoothEnabled());
+        QVERIFY(controller.restoreAvailable());
+        m_fixture->denied.clear();
+        controller.setEnabled(false);
+        QTRY_VERIFY(!controller.pending());
+        QVERIFY(controller.wifiEnabled());
+    }
+    void aBusyAdapterBesideARefusalStaysOn_data()
+    {
+        QTest::addColumn<bool>("isAirplaneAgain");
+        QTest::newRow("the way back") << false;
+        QTest::newRow("airplane mode again") << true;
+    }
+    /// The service is busy with a new adapter that it turns on, and refuses another adapter. Airplane mode that the
+    /// user turns on again before that turns the adapter off, and stays on.
+    void aBusyAdapterBesideARefusalStaysOn()
+    {
+        QFETCH(const bool, isAirplaneAgain);
+        PhosphorShellApp::AirplaneController controller(*m_client);
+        QTRY_VERIFY(controller.wifiAvailable());
+        QTRY_VERIFY(controller.bluetoothEnabled());
+        controller.setEnabled(true);
+        QTRY_VERIFY(controller.enabled());
+        const auto added = QStringLiteral("/org/bluez/hci2");
+        m_fixture->addAdapter(added, false);
+        QTRY_COMPARE(controller.bluetooth()->adapterCount(), 3);
+        QTRY_VERIFY(!controller.pending());
+        m_fixture->delayed = true;
+        controller.setBluetoothEnabled(true);
+        QTRY_COMPARE(m_fixture->held.size(), 3);
+        m_fixture->delayed = false;
+        m_fixture->denied = QStringLiteral("Powered");
+        const auto refused = m_fixture->deniedError;
+        for (const auto& write : std::exchange(m_fixture->held, {})) {
+            m_fixture->deniedError = write.path() == added ? QStringLiteral("org.bluez.Error.Busy") : refused;
+            m_fixture->finishWrite(write);
+        }
+        m_fixture->deniedError = refused;
+        m_fixture->denied.clear();
+        QTRY_VERIFY(!controller.pending());
+        QVERIFY(controller.restoreAvailable());
+        if (isAirplaneAgain) {
+            controller.setEnabled(true);
+            QTRY_VERIFY(controller.enabled());
+        }
+        m_fixture->property(added, QStringLiteral("Powered"), true);
+        if (isAirplaneAgain) {
+            QTRY_VERIFY(!m_fixture->adapters.value(added).value(QStringLiteral("Powered")).toBool());
+            QTRY_VERIFY(!controller.pending());
+            QVERIFY(controller.enabled());
+        } else {
+            QTRY_VERIFY(controller.bluetoothEnabled());
+        }
+        controller.setEnabled(false);
+        QTRY_VERIFY(!controller.pending());
+        QVERIFY(controller.wifiEnabled());
+        QVERIFY(m_fixture->adapters.value(added).value(QStringLiteral("Powered")).toBool());
+    }
     /// Bluetooth does not answer in time during airplane mode, and comes on after that. The other radios still go back.
     void aRadioWithNoAnswerKeepsTheWayBack()
     {

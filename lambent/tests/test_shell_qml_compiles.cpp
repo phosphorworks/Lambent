@@ -835,6 +835,34 @@ void TestShellQmlCompiles::quickSettingsForwardsAppearanceFromForeignContext()
         QCOMPARE(direct->property("outputName").toString(), QStringLiteral("TEST-1"));
         directItem->setParentItem(nullptr);
     }
+    {
+        // Quick Settings opens on another monitor while the panel of the first one still closes. Only the open one
+        // shows the message.
+        std::unique_ptr<QObject> other(popup->beginCreate(engine.rootContext()));
+        popup->completeCreate();
+        QVERIFY2(other, qPrintable(popup->errorString()));
+        auto* otherItem = qobject_cast<QQuickItem*>(other.get());
+        QVERIFY(otherItem);
+        QQuickWindow firstWindow;
+        QQuickWindow secondWindow;
+        secondWindow.setScreen(QGuiApplication::screens().at(1));
+        directItem->setParentItem(firstWindow.contentItem());
+        otherItem->setParentItem(secondWindow.contentItem());
+        const auto shows = [&switches](QObject* panel) {
+            return panel->property("refusal").toString() == switches.refusal;
+        };
+        QVERIFY(direct->setProperty("isOpen", false));
+        QCOMPARE(other->property("outputName").toString(), QStringLiteral("TEST-1"));
+        QVERIFY(shows(other.get()));
+        QVERIFY(!shows(direct.get()));
+        QVERIFY(direct->setProperty("isOpen", true));
+        QVERIFY(other->setProperty("isOpen", false));
+        QCOMPARE(direct->property("outputName").toString(), QStringLiteral("TEST-0"));
+        QVERIFY(shows(direct.get()));
+        QVERIFY(!shows(other.get()));
+        directItem->setParentItem(nullptr);
+        otherItem->setParentItem(nullptr);
+    }
     // The surface says which services are there.
     QVERIFY(direct->property("airplaneAvailable").toBool());
     QVERIFY(direct->property("powerAvailable").toBool());

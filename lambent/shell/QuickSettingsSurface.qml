@@ -58,7 +58,9 @@ ControlCenter {
     }
     Component {
         id: bluetoothPanel
-        BluetoothPanel {}
+        BluetoothPanel {
+            onAdapterRequested: (path, enable) => Airplane.noteAdapterRequest(path, enable)
+        }
     }
     Component {
         id: audioPanel
@@ -143,7 +145,8 @@ ControlCenter {
     batteryTime: batteryMinutes <= 0 ? "" : batteryMinutes < 60 ? i18n("%1 min").arg(batteryMinutes) : i18n("%1 h %2 min").arg(Math.floor(batteryMinutes / 60)).arg(batteryMinutes % 60)
     powerProfile: QuickSettings.powerProfile
     onFocusToggled: TileSwitches.toggleDoNotDisturb()
-    refusal: TileSwitches.refusal
+    // The panel of another monitor can still close.
+    refusal: root._showsTiles ? TileSwitches.refusal : ""
     onNightLightToggled: TileSwitches.toggleNightLight()
     onDarkModeToggled: TileSwitches.toggleDarkMode()
     onAirplaneToggled: TileSwitches.toggleAirplaneMode()

@@ -413,6 +413,9 @@ All notable changes to Lambent are documented in this file. The format is based 
 
 ### Fixed
 
+- A Bluetooth adapter that the user plugs in during airplane mode stays on after it, when the user turned Bluetooth on.
+  After Bluetooth off, it goes off again when its service turns it on by itself.
+- The end of airplane mode no longer waits 10 seconds and fails when a Bluetooth adapter comes on during it.
 - When airplane mode fails and the user then changes a radio, the way back keeps that choice.
 - When the network service starts during airplane mode with its radio on, the other radios can still go back on.
 - An answer of a radio that comes after airplane mode failed no longer counts as a choice of the user.
