@@ -8,9 +8,10 @@
 
 namespace PhosphorShellApp {
 namespace {
-const QStringList ids{QStringLiteral("focus"),   QStringLiteral("wifi"),       QStringLiteral("audio"),
-                      QStringLiteral("battery"), QStringLiteral("bluetooth"),  QStringLiteral("microphone"),
-                      QStringLiteral("power"),   QStringLiteral("nightlight"), QStringLiteral("airplane")};
+const QStringList ids{QStringLiteral("focus"),      QStringLiteral("awake"),   QStringLiteral("wifi"),
+                      QStringLiteral("audio"),      QStringLiteral("battery"), QStringLiteral("bluetooth"),
+                      QStringLiteral("microphone"), QStringLiteral("power"),   QStringLiteral("nightlight"),
+                      QStringLiteral("airplane")};
 const QString orderKey = QStringLiteral("statusOrder");
 const QString visibilityKey = QStringLiteral("statusVisibility");
 const QString limitKey = QStringLiteral("statusLimit");
@@ -69,6 +70,12 @@ QVariantMap catalog(const QString& id)
         condition = PhosphorI18n::tr("When on");
         icon = QStringLiteral("notifications-disabled");
         detail = QStringLiteral("notification");
+    } else if (id == QLatin1String("awake")) {
+        title = PhosphorI18n::tr("Keep awake");
+        description = PhosphorI18n::tr("The screen stays on");
+        condition = PhosphorI18n::tr("When on");
+        icon = QStringLiteral("preferences-desktop-screensaver-symbolic");
+        detail = id;
     } else if (id == QLatin1String("airplane")) {
         title = PhosphorI18n::tr("Airplane mode");
         description = PhosphorI18n::tr("Wireless radio state");
@@ -156,8 +163,9 @@ void StatusIconsController::rebuild()
             row.insert(QStringLiteral("iconName"), state.iconName);
         all.append(row);
         if (policy == QLatin1String("always") || (policy == QLatin1String("auto") && state.active)) {
-            // The status chip shows do not disturb only in a bar with no bell, so the limit does not count it.
-            if (id == QLatin1String("focus") || counted++ < limit)
+            // The status chip shows do not disturb only in a bar with no bell, and keep awake tells why the screen does
+            // not lock. So the limit does not count them.
+            if (id == QLatin1String("focus") || id == QLatin1String("awake") || counted++ < limit)
                 shown.append(row);
             else
                 overflow.append(row);

@@ -12,6 +12,7 @@
 namespace PhosphorShellApp {
 
 class ColorModeController;
+class KeepAwakeController;
 class NotificationController;
 class QuickSettingsController;
 
@@ -24,15 +25,28 @@ class TileSwitches final : public QObject
     Q_OBJECT
     /// The message for the page with the tiles, or an empty text.
     Q_PROPERTY(QString refusal READ refusal NOTIFY refusalChanged)
+    /// The time of each switch that can end by itself: "30", "60" or another number of minutes, "tomorrow", "always"
+    /// for no end, or an empty text when only the end is known.
+    Q_PROPERTY(QString doNotDisturbChoice READ doNotDisturbChoice NOTIFY doNotDisturbChoiceChanged)
+    Q_PROPERTY(QString keepAwakeChoice READ keepAwakeChoice NOTIFY keepAwakeChoiceChanged)
 
 public:
     /// @p appearanceFile is the file that keeps the color mode. The controllers must outlive this object.
     TileSwitches(QuickSettingsController& quickSettings, ColorModeController& colorMode, AirplaneController& airplane,
-                 NotificationController& notifications, QString appearanceFile, QObject* parent = nullptr);
+                 NotificationController& notifications, KeepAwakeController& keepAwake, QString appearanceFile,
+                 QObject* parent = nullptr);
 
     [[nodiscard]] const QString& refusal() const;
+    [[nodiscard]] QString doNotDisturbChoice() const;
+    [[nodiscard]] QString keepAwakeChoice() const;
 
     Q_INVOKABLE void toggleDoNotDisturb();
+    /// Turns do not disturb on for a time of the list above.
+    Q_INVOKABLE void pickDoNotDisturb(const QString& choice);
+    /// Turns keep awake off, or on with no end. A press while it waits for Phosphor turns it off.
+    Q_INVOKABLE void toggleKeepAwake();
+    /// Turns keep awake on for a time of the list above. It has no "tomorrow".
+    Q_INVOKABLE void pickKeepAwake(const QString& choice);
     Q_INVOKABLE void toggleNightLight();
     Q_INVOKABLE void toggleDarkMode();
     /// A press while the radios change does nothing: the tile says that they change.
@@ -48,6 +62,8 @@ public:
 
 Q_SIGNALS:
     void refusalChanged();
+    void doNotDisturbChoiceChanged();
+    void keepAwakeChoiceChanged();
 
 private:
     /// A new press answers the message of the one before, in Quick Settings and as a notification.
@@ -56,6 +72,7 @@ private:
     /// Tells @p title when the radios refuse the change.
     [[nodiscard]] RadioDone tellFailure(const QString& title);
     void setRefusal(const QString& text);
+    void turnOnKeepAwake(int minutes);
     /// Asks for the change of a radio tile, and says nothing about the messages of before.
     void requestRadio(const QString& tileId, bool enable);
     /// Runs the first radio change that waits.
@@ -65,6 +82,7 @@ private:
     ColorModeController& m_colorMode;
     AirplaneController& m_airplane;
     NotificationController& m_notifications;
+    KeepAwakeController& m_keepAwake;
     QString m_appearanceFile;
     /// Only compared, never used as objects.
     QSet<const QObject*> m_panels;

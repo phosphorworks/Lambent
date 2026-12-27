@@ -305,8 +305,22 @@ class TileProbe : public QObject
 {
     Q_OBJECT
     Q_PROPERTY(QString refusal MEMBER refusal NOTIFY refusalChanged)
+    Q_PROPERTY(QString doNotDisturbChoice MEMBER doNotDisturbChoice CONSTANT)
+    Q_PROPERTY(QString keepAwakeChoice MEMBER keepAwakeChoice CONSTANT)
 
 public:
+    Q_INVOKABLE void pickDoNotDisturb(const QString& choice)
+    {
+        calls.append(QStringLiteral("focus ") + choice);
+    }
+    Q_INVOKABLE void toggleKeepAwake()
+    {
+        calls.append(QStringLiteral("awake"));
+    }
+    Q_INVOKABLE void pickKeepAwake(const QString& choice)
+    {
+        calls.append(QStringLiteral("awake ") + choice);
+    }
     Q_INVOKABLE void toggleDoNotDisturb()
     {
         calls.append(QStringLiteral("focus"));
@@ -336,6 +350,8 @@ public:
     QStringList calls;
     QList<QObject*> shownTiles;
     QString refusal;
+    QString doNotDisturbChoice = QStringLiteral("tomorrow");
+    QString keepAwakeChoice = QStringLiteral("30");
 Q_SIGNALS:
     void refusalChanged();
 };
@@ -627,10 +643,14 @@ void TestShellQmlCompiles::quickSettingsForwardsAppearanceFromForeignContext()
     engine.rootContext()->setContextObject(localized);
     engine.rootContext()->setContextProperty(QStringLiteral("ControlCenterRegistry"), &controller);
     engine.rootContext()->setContextProperty(QStringLiteral("TileSwitches"), &switches);
+    const QDateTime end(QDate(2026, 12, 28), QTime(6, 0));
     engine.rootContext()->setContextProperty(QStringLiteral("NotificationRegistry"),
-                                             QVariantMap{{QStringLiteral("doNotDisturb"), false},
+                                             QVariantMap{{QStringLiteral("doNotDisturb"), true},
+                                                         {QStringLiteral("doNotDisturbUntil"), end},
                                                          {QStringLiteral("serverActive"), false},
                                                          {QStringLiteral("unreadCount"), 0}});
+    engine.rootContext()->setContextProperty(
+        QStringLiteral("KeepAwake"), QVariantMap{{QStringLiteral("enabled"), true}, {QStringLiteral("until"), end}});
     engine.rootContext()->setContextProperty(
         QStringLiteral("QuickSettings"),
         QVariantMap{
@@ -729,7 +749,7 @@ void TestShellQmlCompiles::quickSettingsForwardsAppearanceFromForeignContext()
     // including links that cross service pages and enter Appearance.
     for (const auto& id : {QStringLiteral("microphone"), QStringLiteral("nightlight"), QStringLiteral("power"),
                            QStringLiteral("airplane"), QStringLiteral("darkmode"), QStringLiteral("wallpaper"),
-                           QStringLiteral("battery")}) {
+                           QStringLiteral("battery"), QStringLiteral("focus"), QStringLiteral("awake")}) {
         QVariant opened;
         QVERIFY(
             QMetaObject::invokeMethod(content.get(), "openPanel", Q_RETURN_ARG(QVariant, opened), Q_ARG(QVariant, id)));
@@ -743,6 +763,18 @@ void TestShellQmlCompiles::quickSettingsForwardsAppearanceFromForeignContext()
             // The user has chosen no picture, so the page shows the one of the shell.
             const QUrl picture = panel->property("defaultImage").toUrl();
             QVERIFY2(QFileInfo::exists(picture.toLocalFile()), qPrintable(picture.toString()));
+        }
+        if (id == QLatin1String("focus") || id == QLatin1String("awake")) {
+            switches.calls.clear();
+            QVERIFY(panel->property("on").toBool());
+            QCOMPARE(panel->property("until").toDateTime(), end);
+            const bool isFocus = id == QLatin1String("focus");
+            QCOMPARE(panel->property("offersTomorrow").toBool(), isFocus);
+            QCOMPARE(panel->property("choice").toString(),
+                     isFocus ? switches.doNotDisturbChoice : switches.keepAwakeChoice);
+            QVERIFY(QMetaObject::invokeMethod(panel, "picked", Q_ARG(QString, QStringLiteral("60"))));
+            QVERIFY(QMetaObject::invokeMethod(panel, "toggled", Q_ARG(bool, false)));
+            QCOMPARE(switches.calls, (QStringList{id + QStringLiteral(" 60"), id}));
         }
         if (id == QLatin1String("microphone"))
             QCOMPARE(panel->property("tab").toString(), QStringLiteral("input"));
@@ -780,11 +812,12 @@ void TestShellQmlCompiles::quickSettingsForwardsAppearanceFromForeignContext()
     QCOMPARE(direct->property("mediaPlayer").value<QObject*>(), player.get());
     // The switches go to the shell, which tells why it refuses a change.
     switches.calls.clear();
-    for (const char* const toggled : {"focusToggled", "nightLightToggled", "darkModeToggled", "airplaneToggled"})
+    for (const char* const toggled :
+         {"focusToggled", "awakeToggled", "nightLightToggled", "darkModeToggled", "airplaneToggled"})
         QVERIFY(QMetaObject::invokeMethod(direct.get(), toggled));
     QCOMPARE(switches.calls,
-             (QStringList{QStringLiteral("focus"), QStringLiteral("nightLight"), QStringLiteral("darkMode"),
-                          QStringLiteral("airplaneMode")}));
+             (QStringList{QStringLiteral("focus"), QStringLiteral("awake"), QStringLiteral("nightLight"),
+                          QStringLiteral("darkMode"), QStringLiteral("airplaneMode")}));
     // The shell also changes the radios, because their answer can come after the panel closed.
     switches.calls.clear();
     QVERIFY(QMetaObject::invokeMethod(direct.get(), "tileChangeRequested", Q_ARG(QString, QStringLiteral("network")),

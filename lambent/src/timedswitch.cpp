@@ -29,43 +29,44 @@ QDateTime TimedSwitch::now() const
     return m_clock ? m_clock() : QDateTime::currentDateTime();
 }
 
-void TimedSwitch::turnOn(const QDateTime& until)
+void TimedSwitch::turnOn(const QDateTime& until, int minutes)
 {
     if (!until.isValid()) {
-        set(true, {});
+        set(true, {}, 0);
         return;
     }
     const QDateTime current = now();
     if (until <= current) {
-        set(false, {});
+        set(false, {}, 0);
         return;
     }
     m_timer.start(waitFor(current, until));
-    set(true, until.toUTC());
+    set(true, until.toUTC(), minutes);
 }
 
 void TimedSwitch::turnOff()
 {
-    set(false, {});
+    set(false, {}, 0);
 }
 
 void TimedSwitch::check()
 {
     if (m_on && m_until.isValid()) {
-        turnOn(m_until);
+        turnOn(m_until, m_minutes);
     }
 }
 
-void TimedSwitch::set(bool on, const QDateTime& until)
+void TimedSwitch::set(bool on, const QDateTime& until, int minutes)
 {
     if (!until.isValid()) {
         m_timer.stop();
     }
-    if (m_on == on && m_until == until) {
+    if (m_on == on && m_until == until && m_minutes == minutes) {
         return;
     }
     m_on = on;
     m_until = until;
+    m_minutes = minutes;
     Q_EMIT changed();
 }
 

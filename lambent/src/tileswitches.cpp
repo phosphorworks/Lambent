@@ -3,19 +3,50 @@
 #include "TileSwitches.h"
 
 #include "ColorModeController.h"
+#include "KeepAwakeController.h"
 #include "NotificationController.h"
 #include "PhosphorShellI18n.h"
 #include "QuickSettingsController.h"
+#include "TimedSwitch.h"
 
+#include <QDateTime>
 #include <QFileInfo>
+#include <QLoggingCategory>
 #include <QPointer>
 
 #include <expected>
+#include <optional>
 #include <utility>
+
+Q_LOGGING_CATEGORY(lcTiles, "lambent.tiles")
 
 namespace PhosphorShellApp {
 
 namespace {
+const QString kTomorrow = QStringLiteral("tomorrow");
+const QString kAlways = QStringLiteral("always");
+
+/// The time that a page shows for a switch with this end. @p minutes is 0 when the user picked no number.
+QString choiceOf(const QDateTime& until, int minutes)
+{
+    if (!until.isValid())
+        return kAlways;
+    if (minutes > 0)
+        return QString::number(minutes);
+    // Also after a restart, which keeps only the end.
+    return until.toLocalTime().time() == QTime(TimedSwitch::kMorningHour, 0) ? kTomorrow : QString();
+}
+
+/// The minutes of @p choice, 0 for no end. Nothing for another text.
+std::optional<int> minutesOf(const QString& choice)
+{
+    if (choice == kAlways)
+        return 0;
+    bool isNumber = false;
+    const int minutes = choice.toInt(&isNumber);
+    return isNumber && minutes > 0 ? std::optional(minutes) : std::nullopt;
+}
+
 /// Why the settings file at @p path did not take a change, as one short sentence. @p isFaulty is the word of its owner.
 QString whyNotSaved(const QString& path, bool isFaulty)
 {
@@ -29,18 +60,25 @@ QString whyNotSaved(const QString& path, bool isFaulty)
 } // namespace
 
 TileSwitches::TileSwitches(QuickSettingsController& quickSettings, ColorModeController& colorMode,
-                           AirplaneController& airplane, NotificationController& notifications, QString appearanceFile,
-                           QObject* parent)
+                           AirplaneController& airplane, NotificationController& notifications,
+                           KeepAwakeController& keepAwake, QString appearanceFile, QObject* parent)
     : QObject(parent)
     , m_quickSettings(quickSettings)
     , m_colorMode(colorMode)
     , m_airplane(airplane)
     , m_notifications(notifications)
+    , m_keepAwake(keepAwake)
     , m_appearanceFile(std::move(appearanceFile))
 {
     // Also for a change from the notification center or from the bar.
     connect(&m_notifications, &NotificationController::doNotDisturbNotSaved, this, [this](const QString& path) {
         tell(PhosphorI18n::tr("Could not save do not disturb"), whyNotSaved(path, false));
+    });
+    connect(&m_notifications, &NotificationController::doNotDisturbChanged, this,
+            &TileSwitches::doNotDisturbChoiceChanged);
+    connect(&m_keepAwake, &KeepAwakeController::changed, this, &TileSwitches::keepAwakeChoiceChanged);
+    connect(&m_keepAwake, &KeepAwakeController::lost, this, [this] {
+        tell(PhosphorI18n::tr("Keep awake is off"), PhosphorI18n::tr("The system refused it."));
     });
     // Queued, so that the change before tells its own refusal first.
     connect(&m_airplane, &AirplaneController::changed, this, &TileSwitches::runWaiting, Qt::QueuedConnection);
@@ -55,6 +93,59 @@ void TileSwitches::toggleDoNotDisturb()
 {
     forgetRefusal();
     m_notifications.setDoNotDisturb(!m_notifications.doNotDisturb());
+}
+
+QString TileSwitches::doNotDisturbChoice() const
+{
+    return choiceOf(m_notifications.doNotDisturbUntil(), m_notifications.doNotDisturbMinutes());
+}
+
+QString TileSwitches::keepAwakeChoice() const
+{
+    return choiceOf(m_keepAwake.until(), m_keepAwake.minutes());
+}
+
+void TileSwitches::pickDoNotDisturb(const QString& choice)
+{
+    const std::optional<int> minutes = minutesOf(choice);
+    if (!minutes && choice != kTomorrow)
+        return;
+    forgetRefusal();
+    if (!minutes)
+        m_notifications.setDoNotDisturbUntilTomorrow();
+    else if (*minutes == 0)
+        m_notifications.setDoNotDisturb(true);
+    else
+        m_notifications.setDoNotDisturbFor(*minutes);
+}
+
+void TileSwitches::toggleKeepAwake()
+{
+    if (m_keepAwake.isOn() || m_keepAwake.isStarting()) {
+        forgetRefusal();
+        m_keepAwake.turnOff();
+        return;
+    }
+    turnOnKeepAwake(0);
+}
+
+void TileSwitches::pickKeepAwake(const QString& choice)
+{
+    if (const std::optional<int> minutes = minutesOf(choice))
+        turnOnKeepAwake(*minutes);
+}
+
+void TileSwitches::turnOnKeepAwake(int minutes)
+{
+    forgetRefusal();
+    // The answer can come while the shell ends.
+    m_keepAwake.turnOnFor(
+        minutes, [self = QPointer(this)](const std::expected<void, KeepAwakeController::Error>& done) {
+            if (!self || done || done.error().isCanceled)
+                return;
+            qCWarning(lcTiles) << "keep awake did not turn on:" << done.error().text;
+            self->tell(PhosphorI18n::tr("Could not turn on keep awake"), PhosphorI18n::tr("The system refused it."));
+        });
 }
 
 void TileSwitches::toggleNightLight()
@@ -144,6 +235,8 @@ bool TileSwitches::toggleIcon(const QString& id)
         toggleNightLight();
     else if (id == QLatin1String("focus"))
         toggleDoNotDisturb();
+    else if (id == QLatin1String("awake"))
+        toggleKeepAwake();
     else
         return false;
     return true;

@@ -33,13 +33,14 @@ void KeepAwakeController::turnOnFor(int minutes, Answer answer)
     const int time = std::clamp(minutes, 0, kMaxMinutes);
     const QDateTime until = time > 0 ? m_switch.now().addSecs(qint64(time) * 60) : QDateTime();
     if (isOn()) {
-        m_switch.turnOn(until);
+        m_switch.turnOn(until, time);
         if (answer) {
             answer({});
         }
         return;
     }
     m_nextUntil = until;
+    m_nextMinutes = time;
     if (answer) {
         m_answers.push_back(std::move(answer));
     }
@@ -65,11 +66,12 @@ void KeepAwakeController::turnOnFor(int minutes, Answer answer)
 void KeepAwakeController::onAnswer(std::expected<QString, QString> id)
 {
     m_isStarting = false;
+    const bool isCanceled = std::exchange(m_isCanceled, false);
     auto answers = std::exchange(m_answers, {});
     m_hold = id.value_or(QString());
     const QPointer<KeepAwakeController> self(this);
     if (id) {
-        m_switch.turnOn(m_nextUntil);
+        m_switch.turnOn(m_nextUntil, m_nextMinutes);
         // The computer can sleep over the end while Phosphor answers.
         if (self && !isOn()) {
             releaseHold();
@@ -79,7 +81,7 @@ void KeepAwakeController::onAnswer(std::expected<QString, QString> id)
         if (id) {
             answer({});
         } else {
-            answer(std::unexpected(id.error()));
+            answer(std::unexpected(Error{.text = id.error(), .isCanceled = isCanceled}));
         }
     }
 }
@@ -88,6 +90,7 @@ void KeepAwakeController::turnOff()
 {
     if (m_isStarting) {
         // onAnswer() gets the error of this.
+        m_isCanceled = true;
         (void)m_holds.release(m_hold);
         return;
     }

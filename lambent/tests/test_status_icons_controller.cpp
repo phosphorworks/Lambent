@@ -21,9 +21,10 @@ public:
     QStringList actions;
     FixtureSource()
     {
-        for (const auto& id : {QStringLiteral("wifi"), QStringLiteral("audio"), QStringLiteral("bluetooth"),
-                               QStringLiteral("battery"), QStringLiteral("microphone"), QStringLiteral("nightlight"),
-                               QStringLiteral("focus"), QStringLiteral("airplane"), QStringLiteral("power")}) {
+        for (const auto& id :
+             {QStringLiteral("wifi"), QStringLiteral("audio"), QStringLiteral("bluetooth"), QStringLiteral("battery"),
+              QStringLiteral("microphone"), QStringLiteral("nightlight"), QStringLiteral("focus"),
+              QStringLiteral("airplane"), QStringLiteral("power"), QStringLiteral("awake")}) {
             StatusIconState state;
             state.available = true;
             state.summary = id;
@@ -109,7 +110,7 @@ private Q_SLOTS:
         PhosphorTheme::AppearanceStore store(dir.filePath(QStringLiteral("appearance.json")));
         FixtureSource source;
         StatusIconsController controller(&store, &source);
-        QCOMPARE(controller.icons().size(), 9);
+        QCOMPARE(controller.icons().size(), 10);
         QCOMPARE(names(controller.shownIcons()),
                  QStringList({QStringLiteral("wifi"), QStringLiteral("audio"), QStringLiteral("battery")}));
         QVERIFY(controller.overflowIcons().isEmpty());
@@ -134,21 +135,29 @@ private Q_SLOTS:
         FixtureSource source;
         source.value.states[QStringLiteral("bluetooth")].active = true;
         source.value.states[QStringLiteral("focus")].active = true;
+        source.value.states[QStringLiteral("awake")].active = true;
         source.publish();
         StatusIconsController controller(&store, &source);
         QCOMPARE(names(controller.icons()),
-                 QStringList({QStringLiteral("focus"), QStringLiteral("wifi"), QStringLiteral("audio"),
-                              QStringLiteral("battery"), QStringLiteral("bluetooth"), QStringLiteral("microphone"),
-                              QStringLiteral("power"), QStringLiteral("nightlight"), QStringLiteral("airplane")}));
-        // Do not disturb is first, and the limit of four does not count it.
+                 QStringList({QStringLiteral("focus"), QStringLiteral("awake"), QStringLiteral("wifi"),
+                              QStringLiteral("audio"), QStringLiteral("battery"), QStringLiteral("bluetooth"),
+                              QStringLiteral("microphone"), QStringLiteral("power"), QStringLiteral("nightlight"),
+                              QStringLiteral("airplane")}));
+        // Do not disturb and keep awake are first, and the limit of four does not count them.
         QCOMPARE(names(controller.shownIcons()),
-                 QStringList({QStringLiteral("focus"), QStringLiteral("wifi"), QStringLiteral("audio"),
-                              QStringLiteral("battery"), QStringLiteral("bluetooth")}));
+                 QStringList({QStringLiteral("focus"), QStringLiteral("awake"), QStringLiteral("wifi"),
+                              QStringLiteral("audio"), QStringLiteral("battery"), QStringLiteral("bluetooth")}));
         QVERIFY(controller.overflowIcons().isEmpty());
         const auto quiet = row(controller, QStringLiteral("focus"));
         QCOMPARE(quiet.value(QStringLiteral("visibility")).toString(), QStringLiteral("auto"));
         QCOMPARE(quiet.value(QStringLiteral("description")).toString(),
                  QStringLiteral("Shows when the bar has no bell"));
+        const auto awake = row(controller, QStringLiteral("awake"));
+        QCOMPARE(awake.value(QStringLiteral("title")).toString(), QStringLiteral("Keep awake"));
+        QCOMPARE(awake.value(QStringLiteral("description")).toString(), QStringLiteral("The screen stays on"));
+        QCOMPARE(awake.value(QStringLiteral("condition")).toString(), QStringLiteral("When on"));
+        QCOMPARE(awake.value(QStringLiteral("visibility")).toString(), QStringLiteral("auto"));
+        QCOMPARE(awake.value(QStringLiteral("detailId")).toString(), QStringLiteral("awake"));
         const auto wifi = row(controller, QStringLiteral("wifi"));
         QCOMPARE(wifi.value(QStringLiteral("description")).toString(),
                  QStringLiteral("Wireless connection and signal"));
@@ -184,7 +193,7 @@ private Q_SLOTS:
             QStringList({QStringLiteral("bluetooth"), QStringLiteral("microphone"), QStringLiteral("nightlight")}));
         QVERIFY(!row(controller, QStringLiteral("bluetooth")).value(QStringLiteral("available")).toBool());
         QCOMPARE(store.values(), preferences);
-        QCOMPARE(controller.icons().size(), 9);
+        QCOMPARE(controller.icons().size(), 10);
     }
     void reordersPersistAndResetKeepsUnrelatedAppearance()
     {
@@ -197,7 +206,7 @@ private Q_SLOTS:
         QVERIFY(controller.moveBefore(QStringLiteral("battery"), QStringLiteral("wifi")));
         QCOMPARE(names(controller.shownIcons()).constFirst(), QStringLiteral("battery"));
         QVERIFY(controller.moveIcon(QStringLiteral("battery"), 1));
-        QCOMPARE(names(controller.icons()).at(2), QStringLiteral("battery"));
+        QCOMPARE(names(controller.icons()).at(3), QStringLiteral("battery"));
         QVERIFY(controller.moveBefore(QStringLiteral("wifi"), QString{}));
         QCOMPARE(names(controller.icons()).constLast(), QStringLiteral("wifi"));
         PhosphorTheme::AppearanceStore restored(path);
@@ -300,7 +309,7 @@ private Q_SLOTS:
             QVERIFY(controller.setVisibility(id, QStringLiteral("hidden")));
         QVERIFY(controller.shownIcons().isEmpty());
         QVERIFY(controller.overflowIcons().isEmpty());
-        QCOMPARE(controller.icons().size(), 9);
+        QCOMPARE(controller.icons().size(), 10);
     }
     void writeFailuresAreReportedAndSourceDestructionIsSafe()
     {
@@ -316,7 +325,7 @@ private Q_SLOTS:
         source.reset();
         QVERIFY(!controller.audioAvailable());
         QVERIFY(!controller.toggle(QStringLiteral("audio")));
-        QCOMPARE(controller.icons().size(), 9);
+        QCOMPARE(controller.icons().size(), 10);
     }
 };
 QTEST_GUILESS_MAIN(TestStatusIconsController)

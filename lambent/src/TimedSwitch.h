@@ -55,9 +55,16 @@ public:
         return m_until;
     }
 
+    /// The minutes that the last turnOn() got, while the switch is on. 0 when it got none.
+    [[nodiscard]] int minutes() const noexcept
+    {
+        return m_minutes;
+    }
+
     /// Turns the switch on until @p until, or with no end when @p until is not
-    /// valid. An end that has passed turns it off.
-    void turnOn(const QDateTime& until = {});
+    /// valid. An end that has passed turns it off. @p minutes is the time that
+    /// the user picked, when the end comes from one.
+    void turnOn(const QDateTime& until = {}, int minutes = 0);
     void turnOff();
     /// Compares the end with the clock now.
     void check();
@@ -73,11 +80,12 @@ Q_SIGNALS:
     void changed();
 
 private:
-    void set(bool on, const QDateTime& until);
+    void set(bool on, const QDateTime& until, int minutes);
 
     Clock m_clock;
     QTimer m_timer{this};
     QDateTime m_until;
+    int m_minutes = 0;
     bool m_on = false;
 };
 

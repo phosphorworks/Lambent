@@ -271,13 +271,14 @@ void IdleIpcTarget::setKeepAwake(bool enabled, int minutes)
         reply.finish(keepAwakeState());
         return;
     }
-    keepAwake.turnOnFor(minutes, [this, reply = std::move(reply)](const std::expected<void, QString>& done) mutable {
-        if (done) {
-            reply.finish(keepAwakeState());
-        } else {
-            reply.fail(QString::fromLatin1(PhosphorIpc::ErrorCode::Unavailable), done.error());
-        }
-    });
+    keepAwake.turnOnFor(
+        minutes, [this, reply = std::move(reply)](const std::expected<void, KeepAwakeController::Error>& done) mutable {
+            if (done) {
+                reply.finish(keepAwakeState());
+            } else {
+                reply.fail(QString::fromLatin1(PhosphorIpc::ErrorCode::Unavailable), done.error().text);
+            }
+        });
 }
 
 void IdleIpcTarget::toggleInhibit()
@@ -292,13 +293,14 @@ void IdleIpcTarget::toggleInhibit()
         reply.finish(state(false));
         return;
     }
-    keepAwake.turnOnFor(0, [reply = std::move(reply), state](const std::expected<void, QString>& done) mutable {
-        if (done) {
-            reply.finish(state(true));
-        } else {
-            reply.fail(QString::fromLatin1(PhosphorIpc::ErrorCode::Unavailable), done.error());
-        }
-    });
+    keepAwake.turnOnFor(
+        0, [reply = std::move(reply), state](const std::expected<void, KeepAwakeController::Error>& done) mutable {
+            if (done) {
+                reply.finish(state(true));
+            } else {
+                reply.fail(QString::fromLatin1(PhosphorIpc::ErrorCode::Unavailable), done.error().text);
+            }
+        });
 }
 
 void IdleIpcTarget::release(const QString& id)

@@ -2208,7 +2208,7 @@ private Q_SLOTS:
                 // Each icon has a page, also one that this computer does not have.
                 QJsonArray expected{QStringLiteral("settings"), QStringLiteral("overflow")};
                 const QVariantList order = setting("statusOrder").toList();
-                QCOMPARE(order.size(), 9);
+                QCOMPARE(order.size(), 10);
                 for (const QVariant& icon : order) {
                     expected.append(icon.toString());
                 }

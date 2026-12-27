@@ -285,11 +285,11 @@ void NotificationController::setDoNotDisturb(bool enabled)
 {
     changeQuiet(enabled);
 }
-void NotificationController::changeQuiet(bool on, const QDateTime& until)
+void NotificationController::changeQuiet(bool on, const QDateTime& until, int minutes)
 {
     m_isQuietLost = false;
     if (on)
-        m_quiet.turnOn(until);
+        m_quiet.turnOn(until, minutes);
     else
         m_quiet.turnOff();
     if (std::exchange(m_isQuietLost, false))
@@ -299,7 +299,7 @@ bool NotificationController::setDoNotDisturbFor(int minutes)
 {
     if (minutes < 1 || minutes > kMaxDoNotDisturbMinutes)
         return false;
-    changeQuiet(true, m_quiet.now().addSecs(qint64(minutes) * 60));
+    changeQuiet(true, m_quiet.now().addSecs(qint64(minutes) * 60), minutes);
     return true;
 }
 void NotificationController::setDoNotDisturbUntilTomorrow()
@@ -315,7 +315,7 @@ bool NotificationController::saveDoNotDisturb(bool enabled, int minutes)
         return false;
     const QScopedValueRollback guard(m_isQuietSaved, true);
     if (enabled)
-        m_quiet.turnOn(until);
+        m_quiet.turnOn(until, minutes);
     else
         m_quiet.turnOff();
     return true;

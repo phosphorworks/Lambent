@@ -15,6 +15,7 @@ class PipeWireHost;
 namespace PhosphorShellApp {
 class QuickSettingsController;
 class AirplaneController;
+class KeepAwakeController;
 class NotificationController;
 class TileSwitches;
 class StatusIconsSource;
@@ -36,8 +37,8 @@ class StatusIconsController : public QObject
     Q_PROPERTY(QString error READ error NOTIFY changed)
 public:
     StatusIconsController(PhosphorTheme::AppearanceStore* store, QuickSettingsController* quickSettings,
-                          AirplaneController* airplane, NotificationController* notifications, TileSwitches* switches,
-                          QObject* parent = nullptr);
+                          AirplaneController* airplane, NotificationController* notifications,
+                          KeepAwakeController* keepAwake, TileSwitches* switches, QObject* parent = nullptr);
     StatusIconsController(PhosphorTheme::AppearanceStore* store, StatusIconsSource* source, QObject* parent = nullptr);
     ~StatusIconsController() override;
     QVariantList icons() const;

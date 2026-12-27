@@ -3,6 +3,7 @@
 #include "StatusIconsSource.h"
 #include "StatusIconsController.h"
 #include "AirplaneController.h"
+#include "KeepAwakeController.h"
 #include "NotificationController.h"
 #include "PhosphorShellI18n.h"
 #include "QuickSettingsController.h"
@@ -60,11 +61,13 @@ class LiveStatusIconsSource final : public StatusIconsSource
 {
 public:
     LiveStatusIconsSource(QuickSettingsController* quickSettings, AirplaneController* airplane,
-                          NotificationController* notifications, TileSwitches* switches, QObject* parent)
+                          NotificationController* notifications, KeepAwakeController* keepAwake, TileSwitches* switches,
+                          QObject* parent)
         : StatusIconsSource(parent)
         , m_quick(quickSettings)
         , m_airplane(airplane)
         , m_notifications(notifications)
+        , m_keepAwake(keepAwake)
         , m_switches(switches)
         , m_network(new NetworkHost(this))
         , m_bluetooth(new BluetoothHost(this))
@@ -82,6 +85,10 @@ public:
             connect(m_notifications, &NotificationController::doNotDisturbChanged, this,
                     &LiveStatusIconsSource::update);
             connect(m_notifications, &QObject::destroyed, this, &LiveStatusIconsSource::update);
+        }
+        if (m_keepAwake) {
+            connect(m_keepAwake, &KeepAwakeController::changed, this, &LiveStatusIconsSource::update);
+            connect(m_keepAwake, &QObject::destroyed, this, &LiveStatusIconsSource::update);
         }
         for (auto signal : {&NetworkHost::availableChanged, &NetworkHost::wirelessEnabledChanged,
                             &NetworkHost::wirelessHardwareEnabledChanged, &NetworkHost::connectivityChanged})
@@ -274,6 +281,12 @@ public:
         focus.off = !focus.active;
         focus.summary = focus.active ? PhosphorI18n::tr("Do not disturb on") : PhosphorI18n::tr("Do not disturb off");
         result.states.insert(QStringLiteral("focus"), focus);
+        StatusIconState awake;
+        awake.available = m_keepAwake;
+        awake.active = m_keepAwake && m_keepAwake->isOn();
+        awake.off = !awake.active;
+        awake.summary = awake.active ? PhosphorI18n::tr("Keep awake on") : PhosphorI18n::tr("Keep awake off");
+        result.states.insert(QStringLiteral("awake"), awake);
         StatusIconState airplane;
         if (m_airplane) {
             airplane.available = m_airplane->available();
@@ -528,6 +541,7 @@ private:
     QPointer<QuickSettingsController> m_quick;
     QPointer<AirplaneController> m_airplane;
     QPointer<NotificationController> m_notifications;
+    QPointer<KeepAwakeController> m_keepAwake;
     QPointer<TileSwitches> m_switches;
     NetworkHost* m_network;
     BluetoothHost* m_bluetooth;
@@ -547,18 +561,18 @@ private:
 }
 
 StatusIconsSource* createStatusIconsSource(QuickSettingsController* quickSettings, AirplaneController* airplane,
-                                           NotificationController* notifications, TileSwitches* switches,
-                                           QObject* parent)
+                                           NotificationController* notifications, KeepAwakeController* keepAwake,
+                                           TileSwitches* switches, QObject* parent)
 {
-    return new LiveStatusIconsSource(quickSettings, airplane, notifications, switches, parent);
+    return new LiveStatusIconsSource(quickSettings, airplane, notifications, keepAwake, switches, parent);
 }
 
 StatusIconsController::StatusIconsController(PhosphorTheme::AppearanceStore* store,
                                              QuickSettingsController* quickSettings, AirplaneController* airplane,
-                                             NotificationController* notifications, TileSwitches* switches,
-                                             QObject* parent)
+                                             NotificationController* notifications, KeepAwakeController* keepAwake,
+                                             TileSwitches* switches, QObject* parent)
     : StatusIconsController(store, static_cast<StatusIconsSource*>(nullptr), parent)
 {
-    attachSource(createStatusIconsSource(quickSettings, airplane, notifications, switches, this));
+    attachSource(createStatusIconsSource(quickSettings, airplane, notifications, keepAwake, switches, this));
 }
 }

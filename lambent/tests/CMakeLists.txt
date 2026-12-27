@@ -443,6 +443,12 @@ if(TARGET PhosphorServiceNotifications::PhosphorServiceNotifications)
         FakeRadios.h
         ${LAMBENT_SOURCE_DIR}/src/TileSwitches.h
         ${LAMBENT_SOURCE_DIR}/src/tileswitches.cpp
+        ${LAMBENT_SOURCE_DIR}/src/IdleController.h
+        ${LAMBENT_SOURCE_DIR}/src/idlecontroller.cpp
+        ${LAMBENT_SOURCE_DIR}/src/IdleHolds.h
+        ${LAMBENT_SOURCE_DIR}/src/idleholds.cpp
+        ${LAMBENT_SOURCE_DIR}/src/KeepAwakeController.h
+        ${LAMBENT_SOURCE_DIR}/src/keepawakecontroller.cpp
         ${LAMBENT_SOURCE_DIR}/src/AirplaneController.h
         ${LAMBENT_SOURCE_DIR}/src/airplanecontroller.cpp
         ${LAMBENT_SOURCE_DIR}/src/ColorModeController.h
@@ -477,6 +483,7 @@ if(TARGET PhosphorServiceNotifications::PhosphorServiceNotifications)
             PhosphorServiceUPower::PhosphorServiceUPower
             PhosphorTheme::PhosphorTheme
             PhosphorWayland::PhosphorWayland
+            PhosphorServiceIdle::PhosphorServiceIdle
     )
     target_include_directories(test_tile_switches PRIVATE ${LAMBENT_SOURCE_DIR}/src)
     target_compile_definitions(test_tile_switches PRIVATE

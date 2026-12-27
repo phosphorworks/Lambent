@@ -50,7 +50,9 @@ ControlCenter {
             "airplane": airplanePanel,
             "darkmode": darkModePanel,
             "wallpaper": wallpaperPanel,
-            "battery": batteryPanel
+            "battery": batteryPanel,
+            "focus": focusPanel,
+            "awake": awakePanel
         })
     Component {
         id: networkPanel
@@ -70,6 +72,29 @@ ControlCenter {
         id: microphonePanel
         AudioPanel {
             tab: "input"
+        }
+    }
+    Component {
+        id: focusPanel
+        TimedPanel {
+            title: i18n("Do not disturb")
+            offersTomorrow: true
+            on: NotificationRegistry.doNotDisturb
+            until: NotificationRegistry.doNotDisturbUntil
+            choice: TileSwitches.doNotDisturbChoice
+            onToggled: TileSwitches.toggleDoNotDisturb()
+            onPicked: choice => TileSwitches.pickDoNotDisturb(choice)
+        }
+    }
+    Component {
+        id: awakePanel
+        TimedPanel {
+            title: i18n("Keep awake")
+            on: KeepAwake.enabled
+            until: KeepAwake.until
+            choice: TileSwitches.keepAwakeChoice
+            onToggled: TileSwitches.toggleKeepAwake()
+            onPicked: choice => TileSwitches.pickKeepAwake(choice)
         }
     }
     Component {
@@ -127,6 +152,7 @@ ControlCenter {
     }
     mediaPlayer: MprisRegistry.currentPlayer
     focusEnabled: NotificationRegistry.doNotDisturb
+    focusUntil: NotificationRegistry.doNotDisturbUntil
     focusAvailable: NotificationRegistry.serverActive
     nightLightEnabled: QuickSettings.nightLightEnabled
     nightLightAvailable: QuickSettings.nightLightAvailable
@@ -145,6 +171,9 @@ ControlCenter {
     batteryTime: batteryMinutes <= 0 ? "" : batteryMinutes < 60 ? i18n("%1 min").arg(batteryMinutes) : i18n("%1 h %2 min").arg(Math.floor(batteryMinutes / 60)).arg(batteryMinutes % 60)
     powerProfile: QuickSettings.powerProfile
     onFocusToggled: TileSwitches.toggleDoNotDisturb()
+    awakeEnabled: KeepAwake.enabled
+    awakeUntil: KeepAwake.until
+    onAwakeToggled: TileSwitches.toggleKeepAwake()
     // The panel of another monitor can still close.
     refusal: root._showsTiles ? TileSwitches.refusal : ""
     onNightLightToggled: TileSwitches.toggleNightLight()

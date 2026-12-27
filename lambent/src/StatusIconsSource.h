@@ -14,6 +14,7 @@ class PipeWireHost;
 namespace PhosphorShellApp {
 class QuickSettingsController;
 class AirplaneController;
+class KeepAwakeController;
 class NotificationController;
 class TileSwitches;
 
@@ -62,6 +63,6 @@ Q_SIGNALS:
 };
 
 StatusIconsSource* createStatusIconsSource(QuickSettingsController* quickSettings, AirplaneController* airplane,
-                                           NotificationController* notifications, TileSwitches* switches,
-                                           QObject* parent);
+                                           NotificationController* notifications, KeepAwakeController* keepAwake,
+                                           TileSwitches* switches, QObject* parent);
 }

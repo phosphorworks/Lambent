@@ -18,7 +18,7 @@
 #include <optional>
 
 using namespace PhosphorShellApp;
-using Done = std::expected<void, QString>;
+using Done = std::expected<void, KeepAwakeController::Error>;
 
 class TestKeepAwakeController : public QObject
 {
@@ -98,7 +98,8 @@ private Q_SLOTS:
         const auto done = turnOn(30);
         refuse();
         QVERIFY(done->has_value());
-        QCOMPARE((*done)->error(), QStringLiteral("There are 256 holds already."));
+        QCOMPARE((*done)->error().text, QStringLiteral("There are 256 holds already."));
+        QVERIFY(!(*done)->error().isCanceled);
         QVERIFY(!m_awake->isOn());
         QVERIFY(!m_awake->isStarting());
         QCOMPARE(changed.count(), 0);
@@ -158,10 +159,16 @@ private Q_SLOTS:
         const auto done = turnOn(0);
         m_awake->turnOff();
         QVERIFY(done->has_value() && !(*done)->has_value());
+        QVERIFY((*done)->error().isCanceled);
         QVERIFY(!m_awake->isStarting());
+        // Phosphor confirms too late.
         confirm();
         QVERIFY(!m_awake->isOn());
         nothingHolds();
+        // The next refusal is one of Phosphor again.
+        const auto next = turnOn(0);
+        refuse();
+        QVERIFY(!(*next)->error().isCanceled);
     }
 
     // The computer sleeps while Phosphor answers.

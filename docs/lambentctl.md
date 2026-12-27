@@ -3304,7 +3304,7 @@ Opens a panel. A panel that is open stays open.
 | Argument | Value | Description |
 | --- | --- | --- |
 | `id` | string; one of: quick-settings, power, status, whats-new, notifications, network, bluetooth, audio, battery, media, clock, tray, systemmetrics, appearance | The panel. |
-| `page` | string; default "" | The page of the panel. An empty text is the first one. quick-settings has the pages network, bluetooth, audio, microphone, nightlight, power, airplane, darkmode, wallpaper, battery. status has settings, overflow and the ID of each status icon. |
+| `page` | string; default "" | The page of the panel. An empty text is the first one. quick-settings has the pages network, bluetooth, audio, microphone, nightlight, power, airplane, darkmode, wallpaper, battery, focus, awake. status has settings, overflow and the ID of each status icon. |
 | `output` | string; default "" | The name of the monitor. An empty text is the focused one. |
 
 | Error | Meaning |
@@ -3326,7 +3326,7 @@ Opens a panel, or closes it when it is open. An open panel on another monitor or
 | Argument | Value | Description |
 | --- | --- | --- |
 | `id` | string; one of: quick-settings, power, status, whats-new, notifications, network, bluetooth, audio, battery, media, clock, tray, systemmetrics, appearance | The panel. |
-| `page` | string; default "" | The page of the panel. An empty text is the first one. quick-settings has the pages network, bluetooth, audio, microphone, nightlight, power, airplane, darkmode, wallpaper, battery. status has settings, overflow and the ID of each status icon. |
+| `page` | string; default "" | The page of the panel. An empty text is the first one. quick-settings has the pages network, bluetooth, audio, microphone, nightlight, power, airplane, darkmode, wallpaper, battery, focus, awake. status has settings, overflow and the ID of each status icon. |
 | `output` | string; default "" | The name of the monitor. An empty text is the focused one. |
 
 | Error | Meaning |
