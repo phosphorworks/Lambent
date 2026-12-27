@@ -669,6 +669,7 @@ void PhosphorLiveController::subscribeEvents()
     sub(QStringLiteral("effects"), QStringLiteral("overviewChanged"));
     sub(QStringLiteral("binds"), QStringLiteral("reloaded"));
     sub(QStringLiteral("session"), QStringLiteral("lockedChanged"));
+    sub(QStringLiteral("session"), QStringLiteral("idleChanged"));
     sub(QStringLiteral("session"), QStringLiteral("systemBell"));
 }
 
@@ -938,9 +939,40 @@ void PhosphorLiveController::setSessionLocked(bool locked)
     }
 }
 
+void PhosphorLiveController::setIdleState(IdleState state)
+{
+    if (m_idleState != state) {
+        m_idleState = state;
+        Q_EMIT idleStateChanged();
+    }
+}
+
+void PhosphorLiveController::inhibitIdle(const QString& reason,
+                                         std::function<void(std::expected<QString, QString>)> done)
+{
+    m_client.call(QStringLiteral("session"), QStringLiteral("inhibitIdle"), QJsonArray{reason, 0, true},
+                  [done = std::move(done)](const PhosphorIpc::IpcReply& reply) {
+                      if (!reply.isError()) {
+                          done(reply.result.toObject().value(QStringLiteral("id")).toString());
+                      } else if (!reply.fromClient
+                                 || reply.errorCode != QLatin1String(PhosphorIpc::ClientErrorCode::ConnectionClosed)) {
+                          done(std::unexpected(reply.errorMessage));
+                      }
+                  });
+}
+
+void PhosphorLiveController::releaseIdle(const QString& id)
+{
+    if (m_connected) {
+        m_client.call(QStringLiteral("session"), QStringLiteral("releaseIdle"), QJsonArray{id});
+    }
+}
+
 void PhosphorLiveController::applySessionStatus(const QVariantMap& status)
 {
     setSessionLocked(status.value(QStringLiteral("locked")).toBool());
+    setIdleState({.idle = status.value(QStringLiteral("idle")).toBool(),
+                  .inhibited = status.value(QStringLiteral("idleInhibited")).toBool()});
 
     const bool hasRequiredKeys =
         status.contains(QLatin1String("lockBeforeSleep")) && status.contains(QLatin1String("sleepInhibitorHeld"));
@@ -1040,6 +1072,13 @@ void PhosphorLiveController::handleEvent(qint64 /*subscriptionId*/, const QStrin
             m_bindsRefused = false;
             requestBindsList();
         }
+        return;
+    }
+
+    if (target == QLatin1String("session") && signalName == QLatin1String("idleChanged")) {
+        const QJsonObject state = args.at(0).toObject();
+        setIdleState({.idle = state.value(QStringLiteral("idle")).toBool(),
+                      .inhibited = state.value(QStringLiteral("inhibited")).toBool()});
         return;
     }
 
@@ -1146,6 +1185,7 @@ void PhosphorLiveController::handleEvent(qint64 /*subscriptionId*/, const QStrin
 
 void PhosphorLiveController::resetSnapshotState()
 {
+    setIdleState({});
     const bool wsChanged = (m_activeWorkspace != 0) || !m_activeProject.isEmpty() || !m_activeLayoutMode.isEmpty()
         || !m_workspaces.isEmpty();
     const bool tgChanged = !m_activeTags.isEmpty() || !m_knownTags.isEmpty() || m_tagViewActive;

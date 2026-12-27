@@ -53,6 +53,7 @@ class ColorModeController;
 class FileChooserPortal;
 class GlobalShortcutsPortal;
 class IdleController;
+class IdleHolds;
 class LauncherController;
 class NotificationController;
 class OsdController;
@@ -61,6 +62,7 @@ class PickerController;
 class PortalDesktopHost;
 class PowerPolicyController;
 class QuickSettingsController;
+class SessionPower;
 class StatusIconsController;
 class SystemBellController;
 
@@ -85,6 +87,8 @@ struct ShellIpcContext
     QuickSettingsController* quickSettings = nullptr;
     PowerPolicyController* power = nullptr;
     IdleController* idle = nullptr;
+    IdleHolds* idleHolds = nullptr;
+    SessionPower* sessionPower = nullptr;
     SystemBellController* bell = nullptr;
     PhosphorLiveController* compositor = nullptr;
     PortalDesktopHost* portals = nullptr;
@@ -130,6 +134,10 @@ constexpr auto LocationRequired = "LOCATION_REQUIRED";
 constexpr auto NoNetwork = "NO_NETWORK";
 /// The Wi-Fi network needs a password that is not saved.
 constexpr auto PasswordRequired = "PASSWORD_REQUIRED";
+/// No hold of the idle time has this ID.
+constexpr auto NoIdleHold = "NO_IDLE_HOLD";
+/// Another program does not let the computer sleep, restart or turn off.
+constexpr auto Blocked = "BLOCKED";
 /// The Bluetooth device is not paired.
 constexpr auto NotPaired = "NOT_PAIRED";
 }

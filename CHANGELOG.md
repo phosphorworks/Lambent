@@ -68,6 +68,18 @@ All notable changes to Lambent are documented in this file. The format is based 
   presets, and `applyPreset` takes them too. `appearance.resetBarLayout` puts the widgets of the bar back.
   (phosphorworks/workspace#207)
 - `lambentctl call appearance.toggleColorMode` changes between dark and light. (phosphorworks/workspace#206)
+- `lambentctl call idle.inhibit REASON` keeps the session awake until `idle.release`, or for some minutes.
+  `idle.toggleInhibit` does it for a key. `idle.status` prints the idle times and what holds them, and `idle.changed`
+  tells each change. (phosphorworks/workspace#206)
+- `lambentctl call lock.status` prints the state of the lock, and `lock.lockedChanged` tells each change.
+  (phosphorworks/workspace#206)
+- `lambentctl call session.suspend`, `session.hibernate`, `session.logout true`, `session.reboot true` and
+  `session.powerOff true` let the computer sleep, end the session, start the computer again and turn it off. An app can
+  stop the logout. When a program blocks one of the others, the error gives its name if the program has one.
+  (phosphorworks/workspace#206)
+- On Phosphor, an app that keeps the session awake through the portal holds the idle time over the socket of Phosphor.
+  The hold comes back when Phosphor starts again. `phosphorctl call session.inhibitors` prints the reason of each app.
+  (phosphorworks/workspace#206)
 - The bar, Quick Settings and the lock screen show the player that you select in the media panel.
   (phosphorworks/workspace#205)
 - `man lambentctl` and [docs/lambentctl.md](docs/lambentctl.md) list each command, function and event of the shell, with

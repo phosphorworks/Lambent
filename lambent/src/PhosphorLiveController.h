@@ -18,6 +18,8 @@
 #include <QVariantList>
 #include <QVariantMap>
 
+#include <expected>
+#include <functional>
 #include <optional>
 
 namespace PhosphorShell {
@@ -229,6 +231,25 @@ public:
 
     Q_INVOKABLE void refreshNow();
     Q_INVOKABLE void refreshBinds();
+    /// What Phosphor tells of the idle time.
+    struct IdleState
+    {
+        bool idle = false;
+        /// Something stops the idle time: the shell, another app or a window.
+        bool inhibited = false;
+
+        bool operator==(const IdleState&) const = default;
+    };
+    [[nodiscard]] const IdleState& idleState() const noexcept
+    {
+        return m_idleState;
+    }
+    /// Stops the idle time of Phosphor until releaseIdle() or the end of the
+    /// connection. @p done gets the ID, or the message of the error. It gets
+    /// nothing when the connection closes first.
+    void inhibitIdle(const QString& reason, std::function<void(std::expected<QString, QString>)> done);
+    void releaseIdle(const QString& id);
+
     Q_INVOKABLE void refreshSessionStatus();
     Q_INVOKABLE void cycleLayoutMode(const QString& workspace = {});
     Q_INVOKABLE void toggleActiveTag(const QString& tag);
@@ -288,6 +309,7 @@ Q_SIGNALS:
     void sessionStatusChanged();
     void sessionLockedChanged();
     void bindsChanged();
+    void idleStateChanged();
     void logoutFailed(const QString& error);
     void systemBellRequested(const QVariantMap& event);
 
@@ -305,6 +327,7 @@ private:
     void applyOverviewState(const QVariantMap& state);
     void applySessionStatus(const QVariantMap& status);
     void setSessionLocked(bool locked);
+    void setIdleState(IdleState state);
     void applyBinds(const QVariantList& binds);
     bool applyWindowUpsert(const QVariantMap& window, bool allowPureGeometryFastPath = false,
                            bool* outPureGeometryUpdate = nullptr);
@@ -354,6 +377,7 @@ private:
     bool m_overviewActive = false;
     bool m_sessionStatusKnown = false;
     bool m_sessionLocked = false;
+    IdleState m_idleState;
     bool m_sessionLockBeforeSleep = false;
     bool m_sessionSleepInhibitorHeld = false;
     int m_compositorIdleLockTimeoutSec = 0;

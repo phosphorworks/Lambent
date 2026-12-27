@@ -138,6 +138,11 @@ add_executable(lambent
     src/WindowEntries.h
     src/FileChooserPortal.h
     src/filechooserportal.cpp
+    src/IdleHolds.h
+    src/idleholds.cpp
+    src/phosphoridle.cpp
+    src/SessionPower.h
+    src/sessionpower.cpp
     src/InhibitPortal.h
     src/inhibitportal.cpp
     src/GlobalShortcutsPortal.h
@@ -202,6 +207,8 @@ add_executable(lambent
     src/ipc/radiosipctarget.cpp
     src/ipc/StatusIpcTarget.h
     src/ipc/statusipctarget.cpp
+    src/ipc/IdleIpcTarget.h
+    src/ipc/idleipctarget.cpp
     src/ipc/SessionIpcTargets.h
     src/ipc/sessionipctargets.cpp
     src/ipc/SurfaceIpcTargets.h

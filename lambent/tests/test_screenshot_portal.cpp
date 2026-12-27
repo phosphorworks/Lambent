@@ -9,6 +9,7 @@
 
 #include "FileChooserPortal.h"
 #include "IdleController.h"
+#include "IdleHolds.h"
 #include "InhibitPortal.h"
 #include "PortalDesktopHost.h"
 #include "ScreenshotPortal.h"
@@ -1351,7 +1352,8 @@ private Q_SLOTS:
         PhosphorShellApp::IdleController idle(m_tempDir->filePath(QStringLiteral("idle.json")), noopPowerBackend());
         PhosphorShellApp::PortalDesktopHost host(hostConn, sharedService);
         PhosphorShellApp::FileChooserPortal fileChooser(hostConn, sharedService);
-        PhosphorShellApp::InhibitPortal inhibit(hostConn, sharedService, &idle);
+        PhosphorShellApp::IdleHolds idleHolds(&idle, hostConn);
+        PhosphorShellApp::InhibitPortal inhibit(hostConn, sharedService, &idleHolds);
         PhosphorShellApp::ScreenshotPortal screenshot(hostConn, sharedService);
         screenshot.setOutputDirectory(m_tempDir->path());
 

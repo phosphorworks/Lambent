@@ -1942,6 +1942,106 @@ Closes the dialog and refuses the request of the app.
 
 While the session is locked, the call fails.
 
+### idle
+
+#### idle.status
+
+```text
+lambentctl idle status
+```
+
+The state of the idle time. While the session is locked, it has no reasons.
+
+Result: object.
+
+| Field | Value | Description |
+| --- | --- | --- |
+| `idle` | boolean | The first idle time ended, with no input since. |
+| `stage` | string | The last step of the shell: dim, lock, dpms or suspend. Empty: there was none, or the compositor owns the idle times. |
+| `inhibited` | boolean | Something stops the idle time. With the owner compositor, it can be a window or an app that inhibitors does not have. phosphorctl call session.inhibitors gives all of them. |
+| `inhibitors` | array | The holds of the shell, each with id, app, kind and reason. kind is command for idle.inhibit and idle.toggleInhibit, or portal for an app. The reason is absent while the session is locked. |
+| `timeouts` | object | The idle times in seconds, as dim, lock, dpms and suspend. 0: never. |
+| `owner` | string | Who has the idle times: compositor or shell. |
+
+While the session is locked, the function does less.
+
+#### idle.inhibit
+
+```text
+lambentctl idle inhibit <reason> [minutes]
+```
+
+Keeps the session awake: it does not lock, turn the monitors off or sleep by itself. The hold ends with idle.release, after its time, or with the shell.
+
+| Argument | Value | Description |
+| --- | --- | --- |
+| `reason` | string | Why the session must stay awake, for idle.status. The first 256 characters count. |
+| `minutes` | integer in min; from 0 to 10080; default 0 | The hold ends after this time. 0: no limit. |
+
+Result: object.
+
+| Field | Value | Description |
+| --- | --- | --- |
+| `id` | string | The ID for idle.release. |
+
+| Error | Meaning |
+| --- | --- |
+| `UNAVAILABLE` | Phosphor refused the hold or did not answer, or there are too many holds. |
+
+The value is temporary. The function also works while the session is locked. The answer can take 7 seconds.
+
+#### idle.toggleInhibit
+
+```text
+lambentctl idle toggleInhibit
+```
+
+Starts one hold of its own without a time limit, or ends it. It is for a key.
+
+Result: object.
+
+| Field | Value | Description |
+| --- | --- | --- |
+| `inhibited` | boolean | This hold is on. Others can be on when it is off. |
+
+| Error | Meaning |
+| --- | --- |
+| `UNAVAILABLE` | Phosphor refused the hold or did not answer, or there are too many holds. |
+
+The value is temporary. The function also works while the session is locked. The answer can take 7 seconds.
+
+#### idle.release
+
+```text
+lambentctl idle release <id>
+```
+
+Ends one hold of a command. The other holds stay. An app ends its own holds.
+
+| Argument | Value | Description |
+| --- | --- | --- |
+| `id` | string | The ID that idle.inhibit gave. |
+
+| Error | Meaning |
+| --- | --- |
+| `NO_IDLE_HOLD` | There is no such hold, or it ended. |
+
+The value is temporary. The function also works while the session is locked.
+
+#### idle.changed
+
+```text
+lambentctl subscribe idle.changed
+```
+
+The session became idle or active, or another hold counts.
+
+| Argument | Value | Description |
+| --- | --- | --- |
+| `state` | object | idle, stage and inhibited, as status gives them, and inhibitorCount, the number of the inhibitors. |
+
+This is an event. With `--initial`, the state comes from `idle.status`.
+
 ### launcher
 
 #### launcher.show
@@ -2050,6 +2150,38 @@ Locks the session.
 | `UNAVAILABLE` | The shell shows no surfaces now. |
 
 The function also works while the session is locked.
+
+#### lock.status
+
+```text
+lambentctl lock status
+```
+
+The state of the lock.
+
+Result: object.
+
+| Field | Value | Description |
+| --- | --- | --- |
+| `locked` | boolean | The session is locked, or the lock starts. |
+| `state` | string | The step of the lock screen: unlocked, locking, locked, authenticating or releasing. |
+| `supported` | boolean | The compositor can lock the session. |
+
+The function also works while the session is locked.
+
+#### lock.lockedChanged
+
+```text
+lambentctl subscribe lock.lockedChanged
+```
+
+The session locked or unlocked.
+
+| Argument | Value | Description |
+| --- | --- | --- |
+| `state` | object | locked, as status gives it. |
+
+This is an event. With `--initial`, the state comes from `lock.status`.
 
 ### media
 
@@ -3478,6 +3610,130 @@ A radio or airplane mode has another state.
 | `state` | object | The new state, as status gives it. |
 
 This is an event. With `--initial`, the state comes from `radios.status`.
+
+### session
+
+#### session.status
+
+```text
+lambentctl session status
+```
+
+What the computer can do. The system can ask for a password first.
+
+Result: object.
+
+| Field | Value | Description |
+| --- | --- | --- |
+| `canSuspend` | boolean | The computer can sleep. |
+| `canHibernate` | boolean | The computer can save its memory to the disk and turn off. |
+| `canReboot` | boolean | The computer can start again. |
+| `canPowerOff` | boolean | The computer can turn off. |
+
+| Error | Meaning |
+| --- | --- |
+| `UNAVAILABLE` | The service of the system for the session, logind, does not answer. |
+
+The function also works while the session is locked. The answer can take 5 seconds.
+
+#### session.suspend
+
+```text
+lambentctl session suspend
+```
+
+Lets the computer sleep. The session locks first, unless the settings turn that off.
+
+| Error | Meaning |
+| --- | --- |
+| `NOT_SUPPORTED` | The computer cannot do it. |
+| `BLOCKED` | A program does not let it happen. The detail has its name as app, which can be empty. It has the reason too, when there is one and the session is not locked. |
+| `CALL_FAILED` | The system refused it. |
+| `UNAVAILABLE` | The service of the system for the session, logind, does not answer. |
+
+The function also works while the session is locked. The answer can take 68 seconds.
+
+#### session.hibernate
+
+```text
+lambentctl session hibernate
+```
+
+Saves the memory to the disk and turns the computer off. The session locks first, unless the settings turn that off.
+
+| Error | Meaning |
+| --- | --- |
+| `NOT_SUPPORTED` | The computer cannot do it. |
+| `BLOCKED` | A program does not let it happen. The detail has its name as app, which can be empty. It has the reason too, when there is one and the session is not locked. |
+| `CALL_FAILED` | The system refused it. |
+| `UNAVAILABLE` | The service of the system for the session, logind, does not answer. |
+
+The function also works while the session is locked. The answer can take 68 seconds.
+
+#### session.logout
+
+```text
+lambentctl session logout [confirm]
+```
+
+Ends the session. The apps get the time to save first. The answer comes when they agree, before the session ends. An app can stop the logout. One that has an ID and does not answer in time cannot.
+
+| Argument | Value | Description |
+| --- | --- | --- |
+| `confirm` | boolean; default false | true ends the session and closes its apps. Without it, nothing changes. |
+
+| Error | Meaning |
+| --- | --- |
+| `NOT_CONFIRMED` | confirm is not true. |
+| `CANCELED` | An app stopped the logout. The detail has its ID as app. |
+| `CALL_FAILED` | The logout did not start. |
+| `UNAVAILABLE` | The shell shows no surfaces now. |
+
+While the session is locked, the call fails. The answer can take 15 seconds.
+
+#### session.reboot
+
+```text
+lambentctl session reboot [confirm]
+```
+
+Starts the computer again.
+
+| Argument | Value | Description |
+| --- | --- | --- |
+| `confirm` | boolean; default false | true closes all apps and starts the computer again. Without it, nothing changes. |
+
+| Error | Meaning |
+| --- | --- |
+| `NOT_CONFIRMED` | confirm is not true. |
+| `NOT_SUPPORTED` | The computer cannot do it. |
+| `BLOCKED` | A program does not let it happen. The detail has its name as app, which can be empty. It has the reason too, when there is one and the session is not locked. |
+| `CALL_FAILED` | The system refused it. |
+| `UNAVAILABLE` | The service of the system for the session, logind, does not answer. |
+
+While the session is locked, the call fails. The answer can take 68 seconds.
+
+#### session.powerOff
+
+```text
+lambentctl session powerOff [confirm]
+```
+
+Turns the computer off.
+
+| Argument | Value | Description |
+| --- | --- | --- |
+| `confirm` | boolean; default false | true closes all apps and turns the computer off. Without it, nothing changes. |
+
+| Error | Meaning |
+| --- | --- |
+| `NOT_CONFIRMED` | confirm is not true. |
+| `NOT_SUPPORTED` | The computer cannot do it. |
+| `BLOCKED` | A program does not let it happen. The detail has its name as app, which can be empty. It has the reason too, when there is one and the session is not locked. |
+| `CALL_FAILED` | The system refused it. |
+| `UNAVAILABLE` | The service of the system for the session, logind, does not answer. |
+
+While the session is locked, the call fails. The answer can take 68 seconds.
 
 ### shell
 

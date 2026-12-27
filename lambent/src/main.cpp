@@ -28,6 +28,7 @@
 #include "GlobalShortcutsPortal.h"
 #include "FocusedScreenProvider.h"
 #include "IdleController.h"
+#include "IdleHolds.h"
 #include "InhibitPortal.h"
 #include "PhosphorLiveController.h"
 #include "PlacementSettings.h"
@@ -39,6 +40,7 @@
 #include "RoutingPopoutTransport.h"
 #include "ScreenCastPortal.h"
 #include "ScreenshotPortal.h"
+#include "SessionPower.h"
 #include "ShellChrome.h"
 #include "ShellDecorationSurfaces.h"
 #include "ShellEffects.h"
@@ -605,13 +607,27 @@ int main(int argc, char* argv[])
     QObject::connect(&phosphorLive, &PhosphorShellApp::PhosphorLiveController::sessionStatusChanged, &idleController,
                      syncCompositorIdleOwnership);
 
-    // org.freedesktop.impl.portal.Inhibit backend, wired to `idleController`
-    // for refcounted idle inhibition and hosted on `portalHost` alongside
+    // What keeps the session awake: the apps of the Inhibit portal and `lambentctl`.
+    PhosphorShellApp::IdleHolds idleHolds(&idleController, QDBusConnection::sessionBus(),
+                                          PhosphorShellApp::phosphorIdle(phosphorLive));
+    PhosphorShellApp::followCompositor(idleHolds, phosphorLive);
+    // Sleep, restart and power off for `lambentctl`.
+    PhosphorShellApp::SessionPower sessionPower(QDBusConnection::systemBus());
+
+    // org.freedesktop.impl.portal.Inhibit backend, wired to `idleHolds`
+    // for idle inhibition and hosted on `portalHost` alongside
     // `FileChooserPortal`, `GlobalShortcutsPortal`, `ScreenshotPortal`,
     // `ScreenCastPortal`, and `SettingsPortal`. The shared portal bus name
     // comes after the shell has loaded, with every interface attached, so
     // callers never observe a partial interface set.
-    PhosphorShellApp::InhibitPortal inhibitPortal(&idleController);
+    PhosphorShellApp::InhibitPortal inhibitPortal(&idleHolds);
+    sessionPower.setSleepBlocker([portal = QPointer(&inhibitPortal)] {
+        using Failure = PhosphorShellApp::SessionPower::Failure;
+        const auto blocker = portal ? portal->sleepBlocker() : std::nullopt;
+        return blocker
+            ? std::optional(Failure{.kind = Failure::Kind::Blocked, .text = blocker->reason, .app = blocker->appId})
+            : std::nullopt;
+    });
     portalHost.addInterface(
         QString::fromLatin1(PhosphorShellApp::InhibitPortal::kInhibitInterface),
         PhosphorShellApp::InhibitPortal::desktopIntrospectionXml(), &inhibitPortal,
@@ -769,6 +785,8 @@ int main(int argc, char* argv[])
             .quickSettings = &quickSettings,
             .power = &powerPolicy,
             .idle = &idleController,
+            .idleHolds = &idleHolds,
+            .sessionPower = &sessionPower,
             .bell = &systemBellController,
             .compositor = &phosphorLive,
             .portals = &portalHost,

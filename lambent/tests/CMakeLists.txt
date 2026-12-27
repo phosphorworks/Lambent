@@ -148,6 +148,8 @@ if(TARGET PhosphorShellFilePicker::PhosphorShellFilePicker)
         ${LAMBENT_SOURCE_DIR}/src/idlecontroller.cpp
         ${LAMBENT_SOURCE_DIR}/src/ConfigFile.h
         ${LAMBENT_SOURCE_DIR}/src/configfile.cpp
+        ${LAMBENT_SOURCE_DIR}/src/IdleHolds.h
+        ${LAMBENT_SOURCE_DIR}/src/idleholds.cpp
         ${LAMBENT_SOURCE_DIR}/src/InhibitPortal.h
         ${LAMBENT_SOURCE_DIR}/src/inhibitportal.cpp
         ${LAMBENT_SOURCE_DIR}/src/PortalDesktopHost.h
@@ -182,6 +184,8 @@ if(TARGET PhosphorShellFilePicker::PhosphorShellFilePicker)
         ${LAMBENT_SOURCE_DIR}/src/idlecontroller.cpp
         ${LAMBENT_SOURCE_DIR}/src/ConfigFile.h
         ${LAMBENT_SOURCE_DIR}/src/configfile.cpp
+        ${LAMBENT_SOURCE_DIR}/src/IdleHolds.h
+        ${LAMBENT_SOURCE_DIR}/src/idleholds.cpp
         ${LAMBENT_SOURCE_DIR}/src/InhibitPortal.h
         ${LAMBENT_SOURCE_DIR}/src/inhibitportal.cpp
         ${LAMBENT_SOURCE_DIR}/src/PortalDesktopHost.h
@@ -253,6 +257,8 @@ if(TARGET PhosphorShellFilePicker::PhosphorShellFilePicker)
         ${LAMBENT_SOURCE_DIR}/src/idlecontroller.cpp
         ${LAMBENT_SOURCE_DIR}/src/ConfigFile.h
         ${LAMBENT_SOURCE_DIR}/src/configfile.cpp
+        ${LAMBENT_SOURCE_DIR}/src/IdleHolds.h
+        ${LAMBENT_SOURCE_DIR}/src/idleholds.cpp
         ${LAMBENT_SOURCE_DIR}/src/InhibitPortal.h
         ${LAMBENT_SOURCE_DIR}/src/inhibitportal.cpp
         ${LAMBENT_SOURCE_DIR}/src/PortalDesktopHost.h
@@ -289,6 +295,8 @@ if(TARGET PhosphorShellFilePicker::PhosphorShellFilePicker)
         ${LAMBENT_SOURCE_DIR}/src/idlecontroller.cpp
         ${LAMBENT_SOURCE_DIR}/src/ConfigFile.h
         ${LAMBENT_SOURCE_DIR}/src/configfile.cpp
+        ${LAMBENT_SOURCE_DIR}/src/IdleHolds.h
+        ${LAMBENT_SOURCE_DIR}/src/idleholds.cpp
         ${LAMBENT_SOURCE_DIR}/src/InhibitPortal.h
         ${LAMBENT_SOURCE_DIR}/src/inhibitportal.cpp
         ${LAMBENT_SOURCE_DIR}/src/PortalColor.h
@@ -1078,6 +1086,8 @@ add_executable(test_power_policy
     test_power_policy.cpp
     ${LAMBENT_SOURCE_DIR}/src/IdleController.h
     ${LAMBENT_SOURCE_DIR}/src/idlecontroller.cpp
+    ${LAMBENT_SOURCE_DIR}/src/IdleHolds.h
+    ${LAMBENT_SOURCE_DIR}/src/idleholds.cpp
     ${LAMBENT_SOURCE_DIR}/src/InhibitPortal.h
     ${LAMBENT_SOURCE_DIR}/src/inhibitportal.cpp
     ${LAMBENT_SOURCE_DIR}/src/NotificationController.h
@@ -1290,10 +1300,13 @@ add_executable(test_shell_ipc
     FakeQuickSettings.h
     FakeRadios.h
     FakeServices.h
+    FakeSession.h
     ${LAMBENT_SOURCE_DIR}/src/StatusIconsController.h
     ${LAMBENT_SOURCE_DIR}/src/StatusIconsSource.h
     ${LAMBENT_SOURCE_DIR}/src/statusiconscontroller.cpp
     ${LAMBENT_SOURCE_DIR}/src/IdleController.h
+    ${LAMBENT_SOURCE_DIR}/src/IdleHolds.h
+    ${LAMBENT_SOURCE_DIR}/src/idleholds.cpp
     ${LAMBENT_SOURCE_DIR}/src/InhibitPortal.h
     ${LAMBENT_SOURCE_DIR}/src/PowerPolicyController.h
     ${LAMBENT_SOURCE_DIR}/src/QuickSettingsController.h
@@ -1368,6 +1381,11 @@ add_executable(test_shell_ipc
     ${LAMBENT_SOURCE_DIR}/src/ipc/notificationsipctarget.cpp
     ${LAMBENT_SOURCE_DIR}/src/ipc/PanelIpcTargets.h
     ${LAMBENT_SOURCE_DIR}/src/ipc/PortalIpcTargets.h
+    ${LAMBENT_SOURCE_DIR}/src/phosphoridle.cpp
+    ${LAMBENT_SOURCE_DIR}/src/SessionPower.h
+    ${LAMBENT_SOURCE_DIR}/src/sessionpower.cpp
+    ${LAMBENT_SOURCE_DIR}/src/ipc/IdleIpcTarget.h
+    ${LAMBENT_SOURCE_DIR}/src/ipc/idleipctarget.cpp
     ${LAMBENT_SOURCE_DIR}/src/ipc/SessionIpcTargets.h
     ${LAMBENT_SOURCE_DIR}/src/ipc/ShellIpc.h
     ${LAMBENT_SOURCE_DIR}/src/ipc/ShellIpcTarget.h
@@ -1406,6 +1424,7 @@ target_link_libraries(test_shell_ipc
         PhosphorServiceClipboard::PhosphorServiceClipboard
         PhosphorServiceIconTheme::PhosphorServiceIconTheme
         PhosphorServiceIdle::PhosphorServiceIdle
+        PhosphorServiceLock::PhosphorServiceLock
         PhosphorServiceMpris::PhosphorServiceMpris
         PhosphorServiceNetwork::PhosphorServiceNetwork
         PhosphorServiceNightLight::PhosphorServiceNightLight

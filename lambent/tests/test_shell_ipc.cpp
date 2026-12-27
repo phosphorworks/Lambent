@@ -15,9 +15,11 @@
 #include "FakeQuickSettings.h"
 #include "FakeRadios.h"
 #include "FakeServices.h"
+#include "FakeSession.h"
 #include "FileChooserPortal.h"
 #include "GlobalShortcutsPortal.h"
 #include "IdleController.h"
+#include "IdleHolds.h"
 #include "LauncherController.h"
 #include "NotificationController.h"
 #include "OsdController.h"
@@ -26,12 +28,14 @@
 #include "PortalDesktopHost.h"
 #include "PowerPolicyController.h"
 #include "QuickSettingsController.h"
+#include "SessionPower.h"
 #include "SettingsFiles.h"
 #include "StatusIconsController.h"
 #include "StatusIconsSource.h"
 #include "SystemBellController.h"
 #include "ipc/AppearanceControlTarget.h"
 #include "ipc/PanelIpcTargets.h"
+#include "ipc/SessionIpcTargets.h"
 #include "ipc/ShellIpc.h"
 #include "version.h"
 
@@ -50,6 +54,7 @@
 #include <PhosphorServiceNotifications/NotificationModel.h>
 #include <PhosphorServiceNotifications/NotificationServer.h>
 #include <PhosphorServiceClipboard/ClipboardService.h>
+#include <PhosphorServiceLock/LockService.h>
 #include <PhosphorServiceSni/StatusNotifierItem.h>
 #include <PhosphorServiceSni/TrayItems.h>
 #include <PhosphorShellLauncher/AppStripModel.h>
@@ -63,6 +68,7 @@
 
 #include <QCryptographicHash>
 #include <QDateTime>
+#include <QDeadlineTimer>
 #include <QDBusConnection>
 #include <QDBusConnectionInterface>
 #include <QDBusMessage>
@@ -99,8 +105,10 @@
 #include <QThread>
 #include <QTest>
 #include <QTimeZone>
+#include <QTimer>
 
 #include <algorithm>
+#include <chrono>
 #include <memory>
 #include <optional>
 #include <vector>
@@ -222,6 +230,13 @@ public:
     Q_INVOKABLE bool lockSession()
     {
         return notes(QStringLiteral("lock")) && lockSupported;
+    }
+    /// What the scene does with a logout. It answers through ShellScene.
+    std::function<void()> endSession = [] { };
+    Q_INVOKABLE bool requestLogout()
+    {
+        endSession();
+        return notes(QStringLiteral("logout"));
     }
     /// What the scene does with the app.
     std::function<void()> useTrayApp = [] { };
@@ -654,6 +669,24 @@ public:
     }
 };
 
+/// QTest::qWaitFor() sleeps 10 ms after each pass of the event loop, and the many calls of these tests add that up.
+/// This one looks again as soon as an event comes, and at least each 10 ms.
+template<typename Predicate>
+bool waitFor(Predicate isDone, std::chrono::milliseconds timeout = std::chrono::seconds(5))
+{
+    const QDeadlineTimer deadline(timeout);
+    QTimer wake;
+    wake.start(10);
+    while (!isDone()) {
+        if (deadline.hasExpired()) {
+            return false;
+        }
+        QCoreApplication::processEvents(QEventLoop::WaitForMoreEvents);
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    }
+    return true;
+}
+
 struct Shell
 {
     explicit Shell(bool testMode = false, Lights which = Lights::All)
@@ -693,6 +726,10 @@ struct Shell
         shortcuts.setSocketPathOverride(QString());
         osd.attachHost(&osdHost);
         shellScene.attach(scene.get());
+        scene->endSession = [this] {
+            shellScene.tellLogout(scene.get(), true, {});
+        };
+        followCompositor(idleHolds, compositor);
         tray.add(
             QStringLiteral("org.example.Chat"),
             {{QStringLiteral("title"), QStringLiteral("Chat")}, {QStringLiteral("menuPath"), QStringLiteral("/Menu")}});
@@ -722,6 +759,8 @@ struct Shell
                             .quickSettings = quickSettings.get(),
                             .power = &power,
                             .idle = &idle,
+                            .idleHolds = &idleHolds,
+                            .sessionPower = &sessionPower,
                             .bell = &bell,
                             .compositor = &compositor,
                             .portals = &portals,
@@ -742,12 +781,12 @@ struct Shell
             || !client.connectToServer(router.socketPath())) {
             return false;
         }
-        return QTest::qWaitFor([this] {
+        return waitFor([this] {
                    return client.state() == PhosphorIpc::IpcClient::State::Connected && launcher.knowsApp(kApp)
                        && media.playerCount() == 1 && media.playerAt(0)->canControl()
                        && quickSettings->powerAvailable();
                })
-            && QTest::qWaitFor([this] {
+            && waitFor([this] {
                    // Each of them loads its objects in several steps.
                    const QJsonArray networks = call(QStringLiteral("network.accessPoints")).result.toArray();
                    return airplane->wwanAvailable() && airplane->bluetoothEnabled() && networks.size() == 4
@@ -787,7 +826,7 @@ struct Shell
         client.subscribe(target, QStringLiteral("changed"), [&subscribed](const IpcReply& reply) {
             subscribed = reply;
         });
-        const bool answered = QTest::qWaitFor([&subscribed] {
+        const bool answered = waitFor([&subscribed] {
             return subscribed.has_value();
         });
         return answered && !subscribed->isError() ? events : nullptr;
@@ -810,7 +849,7 @@ struct Shell
         client.call(name.section(u'.', 0, 0), name.section(u'.', 1), arguments, [&reply](const IpcReply& r) {
             reply = r;
         });
-        const bool answered = QTest::qWaitFor([&reply] {
+        const bool answered = waitFor([&reply] {
             return reply.has_value();
         });
         return answered ? *reply : IpcReply{{}, QStringLiteral("NO_ANSWER"), {}, {}, true};
@@ -871,6 +910,9 @@ struct Shell
     IdleController idle;
     SystemBellController bell;
     PhosphorLiveController compositor;
+    IdleHolds idleHolds{&idle, QDBusConnection::sessionBus(), phosphorIdle(compositor)};
+    SessionTestSupport::FakeLogind logind;
+    SessionPower sessionPower{QDBusConnection::sessionBus(), SessionTestSupport::FakeLogind::Service};
     PortalDesktopHost portals;
     QDBusConnection radioBus = QDBusConnection::connectToBus(QDBusConnection::SessionBus, QStringLiteral("radios"));
     SampleRadios fakeRadios{radioBus};
@@ -915,11 +957,11 @@ public:
     /// by itself.
     int wait()
     {
-        const bool ended = QTest::qWaitFor(
+        const bool ended = waitFor(
             [this] {
                 return m_process.state() == QProcess::NotRunning;
             },
-            10000);
+            std::chrono::seconds(10));
         if (!ended) {
             m_process.kill();
             m_process.waitForFinished();
@@ -1070,6 +1112,10 @@ QList<Row> rows(const QString& image)
          false,
          true},
         {QStringLiteral("globalshortcuts.save"), {}, refused, QStringLiteral("CALL_FAILED"), false, true},
+        {QStringLiteral("idle.status"), {}, Lock::Reduced},
+        {QStringLiteral("idle.inhibit"), {QStringLiteral("Film")}, allowed},
+        {QStringLiteral("idle.release"), {QStringLiteral("1")}, allowed},
+        {QStringLiteral("idle.toggleInhibit"), {}, allowed},
         {QStringLiteral("launcher.show"), {}, refused, {}, true},
         {QStringLiteral("launcher.show"), {output}, refused, {}, true},
         {QStringLiteral("launcher.open"), {}, refused, {}, true},
@@ -1083,6 +1129,7 @@ QList<Row> rows(const QString& image)
         {QStringLiteral("launcher.hide"), {}, allowed},
         {QStringLiteral("launcher.filters"), {}, allowed},
         {QStringLiteral("lock.lock"), {}, allowed},
+        {QStringLiteral("lock.status"), {}, allowed},
         {QStringLiteral("media.list"), {}, allowed},
         {QStringLiteral("media.status"), {}, Lock::Reduced},
         {QStringLiteral("media.play"), {}, allowed},
@@ -1155,6 +1202,12 @@ QList<Row> rows(const QString& image)
         {QStringLiteral("radios.setWifi"), {true}},
         {QStringLiteral("radios.setBluetooth"), {true}},
         {QStringLiteral("radios.setWwan"), {true}},
+        {QStringLiteral("session.status"), {}, allowed},
+        {QStringLiteral("session.suspend"), {}, allowed},
+        {QStringLiteral("session.hibernate"), {}, allowed},
+        {QStringLiteral("session.logout"), {true}},
+        {QStringLiteral("session.reboot"), {true}},
+        {QStringLiteral("session.powerOff"), {true}},
         {QStringLiteral("shell.status"), {}, allowed},
         {QStringLiteral("shell.reload"), {}},
         {QStringLiteral("tray.status"), {}},
@@ -1898,7 +1951,7 @@ private Q_SLOTS:
         QTRY_COMPARE(subscribed, 2);
         // Waits for one event and takes it.
         const auto next = [&events] {
-            return QTest::qWaitFor([&events] {
+            return waitFor([&events] {
                 return !events.isEmpty();
             })
                 ? events.takeFirst()
@@ -2848,7 +2901,7 @@ private Q_SLOTS:
             return shell.call(QString::fromLatin1(function), {key});
         };
         // QTRY_VERIFY can call it more than one time.
-        QVERIFY(QTest::qWaitFor([&call] {
+        QVERIFY(waitFor([&call] {
             return !call("tray.activate").isError();
         }));
         QTRY_COMPARE(app.calls().join(QLatin1Char(' ')), QStringLiteral("token 2 Activate"));
@@ -3574,7 +3627,7 @@ private Q_SLOTS:
         };
         const auto wifiReaches = [&](uint state, uint reason = 0) {
             shell.fakeRadios.setWifiState(state, reason);
-            return QTest::qWaitFor([&] {
+            return waitFor([&] {
                 return uint(wifiDevice()->state()) == state && uint(wifiDevice()->stateReason()) == reason;
             });
         };
@@ -3708,12 +3761,12 @@ private Q_SLOTS:
         const auto failing = [&](uint state, uint reason) {
             const qsizetype before = shell.fakeRadios.calls.size();
             const auto reply = shell.begin(connect, {home});
-            const bool asked = QTest::qWaitFor([&] {
+            const bool asked = waitFor([&] {
                 return shell.fakeRadios.calls.size() > before;
             });
             shell.fakeRadios.setWifiState(RadioTestSupport::Prepare);
             shell.fakeRadios.setWifiState(state, reason);
-            const bool answered = QTest::qWaitFor([&] {
+            const bool answered = waitFor([&] {
                 return reply->has_value();
             });
             shell.fakeRadios.setWifiState(RadioTestSupport::Disconnected);
@@ -4585,6 +4638,338 @@ private Q_SLOTS:
         QCOMPARE(shell.call(QStringLiteral("lock.lock")).errorCode, QStringLiteral("NOT_SUPPORTED"));
     }
 
+    void theLockTellsItsState()
+    {
+        using State = PhosphorServiceLock::LockService::State;
+        Shell shell;
+        QVERIFY(shell.start());
+        QList<bool> told;
+        connect(&shell.client, &PhosphorIpc::IpcClient::eventReceived, &shell.client,
+                [&told](qint64, const QString& target, const QString&, const QJsonArray& arguments) {
+                    if (target == QLatin1String("lock")) {
+                        told.append(arguments.at(0).toObject().value(QStringLiteral("locked")).toBool());
+                    }
+                });
+        std::optional<IpcReply> subscribed;
+        shell.client.subscribe(QStringLiteral("lock"), QStringLiteral("lockedChanged"),
+                               [&subscribed](const IpcReply& reply) {
+                                   subscribed = reply;
+                               });
+        QTRY_VERIFY(subscribed && !subscribed->isError());
+        const auto status = [&shell] {
+            const QJsonObject state = shell.call(QStringLiteral("lock.status")).result.toObject();
+            return QStringLiteral("%1 %2 %3")
+                .arg(state.value(QStringLiteral("locked")).toBool())
+                .arg(state.value(QStringLiteral("state")).toString())
+                .arg(state.value(QStringLiteral("supported")).toBool());
+        };
+        QCOMPARE(status(), QStringLiteral("0 unlocked 0"));
+        shell.shellScene.setLockState(shell.scene.get(), int(State::Unlocked), true);
+        QCOMPARE(status(), QStringLiteral("0 unlocked 1"));
+        shell.setLocked(true);
+        shell.shellScene.setLockState(shell.scene.get(), int(State::Authenticating), true);
+        QCOMPARE(status(), QStringLiteral("1 authenticating 1"));
+        // Another scene, such as the one before a reload, changes nothing.
+        QObject other;
+        shell.shellScene.setLockState(&other, int(State::Unlocked), false);
+        QCOMPARE(status(), QStringLiteral("1 authenticating 1"));
+        shell.setLocked(false);
+        QTRY_COMPARE(told, (QList<bool>{true, false}));
+    }
+
+    // Two holds, and the one of the key. Each ends alone.
+    void aHoldKeepsTheSessionAwake()
+    {
+        Shell shell;
+        QVERIFY(shell.start());
+        const auto events = shell.changesOf(QStringLiteral("idle"));
+        QVERIFY(events);
+        const auto hold = [&shell](const QString& reason) {
+            return shell.call(QStringLiteral("idle.inhibit"), {reason}).result[QLatin1String("id")].toString();
+        };
+        const auto toggle = [&shell] {
+            return shell.call(QStringLiteral("idle.toggleInhibit")).result[QLatin1String("inhibited")];
+        };
+        const auto status = [&shell] {
+            return shell.call(QStringLiteral("idle.status")).result.toObject();
+        };
+        QCOMPARE(status().value(QStringLiteral("inhibited")), QJsonValue(false));
+        QCOMPARE(status().value(QStringLiteral("owner")), QJsonValue(QStringLiteral("shell")));
+        QCOMPARE(status().value(QStringLiteral("timeouts")).toObject().value(QStringLiteral("lock")),
+                 QJsonValue(shell.idle.lockTimeoutSec()));
+        const QString film = hold(QStringLiteral(" Film "));
+        const QString copy = hold(QStringLiteral("Copy"));
+        QVERIFY(!film.isEmpty() && !copy.isEmpty() && film != copy);
+        const QJsonObject first = status().value(QStringLiteral("inhibitors")).toArray().at(0).toObject();
+        QCOMPARE(first.value(QStringLiteral("reason")), QJsonValue(QStringLiteral("Film")));
+        QCOMPARE(first.value(QStringLiteral("kind")), QJsonValue(QStringLiteral("command")));
+        QCOMPARE(first.value(QStringLiteral("app")),
+                 QJsonValue(QFileInfo(QCoreApplication::applicationFilePath()).fileName()));
+        shell.setLocked(true);
+        QVERIFY(!QJsonDocument(status()).toJson().contains("Film"));
+        shell.setLocked(false);
+
+        QVERIFY(!shell.call(QStringLiteral("idle.release"), {film}).isError());
+        QVERIFY(shell.idle.isInhibited());
+        QCOMPARE(shell.call(QStringLiteral("idle.release"), {film}).errorCode, QStringLiteral("NO_IDLE_HOLD"));
+        QCOMPARE(toggle(), QJsonValue(true));
+        QVERIFY(!shell.call(QStringLiteral("idle.release"), {copy}).isError());
+        QVERIFY(shell.idle.isInhibited());
+        QCOMPARE(toggle(), QJsonValue(false));
+        QVERIFY(!shell.idle.isInhibited());
+        QTRY_COMPARE(events->last().value(QStringLiteral("inhibited")), QJsonValue(false));
+        QCOMPARE(events->last().value(QStringLiteral("inhibitorCount")), QJsonValue(0));
+        for (const QJsonObject& event : std::as_const(*events)) {
+            QVERIFY(!event.contains(QStringLiteral("inhibitors")));
+        }
+
+        // An app has its own hold, and a command does not end it.
+        const QString app =
+            shell.idleHolds.add({.app = kApp, .reason = QStringLiteral("Slides"), .source = IdleHolds::Source::Portal});
+        QCOMPARE(shell.call(QStringLiteral("idle.release"), {app}).errorCode, QStringLiteral("NO_IDLE_HOLD"));
+        QVERIFY(shell.idle.isInhibited());
+        QCOMPARE(status().value(QStringLiteral("inhibitors")).toArray().at(0).toObject().value(QStringLiteral("kind")),
+                 QJsonValue(QStringLiteral("portal")));
+
+        for (const QJsonArray& wrong : {QJsonArray{QStringLiteral("  ")}, QJsonArray{QStringLiteral("a"), -1},
+                                        QJsonArray{QStringLiteral("a"), 7 * 24 * 60 + 1}}) {
+            QCOMPARE(shell.call(QStringLiteral("idle.inhibit"), wrong).errorCode, QStringLiteral("INVALID_ARG"));
+        }
+        QCOMPARE(shell.idleHolds.holds().size(), 1);
+        QVERIFY(shell.idleHolds.release(app));
+
+        // A hold with a time ends by itself.
+        const QString shortHold =
+            shell.idleHolds.add({.app = kApp, .reason = {}, .duration = std::chrono::milliseconds(50)});
+        QVERIFY(shell.idleHolds.contains(shortHold));
+        QVERIFY(shell.idle.isInhibited());
+        QTRY_VERIFY(!shell.idleHolds.contains(shortHold));
+        QVERIFY(!shell.idle.isInhibited());
+    }
+
+    // Phosphor has idle times of its own, so the command works only when it holds them too.
+    void aHoldReachesPhosphor()
+    {
+        SessionTestSupport::FakePhosphorIdle phosphor;
+        QVERIFY(phosphor.start());
+        Shell shell;
+        QVERIFY(shell.start());
+        // This hold is from the time before the connection.
+        const QString early = shell.idleHolds.add({.app = kApp, .reason = {}, .source = IdleHolds::Source::Portal});
+        shell.compositor.setSocketPathOverride(phosphor.socket());
+        shell.compositor.start();
+        QTRY_VERIFY(shell.compositor.sessionStatusKnown());
+        shell.idle.setCompositorOwnsIdle(true);
+        QTRY_COMPARE(phosphor.holds.size(), 1);
+        QVERIFY(!phosphor.holds.constBegin()->isEmpty());
+
+        const IpcReply film = shell.call(QStringLiteral("idle.inhibit"), {QStringLiteral("Film")});
+        QVERIFY2(!film.isError(), qPrintable(film.errorMessage));
+        QVERIFY(phosphor.holds.values().contains(QStringLiteral("Film")));
+        const auto status = [&shell](const char* field) {
+            return shell.call(QStringLiteral("idle.status")).result[QLatin1String(field)];
+        };
+        QCOMPARE(status("owner"), QJsonValue(QStringLiteral("compositor")));
+        QCOMPARE(status("timeouts")[QLatin1String("lock")], QJsonValue(300));
+        QCOMPARE(status("timeouts")[QLatin1String("dpms")], QJsonValue(600));
+
+        // Phosphor starts again, and its holds are gone.
+        phosphor.stop();
+        QTRY_VERIFY(!shell.compositor.connected());
+        QCOMPARE(shell.idleHolds.holds().size(), 2);
+        QVERIFY(phosphor.start());
+        QTRY_COMPARE_WITH_TIMEOUT(phosphor.holds.size(), 2, 15000);
+        QVERIFY(phosphor.holds.values().contains(QStringLiteral("Film")));
+        QVERIFY(!shell.call(QStringLiteral("idle.release"), {film.result[QLatin1String("id")]}).isError());
+        QTRY_COMPARE(phosphor.holds.size(), 1);
+        QVERIFY(shell.idleHolds.release(early));
+        QTRY_COMPARE(phosphor.holds.size(), 0);
+        QTRY_COMPARE(status("inhibited"), QJsonValue(false));
+
+        // Another app holds it, or the session is idle: Phosphor tells it.
+        phosphor.holds.insert(QStringLiteral("other"), QString());
+        phosphor.tellIdle(true);
+        QTRY_COMPARE(status("inhibited"), QJsonValue(true));
+        QCOMPARE(status("idle"), QJsonValue(true));
+        phosphor.holds.clear();
+
+        phosphor.refuses = true;
+        // The app of the portal has its answer already, so its hold stays for the timers of the shell.
+        const QString video = shell.idleHolds.add({.app = kApp, .reason = {}, .source = IdleHolds::Source::Portal});
+        const IpcReply refused = shell.call(QStringLiteral("idle.inhibit"), {QStringLiteral("Film")});
+        QCOMPARE(refused.errorCode, QStringLiteral("UNAVAILABLE"));
+        QCOMPARE(refused.errorMessage, QStringLiteral("There are 256 holds already."));
+        // Phosphor answers in order, so its answer for the portal is there too.
+        QCOMPARE(phosphor.refused, 2);
+        QVERIFY(shell.idleHolds.contains(video));
+        QVERIFY(shell.idle.isInhibited());
+        QVERIFY(shell.idleHolds.release(video));
+        QVERIFY(!shell.idle.isInhibited());
+        QCOMPARE(shell.call(QStringLiteral("idle.toggleInhibit")).errorCode, QStringLiteral("UNAVAILABLE"));
+        phosphor.refuses = false;
+        QCOMPARE(shell.call(QStringLiteral("idle.toggleInhibit")).result[QLatin1String("inhibited")], QJsonValue(true));
+        QCOMPARE(phosphor.holds.size(), 1);
+        QCOMPARE(shell.call(QStringLiteral("idle.toggleInhibit")).result[QLatin1String("inhibited")],
+                 QJsonValue(false));
+        QTRY_COMPARE(phosphor.holds.size(), 0);
+
+        // The key again, before Phosphor answers: no hold stays.
+        phosphor.silent = true;
+        const auto on = shell.begin(QStringLiteral("idle.toggleInhibit"));
+        QTRY_COMPARE(phosphor.holds.size(), 1);
+        QCOMPARE(shell.call(QStringLiteral("idle.toggleInhibit")).result[QLatin1String("inhibited")],
+                 QJsonValue(false));
+        QTRY_VERIFY(on->has_value());
+        QCOMPARE((*on)->errorCode, QStringLiteral("UNAVAILABLE"));
+        phosphor.answer();
+        QTRY_COMPARE(phosphor.holds.size(), 0);
+        QVERIFY(!shell.idle.isInhibited());
+
+        // No answer at all.
+        const auto silent = shell.begin(QStringLiteral("idle.inhibit"), {QStringLiteral("Film")});
+        QTRY_VERIFY_WITH_TIMEOUT(silent->has_value(), IdleHolds::kAnswerMs + 3000);
+        QCOMPARE((*silent)->errorCode, QStringLiteral("UNAVAILABLE"));
+        QCOMPARE(shell.idleHolds.holds().size(), 0);
+    }
+
+    void theComputerSleepsAndEnds()
+    {
+        Shell shell;
+        QVERIFY(shell.start());
+        const auto code = [&shell](const char* function, const QJsonArray& arguments = {}) {
+            return shell.call(QStringLiteral("session.") + QLatin1String(function), arguments).errorCode;
+        };
+        shell.logind.can = {{QStringLiteral("Hibernate"), QStringLiteral("na")},
+                            {QStringLiteral("Reboot"), QStringLiteral("challenge")},
+                            {QStringLiteral("PowerOff"), QStringLiteral("no")}};
+        const QJsonObject status = shell.call(QStringLiteral("session.status")).result.toObject();
+        QCOMPARE(status,
+                 (QJsonObject{{QStringLiteral("canSuspend"), true},
+                              {QStringLiteral("canHibernate"), false},
+                              {QStringLiteral("canReboot"), true},
+                              {QStringLiteral("canPowerOff"), false}}));
+        QCOMPARE(code("suspend"), QString());
+        QCOMPARE(code("hibernate"), QStringLiteral("NOT_SUPPORTED"));
+        QCOMPARE(code("powerOff", {true}), QStringLiteral("NOT_SUPPORTED"));
+        QCOMPARE(code("reboot"), QStringLiteral("NOT_CONFIRMED"));
+        QCOMPARE(code("powerOff"), QStringLiteral("NOT_CONFIRMED"));
+        QCOMPARE(code("reboot", {true}), QString());
+        QCOMPARE(shell.logind.actions, (QStringList{QStringLiteral("Suspend true"), QStringLiteral("Reboot true")}));
+
+        // The question for a password cannot show over the lock screen.
+        shell.logind.actions.clear();
+        shell.setLocked(true);
+        QCOMPARE(code("suspend"), QString());
+        QCOMPARE(shell.logind.actions, QStringList{QStringLiteral("Suspend false")});
+        shell.setLocked(false);
+
+        // A program that only wants time does not block. The one that blocks has its name in the error.
+        const QString burner = QStringLiteral("Disc burner");
+        const QString why = QStringLiteral("Writes holiday.iso");
+        shell.logind.inhibitors = {
+            {.what = QStringLiteral("sleep:shutdown"),
+             .who = QStringLiteral("Shell"),
+             .why = QString(),
+             .mode = QStringLiteral("delay")},
+            {.what = QStringLiteral("idle:sleep"), .who = burner, .why = why, .mode = QStringLiteral("block")}};
+        const IpcReply blocked = shell.call(QStringLiteral("session.suspend"));
+        QCOMPARE(blocked.errorCode, QStringLiteral("BLOCKED"));
+        QCOMPARE(blocked.errorDetail.value(QStringLiteral("app")), QJsonValue(burner));
+        QCOMPARE(blocked.errorDetail.value(QStringLiteral("reason")), QJsonValue(why));
+        QVERIFY(blocked.errorMessage.contains(burner));
+        QCOMPARE(code("reboot", {true}), QString());
+        shell.setLocked(true);
+        const IpcReply locked = shell.call(QStringLiteral("session.suspend"));
+        QCOMPARE(locked.errorDetail, (QJsonObject{{QStringLiteral("app"), burner}}));
+        QVERIFY(!locked.errorMessage.contains(why));
+        shell.setLocked(false);
+        shell.logind.inhibitors.clear();
+
+        // An app of the portal, which logind does not know. It has no say in a restart.
+        shell.sessionPower.setSleepBlocker([] {
+            return std::optional(SessionPower::Failure{.kind = SessionPower::Failure::Kind::Blocked, .app = kApp});
+        });
+        shell.logind.actions.clear();
+        const IpcReply portal = shell.call(QStringLiteral("session.suspend"));
+        QCOMPARE(portal.errorCode, QStringLiteral("BLOCKED"));
+        QCOMPARE(portal.errorDetail, (QJsonObject{{QStringLiteral("app"), kApp}}));
+        QCOMPARE(code("hibernate"), QStringLiteral("BLOCKED"));
+        QCOMPARE(code("reboot", {true}), QString());
+        QCOMPARE(shell.logind.actions, QStringList{QStringLiteral("Reboot true")});
+        shell.sessionPower.setSleepBlocker({});
+
+        shell.logind.refuses = true;
+        QCOMPARE(shell.call(QStringLiteral("session.suspend")).errorMessage, QStringLiteral("Not today"));
+        shell.logind.silent = true;
+        const auto state = shell.begin(QStringLiteral("session.status"));
+        const auto sleep = shell.begin(QStringLiteral("session.suspend"));
+        QTRY_VERIFY_WITH_TIMEOUT(state->has_value() && sleep->has_value(), SessionPower::kAnswerMs + 3000);
+        QCOMPARE((*state)->errorCode, QStringLiteral("UNAVAILABLE"));
+        QCOMPARE((*sleep)->errorCode, QStringLiteral("UNAVAILABLE"));
+    }
+
+    void thePowerAnswersWithoutASystemBus()
+    {
+        SessionPower power{QDBusConnection(QStringLiteral("no such bus"))};
+        std::optional<SessionPower::Failure::Kind> abilities;
+        std::optional<SessionPower::Failure::Kind> sleep;
+        power.askAbilities([&abilities](const std::expected<SessionPower::Abilities, SessionPower::Failure>& done) {
+            abilities = done ? SessionPower::Failure::Kind::Refused : done.error().kind;
+        });
+        power.run(SessionPower::Action::Suspend, true,
+                  [&sleep](const std::expected<void, SessionPower::Failure>& done) {
+                      sleep = done ? SessionPower::Failure::Kind::Refused : done.error().kind;
+                  });
+        QTRY_VERIFY(abilities && sleep);
+        QCOMPARE(*abilities, SessionPower::Failure::Kind::NoAnswer);
+        QCOMPARE(*sleep, SessionPower::Failure::Kind::NoAnswer);
+    }
+
+    void aLogoutAnswersWhenTheAppsAgree()
+    {
+        const QString logout = QStringLiteral("session.logout");
+        auto shell = std::make_unique<Shell>();
+        QVERIFY(shell->start());
+        QCOMPARE(shell->call(logout).errorCode, QStringLiteral("NOT_CONFIRMED"));
+        QVERIFY(!shell->scene->calls.contains(QStringLiteral("logout")));
+
+        shell->scene->endSession = [] { };
+        auto reply = shell->begin(logout, {true});
+        QTRY_VERIFY(shell->scene->calls.contains(QStringLiteral("logout")));
+        QVERIFY(!reply->has_value());
+        shell->shellScene.tellLogout(shell->scene.get(), true, {});
+        QTRY_VERIFY(reply->has_value());
+        QVERIFY(!(*reply)->isError());
+
+        reply = shell->begin(logout, {true});
+        QTRY_COMPARE(shell->scene->calls.count(QStringLiteral("logout")), 2);
+        shell->shellScene.tellLogout(shell->scene.get(), false, kApp);
+        QTRY_VERIFY(reply->has_value());
+        QCOMPARE((*reply)->errorCode, QStringLiteral("CANCELED"));
+        QCOMPARE((*reply)->errorDetail.value(QStringLiteral("app")), QJsonValue(kApp));
+
+        // The apps and the scene give no answer.
+        const auto session = std::ranges::find_if(shell->targets, [](const auto& target) {
+            return qobject_cast<SessionIpcTarget*>(target.get()) != nullptr;
+        });
+        QVERIFY(session != shell->targets.cend());
+        auto* const target = static_cast<SessionIpcTarget*>(session->get());
+        target->setLogoutTimeout(std::chrono::milliseconds(50));
+        reply = shell->begin(logout, {true});
+        QTRY_VERIFY(reply->has_value());
+        target->setLogoutTimeout(std::chrono::milliseconds(SessionIpcTarget::kLogoutMs));
+        QCOMPARE((*reply)->errorCode, QStringLiteral("CALL_FAILED"));
+
+        // Two calls wait for the same answer.
+        reply = shell->begin(logout, {true});
+        const auto second = shell->begin(logout, {true});
+        QTRY_COMPARE(shell->scene->calls.count(QStringLiteral("logout")), 5);
+        QVERIFY(!reply->has_value() && !second->has_value());
+        shell->shellScene.tellLogout(shell->scene.get(), true, {});
+        QTRY_VERIFY(reply->has_value() && second->has_value());
+        QVERIFY(!(*reply)->isError() && !(*second)->isError());
+    }
+
     // The file dialog belongs to an app: a command does not take it over.
     void theFileDialogOfAnAppIsBusy()
     {
@@ -5063,6 +5448,10 @@ Item {
         QVERIFY(scene.contains("ShellScene.setLockInUse(ipcScene, root.lockInUse);"));
         QVERIFY(source.contains("readonly property bool lockInUse: sessionCoordinator.lockInUse"));
         QVERIFY(scene.contains("ipcScene.tellOpenSurface();"));
+        QVERIFY(scene.contains("ipcScene.tellLockState();"));
+        QVERIFY(source.contains("on_LockStateChanged: ipcScene.tellLockState()"));
+        QVERIFY(source.contains("on_LockSupportedChanged: ipcScene.tellLockState()"));
+        QVERIFY(source.contains("onLogoutAnswered: (goesOn, app) => ShellScene.tellLogout(ipcScene, goesOn, app)"));
         QVERIFY(scene.contains("ShellScene.setTray(ipcScene, ipcScene.tray);"));
         // Only a surface that shows the tray makes the model. Without one, an app would close its window into nothing.
         QVERIFY(
