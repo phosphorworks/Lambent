@@ -1570,6 +1570,11 @@ if(TARGET test_control_center_controller)
     phosphor_append_test_environment(test_control_center_controller
         "QT_QPA_PLATFORM=offscreen:configfile=${CMAKE_CURRENT_SOURCE_DIR}/two-screens.json")
 endif()
+# Quick Settings and the shortcut sheet know their monitor by the name.
+if(TARGET test_shell_qml_compiles)
+    phosphor_append_test_environment(test_shell_qml_compiles
+        "QT_QPA_PLATFORM=offscreen:configfile=${CMAKE_CURRENT_SOURCE_DIR}/two-screens.json")
+endif()
 
 # Same fixture, different reason. SocketPopoutTransport's PRODUCTION default
 # screen-name resolver returns QScreen::name(), and the transport refuses an

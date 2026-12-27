@@ -21,7 +21,7 @@ ControlCenter {
         else
             root.closeDetail();
     }
-    readonly property string outputName: root.Window.window && root.Window.window.screen ? root.Window.window.screen.name : ""
+    readonly property string outputName: root.Screen.name
     readonly property var wallpaper: AppearanceStore.values.wallpapers[outputName] || AppearanceStore.values.wallpapers[""] || ({})
     function openAppearance(page) {
         PickerRegistry.page = page;
