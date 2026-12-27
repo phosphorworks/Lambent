@@ -65,15 +65,21 @@ IpcFunctionInfo powerFunction(const QString& name, const QString& description)
     return {
         .name = name,
         .lockClass = IpcLockClass::Allowed,
-        .timeoutMs = SessionPower::kActionMs + (2 * SessionPower::kAnswerMs) + 2000,
-        .description = description,
+        // A restart also gives the apps their time, and can ask logind two times more.
+        .timeoutMs = SessionPower::kQuestionMs + (4 * SessionPower::kAnswerMs) + SessionIpcTarget::kAppsMs + 2000,
+        .description = description
+            + QStringLiteral(
+                           " The policy of the system can ask for a password first, such as for a session that is not "
+                           "active. The call then waits for the user, for 10 minutes at most. While the session is "
+                           "locked, nothing asks."),
         .errors = {
             {.code = QString::fromLatin1(PhosphorIpc::ErrorCode::NotSupported),
              .description = QStringLiteral("The computer cannot do it.")},
             {.code = QString::fromLatin1(ShellErrorCode::Blocked),
              .description = QStringLiteral(
-                 "A program does not let it happen. The detail has its name as "
-                 "app, which can be empty. It has the reason too, when there is one and the session is not locked.")},
+                 "An app or a program does not let it happen. The detail has the ID of the app or the name of the "
+                 "program as app, which can be empty. It has the reason too, when there is one and the session is not "
+                 "locked.")},
             {.code = QString::fromLatin1(PhosphorIpc::ErrorCode::CallFailed),
              .description = QStringLiteral("The system refused it.")},
             noLogind()}};
@@ -96,14 +102,14 @@ QList<IpcFunctionInfo> sessionFunctions()
     };
     IpcFunctionInfo logout{
         .name = QStringLiteral("logout"),
-        .timeoutMs = SessionIpcTarget::kLogoutMs + 5000,
+        .timeoutMs = SessionIpcTarget::kAppsMs + 5000,
         .description = QStringLiteral("Ends the session. The apps get the time to save first. The answer comes when "
                                       "they agree, before the session ends. An app can stop the logout. One that has "
                                       "an ID and does not answer in time cannot."),
         .errors = {{.code = QString::fromLatin1(PhosphorIpc::ErrorCode::Canceled),
                     .description = QStringLiteral("An app stopped the logout. The detail has its ID as app.")},
                    {.code = QString::fromLatin1(PhosphorIpc::ErrorCode::CallFailed),
-                    .description = QStringLiteral("The logout did not start.")},
+                    .description = QStringLiteral("The session already ends in another way.")},
                    {.code = QString::fromLatin1(PhosphorIpc::ErrorCode::Unavailable),
                     .description = QStringLiteral("The shell shows no surfaces now.")}},
     };
@@ -127,9 +133,11 @@ QList<IpcFunctionInfo> sessionFunctions()
                                      "first, unless the settings turn that off.")),
         endFunction(std::move(logout),
                     QStringLiteral("true ends the session and closes its apps. Without it, nothing changes.")),
-        endFunction(powerFunction(QStringLiteral("reboot"), QStringLiteral("Starts the computer again.")),
+        endFunction(powerFunction(QStringLiteral("reboot"),
+                                  QStringLiteral("Starts the computer again. The apps get the time to save first.")),
                     QStringLiteral("true closes all apps and starts the computer again. Without it, nothing changes.")),
-        endFunction(powerFunction(QStringLiteral("powerOff"), QStringLiteral("Turns the computer off.")),
+        endFunction(powerFunction(QStringLiteral("powerOff"),
+                                  QStringLiteral("Turns the computer off. The apps get the time to save first.")),
                     QStringLiteral("true closes all apps and turns the computer off. Without it, nothing changes.")),
     };
 }
@@ -147,6 +155,7 @@ void failPower(IpcPendingReply& reply, const SessionPower::Failure& failure, boo
     case Kind::NotSupported:
         fail(PhosphorIpc::ErrorCode::NotSupported, QStringLiteral("The computer cannot do this."));
         return;
+    case Kind::Denied:
     case Kind::Refused:
         fail(PhosphorIpc::ErrorCode::CallFailed, failure.text);
         return;
@@ -204,15 +213,6 @@ void LockIpcTarget::lock()
 SessionIpcTarget::SessionIpcTarget(const ShellIpcContext& context)
     : ShellIpcTarget(context, QStringLiteral("session"), sessionFunctions())
 {
-    m_end.setSingleShot(true);
-    m_end.setInterval(kLogoutMs);
-    QObject::connect(&m_end, &QTimer::timeout, this, [this] {
-        for (IpcPendingReply& reply : std::exchange(m_logouts, {})) {
-            reply.fail(QString::fromLatin1(PhosphorIpc::ErrorCode::CallFailed),
-                       QStringLiteral("The logout did not start."));
-        }
-    });
-    QObject::connect(context.scene, &ShellScene::logoutAnswered, this, &SessionIpcTarget::answerLogout);
 }
 
 void SessionIpcTarget::status()
@@ -230,19 +230,21 @@ void SessionIpcTarget::status()
         });
 }
 
-void SessionIpcTarget::run(SessionPower::Action action)
+SessionPower::Answer SessionIpcTarget::powerAnswer()
 {
-    const ShellScene* const scene = context().scene;
-    // The question for a password cannot show over the lock screen.
-    const bool interactive = !scene->isLocked();
-    context().sessionPower->run(action, interactive,
-                                [reply = deferReply(), scene](std::expected<void, SessionPower::Failure> done) mutable {
-                                    if (done) {
-                                        reply.finish();
-                                    } else {
-                                        failPower(reply, done.error(), scene->isLocked());
-                                    }
-                                });
+    return [reply = deferReply(), scene = context().scene](std::expected<void, SessionPower::Failure> done) mutable {
+        if (done) {
+            reply.finish();
+        } else {
+            failPower(reply, done.error(), scene->isLocked());
+        }
+    };
+}
+
+bool SessionIpcTarget::canAskPassword() const
+{
+    // The question cannot show over the lock screen.
+    return !context().scene->isLocked();
 }
 
 bool SessionIpcTarget::confirmed(bool confirm, const QString& what)
@@ -256,25 +258,25 @@ bool SessionIpcTarget::confirmed(bool confirm, const QString& what)
 
 void SessionIpcTarget::suspend()
 {
-    run(SessionPower::Action::Suspend);
+    context().sessionPower->run(SessionPower::Action::Suspend, canAskPassword(), powerAnswer());
 }
 
 void SessionIpcTarget::hibernate()
 {
-    run(SessionPower::Action::Hibernate);
+    context().sessionPower->run(SessionPower::Action::Hibernate, canAskPassword(), powerAnswer());
 }
 
 void SessionIpcTarget::reboot(bool confirm)
 {
     if (confirmed(confirm, QStringLiteral("starts the computer again"))) {
-        run(SessionPower::Action::Reboot);
+        context().sessionEnd->request(SessionEnd::Action::Reboot, canAskPassword(), powerAnswer());
     }
 }
 
 void SessionIpcTarget::powerOff(bool confirm)
 {
     if (confirmed(confirm, QStringLiteral("turns the computer off"))) {
-        run(SessionPower::Action::PowerOff);
+        context().sessionEnd->request(SessionEnd::Action::PowerOff, canAskPassword(), powerAnswer());
     }
 }
 
@@ -283,28 +285,23 @@ void SessionIpcTarget::logout(bool confirm)
     if (!confirmed(confirm, QStringLiteral("ends the session")) || sceneMissing()) {
         return;
     }
-    // The scene can answer before it returns.
-    m_logouts.push_back(deferReply());
-    // A second call waits for the same answer of the apps.
-    if (!m_end.isActive()) {
-        m_end.start();
-    }
-    (void)context().scene->ask("requestLogout");
-}
-
-void SessionIpcTarget::answerLogout(bool goesOn, const QString& app)
-{
-    m_end.stop();
-    for (IpcPendingReply& reply : std::exchange(m_logouts, {})) {
-        if (goesOn) {
-            reply.finish();
-        } else {
+    context().sessionEnd->request(
+        SessionEnd::Action::Logout, false,
+        [reply = deferReply()](std::expected<void, SessionPower::Failure> done) mutable {
+            if (done) {
+                reply.finish();
+                return;
+            }
+            const SessionPower::Failure& failure = done.error();
+            if (failure.kind != SessionPower::Failure::Kind::Blocked) {
+                reply.fail(QString::fromLatin1(PhosphorIpc::ErrorCode::CallFailed), failure.text);
+                return;
+            }
             reply.fail(QString::fromLatin1(PhosphorIpc::ErrorCode::Canceled),
-                       app.isEmpty() ? QStringLiteral("An app stopped the logout.")
-                                     : QStringLiteral("\"%1\" stopped the logout.").arg(app),
-                       {{QStringLiteral("app"), app}});
-        }
-    }
+                       failure.app.isEmpty() ? QStringLiteral("An app stopped the logout.")
+                                             : QStringLiteral("\"%1\" stopped the logout.").arg(failure.app),
+                       {{QStringLiteral("app"), failure.app}});
+        });
 }
 
 } // namespace PhosphorShellApp

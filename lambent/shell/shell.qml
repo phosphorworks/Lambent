@@ -221,11 +221,6 @@ Item {
             root.closeDrawer();
             return true;
         }
-        // The coordinator tells later whether the logout goes on.
-        function requestLogout(): bool {
-            sessionCoordinator.requestLogout();
-            return true;
-        }
         function tellLockState(): void {
             ShellScene.setLockState(ipcScene, root._lockState, root._lockSupported);
         }
@@ -757,7 +752,6 @@ Item {
 
     SessionLockCoordinator {
         id: sessionCoordinator
-        onLogoutAnswered: (goesOn, app) => ShellScene.tellLogout(ipcScene, goesOn, app)
     }
 
     SessionLockScreens {
@@ -769,7 +763,9 @@ Item {
         id: powerMenuComponent
 
         PowerMenu {
+            hostEnds: true
             onCloseRequested: root.closeDrawer()
+            onEndRequested: id => sessionHoldMessage.ask(id, root.drawerScreen)
         }
     }
 
@@ -1429,6 +1425,15 @@ Item {
                     PolkitRegistry.cancel();
             }
         }
+    }
+
+    SessionHoldMessage {
+        id: sessionHoldMessage
+        sessionEnd: SessionEndRegistry
+        popouts: Popouts
+        screenNamed: name => BarRegistry.screenNamed(name)
+        onOpening: root.closeDrawer()
+        onFailed: (title, reason) => NotificationRegistry.send(title, reason)
     }
 
     function openPolkitPrompt(): void {

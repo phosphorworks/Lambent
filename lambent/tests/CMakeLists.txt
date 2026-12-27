@@ -1199,6 +1199,58 @@ target_link_libraries(test_session_lock_coordinator
 )
 add_test(NAME test_session_lock_coordinator COMMAND test_session_lock_coordinator)
 
+# SessionHoldMessage.qml: the message of the power menu follows SessionEnd, and each way to close it is an answer.
+add_executable(test_session_hold_message test_session_hold_message.cpp)
+target_link_libraries(test_session_hold_message
+    PRIVATE
+        Qt6::Test
+        Qt6::Core
+        Qt6::Qml
+        Qt6::Quick
+        lambent_shellplugin
+        PhosphorPopout::PhosphorPopout
+        PhosphorPopout::PhosphorPopoutQml
+        PhosphorPopoutQmlplugin
+        PhosphorShellPower::PhosphorShellPowerQml
+        PhosphorShellPowerQmlplugin
+        PhosphorDesign::PhosphorDesignQml
+        PhosphorDesignQmlplugin
+        PhosphorTheme::PhosphorThemeQml
+        PhosphorThemeQmlplugin
+)
+add_test(NAME test_session_hold_message COMMAND test_session_hold_message)
+
+# Logout, restart and shutdown: the apps of the Inhibit portal, the programs that block them in a fake logind, and the
+# message of the power menu.
+add_executable(test_session_end
+    test_session_end.cpp
+    ${LAMBENT_SOURCE_DIR}/src/ConfigFile.h
+    ${LAMBENT_SOURCE_DIR}/src/configfile.cpp
+    ${LAMBENT_SOURCE_DIR}/src/IdleController.h
+    ${LAMBENT_SOURCE_DIR}/src/idlecontroller.cpp
+    ${LAMBENT_SOURCE_DIR}/src/IdleHolds.h
+    ${LAMBENT_SOURCE_DIR}/src/idleholds.cpp
+    ${LAMBENT_SOURCE_DIR}/src/InhibitPortal.h
+    ${LAMBENT_SOURCE_DIR}/src/inhibitportal.cpp
+    ${LAMBENT_SOURCE_DIR}/src/SessionEnd.h
+    ${LAMBENT_SOURCE_DIR}/src/sessionend.cpp
+    ${LAMBENT_SOURCE_DIR}/src/SessionPower.h
+    ${LAMBENT_SOURCE_DIR}/src/sessionpower.cpp
+)
+target_include_directories(test_session_end PRIVATE ${LAMBENT_SOURCE_DIR}/src)
+target_link_libraries(test_session_end
+    PRIVATE
+        Qt6::Test
+        Qt6::Core
+        Qt6::DBus
+        PhosphorFsLoader::PhosphorFsLoader
+        PhosphorIpc::PhosphorIpc
+        PhosphorPaths::PhosphorPaths
+        PhosphorServiceIdle::PhosphorServiceIdle
+        PhosphorWayland::PhosphorWayland
+)
+add_test(NAME test_session_end COMMAND test_session_end)
+
 # System bell controller (xdg_system_bell_v1 forwarded over Phosphor IPC `session.systemBell`)
 # and SystemBellSurface.qml cue wiring.
 add_executable(test_system_bell
@@ -1382,6 +1434,8 @@ add_executable(test_shell_ipc
     ${LAMBENT_SOURCE_DIR}/src/ipc/PanelIpcTargets.h
     ${LAMBENT_SOURCE_DIR}/src/ipc/PortalIpcTargets.h
     ${LAMBENT_SOURCE_DIR}/src/phosphoridle.cpp
+    ${LAMBENT_SOURCE_DIR}/src/SessionEnd.h
+    ${LAMBENT_SOURCE_DIR}/src/sessionend.cpp
     ${LAMBENT_SOURCE_DIR}/src/SessionPower.h
     ${LAMBENT_SOURCE_DIR}/src/sessionpower.cpp
     ${LAMBENT_SOURCE_DIR}/src/ipc/IdleIpcTarget.h

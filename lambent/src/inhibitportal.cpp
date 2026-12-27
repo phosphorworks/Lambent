@@ -419,13 +419,13 @@ QVariantList InhibitPortal::activeInhibitors() const
     return out;
 }
 
-QStringList InhibitPortal::logoutBlockers() const
+QList<InhibitPortal::Blocker> InhibitPortal::logoutBlockers() const
 {
-    QStringList apps;
+    QList<Blocker> apps;
     for (const ActiveInhibitor& entry : m_inhibitors) {
         const App app{.ownerService = entry.ownerService, .appId = entry.appId};
         if ((entry.flags & InhibitLogout) != 0u && !m_silentApps.contains(app)) {
-            apps.append(entry.appId);
+            apps.append({.appId = entry.appId, .reason = entry.reason});
         }
     }
     return apps;

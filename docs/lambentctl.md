@@ -3642,16 +3642,16 @@ The function also works while the session is locked. The answer can take 5 secon
 lambentctl session suspend
 ```
 
-Lets the computer sleep. The session locks first, unless the settings turn that off.
+Lets the computer sleep. The session locks first, unless the settings turn that off. The policy of the system can ask for a password first, such as for a session that is not active. The call then waits for the user, for 10 minutes at most. While the session is locked, nothing asks.
 
 | Error | Meaning |
 | --- | --- |
 | `NOT_SUPPORTED` | The computer cannot do it. |
-| `BLOCKED` | A program does not let it happen. The detail has its name as app, which can be empty. It has the reason too, when there is one and the session is not locked. |
+| `BLOCKED` | An app or a program does not let it happen. The detail has the ID of the app or the name of the program as app, which can be empty. It has the reason too, when there is one and the session is not locked. |
 | `CALL_FAILED` | The system refused it. |
 | `UNAVAILABLE` | The service of the system for the session, logind, does not answer. |
 
-The function also works while the session is locked. The answer can take 68 seconds.
+The function also works while the session is locked. The answer can take 624 seconds.
 
 #### session.hibernate
 
@@ -3659,16 +3659,16 @@ The function also works while the session is locked. The answer can take 68 seco
 lambentctl session hibernate
 ```
 
-Saves the memory to the disk and turns the computer off. The session locks first, unless the settings turn that off.
+Saves the memory to the disk and turns the computer off. The session locks first, unless the settings turn that off. The policy of the system can ask for a password first, such as for a session that is not active. The call then waits for the user, for 10 minutes at most. While the session is locked, nothing asks.
 
 | Error | Meaning |
 | --- | --- |
 | `NOT_SUPPORTED` | The computer cannot do it. |
-| `BLOCKED` | A program does not let it happen. The detail has its name as app, which can be empty. It has the reason too, when there is one and the session is not locked. |
+| `BLOCKED` | An app or a program does not let it happen. The detail has the ID of the app or the name of the program as app, which can be empty. It has the reason too, when there is one and the session is not locked. |
 | `CALL_FAILED` | The system refused it. |
 | `UNAVAILABLE` | The service of the system for the session, logind, does not answer. |
 
-The function also works while the session is locked. The answer can take 68 seconds.
+The function also works while the session is locked. The answer can take 624 seconds.
 
 #### session.logout
 
@@ -3686,7 +3686,7 @@ Ends the session. The apps get the time to save first. The answer comes when the
 | --- | --- |
 | `NOT_CONFIRMED` | confirm is not true. |
 | `CANCELED` | An app stopped the logout. The detail has its ID as app. |
-| `CALL_FAILED` | The logout did not start. |
+| `CALL_FAILED` | The session already ends in another way. |
 | `UNAVAILABLE` | The shell shows no surfaces now. |
 
 While the session is locked, the call fails. The answer can take 15 seconds.
@@ -3697,7 +3697,7 @@ While the session is locked, the call fails. The answer can take 15 seconds.
 lambentctl session reboot [confirm]
 ```
 
-Starts the computer again.
+Starts the computer again. The apps get the time to save first. The policy of the system can ask for a password first, such as for a session that is not active. The call then waits for the user, for 10 minutes at most. While the session is locked, nothing asks.
 
 | Argument | Value | Description |
 | --- | --- | --- |
@@ -3707,11 +3707,11 @@ Starts the computer again.
 | --- | --- |
 | `NOT_CONFIRMED` | confirm is not true. |
 | `NOT_SUPPORTED` | The computer cannot do it. |
-| `BLOCKED` | A program does not let it happen. The detail has its name as app, which can be empty. It has the reason too, when there is one and the session is not locked. |
+| `BLOCKED` | An app or a program does not let it happen. The detail has the ID of the app or the name of the program as app, which can be empty. It has the reason too, when there is one and the session is not locked. |
 | `CALL_FAILED` | The system refused it. |
 | `UNAVAILABLE` | The service of the system for the session, logind, does not answer. |
 
-While the session is locked, the call fails. The answer can take 68 seconds.
+While the session is locked, the call fails. The answer can take 624 seconds.
 
 #### session.powerOff
 
@@ -3719,7 +3719,7 @@ While the session is locked, the call fails. The answer can take 68 seconds.
 lambentctl session powerOff [confirm]
 ```
 
-Turns the computer off.
+Turns the computer off. The apps get the time to save first. The policy of the system can ask for a password first, such as for a session that is not active. The call then waits for the user, for 10 minutes at most. While the session is locked, nothing asks.
 
 | Argument | Value | Description |
 | --- | --- | --- |
@@ -3729,11 +3729,11 @@ Turns the computer off.
 | --- | --- |
 | `NOT_CONFIRMED` | confirm is not true. |
 | `NOT_SUPPORTED` | The computer cannot do it. |
-| `BLOCKED` | A program does not let it happen. The detail has its name as app, which can be empty. It has the reason too, when there is one and the session is not locked. |
+| `BLOCKED` | An app or a program does not let it happen. The detail has the ID of the app or the name of the program as app, which can be empty. It has the reason too, when there is one and the session is not locked. |
 | `CALL_FAILED` | The system refused it. |
 | `UNAVAILABLE` | The service of the system for the session, logind, does not answer. |
 
-While the session is locked, the call fails. The answer can take 68 seconds.
+While the session is locked, the call fails. The answer can take 624 seconds.
 
 ### shell
 

@@ -9,14 +9,22 @@
 #include <QDBusPendingCallWatcher>
 #include <QTimer>
 
+#include <algorithm>
 #include <array>
 #include <memory>
 #include <optional>
 #include <utility>
 
+#include <unistd.h>
+
 namespace PhosphorShellApp {
 
 namespace {
+
+/// SD_LOGIND_SKIP_INHIBITORS of systemd 257.
+constexpr quint64 kSkipInhibitors = 1U << 4;
+constexpr QLatin1StringView kPath("/org/freedesktop/login1");
+constexpr QLatin1StringView kManager("org.freedesktop.login1.Manager");
 
 struct ActionNames
 {
@@ -48,14 +56,15 @@ bool isPossible(const QDBusMessage& reply)
     return !answer.isEmpty() && answer != QLatin1StringView("no") && answer != QLatin1StringView("na");
 }
 
-/// The first program that blocks @p what.
-std::optional<SessionPower::Failure> blockerOf(const QDBusMessage& reply, QLatin1StringView what)
+/// The programs that block @p what. logind 257 and later let the user go past a "block-weak" of an own program, but
+/// that program has a reason too, so the user sees it.
+QList<SessionPower::Holder> holdersOf(const QDBusMessage& reply, QLatin1StringView what)
 {
+    QList<SessionPower::Holder> holders;
     const auto list = reply.arguments().value(0).value<QDBusArgument>();
     if (list.currentSignature() != QLatin1StringView("a(ssssuu)")) {
-        return std::nullopt;
+        return holders;
     }
-    std::optional<SessionPower::Failure> found;
     list.beginArray();
     while (!list.atEnd()) {
         QString blocked;
@@ -67,12 +76,14 @@ std::optional<SessionPower::Failure> blockerOf(const QDBusMessage& reply, QLatin
         list.beginStructure();
         list >> blocked >> who >> why >> mode >> user >> process;
         list.endStructure();
-        if (!found && mode == QLatin1StringView("block") && blocked.split(u':').contains(what)) {
-            found = SessionPower::Failure{.kind = SessionPower::Failure::Kind::Blocked, .text = why, .app = who};
+        const bool blocks = mode == QLatin1StringView("block") || mode == QLatin1StringView("block-weak");
+        if (blocks && blocked.split(u':').contains(what)) {
+            holders.append({.id = who, .name = who, .reason = why, .isSystem = user != getuid()});
         }
     }
     list.endArray();
-    return found;
+    SessionPower::sortHolders(holders);
+    return holders;
 }
 
 std::unexpected<SessionPower::Failure> failure(const QDBusMessage& error)
@@ -81,8 +92,16 @@ std::unexpected<SessionPower::Failure> failure(const QDBusMessage& error)
     const QDBusError::ErrorType type = QDBusError(error).type();
     const bool isSilent = type == QDBusError::NoReply || type == QDBusError::Timeout || type == QDBusError::TimedOut
         || type == QDBusError::ServiceUnknown || type == QDBusError::Disconnected || type == QDBusError::NoServer;
-    return std::unexpected(
-        SessionPower::Failure{.kind = isSilent ? Kind::NoAnswer : Kind::Refused, .text = error.errorMessage()});
+    // logind gives AccessDenied for a canceled password too. systemd 258 and later has a name of its own for a block.
+    static constexpr std::array denials{
+        QLatin1StringView("org.freedesktop.DBus.Error.AccessDenied"),
+        QLatin1StringView("org.freedesktop.DBus.Error.InteractiveAuthorizationRequired"),
+        QLatin1StringView("org.freedesktop.login1.BlockedByInhibitorLock")};
+    const bool isDenied = std::ranges::contains(denials, error.errorName());
+    return std::unexpected(SessionPower::Failure{.kind = isSilent ? Kind::NoAnswer
+                                                     : isDenied   ? Kind::Denied
+                                                                  : Kind::Refused,
+                                                 .text = error.errorMessage()});
 }
 
 } // namespace
@@ -98,11 +117,44 @@ void SessionPower::setSleepBlocker(std::function<std::optional<Failure>()> block
     m_sleepBlocker = std::move(blocker);
 }
 
-void SessionPower::call(const QString& method, const QVariantList& arguments, int timeoutMs, Done done)
+void SessionPower::sortHolders(QList<Holder>& holders)
 {
-    QDBusMessage message = QDBusMessage::createMethodCall(m_service, QStringLiteral("/org/freedesktop/login1"),
-                                                          QStringLiteral("org.freedesktop.login1.Manager"), method);
+    std::ranges::stable_sort(holders, {}, [](const Holder& holder) {
+        return std::pair(!holder.isSystem, holder.reason.trimmed().isEmpty());
+    });
+}
+
+void SessionPower::followHolders(bool follow)
+{
+    if (m_isFollowing == follow) {
+        return;
+    }
+    m_isFollowing = follow;
+    const QString interface = QStringLiteral("org.freedesktop.DBus.Properties");
+    const QString signal = QStringLiteral("PropertiesChanged");
+    const char* const slot = SLOT(onPropertiesChanged(QString, QVariantMap, QStringList));
+    if (follow) {
+        m_bus.connect(m_service, kPath, interface, signal, this, slot);
+    } else {
+        m_bus.disconnect(m_service, kPath, interface, signal, this, slot);
+    }
+}
+
+void SessionPower::onPropertiesChanged(const QString& interface, const QVariantMap& changed,
+                                       const QStringList& invalidated)
+{
+    const QString property = QStringLiteral("BlockInhibited");
+    if (interface == kManager && (changed.contains(property) || invalidated.contains(property))) {
+        Q_EMIT holdersChanged();
+    }
+}
+
+void SessionPower::call(const QString& method, const QVariantList& arguments, int timeoutMs, Done done,
+                        bool allowsQuestion)
+{
+    QDBusMessage message = QDBusMessage::createMethodCall(m_service, kPath, kManager, method);
     message.setArguments(arguments);
+    message.setInteractiveAuthorizationAllowed(allowsQuestion);
     if (!m_bus.isConnected()) {
         // The watcher below never finishes without a bus.
         QTimer::singleShot(0, this, [done = std::make_shared<Done>(std::move(done))] {
@@ -153,8 +205,46 @@ void SessionPower::askAbilities(std::move_only_function<void(std::expected<Abili
     }
 }
 
-void SessionPower::run(Action action, bool interactive,
-                       std::move_only_function<void(std::expected<void, Failure>)> done)
+void SessionPower::askHolders(Action action, std::move_only_function<void(std::expected<QList<Holder>, Failure>)> done)
+{
+    call(QStringLiteral("ListInhibitors"), {}, kAnswerMs,
+         [what = namesOf(action).blocked, answer = std::move(done)](const QDBusMessage& reply) mutable {
+             if (reply.type() == QDBusMessage::ErrorMessage) {
+                 answer(failure(reply));
+             } else {
+                 answer(holdersOf(reply, what));
+             }
+         });
+}
+
+void SessionPower::runAnyway(Action action, Answer done)
+{
+    const QLatin1StringView method = namesOf(action).method;
+    const auto finish = [](const QDBusMessage& reply, Answer& answer) {
+        if (reply.type() == QDBusMessage::ErrorMessage) {
+            answer(failure(reply));
+        } else {
+            answer({});
+        }
+    };
+    call(
+        method + QStringLiteral("WithFlags"), {QVariant::fromValue(kSkipInhibitors)}, kQuestionMs,
+        [this, method, finish, answer = std::move(done)](const QDBusMessage& reply) mutable {
+            const QDBusError::ErrorType error = QDBusError(reply).type();
+            // systemd before 257 does not know the flag. Its request asks for the password itself.
+            if (error == QDBusError::InvalidArgs || error == QDBusError::UnknownMethod) {
+                call(method, {true}, kQuestionMs,
+                     [finish, answer = std::move(answer)](const QDBusMessage& old) mutable {
+                         finish(old, answer);
+                     });
+                return;
+            }
+            finish(reply, answer);
+        },
+        true);
+}
+
+void SessionPower::run(Action action, bool interactive, Answer done)
 {
     const ActionNames names = namesOf(action);
     const bool isSleep = action == Action::Suspend || action == Action::Hibernate;
@@ -162,16 +252,34 @@ void SessionPower::run(Action action, bool interactive,
         done(std::unexpected(std::move(*blocker)));
         return;
     }
-    const auto start = [this, names, interactive](decltype(done) answer) {
-        call(names.method, {interactive}, kActionMs, [answer = std::move(answer)](const QDBusMessage& reply) mutable {
-            if (reply.type() == QDBusMessage::ErrorMessage) {
-                answer(failure(reply));
-            } else {
-                answer({});
-            }
-        });
+    const auto blockedBy = [](const Holder& holder) {
+        return std::unexpected(Failure{.kind = Failure::Kind::Blocked, .text = holder.reason, .app = holder.id});
     };
-    const auto askPossible = [this, names, start](decltype(done) answer) {
+    const auto start = [this, action, names, interactive, blockedBy](Answer answer) {
+        call(names.method, {interactive}, interactive ? kQuestionMs : kActionMs,
+             [this, action, blockedBy, answer = std::move(answer)](const QDBusMessage& reply) mutable {
+                 if (reply.type() != QDBusMessage::ErrorMessage) {
+                     answer({});
+                     return;
+                 }
+                 auto refused = failure(reply);
+                 if (refused.error().kind != Failure::Kind::Denied) {
+                     answer(std::move(refused));
+                     return;
+                 }
+                 // A program can block it after the check below.
+                 askHolders(action,
+                            [refused = std::move(refused), blockedBy,
+                             answer = std::move(answer)](const std::expected<QList<Holder>, Failure>& holders) mutable {
+                                if (holders && !holders->isEmpty()) {
+                                    answer(blockedBy(holders->first()));
+                                } else {
+                                    answer(std::move(refused));
+                                }
+                            });
+             });
+    };
+    const auto askPossible = [this, names, start](Answer answer) {
         call(names.query, {}, kAnswerMs, [start, answer = std::move(answer)](const QDBusMessage& reply) mutable {
             if (reply.type() == QDBusMessage::ErrorMessage) {
                 answer(failure(reply));
@@ -182,16 +290,17 @@ void SessionPower::run(Action action, bool interactive,
             }
         });
     };
-    call(QStringLiteral("ListInhibitors"), {}, kAnswerMs,
-         [names, askPossible, answer = std::move(done)](const QDBusMessage& reply) mutable {
-             if (reply.type() == QDBusMessage::ErrorMessage) {
-                 answer(failure(reply));
-             } else if (auto blocker = blockerOf(reply, names.blocked)) {
-                 answer(std::unexpected(std::move(*blocker)));
-             } else {
-                 askPossible(std::move(answer));
-             }
-         });
+    askHolders(action,
+               [askPossible, blockedBy,
+                answer = std::move(done)](const std::expected<QList<Holder>, Failure>& holders) mutable {
+                   if (!holders) {
+                       answer(std::unexpected(holders.error()));
+                   } else if (!holders->isEmpty()) {
+                       answer(blockedBy(holders->first()));
+                   } else {
+                       askPossible(std::move(answer));
+                   }
+               });
 }
 
 } // namespace PhosphorShellApp

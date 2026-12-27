@@ -40,6 +40,7 @@
 #include "RoutingPopoutTransport.h"
 #include "ScreenCastPortal.h"
 #include "ScreenshotPortal.h"
+#include "SessionEnd.h"
 #include "SessionPower.h"
 #include "ShellChrome.h"
 #include "ShellDecorationSurfaces.h"
@@ -767,6 +768,15 @@ int main(int argc, char* argv[])
     syncCompositorLock();
     QObject::connect(&phosphorLive, &PhosphorShellApp::PhosphorLiveController::sessionLockedChanged, &shellScene,
                      syncCompositorLock);
+    // The logout, the restart and the shutdown, for the power menu and for `lambentctl`.
+    PhosphorShellApp::SessionEnd sessionEnd(&inhibitPortal, &sessionPower, [&launcherController](const QString& id) {
+        return launcherController.appName(id);
+    });
+    const auto syncSessionEndLock = [&sessionEnd, &shellScene] {
+        sessionEnd.setLocked(shellScene.isLocked());
+    };
+    syncSessionEndLock();
+    QObject::connect(&shellScene, &PhosphorShellApp::ShellScene::lockedChanged, &sessionEnd, syncSessionEndLock);
     const auto ipcTargets = PhosphorShellApp::registerShellIpcTargets(
         &ipcRouter,
         PhosphorShellApp::ShellIpcContext{
@@ -788,6 +798,7 @@ int main(int argc, char* argv[])
             .idle = &idleController,
             .idleHolds = &idleHolds,
             .sessionPower = &sessionPower,
+            .sessionEnd = &sessionEnd,
             .bell = &systemBellController,
             .compositor = &phosphorLive,
             .portals = &portalHost,
@@ -1054,6 +1065,9 @@ int main(int argc, char* argv[])
     });
     engine.addEngineHook([&inhibitPortal](QQmlEngine* qmlEngine) {
         qmlEngine->rootContext()->setContextProperty(QStringLiteral("InhibitRegistry"), &inhibitPortal);
+    });
+    engine.addEngineHook([&sessionEnd](QQmlEngine* qmlEngine) {
+        qmlEngine->rootContext()->setContextProperty(QStringLiteral("SessionEndRegistry"), &sessionEnd);
     });
     engine.addEngineHook([&globalShortcutsPortal](QQmlEngine* qmlEngine) {
         qmlEngine->rootContext()->setContextProperty(QStringLiteral("GlobalShortcutsRegistry"), &globalShortcutsPortal);

@@ -141,6 +141,8 @@ add_executable(lambent
     src/IdleHolds.h
     src/idleholds.cpp
     src/phosphoridle.cpp
+    src/SessionEnd.h
+    src/sessionend.cpp
     src/SessionPower.h
     src/sessionpower.cpp
     src/InhibitPortal.h

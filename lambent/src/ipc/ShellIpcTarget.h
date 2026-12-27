@@ -62,6 +62,7 @@ class PickerController;
 class PortalDesktopHost;
 class PowerPolicyController;
 class QuickSettingsController;
+class SessionEnd;
 class SessionPower;
 class StatusIconsController;
 class SystemBellController;
@@ -89,6 +90,7 @@ struct ShellIpcContext
     IdleController* idle = nullptr;
     IdleHolds* idleHolds = nullptr;
     SessionPower* sessionPower = nullptr;
+    SessionEnd* sessionEnd = nullptr;
     SystemBellController* bell = nullptr;
     PhosphorLiveController* compositor = nullptr;
     PortalDesktopHost* portals = nullptr;
