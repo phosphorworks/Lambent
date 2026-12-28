@@ -159,13 +159,13 @@ public:
     }
 
     /// "refused" gives an error.
-    Q_INVOKABLE QString createActivationToken(const QString& appId)
+    Q_INVOKABLE QJsonObject createActivationToken(const QString& appId)
     {
         if (appId == QLatin1String("refused")) {
             sendErrorReply(QStringLiteral("SESSION_LOCKED"), QStringLiteral("The session is locked."));
             return {};
         }
-        return QStringLiteral("token of ") + appId;
+        return {{QStringLiteral("token"), QString(QStringLiteral("token of ") + appId)}};
     }
 
     void broadcastPortalsChanged(const QVariantList& portals)

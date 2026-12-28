@@ -1389,7 +1389,7 @@ QFuture<QString> PhosphorLiveController::requestCommandToken(const QString& appI
                           qCWarning(lcPhosphorLive)
                               << "windows.createActivationToken failed:" << reply.errorCode << reply.errorMessage;
                       }
-                      promise->addResult(reply.result.toString());
+                      promise->addResult(reply.result.toObject().value(QStringLiteral("token")).toString());
                       promise->finish();
                   });
     return token;

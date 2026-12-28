@@ -403,10 +403,10 @@ public:
     {
         return dir.filePath(QStringLiteral("phosphor.sock"));
     }
-    Q_INVOKABLE QString createActivationToken(const QString& appId)
+    Q_INVOKABLE QJsonObject createActivationToken(const QString& appId)
     {
         appIds.append(appId);
-        return QStringLiteral("token %1").arg(appIds.size());
+        return {{QStringLiteral("token"), QStringLiteral("token %1").arg(appIds.size())}};
     }
     Q_INVOKABLE bool setOverview(bool active)
     {
