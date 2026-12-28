@@ -13,7 +13,7 @@
 namespace PhosphorShellApp {
 
 /// `notifications`: sends, lists and removes notifications, do not disturb,
-/// and the rules of the apps. The event has only the numbers and the state of
+/// and the rules of the apps. The events have only the numbers and the state of
 /// do not disturb, and never a text.
 class NotificationsIpcTarget final : public ShellIpcTarget
 {
@@ -38,6 +38,7 @@ public:
 
 Q_SIGNALS:
     void changed(const QJsonObject& state);
+    void rulesChanged(const QJsonObject& state);
 
 private:
     /// The payload of the notification @p id. Empty: the error is sent.
@@ -48,10 +49,14 @@ private:
     QString ruleId(const QString& app);
     /// Sends the error of a change of the rules.
     void refuseRule(const QString& app, PhosphorShellNotifications::NotificationRulesModel::SaveError error);
-    /// Sends one event for the changes that come together.
+    /// The rules in memory. rules() reads the file first.
+    [[nodiscard]] QJsonArray knownRules() const;
+    /// Sends one event of a kind for the changes that come together.
     void scheduleEvent();
 
     QJsonObject m_sent;
+    /// The rules at the last rulesChanged().
+    QJsonArray m_sentRules;
     bool m_eventScheduled = false;
 };
 

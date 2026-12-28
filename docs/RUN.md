@@ -91,6 +91,7 @@ lambentctl call notifications.send "Build" "failed" '{"urgency": "critical", "ic
 | `lambentctl call notifications.setRule APP true` | Shows no popup of an app. `APP` is the `app` of `notifications.list`. The third argument is the time of its popup, from 0 to 3600000 milliseconds. 0 is no limit, and -1 is the time that the app sets. `notifications.rules` lists the rules, and `notifications.removeRule APP` removes one |
 | `lambentctl call notifications.status` | Prints the number of notifications, how many are not read, and do not disturb with its end |
 | `lambentctl subscribe notifications.changed` | Prints each change of that state. It does not tell the text of a notification |
+| `lambentctl subscribe notifications.rulesChanged` | Prints the number of the rules at each change of a rule. It does not tell the apps |
 
 ### Sound
 
@@ -316,9 +317,13 @@ These are the codes of the targets of Lambent:
 
 Most functions fail with `SESSION_LOCKED` while the session is locked. These functions still work:
 
-- `lock.lock`, `notifications.send`, `notifications.status`, `appearance.get`, `appearance.setColorMode` and
-  `filepicker.status`
+- `notifications.send`, `notifications.status`, `appearance.get`, `appearance.setColorMode`,
+  `appearance.toggleColorMode` and `filepicker.status`
+- `session.status`, `session.suspend` and `session.hibernate`
+- `bar.list`, `panels.status`, `panels.list` and `launcher.filters`
 - the functions that close a surface: each `hide`
+- every function of `lock`
+- every function of `idle`. `idle.status` leaves out the reasons
 - every function of `audio`, without a display on the screen, except those for the sound of an app
 - every function of `brightness`, without a display on the screen
 - every function of `media`. `media.status` leaves out the track

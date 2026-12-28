@@ -132,6 +132,9 @@ All notable changes to Lambent are documented in this file. The format is based 
 - `lambentctl` lists, removes and brings back notifications, runs their actions, and sets do not disturb and the rules
   of the apps. `notifications.changed` tells each change, without the text of a notification.
   (phosphorworks/workspace#207)
+- `notifications.rulesChanged` tells each change of the rules of the apps, with only their number. The schema now also
+  marks the fields of `media.status` and `idle.status` that are absent while the session is locked.
+  (phosphorworks/workspace#199)
 - `lambent --test-mode` adds the functions that only a test needs. (phosphorworks/workspace#204)
 - The shell also publishes its interface font on the IPC target `appearance` (`uiFont`). The text scale, the corner
   radius, the density and the animations are there too. Afterglow draws its window chrome with that font.

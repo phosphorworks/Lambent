@@ -1990,7 +1990,7 @@ This is an event. With `--initial`, the state comes from `globalshortcuts.status
 lambentctl idle status
 ```
 
-The state of the idle time. While the session is locked, it has no reasons.
+The state of the idle time.
 
 Result: object.
 
@@ -2000,7 +2000,8 @@ Result: object.
 | `stage` | string | The last step of the shell: dim, lock, dpms or suspend. Empty: there was none, or the compositor owns the idle times. |
 | `inhibited` | boolean | Something stops the idle time. With the owner compositor, it can be a window or an app that inhibitors does not have. phosphorctl call session.inhibitors gives all of them. |
 | `keepAwake` | object | Keep awake of the user, with enabled and until. until is the end in UTC, as ISO 8601, or null when it is off or has no end. |
-| `inhibitors` | array | The holds of the shell, each with id, app, kind and reason. kind is command for idle.inhibit, keepAwake for keep awake of the user, or portal for an app. The reason is absent while the session is locked. |
+| `inhibitors` | array | The holds of the shell, each with id, app, kind and reason. kind is command for idle.inhibit, keepAwake for keep awake of the user, or portal for an app. |
+| `inhibitors.reason` | string; not in a reduced answer | Why the session must stay awake. |
 | `timeouts` | object | The idle times in seconds, as dim, lock, dpms and suspend. 0: never. |
 | `owner` | string | Who has the idle times: compositor or shell. |
 
@@ -2296,10 +2297,10 @@ Result: object.
 | `canSeek` | boolean |  |
 | `canGoNext` | boolean |  |
 | `canGoPrevious` | boolean |  |
-| `title` | string | Not while the session is locked. |
-| `artist` | string | Not while the session is locked. |
-| `album` | string | Not while the session is locked. |
-| `artUrl` | string | Not while the session is locked. |
+| `title` | string; not in a reduced answer |  |
+| `artist` | string; not in a reduced answer |  |
+| `album` | string; not in a reduced answer |  |
+| `artUrl` | string; not in a reduced answer | The address of the picture. |
 
 | Error | Meaning |
 | --- | --- |
@@ -3263,6 +3264,20 @@ The list or do not disturb changed.
 | `state` | object | The same fields as status. |
 
 This is an event. With `--initial`, the state comes from `notifications.status`.
+
+#### notifications.rulesChanged
+
+```text
+lambentctl subscribe notifications.rulesChanged
+```
+
+The rules of the apps changed. The event does not tell the apps.
+
+| Argument | Value | Description |
+| --- | --- | --- |
+| `state` | object | count, the number of the rules. |
+
+This is an event. With `--initial`, the state comes from `notifications.rules`.
 
 ### osd
 
