@@ -173,7 +173,8 @@ QList<IpcFunctionInfo> functionTable()
          .result = {.description = QStringLiteral("The settings by their names. colorMode is dark, light or system.")}},
         {.name = QStringLiteral("setting"),
          .lockClass = IpcLockClass::Refused,
-         .description = QStringLiteral("Gives one saved setting."),
+         .description =
+             QStringLiteral("Gives one saved setting. The event settingsChanged names the settings that changed."),
          .arguments = {{.name = QStringLiteral("key"),
                         .description = QStringLiteral("The setting."),
                         .allowedValues = QJsonArray::fromStringList(AppearanceControlTarget::readableKeys())}},
@@ -280,13 +281,30 @@ QList<IpcFunctionInfo> functionTable()
 } // namespace
 
 AppearanceControlTarget::AppearanceControlTarget(const ShellIpcContext& context)
-    : ShellIpcTarget(context, QString::fromLatin1(AppearanceIpcTarget::kTargetName), functionTable(),
-                     {AppearanceIpcTarget::eventInfo(),
-                      {.name = QStringLiteral("settingsChanged"),
-                       .description = QStringLiteral("Saved settings changed."),
-                       .arguments = {{.name = QStringLiteral("keys"),
-                                      .description = QStringLiteral("The names of the settings that changed.")}},
-                       .query = QStringLiteral("settings")}})
+    : ShellIpcTarget(
+          context, QString::fromLatin1(AppearanceIpcTarget::kTargetName), functionTable(),
+          {AppearanceIpcTarget::eventInfo(),
+           {.name = QStringLiteral("settingsChanged"),
+            .description = QStringLiteral("Saved settings changed."),
+            .arguments = {{.name = QStringLiteral("keys"),
+                           .description = QStringLiteral("The names of the settings that changed.")}},
+            .query = QStringLiteral("settings")},
+           {.name = QStringLiteral("presetsChanged"),
+            .description =
+                QStringLiteral("A preset comes, goes or has another name. A change of the file by another program "
+                               "counts when the shell reads the file, for example for presets."),
+            .arguments = {{.name = QStringLiteral("state"),
+                           .description = QStringLiteral("count, the number of the presets.")}},
+            .query = QStringLiteral("presets")},
+           {.name = QStringLiteral("wallpapersChanged"),
+            .description =
+                QStringLiteral("An image comes or goes, or a monitor shows another one. A change of the folder by "
+                               "another program counts when the shell reads the folder, for example for wallpapers."),
+            .arguments = {{.name = QStringLiteral("state"),
+                           .description = QStringLiteral(
+                               "count, the number of the images that the shell knows. Before its first look into the "
+                               "folder, these are only the ones in use.")}},
+            .query = QStringLiteral("wallpapers")}})
     , m_sentSettings(settings())
 {
     connect(context.appearance, &PhosphorTheme::AppearanceStore::changed, this,
@@ -297,6 +315,28 @@ AppearanceControlTarget::AppearanceControlTarget(const ShellIpcContext& context)
             router()->broadcastEvent(name(), QString::fromLatin1(AppearanceIpcTarget::kChangedEvent), {appearance});
         }
     });
+    using PhosphorShellPicker::AppearanceLibrary;
+    const auto follow = [this](void (AppearanceControlTarget::*signal)(const QJsonObject&),
+                               QJsonArray (AppearanceControlTarget::*known)() const) {
+        return makeEvent(
+            signal,
+            [this, known] {
+                return QJsonValue((this->*known)());
+            },
+            std::function([this, known] {
+                return QJsonObject{{QStringLiteral("count"), (this->*known)().size()}};
+            }));
+    };
+    const auto* presetsEvent = follow(&AppearanceControlTarget::presetsChanged, &AppearanceControlTarget::knownPresets);
+    connect(context.library, &AppearanceLibrary::presetsChanged, presetsEvent, &QueryEvent::schedule);
+    const auto* wallpapersEvent =
+        follow(&AppearanceControlTarget::wallpapersChanged, &AppearanceControlTarget::knownWallpapers);
+    connect(context.library, &AppearanceLibrary::wallpapersChanged, wallpapersEvent, &QueryEvent::schedule);
+    connect(context.appearance, &PhosphorTheme::AppearanceStore::changed, wallpapersEvent, &QueryEvent::schedule);
+    if (const auto* notifier = context.screens->notifier()) {
+        connect(notifier, &PhosphorLayer::ScreenProviderNotifier::screensChanged, wallpapersEvent,
+                &QueryEvent::schedule);
+    }
 }
 
 QJsonObject AppearanceControlTarget::get() const
@@ -432,12 +472,17 @@ void AppearanceControlTarget::applyPreset(const QString& id)
 
 QJsonArray AppearanceControlTarget::presets()
 {
-    QJsonArray result;
     // A list without the presets of the user would look complete.
     if (const auto refreshed = context().library->refreshPresets(); !refreshed) {
         fail(PhosphorIpc::ErrorCode::Unavailable, refreshed.error().message);
         return {};
     }
+    return knownPresets();
+}
+
+QJsonArray AppearanceControlTarget::knownPresets() const
+{
+    QJsonArray result;
     const QVariantList presets = context().library->presets();
     for (const QVariant& value : presets) {
         const QVariantMap preset = value.toMap();
@@ -629,6 +674,11 @@ QJsonArray AppearanceControlTarget::wallpapers()
 {
     // The images on the disk can be others than at the last look.
     context().library->rescan();
+    return knownWallpapers();
+}
+
+QJsonArray AppearanceControlTarget::knownWallpapers() const
+{
     const QVariantMap assigned = context().appearance->savedValues().value(QStringLiteral("wallpapers")).toMap();
     const auto pathOf = [](const QVariant& wallpaper) {
         return wallpaper.toMap().value(QStringLiteral("path")).toString();

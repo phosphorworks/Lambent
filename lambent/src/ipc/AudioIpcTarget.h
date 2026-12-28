@@ -41,6 +41,9 @@ public:
 
 Q_SIGNALS:
     void changed(const QJsonObject& state);
+    void outputsChanged(const QJsonArray& state);
+    void inputsChanged(const QJsonArray& state);
+    void streamsChanged(const QJsonArray& state);
 
 private:
     using Kind = AudioControl::Kind;

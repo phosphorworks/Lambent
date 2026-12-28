@@ -74,7 +74,7 @@
                     }
                 },
                 {
-                    "description": "Gives one saved setting.",
+                    "description": "Gives one saved setting. The event settingsChanged names the settings that changed.",
                     "lockClass": "refused",
                     "name": "setting",
                     "params": [
@@ -777,6 +777,30 @@
                         }
                     ],
                     "query": "settings"
+                },
+                {
+                    "description": "A preset comes, goes or has another name. A change of the file by another program counts when the shell reads the file, for example for presets.",
+                    "name": "presetsChanged",
+                    "params": [
+                        {
+                            "description": "count, the number of the presets.",
+                            "name": "state",
+                            "type": "object"
+                        }
+                    ],
+                    "query": "presets"
+                },
+                {
+                    "description": "An image comes or goes, or a monitor shows another one. A change of the folder by another program counts when the shell reads the folder, for example for wallpapers.",
+                    "name": "wallpapersChanged",
+                    "params": [
+                        {
+                            "description": "count, the number of the images that the shell knows. Before its first look into the folder, these are only the ones in use.",
+                            "name": "state",
+                            "type": "object"
+                        }
+                    ],
+                    "query": "wallpapers"
                 }
             ],
             "target": "appearance"
@@ -1639,6 +1663,42 @@
                         }
                     ],
                     "query": "status"
+                },
+                {
+                    "description": "An output comes, goes, has another name or is the default one now.",
+                    "name": "outputsChanged",
+                    "params": [
+                        {
+                            "description": "The outputs, each with id and default. Empty: there is none, or the audio service does not answer.",
+                            "name": "state",
+                            "type": "array"
+                        }
+                    ],
+                    "query": "outputs"
+                },
+                {
+                    "description": "An input comes, goes, has another name or is the default one now.",
+                    "name": "inputsChanged",
+                    "params": [
+                        {
+                            "description": "The inputs, each with id and default. Empty: there is none, or the audio service does not answer.",
+                            "name": "state",
+                            "type": "array"
+                        }
+                    ],
+                    "query": "inputs"
+                },
+                {
+                    "description": "The sound of an app comes, goes or changes. The event does not tell the app.",
+                    "name": "streamsChanged",
+                    "params": [
+                        {
+                            "description": "The sounds, each with id, volume, muted and outputId. Empty: there is none, or the audio service does not answer.",
+                            "name": "state",
+                            "type": "array"
+                        }
+                    ],
+                    "query": "streams"
                 }
             ],
             "target": "audio"
@@ -2232,6 +2292,18 @@
                         }
                     ],
                     "query": "status"
+                },
+                {
+                    "description": "A device comes, goes or changes. It also comes after an unlock, when devices left out the names.",
+                    "name": "devicesChanged",
+                    "params": [
+                        {
+                            "description": "The devices, as devices gives them, but without the address and the name.",
+                            "name": "state",
+                            "type": "array"
+                        }
+                    ],
+                    "query": "devices"
                 }
             ],
             "target": "bluetooth"
@@ -2239,7 +2311,7 @@
         {
             "functions": [
                 {
-                    "description": "Every built-in display and keyboard with a light.",
+                    "description": "Every built-in display and keyboard with a light. The shell finds them when it starts, so no event tells another device.",
                     "lockClass": "allowed",
                     "name": "list",
                     "params": [
@@ -2562,7 +2634,7 @@
                     }
                 },
                 {
-                    "description": "Gives one setting.",
+                    "description": "Gives one setting. The event changed names the settings that changed.",
                     "lockClass": "refused",
                     "name": "get",
                     "params": [
@@ -2706,7 +2778,7 @@
                     ]
                 },
                 {
-                    "description": "Reads the files and gives their mistakes. It changes no setting.",
+                    "description": "Reads the files and gives their mistakes. It changes no setting. No event tells another answer, because the shell reads the files only for this call.",
                     "lockClass": "refused",
                     "name": "validate",
                     "params": [
@@ -2800,6 +2872,18 @@
                         }
                     ],
                     "query": "list"
+                },
+                {
+                    "description": "The mistakes in the settings files are other ones. A correction in the file of the notification rules that changes no rule brings no event.",
+                    "name": "diagnosticsChanged",
+                    "params": [
+                        {
+                            "description": "count, the number of the mistakes.",
+                            "name": "state",
+                            "type": "object"
+                        }
+                    ],
+                    "query": "diagnostics"
                 }
             ],
             "target": "config"
@@ -3268,7 +3352,7 @@
                     }
                 },
                 {
-                    "description": "Lists the shortcuts in the open dialog.",
+                    "description": "Lists the shortcuts in the open dialog. The event changed also comes when they are other ones.",
                     "lockClass": "refused",
                     "name": "shortcuts",
                     "params": [
@@ -3618,7 +3702,7 @@
                     ]
                 },
                 {
-                    "description": "The filters and the groups of emoji that open takes.",
+                    "description": "The filters and the groups of emoji that open takes. No event tells another answer, because they stay the same while the shell runs.",
                     "lockClass": "allowed",
                     "name": "filters",
                     "params": [
@@ -3696,6 +3780,18 @@
                     "params": [
                         {
                             "description": "locked, as status gives it.",
+                            "name": "state",
+                            "type": "object"
+                        }
+                    ],
+                    "query": "status"
+                },
+                {
+                    "description": "The lock screen is at another step, or the compositor can lock the session now, or cannot.",
+                    "name": "stateChanged",
+                    "params": [
+                        {
+                            "description": "state and supported, as status gives them.",
                             "name": "state",
                             "type": "object"
                         }
@@ -4130,16 +4226,28 @@
             ],
             "signals": [
                 {
-                    "description": "The player that an empty ID means is another one, or has another state or track. The event does not tell the track. It also comes after an unlock, when status left the track out.",
+                    "description": "The player that an empty ID means is another one, or has another state or track. The event does not tell the track, and the position alone brings no event. It also comes after an unlock, when status left the track out.",
                     "name": "changed",
                     "params": [
                         {
-                            "description": "player, state, shuffle, loop and volume. player is empty when there is none.",
+                            "description": "player, state, shuffle, loop, volume, canSeek, canGoNext and canGoPrevious. player is empty when there is none.",
                             "name": "state",
                             "type": "object"
                         }
                     ],
                     "query": "status"
+                },
+                {
+                    "description": "A player comes, goes, or has another name or state.",
+                    "name": "playersChanged",
+                    "params": [
+                        {
+                            "description": "The players, as list gives them.",
+                            "name": "state",
+                            "type": "array"
+                        }
+                    ],
+                    "query": "list"
                 }
             ],
             "target": "media"
@@ -4467,6 +4575,30 @@
                         }
                     ],
                     "query": "status"
+                },
+                {
+                    "description": "A network comes, goes or changes. A change of the signal strength alone brings no event. It also comes after an unlock, when accessPoints left out the names.",
+                    "name": "accessPointsChanged",
+                    "params": [
+                        {
+                            "description": "The networks, as accessPoints gives them, but without the names.",
+                            "name": "state",
+                            "type": "array"
+                        }
+                    ],
+                    "query": "accessPoints"
+                },
+                {
+                    "description": "A saved connection comes, goes or changes, or a device starts or ends a connection. The shell does not follow the VPN connections, so the start or the end of one can bring no event. It also comes after an unlock, when connections left out the names.",
+                    "name": "connectionsChanged",
+                    "params": [
+                        {
+                            "description": "count, the number of the saved connections.",
+                            "name": "state",
+                            "type": "object"
+                        }
+                    ],
+                    "query": "connections"
                 }
             ],
             "target": "network"
@@ -5530,6 +5662,18 @@
                         }
                     ],
                     "query": "rules"
+                },
+                {
+                    "description": "A notification comes, goes, changes or is read. The event does not tell its text or its app.",
+                    "name": "listChanged",
+                    "params": [
+                        {
+                            "description": "count, the number of the notifications, and unread, how many are not read.",
+                            "name": "state",
+                            "type": "object"
+                        }
+                    ],
+                    "query": "list"
                 }
             ],
             "target": "notifications"
@@ -5813,7 +5957,7 @@
                     ]
                 },
                 {
-                    "description": "The panels that show takes, with their pages.",
+                    "description": "The panels that show takes, with their pages. They stay the same while the shell runs. The order of the pages follows the settings of the bar, and the event appearance.settingsChanged tells them. A preview in Appearance can change the order without an event.",
                     "lockClass": "allowed",
                     "name": "list",
                     "params": [
@@ -6653,6 +6797,18 @@
                         }
                     ],
                     "query": "status"
+                },
+                {
+                    "description": "An app comes into the tray, leaves it, or has another place, title, status or menu. The event does not tell the app.",
+                    "name": "listChanged",
+                    "params": [
+                        {
+                            "description": "count, the number of the apps.",
+                            "name": "state",
+                            "type": "object"
+                        }
+                    ],
+                    "query": "list"
                 }
             ],
             "target": "tray"

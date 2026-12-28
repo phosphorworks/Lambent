@@ -310,7 +310,14 @@ NotificationsIpcTarget::NotificationsIpcTarget(const ShellIpcContext& context)
             .description = QStringLiteral("The rules of the apps changed. The event does not tell the apps."),
             .arguments = {{.name = QStringLiteral("state"),
                            .description = QStringLiteral("count, the number of the rules.")}},
-            .query = QStringLiteral("rules")}})
+            .query = QStringLiteral("rules")},
+           {.name = QStringLiteral("listChanged"),
+            .description = QStringLiteral(
+                "A notification comes, goes, changes or is read. The event does not tell its text or its app."),
+            .arguments = {{.name = QStringLiteral("state"),
+                           .description = QStringLiteral(
+                               "count, the number of the notifications, and unread, how many are not read.")}},
+            .query = QStringLiteral("list")}})
     , m_sent(status())
     , m_sentRules(knownRules())
 {
@@ -319,6 +326,17 @@ NotificationsIpcTarget::NotificationsIpcTarget(const ShellIpcContext& context)
     connect(notifications, &NotificationController::doNotDisturbChanged, this, &NotificationsIpcTarget::scheduleEvent);
     connect(context.notificationRules, &NotificationRulesModel::rulesChanged, this,
             &NotificationsIpcTarget::scheduleEvent);
+    const auto* event = makeEvent(
+        &NotificationsIpcTarget::listChanged,
+        [this] {
+            return QJsonValue(entries(this->context().notifications->rowCount()));
+        },
+        std::function([this] {
+            const NotificationController* all = this->context().notifications;
+            return QJsonObject{{QStringLiteral("count"), all->rowCount()},
+                               {QStringLiteral("unread"), all->unreadCount()}};
+        }));
+    connect(notifications, &NotificationController::entriesChanged, event, &QueryEvent::schedule);
 }
 
 QJsonObject NotificationsIpcTarget::send(const QString& summary, const QString& body, const QVariantMap& options)
@@ -345,9 +363,11 @@ QJsonObject NotificationsIpcTarget::status() const
 
 QJsonArray NotificationsIpcTarget::list(int limit)
 {
-    if (!acceptArgument(QLatin1StringView("list"), QLatin1StringView("limit"), limit)) {
-        return {};
-    }
+    return acceptArgument(QLatin1StringView("list"), QLatin1StringView("limit"), limit) ? entries(limit) : QJsonArray();
+}
+
+QJsonArray NotificationsIpcTarget::entries(int limit) const
+{
     QJsonArray entries;
     const NotificationController* notifications = context().notifications;
     for (int row = 0; row < std::min(limit, notifications->rowCount()); ++row) {

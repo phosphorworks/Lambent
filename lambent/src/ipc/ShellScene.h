@@ -119,6 +119,8 @@ Q_SIGNALS:
     void reloadRequested();
     /// isLocked() has another value.
     void lockedChanged();
+    /// lockState() or lockSupported() has another value.
+    void lockStateChanged();
 
 private:
     void tellLocked();

@@ -37,6 +37,7 @@ public:
 
 Q_SIGNALS:
     void changed(const QStringList& paths);
+    void diagnosticsChanged(const QJsonObject& state);
 
 private:
     struct Section

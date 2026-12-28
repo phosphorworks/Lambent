@@ -11,12 +11,15 @@
 #include <QJsonObject>
 #include <QJsonValue>
 #include <QList>
+#include <QMetaMethod>
 #include <QObject>
 #include <QPointer>
 #include <QString>
 #include <QVariant>
 
+#include <functional>
 #include <optional>
+#include <utility>
 
 namespace PhosphorIpc {
 class IpcRouter;
@@ -150,6 +153,30 @@ constexpr auto NotPaired = "NOT_PAIRED";
 /// @p time in UTC as ISO 8601, or null when it is not valid.
 [[nodiscard]] QJsonValue utcOrNull(const QDateTime& time);
 
+/// The event of one query. The changes that come together are one event, and it comes only when the answer differs.
+class QueryEvent final : public QObject
+{
+public:
+    /// @p answer gives what the caller of the query reads, without a limit and with the private fields. It stays in
+    /// this process. @p send sends the event.
+    QueryEvent(std::function<QJsonValue()> answer, std::function<void()> send, QObject* parent);
+
+    /// The answer can be another one now.
+    void schedule();
+    /// An answer left out the private fields, because the session was locked. After the unlock, the event comes also
+    /// with the same answer, so that the caller asks again.
+    void rememberLeftOut();
+    void onUnlocked();
+
+private:
+    std::function<QJsonValue()> m_answer;
+    std::function<void()> m_send;
+    QJsonValue m_sent;
+    bool m_isScheduled = false;
+    bool m_isLeftOut = false;
+    bool m_repeats = false;
+};
+
 /// A target of the shell's IPC socket (`lambentctl`).
 ///
 /// A target lives as long as the process, so a subscription stays when the
@@ -201,7 +228,24 @@ protected:
     /// Sends the error of a change that the store did not save.
     void expectSaved(bool saved);
 
+    /// Makes the event that has the name of @p signal. @p state gives what the event tells, with no private field.
+    /// Call it at the end of the constructor.
+    template<typename Target, typename State>
+    [[nodiscard]] QueryEvent* makeEvent(void (Target::*signal)(const State&), std::function<QJsonValue()> answer,
+                                        std::function<State()> state)
+    {
+        const QString event = QString::fromLatin1(QMetaMethod::fromSignal(signal).name());
+        return makeEvent(std::move(answer), [this, signal, event, state = std::move(state)] {
+            const State now = state();
+            Q_EMIT(static_cast<Target*>(this)->*signal)(now);
+            broadcast(event, now);
+        });
+    }
+
 private:
+    [[nodiscard]] QueryEvent* makeEvent(std::function<QJsonValue()> answer, std::function<void()> send);
+    void broadcast(const QString& event, const QJsonValue& state);
+
     ShellIpcContext m_context;
     QString m_name;
     QList<PhosphorIpc::IpcFunctionInfo> m_functions;

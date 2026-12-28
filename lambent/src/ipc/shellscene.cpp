@@ -113,9 +113,10 @@ bool ShellScene::lockInUse() const
 
 void ShellScene::setLockState(QObject* scene, int state, bool supported)
 {
-    if (scene && m_scene == scene) {
+    if (scene && m_scene == scene && (m_lockState != state || m_lockSupported != supported)) {
         m_lockState = state;
         m_lockSupported = supported;
+        Q_EMIT lockStateChanged();
     }
 }
 

@@ -72,7 +72,9 @@ QList<IpcFunctionInfo> brightnessFunctions()
     return {
         {.name = QStringLiteral("list"),
          .lockClass = IpcLockClass::Allowed,
-         .description = QStringLiteral("Every built-in display and keyboard with a light."),
+         .description =
+             QStringLiteral("Every built-in display and keyboard with a light. The shell finds them when it starts, so "
+                            "no event tells another device."),
          .result = {.fields = {{.name = QStringLiteral("device"), .type = QStringLiteral("string")},
                                {.name = QStringLiteral("kind"),
                                 .description = QStringLiteral("display or keyboard."),

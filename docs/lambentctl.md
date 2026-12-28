@@ -117,7 +117,7 @@ While the session is locked, the call fails.
 lambentctl appearance setting <key>
 ```
 
-Gives one saved setting.
+Gives one saved setting. The event settingsChanged names the settings that changed.
 
 | Argument | Value | Description |
 | --- | --- | --- |
@@ -498,6 +498,34 @@ Saved settings changed.
 | `keys` | array of string | The names of the settings that changed. |
 
 This is an event. With `--initial`, the state comes from `appearance.settings`.
+
+#### appearance.presetsChanged
+
+```text
+lambentctl subscribe appearance.presetsChanged
+```
+
+A preset comes, goes or has another name. A change of the file by another program counts when the shell reads the file, for example for presets.
+
+| Argument | Value | Description |
+| --- | --- | --- |
+| `state` | object | count, the number of the presets. |
+
+This is an event. With `--initial`, the state comes from `appearance.presets`.
+
+#### appearance.wallpapersChanged
+
+```text
+lambentctl subscribe appearance.wallpapersChanged
+```
+
+An image comes or goes, or a monitor shows another one. A change of the folder by another program counts when the shell reads the folder, for example for wallpapers.
+
+| Argument | Value | Description |
+| --- | --- | --- |
+| `state` | object | count, the number of the images that the shell knows. Before its first look into the folder, these are only the ones in use. |
+
+This is an event. With `--initial`, the state comes from `appearance.wallpapers`.
 
 ### audio
 
@@ -983,6 +1011,48 @@ The default output or input is another one, or has another volume.
 
 This is an event. With `--initial`, the state comes from `audio.status`.
 
+#### audio.outputsChanged
+
+```text
+lambentctl subscribe audio.outputsChanged
+```
+
+An output comes, goes, has another name or is the default one now.
+
+| Argument | Value | Description |
+| --- | --- | --- |
+| `state` | array | The outputs, each with id and default. Empty: there is none, or the audio service does not answer. |
+
+This is an event. With `--initial`, the state comes from `audio.outputs`.
+
+#### audio.inputsChanged
+
+```text
+lambentctl subscribe audio.inputsChanged
+```
+
+An input comes, goes, has another name or is the default one now.
+
+| Argument | Value | Description |
+| --- | --- | --- |
+| `state` | array | The inputs, each with id and default. Empty: there is none, or the audio service does not answer. |
+
+This is an event. With `--initial`, the state comes from `audio.inputs`.
+
+#### audio.streamsChanged
+
+```text
+lambentctl subscribe audio.streamsChanged
+```
+
+The sound of an app comes, goes or changes. The event does not tell the app.
+
+| Argument | Value | Description |
+| --- | --- | --- |
+| `state` | array | The sounds, each with id, volume, muted and outputId. Empty: there is none, or the audio service does not answer. |
+
+This is an event. With `--initial`, the state comes from `audio.streams`.
+
 ### bar
 
 #### bar.list
@@ -1295,6 +1365,20 @@ Bluetooth has another state. It also comes after an unlock, when devices left ou
 
 This is an event. With `--initial`, the state comes from `bluetooth.status`.
 
+#### bluetooth.devicesChanged
+
+```text
+lambentctl subscribe bluetooth.devicesChanged
+```
+
+A device comes, goes or changes. It also comes after an unlock, when devices left out the names.
+
+| Argument | Value | Description |
+| --- | --- | --- |
+| `state` | array | The devices, as devices gives them, but without the address and the name. |
+
+This is an event. With `--initial`, the state comes from `bluetooth.devices`.
+
 ### brightness
 
 #### brightness.list
@@ -1303,7 +1387,7 @@ This is an event. With `--initial`, the state comes from `bluetooth.status`.
 lambentctl brightness list
 ```
 
-Every built-in display and keyboard with a light.
+Every built-in display and keyboard with a light. The shell finds them when it starts, so no event tells another device.
 
 Result: array.
 
@@ -1528,7 +1612,7 @@ While the session is locked, the call fails.
 lambentctl config get <path>
 ```
 
-Gives one setting.
+Gives one setting. The event changed names the settings that changed.
 
 | Argument | Value | Description |
 | --- | --- | --- |
@@ -1589,7 +1673,7 @@ The value is saved. While the session is locked, the call fails.
 lambentctl config validate [section]
 ```
 
-Reads the files and gives their mistakes. It changes no setting.
+Reads the files and gives their mistakes. It changes no setting. No event tells another answer, because the shell reads the files only for this call.
 
 | Argument | Value | Description |
 | --- | --- | --- |
@@ -1638,6 +1722,20 @@ Settings changed, by a command or in the file.
 | `paths` | array of string | The paths of the settings. |
 
 This is an event. With `--initial`, the state comes from `config.list`.
+
+#### config.diagnosticsChanged
+
+```text
+lambentctl subscribe config.diagnosticsChanged
+```
+
+The mistakes in the settings files are other ones. A correction in the file of the notification rules that changes no rule brings no event.
+
+| Argument | Value | Description |
+| --- | --- | --- |
+| `state` | object | count, the number of the mistakes. |
+
+This is an event. With `--initial`, the state comes from `config.diagnostics`.
 
 ### dashboard
 
@@ -1952,7 +2050,7 @@ While the session is locked, the function does less.
 lambentctl globalshortcuts shortcuts
 ```
 
-Lists the shortcuts in the open dialog.
+Lists the shortcuts in the open dialog. The event changed also comes when they are other ones.
 
 Result: array. The shortcuts, or an empty list without a dialog.
 
@@ -2191,7 +2289,7 @@ The function also works while the session is locked.
 lambentctl launcher filters
 ```
 
-The filters and the groups of emoji that open takes.
+The filters and the groups of emoji that open takes. No event tells another answer, because they stay the same while the shell runs.
 
 Result: object.
 
@@ -2248,6 +2346,20 @@ The session locked or unlocked.
 | Argument | Value | Description |
 | --- | --- | --- |
 | `state` | object | locked, as status gives it. |
+
+This is an event. With `--initial`, the state comes from `lock.status`.
+
+#### lock.stateChanged
+
+```text
+lambentctl subscribe lock.stateChanged
+```
+
+The lock screen is at another step, or the compositor can lock the session now, or cannot.
+
+| Argument | Value | Description |
+| --- | --- | --- |
+| `state` | object | state and supported, as status gives them. |
 
 This is an event. With `--initial`, the state comes from `lock.status`.
 
@@ -2528,13 +2640,27 @@ The function also works while the session is locked.
 lambentctl subscribe media.changed
 ```
 
-The player that an empty ID means is another one, or has another state or track. The event does not tell the track. It also comes after an unlock, when status left the track out.
+The player that an empty ID means is another one, or has another state or track. The event does not tell the track, and the position alone brings no event. It also comes after an unlock, when status left the track out.
 
 | Argument | Value | Description |
 | --- | --- | --- |
-| `state` | object | player, state, shuffle, loop and volume. player is empty when there is none. |
+| `state` | object | player, state, shuffle, loop, volume, canSeek, canGoNext and canGoPrevious. player is empty when there is none. |
 
 This is an event. With `--initial`, the state comes from `media.status`.
+
+#### media.playersChanged
+
+```text
+lambentctl subscribe media.playersChanged
+```
+
+A player comes, goes, or has another name or state.
+
+| Argument | Value | Description |
+| --- | --- | --- |
+| `state` | array | The players, as list gives them. |
+
+This is an event. With `--initial`, the state comes from `media.list`.
 
 ### network
 
@@ -2702,6 +2828,34 @@ The computer has another connectivity, Wi-Fi network, cable or mobile connection
 | `state` | object | The new state, as status gives it, but without the name of the network, and connected, which is true while a connection carries the traffic. |
 
 This is an event. With `--initial`, the state comes from `network.status`.
+
+#### network.accessPointsChanged
+
+```text
+lambentctl subscribe network.accessPointsChanged
+```
+
+A network comes, goes or changes. A change of the signal strength alone brings no event. It also comes after an unlock, when accessPoints left out the names.
+
+| Argument | Value | Description |
+| --- | --- | --- |
+| `state` | array | The networks, as accessPoints gives them, but without the names. |
+
+This is an event. With `--initial`, the state comes from `network.accessPoints`.
+
+#### network.connectionsChanged
+
+```text
+lambentctl subscribe network.connectionsChanged
+```
+
+A saved connection comes, goes or changes, or a device starts or ends a connection. The shell does not follow the VPN connections, so the start or the end of one can bring no event. It also comes after an unlock, when connections left out the names.
+
+| Argument | Value | Description |
+| --- | --- | --- |
+| `state` | object | count, the number of the saved connections. |
+
+This is an event. With `--initial`, the state comes from `network.connections`.
 
 ### nightlight
 
@@ -3279,6 +3433,20 @@ The rules of the apps changed. The event does not tell the apps.
 
 This is an event. With `--initial`, the state comes from `notifications.rules`.
 
+#### notifications.listChanged
+
+```text
+lambentctl subscribe notifications.listChanged
+```
+
+A notification comes, goes, changes or is read. The event does not tell its text or its app.
+
+| Argument | Value | Description |
+| --- | --- | --- |
+| `state` | object | count, the number of the notifications, and unread, how many are not read. |
+
+This is an event. With `--initial`, the state comes from `notifications.list`.
+
 ### osd
 
 #### osd.show
@@ -3412,7 +3580,7 @@ The function also works while the session is locked.
 lambentctl panels list
 ```
 
-The panels that show takes, with their pages.
+The panels that show takes, with their pages. They stay the same while the shell runs. The order of the pages follows the settings of the bar, and the event appearance.settingsChanged tells them. A preview in Appearance can change the order without an event.
 
 Result: array.
 
@@ -3956,6 +4124,20 @@ An app comes into the tray or leaves it.
 | `state` | object | The new state, as status gives it. |
 
 This is an event. With `--initial`, the state comes from `tray.status`.
+
+#### tray.listChanged
+
+```text
+lambentctl subscribe tray.listChanged
+```
+
+An app comes into the tray, leaves it, or has another place, title, status or menu. The event does not tell the app.
+
+| Argument | Value | Description |
+| --- | --- | --- |
+| `state` | object | count, the number of the apps. |
+
+This is an event. With `--initial`, the state comes from `tray.list`.
 
 ## Exit codes
 

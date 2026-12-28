@@ -9,8 +9,10 @@
 #include <PhosphorPopout/PopoutController.h>
 #include <PhosphorTheme/AppearanceStore.h>
 
+#include <QJsonArray>
 #include <QScreen>
 #include <QStringList>
+#include <QTimer>
 
 #include <algorithm>
 #include <utility>
@@ -31,6 +33,41 @@ QJsonValue utcOrNull(const QDateTime& time)
     return time.isValid() ? QJsonValue(time.toUTC().toString(Qt::ISODate)) : QJsonValue(QJsonValue::Null);
 }
 
+QueryEvent::QueryEvent(std::function<QJsonValue()> answer, std::function<void()> send, QObject* parent)
+    : QObject(parent)
+    , m_answer(std::move(answer))
+    , m_send(std::move(send))
+    , m_sent(m_answer())
+{
+}
+
+void QueryEvent::schedule()
+{
+    if (std::exchange(m_isScheduled, true)) {
+        return;
+    }
+    QTimer::singleShot(0, this, [this] {
+        m_isScheduled = false;
+        const QJsonValue before = std::exchange(m_sent, m_answer());
+        if (std::exchange(m_repeats, false) || before != m_sent) {
+            m_send();
+        }
+    });
+}
+
+void QueryEvent::rememberLeftOut()
+{
+    m_isLeftOut = true;
+}
+
+void QueryEvent::onUnlocked()
+{
+    if (std::exchange(m_isLeftOut, false)) {
+        m_repeats = true;
+        schedule();
+    }
+}
+
 ShellIpcTarget::~ShellIpcTarget()
 {
     if (m_router) {
@@ -47,6 +84,25 @@ bool ShellIpcTarget::attach(PhosphorIpc::IpcRouter* router)
     router->setFunctionInfo(m_name, m_functions);
     router->setEventInfo(m_name, m_events);
     return true;
+}
+
+QueryEvent* ShellIpcTarget::makeEvent(std::function<QJsonValue()> answer, std::function<void()> send)
+{
+    auto* event = new QueryEvent(std::move(answer), std::move(send), this);
+    QObject::connect(m_context.scene, &ShellScene::lockedChanged, event, [this, event] {
+        if (!m_context.scene->isLocked()) {
+            event->onUnlocked();
+        }
+    });
+    return event;
+}
+
+void ShellIpcTarget::broadcast(const QString& event, const QJsonValue& state)
+{
+    if (m_router) {
+        // As a value: braces around an array alone copy it, and each entry is then an argument.
+        m_router->broadcastEvent(m_name, event, QJsonArray{state});
+    }
 }
 
 PhosphorIpc::IpcRouter* ShellIpcTarget::router() const

@@ -114,7 +114,7 @@ QList<IpcFunctionInfo> ConfigIpcTarget::functionTable(const std::vector<Section>
          .result = {.description = QStringLiteral("One object for each section, with the value of each setting.")}},
         {.name = QStringLiteral("get"),
          .lockClass = IpcLockClass::Refused,
-         .description = QStringLiteral("Gives one setting."),
+         .description = QStringLiteral("Gives one setting. The event changed names the settings that changed."),
          .arguments = {path},
          .result = {.fields = {{.name = QStringLiteral("value"),
                                 .description = QStringLiteral("The value in use: a number, true, false or a text.")},
@@ -147,7 +147,9 @@ QList<IpcFunctionInfo> ConfigIpcTarget::functionTable(const std::vector<Section>
          .effect = IpcEffect::Saved},
         {.name = QStringLiteral("validate"),
          .lockClass = IpcLockClass::Refused,
-         .description = QStringLiteral("Reads the files and gives their mistakes. It changes no setting."),
+         .description =
+             QStringLiteral("Reads the files and gives their mistakes. It changes no setting. No event tells "
+                            "another answer, because the shell reads the files only for this call."),
          .arguments = {{.name = QStringLiteral("section"),
                         .description = QStringLiteral("One section. An empty text means each one."),
                         .defaultValue = QString(),
@@ -167,7 +169,14 @@ ConfigIpcTarget::ConfigIpcTarget(const ShellIpcContext& context)
                        .description = QStringLiteral("Settings changed, by a command or in the file."),
                        .arguments = {{.name = QStringLiteral("paths"),
                                       .description = QStringLiteral("The paths of the settings.")}},
-                       .query = QStringLiteral("list")}})
+                       .query = QStringLiteral("list")},
+                      {.name = QStringLiteral("diagnosticsChanged"),
+                       .description = QStringLiteral(
+                           "The mistakes in the settings files are other ones. A correction in the file of the "
+                           "notification rules that changes no rule brings no event."),
+                       .arguments = {{.name = QStringLiteral("state"),
+                                      .description = QStringLiteral("count, the number of the mistakes.")}},
+                       .query = QStringLiteral("diagnostics")}})
     , m_sections(sectionsOf(context))
 {
     for (const Section& section : m_sections) {
@@ -179,6 +188,30 @@ ConfigIpcTarget::ConfigIpcTarget(const ShellIpcContext& context)
             scheduleEvent(full);
         });
     }
+    const auto* event = makeEvent(
+        &ConfigIpcTarget::diagnosticsChanged,
+        [this] {
+            return QJsonValue(diagnostics());
+        },
+        std::function([this] {
+            return QJsonObject{{QStringLiteral("count"), diagnostics().size()}};
+        }));
+    const auto follow = [event](const ConfigFile* file) {
+        connect(file, &ConfigFile::mistakesChanged, event, &QueryEvent::schedule);
+    };
+    for (const Section& section : m_sections) {
+        follow(section.file);
+    }
+    follow(&context.quickSettings->nightLightConfig());
+    using PhosphorTheme::AppearanceStore;
+    for (const auto signal :
+         {&AppearanceStore::changed, &AppearanceStore::errorChanged, &AppearanceStore::noticeChanged}) {
+        connect(context.appearance, signal, event, &QueryEvent::schedule);
+    }
+    using PhosphorShellNotifications::NotificationRulesModel;
+    connect(context.notificationRules, &NotificationRulesModel::rulesChanged, event, &QueryEvent::schedule);
+    connect(context.notificationRules, &NotificationRulesModel::fileMistake, event, &QueryEvent::schedule);
+    connect(context.templates, &AppearanceTemplateFanout::mistakesChanged, event, &QueryEvent::schedule);
 }
 
 QJsonObject ConfigIpcTarget::list() const

@@ -63,6 +63,8 @@ public:
 Q_SIGNALS:
     /// A text for the user about a save with a mistake.
     void fileMistake(const QString& message);
+    /// mistakes() can have another content.
+    void mistakesChanged();
     void fanoutFinished(int writtenCount, const QStringList& errors);
 
 private:
@@ -74,6 +76,7 @@ private:
     void onFileRead(const QJsonObject& manifest);
     void onFileRemoved();
     void tellWrongEntries();
+    void setMistakes(QList<PhosphorFsLoader::SettingsFileMistake> mistakes);
     void onFileMistake(const PhosphorFsLoader::SettingsFileMistake& mistake);
 
     QPointer<AppearancePublisher> m_publisher;

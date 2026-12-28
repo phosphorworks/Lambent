@@ -87,7 +87,7 @@ void AppearanceTemplateFanout::setManifestPath(QString manifestPath)
     }
     m_manifestPath = std::move(manifestPath);
     m_lastRoles.reset();
-    m_mistakes.clear();
+    setMistakes({});
     m_manifest.reset();
     m_isUntold = false;
     ++m_revision;
@@ -125,18 +125,27 @@ const QList<SettingsFileMistake>& AppearanceTemplateFanout::mistakes() const
     return m_mistakes;
 }
 
+void AppearanceTemplateFanout::setMistakes(QList<SettingsFileMistake> mistakes)
+{
+    if (m_mistakes.isEmpty() && mistakes.isEmpty()) {
+        return;
+    }
+    m_mistakes = std::move(mistakes);
+    Q_EMIT mistakesChanged();
+}
+
 void AppearanceTemplateFanout::onFileRead(const QJsonObject& manifest)
 {
     if (const QString reason = PhosphorTheme::TemplateFanout::manifestMistake(manifest); !reason.isEmpty()) {
         ++m_revision;
         m_isUntold = false;
-        m_mistakes = {{0, reason}};
+        setMistakes({{0, reason}});
         Q_EMIT fileMistake(PhosphorFsLoader::settingsFileMessage(
             m_manifestPath, QStringList{reason}, m_manifest ? SettingsFallback::Current : SettingsFallback::Defaults));
         return;
     }
     ++m_revision;
-    m_mistakes.clear();
+    setMistakes({});
     m_isUntold = true;
     m_manifest = manifest;
     sync();
@@ -145,7 +154,7 @@ void AppearanceTemplateFanout::onFileRead(const QJsonObject& manifest)
 void AppearanceTemplateFanout::onFileRemoved()
 {
     ++m_revision;
-    m_mistakes.clear();
+    setMistakes({});
     m_isUntold = false;
     m_manifest.reset();
 }
@@ -154,7 +163,7 @@ void AppearanceTemplateFanout::onFileMistake(const SettingsFileMistake& mistake)
 {
     ++m_revision;
     m_isUntold = false;
-    m_mistakes = {mistake};
+    setMistakes({mistake});
     Q_EMIT fileMistake(PhosphorFsLoader::settingsFileMessage(
         m_manifestPath, mistake, m_manifest ? SettingsFallback::Current : SettingsFallback::Defaults));
 }
@@ -168,10 +177,11 @@ void AppearanceTemplateFanout::onFanoutFinished(int writtenCount, const QStringL
     // Only the first run after an edit tells about the file. A later one can also run with the manifest from before
     // a mistake.
     if (m_isUntold && revision == m_revision) {
-        m_mistakes.clear();
+        QList<SettingsFileMistake> mistakes;
         for (const QString& error : errors) {
-            m_mistakes.append({0, error});
+            mistakes.append({0, error});
         }
+        setMistakes(std::move(mistakes));
         if (m_mistakes.isEmpty()) {
             m_isUntold = false;
         }

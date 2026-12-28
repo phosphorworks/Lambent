@@ -225,11 +225,41 @@ QJsonObject defaults(const AudioState& state, bool withName)
             {QStringLiteral("input"), levels(state.inputs, state.inputId, withName)}};
 }
 
-QJsonObject streamObject(const AudioStream& stream)
+QJsonObject streamObject(const AudioStream& stream, bool withNames = true)
 {
-    return {{QStringLiteral("id"), stream.id},       {QStringLiteral("app"), stream.app},
-            {QStringLiteral("title"), stream.title}, {QStringLiteral("volume"), percentOrNull(stream.volume)},
-            {QStringLiteral("muted"), stream.muted}, {QStringLiteral("outputId"), stream.outputId}};
+    QJsonObject object{{QStringLiteral("id"), stream.id},
+                       {QStringLiteral("volume"), percentOrNull(stream.volume)},
+                       {QStringLiteral("muted"), stream.muted},
+                       {QStringLiteral("outputId"), stream.outputId}};
+    if (withNames) {
+        object.insert(QStringLiteral("app"), stream.app);
+        object.insert(QStringLiteral("title"), stream.title);
+    }
+    return object;
+}
+
+QJsonArray deviceList(const AudioState& state, AudioControl::Kind kind, bool withNames)
+{
+    const bool isOutput = kind == AudioControl::Kind::Output;
+    const QString& chosen = isOutput ? state.outputId : state.inputId;
+    QJsonArray list;
+    for (const AudioDevice& device : isOutput ? state.outputs : state.inputs) {
+        QJsonObject object{{QStringLiteral("id"), device.id}, {QStringLiteral("default"), device.id == chosen}};
+        if (withNames) {
+            object.insert(QStringLiteral("name"), device.name);
+        }
+        list.append(object);
+    }
+    return list;
+}
+
+QJsonArray streamList(const AudioState& state, bool withNames)
+{
+    QJsonArray list;
+    for (const AudioStream& stream : state.streams) {
+        list.append(streamObject(stream, withNames));
+    }
+    return list;
 }
 
 } // namespace
@@ -242,10 +272,51 @@ AudioIpcTarget::AudioIpcTarget(const ShellIpcContext& context)
             .arguments = {{.name = QStringLiteral("state"),
                            .description = QStringLiteral("output and input, each with id, volume and muted. null: "
                                                          "there is none, or it is not known yet.")}},
-            .query = QStringLiteral("status")}})
+            .query = QStringLiteral("status")},
+           {.name = QStringLiteral("outputsChanged"),
+            .description = QStringLiteral("An output comes, goes, has another name or is the default one now."),
+            .arguments = {{.name = QStringLiteral("state"),
+                           .description = QStringLiteral("The outputs, each with id and default. Empty: there is none, "
+                                                         "or the audio service does not answer.")}},
+            .query = QStringLiteral("outputs")},
+           {.name = QStringLiteral("inputsChanged"),
+            .description = QStringLiteral("An input comes, goes, has another name or is the default one now."),
+            .arguments = {{.name = QStringLiteral("state"),
+                           .description = QStringLiteral("The inputs, each with id and default. Empty: there is none, "
+                                                         "or the audio service does not answer.")}},
+            .query = QStringLiteral("inputs")},
+           {.name = QStringLiteral("streamsChanged"),
+            .description =
+                QStringLiteral("The sound of an app comes, goes or changes. The event does not tell the app."),
+            .arguments = {{.name = QStringLiteral("state"),
+                           .description = QStringLiteral("The sounds, each with id, volume, muted and outputId. Empty: "
+                                                         "there is none, or the audio service does not answer.")}},
+            .query = QStringLiteral("streams")}})
     , m_sent(defaults(context.audio->state(), false))
 {
     connect(context.audio, &AudioControl::changed, this, &AudioIpcTarget::sendChanges);
+    // A service that does not answer is not an empty list.
+    using List = std::function<QJsonArray(const AudioState&, bool)>;
+    const auto follow = [this](void (AudioIpcTarget::*signal)(const QJsonArray&), const List& list) {
+        const auto* event = makeEvent(
+            signal,
+            [this, list] {
+                const AudioState state = this->context().audio->state();
+                return state.available ? QJsonValue(list(state, true)) : QJsonValue();
+            },
+            std::function([this, list] {
+                const AudioState state = this->context().audio->state();
+                return state.available ? list(state, false) : QJsonArray();
+            }));
+        connect(this->context().audio, &AudioControl::changed, event, &QueryEvent::schedule);
+    };
+    for (const auto& [signal, kind] : {std::pair(&AudioIpcTarget::outputsChanged, Kind::Output),
+                                       std::pair(&AudioIpcTarget::inputsChanged, Kind::Input)}) {
+        follow(signal, [kind](const AudioState& state, bool withNames) {
+            return deviceList(state, kind, withNames);
+        });
+    }
+    follow(&AudioIpcTarget::streamsChanged, &streamList);
 }
 
 void AudioIpcTarget::sendChanges()
@@ -289,17 +360,7 @@ QJsonObject AudioIpcTarget::status() const
 QJsonArray AudioIpcTarget::devices(Kind kind)
 {
     const AudioState state = context().audio->state();
-    QJsonArray list;
-    if (serviceMissing(state)) {
-        return list;
-    }
-    const QString& chosen = kind == Kind::Output ? state.outputId : state.inputId;
-    for (const AudioDevice& device : kind == Kind::Output ? state.outputs : state.inputs) {
-        list.append(QJsonObject{{QStringLiteral("id"), device.id},
-                                {QStringLiteral("name"), device.name},
-                                {QStringLiteral("default"), device.id == chosen}});
-    }
-    return list;
+    return serviceMissing(state) ? QJsonArray() : deviceList(state, kind, true);
 }
 
 QJsonArray AudioIpcTarget::outputs()
@@ -315,13 +376,7 @@ QJsonArray AudioIpcTarget::inputs()
 QJsonArray AudioIpcTarget::streams()
 {
     const AudioState state = context().audio->state();
-    QJsonArray list;
-    if (!serviceMissing(state)) {
-        for (const AudioStream& stream : state.streams) {
-            list.append(streamObject(stream));
-        }
-    }
-    return list;
+    return serviceMissing(state) ? QJsonArray() : streamList(state, true);
 }
 
 QJsonObject AudioIpcTarget::changeDefault(Kind kind, Part part, bool showOsd,

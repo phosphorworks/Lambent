@@ -122,6 +122,8 @@ Q_SIGNALS:
     void changed(const QStringList& paths);
     /// The shell took an edit or a removal of the file by the user. The values can be the same as before.
     void editTaken();
+    /// mistakes() has another content.
+    void mistakesChanged();
     /// A translated text for the user, with the name of the file and the reason.
     void fileMistake(const QString& message);
 
@@ -152,12 +154,15 @@ private:
     void onFileRemoved();
     void onFileMistake(const PhosphorFsLoader::SettingsFileMistake& mistake);
     void tellMistakes();
+    void compareMistakes();
 
     QString m_path;
     std::span<const ConfigRule> m_rules;
     Settings m_settings;
     /// The bytes of the file at the last read or write. No value: there was none, or it was not readable.
     std::optional<QByteArray> m_text;
+    /// What mistakesChanged() told last.
+    QList<PhosphorFsLoader::SettingsFileMistake> m_knownMistakes;
     /// Why the file cannot be read.
     std::optional<PhosphorFsLoader::SettingsFileMistake> m_unreadable;
     std::unique_ptr<PhosphorFsLoader::SettingsFileWatcher> m_watcher;

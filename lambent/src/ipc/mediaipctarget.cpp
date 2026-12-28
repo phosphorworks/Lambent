@@ -67,7 +67,10 @@ QJsonObject playerSummary(const MprisPlayer* player)
             {QStringLiteral("state"), player ? playerState(player) : QStringLiteral("stopped")},
             {QStringLiteral("shuffle"), player && player->shuffle()},
             {QStringLiteral("loop"), loopName(player ? player->loopState() : MprisPlayer::LoopNone)},
-            {QStringLiteral("volume"), player ? qRound(player->volume() * 100) : 0}};
+            {QStringLiteral("volume"), player ? qRound(player->volume() * 100) : 0},
+            {QStringLiteral("canSeek"), player && player->canSeek()},
+            {QStringLiteral("canGoNext"), player && player->canGoNext()},
+            {QStringLiteral("canGoPrevious"), player && player->canGoPrevious()}};
 }
 
 IpcArgumentInfo playerArgument()
@@ -184,12 +187,28 @@ MediaIpcTarget::MediaIpcTarget(const ShellIpcContext& context)
           {{.name = QStringLiteral("changed"),
             .description = QStringLiteral(
                 "The player that an empty ID means is another one, or has another state or track. The event does not "
-                "tell the track. It also comes after an unlock, when status left the track out."),
+                "tell the track, and the position alone brings no event. It also comes after an unlock, when status "
+                "left the track out."),
             .arguments = {{.name = QStringLiteral("state"),
-                           .description = QStringLiteral(
-                               "player, state, shuffle, loop and volume. player is empty when there is none.")}},
-            .query = QStringLiteral("status")}})
+                           .description = QStringLiteral("player, state, shuffle, loop, volume, canSeek, canGoNext and "
+                                                         "canGoPrevious. player is empty when "
+                                                         "there is none.")}},
+            .query = QStringLiteral("status")},
+           {.name = QStringLiteral("playersChanged"),
+            .description = QStringLiteral("A player comes, goes, or has another name or state."),
+            .arguments = {{.name = QStringLiteral("state"),
+                           .description = QStringLiteral("The players, as list gives them.")}},
+            .query = QStringLiteral("list")}})
 {
+    m_playersEvent = makeEvent(
+        &MediaIpcTarget::playersChanged,
+        [this] {
+            return QJsonValue(list());
+        },
+        std::function([this] {
+            return list();
+        }));
+    connect(context.media, &MprisHost::playerRemoved, m_playersEvent, &QueryEvent::schedule);
     connect(context.media, &MprisHost::playerAdded, this, &MediaIpcTarget::watch);
     connect(context.media, &MprisHost::currentPlayerChanged, this, [this] {
         scheduleEvent();
@@ -260,9 +279,6 @@ QJsonObject MediaIpcTarget::status(const QString& player)
     QJsonObject result = playerSummary(target);
     result.insert(QStringLiteral("position"), target->position());
     result.insert(QStringLiteral("length"), target->length());
-    result.insert(QStringLiteral("canSeek"), target->canSeek());
-    result.insert(QStringLiteral("canGoNext"), target->canGoNext());
-    result.insert(QStringLiteral("canGoPrevious"), target->canGoPrevious());
     if (isReduced()) {
         m_leftOut = true;
     } else {
@@ -380,6 +396,10 @@ void MediaIpcTarget::setVolume(int percent, const QString& player)
 
 void MediaIpcTarget::watch(MprisPlayer* player)
 {
+    for (const auto signal : {&MprisPlayer::identityChanged, &MprisPlayer::playbackStateChanged}) {
+        connect(player, signal, m_playersEvent, &QueryEvent::schedule);
+    }
+    m_playersEvent->schedule();
     connect(player, &MprisPlayer::playbackStateChanged, this, [this] {
         scheduleEvent();
     });
@@ -388,7 +408,8 @@ void MediaIpcTarget::watch(MprisPlayer* player)
     });
     // The position changes all the time, so it sends no event.
     for (const auto signal :
-         {&MprisPlayer::volumeChanged, &MprisPlayer::loopStateChanged, &MprisPlayer::shuffleChanged}) {
+         {&MprisPlayer::volumeChanged, &MprisPlayer::loopStateChanged, &MprisPlayer::shuffleChanged,
+          &MprisPlayer::canSeekChanged, &MprisPlayer::canGoNextChanged, &MprisPlayer::canGoPreviousChanged}) {
         connect(player, signal, this, [this] {
             scheduleEvent();
         });

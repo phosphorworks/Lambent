@@ -92,6 +92,7 @@ lambentctl call notifications.send "Build" "failed" '{"urgency": "critical", "ic
 | `lambentctl call notifications.status` | Prints the number of notifications, how many are not read, and do not disturb with its end |
 | `lambentctl subscribe notifications.changed` | Prints each change of that state. It does not tell the text of a notification |
 | `lambentctl subscribe notifications.rulesChanged` | Prints the number of the rules at each change of a rule. It does not tell the apps |
+| `lambentctl subscribe notifications.listChanged` | Prints the number of the notifications and of those that are not read at each change of the list. It does not tell their text |
 
 ### Sound
 
@@ -105,6 +106,8 @@ lambentctl call notifications.send "Build" "failed" '{"urgency": "critical", "ic
 | `lambentctl call audio.outputs` | Lists the outputs. `audio.setOutput ID` chooses one. `audio.inputs` and `audio.setInput` are for the microphone |
 | `lambentctl call audio.streams` | Lists the sound of each app. `audio.setStreamVolume`, `setStreamMuted` and `setStreamOutput` change it |
 | `lambentctl subscribe audio.changed` | Prints each change of the default output and input |
+| `lambentctl subscribe audio.outputsChanged` | Prints the IDs of the outputs at each change of the list, and which one is the default. `audio.inputsChanged` is for the microphones |
+| `lambentctl subscribe audio.streamsChanged` | Prints the volume of each sound at each change. It does not tell the app |
 
 A volume is `null` until the audio service tells it. Each command that sets something prints the new state. The commands
 for the volume and the microphone also show it on the screen for a short time, as a key does. For a silent script, add
@@ -139,10 +142,13 @@ change is done, or with an error.
 | `lambentctl call radios.setWifi false` | Turns Wi-Fi off. `radios.setBluetooth` and `radios.setWwan` do the same for Bluetooth and mobile data |
 | `lambentctl call radios.restore` | Sets the radios as they were before airplane mode, also after a change that failed |
 | `lambentctl call network.accessPoints` | Lists the Wi-Fi networks. `network.scan` searches first |
+| `lambentctl subscribe network.accessPointsChanged` | Prints the networks at each change, without their names. A change of the signal strength alone prints nothing |
+| `lambentctl subscribe network.connectionsChanged` | Prints the number of the saved connections when one of them changes, or a device starts or ends a connection. The start or the end of a VPN connection alone prints nothing |
 | `lambentctl call network.connections` | Lists the saved connections of NetworkManager |
 | `lambentctl call network.connect SSID` | Connects to a Wi-Fi network that is saved or open. For another one, use the network panel. No command takes a password |
 | `lambentctl call network.disconnect` | Disconnects Wi-Fi. The computer joins no network by itself until you connect one |
 | `lambentctl call bluetooth.devices` | Lists the Bluetooth devices. `bluetooth.scan 20` searches for 20 seconds first |
+| `lambentctl subscribe bluetooth.devicesChanged` | Prints the devices at each change, without their names and addresses |
 | `lambentctl call bluetooth.connect ADDRESS` | Connects a paired device. Pair a new one in the Bluetooth panel. `bluetooth.disconnect` disconnects it |
 | `lambentctl call bluetooth.setTrusted ADDRESS true` | Lets a device connect by itself |
 | `lambentctl call bluetooth.forget ADDRESS true` | Removes a device. Without `true`, it only tells the name |
@@ -155,6 +161,7 @@ change is done, or with an error.
 | Command | What it does |
 | --- | --- |
 | `lambentctl call tray.list` | Lists the background apps with their key, title and status, and if they send a menu |
+| `lambentctl subscribe tray.listChanged` | Prints the number of the apps at each change of the list, also of a title or a status. It does not tell the app |
 | `lambentctl call tray.activate KEY` | Activates an app, as a click on its icon does. An app that has only a menu opens it |
 | `lambentctl call tray.menu KEY` | Opens the menu of an app. The second argument is the monitor |
 | `lambentctl call tray.status` | Prints the number of apps. It is 0 when the bar has no tray and its panel is closed. `lambentctl subscribe tray.changed` follows it |
@@ -175,6 +182,7 @@ No command prints a text of the clipboard. The history never keeps a text that a
 | `lambentctl call media.status` | Prints the state, the position and the track of the player |
 | `lambentctl call media.list` | Lists the players with their IDs |
 | `lambentctl subscribe media.changed` | Prints each change of the player. It does not tell the track |
+| `lambentctl subscribe media.playersChanged` | Prints the players when one comes, goes, or has another name or state |
 
 Each command takes the ID of a player in `player`, such as `--arg player=firefox`. Without it, the command goes to the
 player that the media panel shows. That is the player that you selected there. A player that starts takes its place, but
@@ -215,6 +223,7 @@ open, each command that sets something fails with `BUSY`, because the user edits
 | `lambentctl call appearance.clearWallpaper` | Goes back to the wallpaper that the shell has while you chose none |
 | `lambentctl call appearance.wallpapers` | Prints the images that Appearance offers, and the monitors that show them |
 | `lambentctl call appearance.presets` | Prints the presets with their IDs |
+| `lambentctl subscribe appearance.presetsChanged` | Prints the number of the presets when one comes, goes or has another name. `appearance.wallpapersChanged` is for the images |
 | `lambentctl call appearance.applyPreset paper` | Sets the appearance to a preset: `phosphor`, `paper`, `ember` or the ID of a saved one |
 | `lambentctl call appearance.savePreset Evening` | Saves the appearance as a preset, with the wallpapers and the bar. `--arg replace=true` replaces the preset with this name |
 | `lambentctl call appearance.removePreset ID` | Removes a saved preset |
@@ -271,6 +280,7 @@ A mistake keeps the value from before, and a notification tells it. At the start
 so the default counts. While the session is locked, the shell waits with the change and the notification.
 `config.validate` checks the sections `idle`, `power` and `bell`, and changes nothing. `config.diagnostics` prints the
 mistakes in every file. An entry for `appearance.json` stays until you apply a change in Appearance.
+`lambentctl subscribe config.diagnosticsChanged` prints their number at each change.
 
 The shell follows `~/.config/phosphor-works/templates.json` in the same way. It renders the templates again after an
 edit, and leaves a wrong entry out.

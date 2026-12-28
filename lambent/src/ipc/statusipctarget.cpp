@@ -13,12 +13,14 @@ namespace PhosphorShellApp {
 
 StatusIpcTarget::StatusIpcTarget(const ShellIpcContext& context, const QString& name,
                                  QList<PhosphorIpc::IpcFunctionInfo> functions, const QString& eventDescription,
-                                 const QString& stateDescription)
+                                 const QString& stateDescription, const QList<PhosphorIpc::IpcEventInfo>& more)
     : ShellIpcTarget(context, name, std::move(functions),
-                     {{.name = QStringLiteral("changed"),
-                       .description = eventDescription,
-                       .arguments = {{.name = QStringLiteral("state"), .description = stateDescription}},
-                       .query = QStringLiteral("status")}})
+                     QList<PhosphorIpc::IpcEventInfo>{
+                         {.name = QStringLiteral("changed"),
+                          .description = eventDescription,
+                          .arguments = {{.name = QStringLiteral("state"), .description = stateDescription}},
+                          .query = QStringLiteral("status")}}
+                         + more)
 {
     QObject::connect(context.scene, &ShellScene::lockedChanged, this, [this] {
         if (!this->context().scene->isLocked() && std::exchange(m_leftOut, false)) {

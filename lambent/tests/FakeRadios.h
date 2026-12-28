@@ -200,6 +200,28 @@ public:
         signal << QVariant::fromValue(QDBusObjectPath(path));
         bus.send(signal);
     }
+    void addProfile(const ProfileFixture& profile)
+    {
+        profiles.append(profile);
+        auto signal =
+            QDBusMessage::createSignal(networkPath + QStringLiteral("/Settings"), manager + QStringLiteral(".Settings"),
+                                       QStringLiteral("NewConnection"));
+        signal << QVariant::fromValue(
+            QDBusObjectPath(networkPath + QStringLiteral("/Settings/%1").arg(profiles.size() - 1)));
+        bus.send(signal);
+    }
+    void setProfileSsid(qsizetype index, const QString& ssid)
+    {
+        profiles[index].ssid = ssid;
+        bus.send(QDBusMessage::createSignal(networkPath + QStringLiteral("/Settings/%1").arg(index),
+                                            manager + QStringLiteral(".Settings.Connection"),
+                                            QStringLiteral("Updated")));
+    }
+    void setBattery(const QString& path, int percent)
+    {
+        batteries.insert(path, percent);
+        changed(path, batteryInterface, {{QStringLiteral("Percentage"), QVariant::fromValue(uchar(percent))}});
+    }
     void setConnectivity(uint connectivity, const QString& type)
     {
         const QVariantMap values{{QStringLiteral("Connectivity"), connectivity},
