@@ -186,25 +186,15 @@ void BarIpcTarget::activate(const QString& id, const QString& output)
 }
 
 CheatsheetIpcTarget::CheatsheetIpcTarget(const ShellIpcContext& context)
-    : ShellIpcTarget(
-          context, QStringLiteral("cheatsheet"),
-          {opens(QStringLiteral("show"), QStringLiteral("Opens the sheet of the shortcuts."),
-                 QStringLiteral("The name of the monitor. An empty text is the focused one.")),
-           opens(QStringLiteral("toggle"),
-                 QStringLiteral("Opens the sheet of the shortcuts, or closes it when it is open."),
-                 QStringLiteral("The name of the monitor. An empty text is the focused one.")),
-           {.name = QStringLiteral("hide"),
-            .lockClass = IpcLockClass::Allowed,
-            .description = QStringLiteral("Closes the sheet of the shortcuts.")},
-           {.name = QStringLiteral("toggleForScreen"),
-            .lockClass = IpcLockClass::Reduced,
-            .description =
-                QStringLiteral("Opens the sheet of the shortcuts on a monitor, or closes it when it is open."),
-            .arguments = {{.name = QStringLiteral("screenName"),
-                           .description =
-                               QStringLiteral("The name of the monitor, or an empty text for the focused one.")}},
-            .result = {.description = QStringLiteral("True when the shell took the request, also when the session is "
-                                                     "locked or a dialog is open and no sheet shows.")}}})
+    : ShellIpcTarget(context, QStringLiteral("cheatsheet"),
+                     {opens(QStringLiteral("show"), QStringLiteral("Opens the sheet of the shortcuts."),
+                            QStringLiteral("The name of the monitor. An empty text is the focused one.")),
+                      opens(QStringLiteral("toggle"),
+                            QStringLiteral("Opens the sheet of the shortcuts, or closes it when it is open."),
+                            QStringLiteral("The name of the monitor. An empty text is the focused one.")),
+                      {.name = QStringLiteral("hide"),
+                       .lockClass = IpcLockClass::Allowed,
+                       .description = QStringLiteral("Closes the sheet of the shortcuts.")}})
 {
 }
 
@@ -217,7 +207,13 @@ void CheatsheetIpcTarget::show(const QString& output)
 
 void CheatsheetIpcTarget::toggle(const QString& output)
 {
-    if (acceptOutput(output) && !dialogBlocks(QStringLiteral("cheatsheet"))) {
+    // The dialog comes first. A caller opens its own sheet after NO_OUTPUT, and
+    // that sheet would cover the dialog.
+    if (dialogBlocks(QStringLiteral("cheatsheet"))) {
+        return;
+    }
+    // An open sheet closes, whatever monitor the caller names.
+    if (context().popouts->isOpen(QStringLiteral("cheatsheet")) || acceptOutput(output)) {
         expectDone(context().scene->ask("toggleCheatsheet", output));
     }
 }
@@ -225,14 +221,6 @@ void CheatsheetIpcTarget::toggle(const QString& output)
 void CheatsheetIpcTarget::hide()
 {
     context().scene->ask("hideCheatsheet");
-}
-
-bool CheatsheetIpcTarget::toggleForScreen(const QString& screenName)
-{
-    if (isReduced()) {
-        return true;
-    }
-    return context().scene->ask("toggleCheatsheet", screenName).value_or(false);
 }
 
 DashboardIpcTarget::DashboardIpcTarget(const ShellIpcContext& context)

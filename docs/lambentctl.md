@@ -1423,22 +1423,6 @@ Closes the sheet of the shortcuts.
 
 The function also works while the session is locked.
 
-#### cheatsheet.toggleForScreen
-
-```text
-lambentctl cheatsheet toggleForScreen <screenName>
-```
-
-Opens the sheet of the shortcuts on a monitor, or closes it when it is open.
-
-| Argument | Value | Description |
-| --- | --- | --- |
-| `screenName` | string | The name of the monitor, or an empty text for the focused one. |
-
-Result: boolean. True when the shell took the request, also when the session is locked or a dialog is open and no sheet shows.
-
-While the session is locked, the function does less.
-
 ### clipboard
 
 #### clipboard.status

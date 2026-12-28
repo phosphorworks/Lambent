@@ -25,12 +25,10 @@ class CheatsheetIpcTarget final : public ShellIpcTarget
 public:
     explicit CheatsheetIpcTarget(const ShellIpcContext& context);
     Q_INVOKABLE void show(const QString& output = {});
+    /// The placement hosts call this one, and open a sheet of their own after
+    /// an error. SESSION_LOCKED and DIALOG_OPEN tell them to open none.
     Q_INVOKABLE void toggle(const QString& output = {});
     Q_INVOKABLE void hide();
-    /// Released versions of PlasmaZones call this one, and open a sheet of
-    /// their own when the answer is not true. So it answers true, and shows
-    /// nothing, while the session is locked or a dialog is open.
-    Q_INVOKABLE bool toggleForScreen(const QString& screenName);
 };
 
 /// `dashboard`: the overview of Phosphor. On another compositor each function fails.

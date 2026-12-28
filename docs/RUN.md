@@ -327,7 +327,6 @@ Most functions fail with `SESSION_LOCKED` while the session is locked. These fun
 - `network.status`, `network.accessPoints`, `network.connections` and `bluetooth.devices`, without the names, the IDs
   and the addresses
 - `globalshortcuts.status`, without the app and the text of an open dialog
-- `cheatsheet.toggleForScreen`, which returns `true` and shows nothing
 
 No function unlocks the session.
 
