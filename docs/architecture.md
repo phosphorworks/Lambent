@@ -236,9 +236,9 @@ is a file in this directory and a line in that function.
 
 - **Function table**: each target gives its router one table (`PhosphorIpc::IpcFunctionInfo`) with the description, the
   arguments, the errors and the lock class of each function. The target checks its arguments against the same table.
-- **Lock classes**: `shellAccessCheck()` reads the lock class before each call. A function is allowed, reduced or
-  refused while the session is locked. A function without a class is refused, and a test fails for it. No target
-  checks the lock itself.
+- **Lock classes**: `registerShellIpcTargets()` sets a check that reads the lock class before each call. A function is
+  allowed, reduced or refused while the session is locked. A function without a class is refused, and a test fails for
+  it. No target checks the lock itself.
 - **The scene**: `shell.qml` owns the drawer, the dialogs and the lock screen. It gives `ShellScene` one object with the
   functions that the targets call, and the lock state. `ShellScene::functions()` lists them. Each returns `false` when
   the scene refused, and the target makes an error of it.

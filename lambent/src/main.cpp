@@ -501,11 +501,11 @@ int main(int argc, char* argv[])
     //
     // The targets of the shell are in src/ipc/ and live as long as the
     // process. They reach the QML scene through shellScene, which outlives the
-    // engine too. The access check decides what a call can do while the
-    // session is locked, and it is there before the first client.
+    // engine too. registerShellIpcTargets() sets the access check, which decides
+    // what a call can do while the session is locked. Before it, the router
+    // has no target.
     PhosphorShellApp::ShellScene shellScene;
     PhosphorIpc::IpcRouter ipcRouter;
-    ipcRouter.setAccessCheck(PhosphorShellApp::shellAccessCheck(&shellScene));
     // Each connection holds a descriptor; binds and scripts open a few at
     // most.
     ipcRouter.setMaxConnections(64);
@@ -527,12 +527,11 @@ int main(int argc, char* argv[])
     // (AppearanceControlTarget) gives the same call and event beside its
     // commands, for `lambentctl call appearance.get`.
     PhosphorIpc::IpcRouter appearanceRouter;
-    appearanceRouter.setAccessCheck(PhosphorShellApp::shellAccessCheck(&shellScene));
     appearanceRouter.setMaxConnections(AppearanceSocketMaxConnections);
     PhosphorShellApp::AppearanceIpcTarget appearanceTarget(&appearancePublisher);
     const QString appearanceSocketPath = PhosphorShellApp::AppearanceIpcTarget::socketPath();
-    if (!appearanceTarget.attach(&appearanceRouter) || appearanceSocketPath.isEmpty()
-        || !appearanceRouter.start(appearanceSocketPath)) {
+    if (!PhosphorShellApp::attachAppearanceTarget(&appearanceRouter, &appearanceTarget, &shellScene)
+        || appearanceSocketPath.isEmpty() || !appearanceRouter.start(appearanceSocketPath)) {
         qCWarning(lcShell) << "the appearance socket failed to bind"
                            << (appearanceSocketPath.isEmpty()
                                    ? QStringLiteral("(no XDG_RUNTIME_DIR, or a relative PHOSPHOR_APPEARANCE_SOCKET)")

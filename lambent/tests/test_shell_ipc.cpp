@@ -735,7 +735,6 @@ struct Shell
             bar.registry().registerFactory(std::make_shared<FakeWidgetFactory>(id));
             (void)bar.createWidgetFor(id, &barItem);
         }
-        router.setAccessCheck(shellAccessCheck(&shellScene));
         targets = registerShellIpcTargets(
             &router,
             ShellIpcContext{.scene = &shellScene,
@@ -1313,6 +1312,12 @@ private Q_SLOTS:
             QCOMPARE(shell.router.functionsWithoutClass(), QStringList{});
             QCOMPARE(shell.router.withoutDescription(), QStringList{});
         }
+        // The router of the appearance socket has the check too.
+        Shell shell;
+        PhosphorIpc::IpcRouter appearance;
+        QVERIFY(attachAppearanceTarget(&appearance, &shell.published, &shell.shellScene));
+        QVERIFY(appearance.hasAccessCheck());
+        QCOMPARE(appearance.functionsWithoutClass(), QStringList{});
     }
 
     // docs/lambentctl.md and the man page come from this file. After a change of
