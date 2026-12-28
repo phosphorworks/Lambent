@@ -117,7 +117,9 @@ QList<IpcFunctionInfo> sessionFunctions()
         {.name = QStringLiteral("status"),
          .lockClass = IpcLockClass::Allowed,
          .timeoutMs = SessionPower::kAnswerMs + 2000,
-         .description = QStringLiteral("What the computer can do. The system can ask for a password first."),
+         .description =
+             QStringLiteral("What the computer can do. The system can ask for a password first. There is no event, "
+                            "because the system does not tell when an answer changes. Ask before each use."),
          .result = {.type = QStringLiteral("object"),
                     .fields = {ability(QStringLiteral("canSuspend"), QStringLiteral("The computer can sleep.")),
                                ability(QStringLiteral("canHibernate"),

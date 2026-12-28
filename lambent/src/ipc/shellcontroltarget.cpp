@@ -17,7 +17,7 @@ namespace PhosphorShellApp {
 using PhosphorIpc::IpcLockClass;
 
 ShellControlTarget::ShellControlTarget(const ShellIpcContext& context)
-    : ShellIpcTarget(
+    : StatusIpcTarget(
           context, QStringLiteral("shell"),
           {{.name = QStringLiteral("status"),
             .lockClass = IpcLockClass::Allowed,
@@ -43,8 +43,18 @@ ShellControlTarget::ShellControlTarget(const ShellIpcContext& context)
                                    .type = QStringLiteral("boolean")}}}},
            {.name = QStringLiteral("reload"),
             .lockClass = IpcLockClass::Refused,
-            .description = QStringLiteral("Loads the scene of the shell again. Each open panel and dialog closes.")}})
+            .description = QStringLiteral("Loads the scene of the shell again. Each open panel and dialog closes.")}},
+          QStringLiteral("The shell has another compositor connection or another list of monitors, or its portals came "
+                         "or went."))
 {
+    connect(context.compositor, &PhosphorLiveController::availableChanged, this, &ShellControlTarget::scheduleEvent);
+    connect(context.compositor, &PhosphorLiveController::connectedChanged, this, &ShellControlTarget::scheduleEvent);
+    connect(context.portals, &PortalDesktopHost::registeredChanged, this, &ShellControlTarget::scheduleEvent);
+    if (const auto* screens = context.screens->notifier()) {
+        connect(screens, &PhosphorLayer::ScreenProviderNotifier::screensChanged, this,
+                &ShellControlTarget::scheduleEvent);
+    }
+    rememberStatus();
 }
 
 QJsonObject ShellControlTarget::status() const

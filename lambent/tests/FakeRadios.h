@@ -132,8 +132,9 @@ public:
     // Bluetooth: the devices by their path.
     QMap<QString, QVariantMap> devices;
     QMap<QString, int> batteries;
-    /// The reads of the active connections wait for releaseReads().
+    /// The reads below heldPath wait for releaseReads(): those of the active connections.
     bool holdsReads = false;
+    QString heldPath = activePath;
     QList<QDBusMessage> heldReads;
     /// The search finds this network. Its signal comes after the end of the search.
     AccessPointFixture newPoint;
@@ -191,6 +192,13 @@ public:
         activePoint = path;
         changed(wifiPath, wirelessInterface,
                 {{QStringLiteral("ActiveAccessPoint"), QVariant::fromValue(QDBusObjectPath(path))}});
+    }
+    void addPoint(const QString& path, const AccessPointFixture& point)
+    {
+        points.insert(path, point);
+        auto signal = QDBusMessage::createSignal(wifiPath, wirelessInterface, QStringLiteral("AccessPointAdded"));
+        signal << QVariant::fromValue(QDBusObjectPath(path));
+        bus.send(signal);
     }
     void setConnectivity(uint connectivity, const QString& type)
     {
@@ -302,7 +310,7 @@ public:
             }
             return true;
         }
-        if (holdsReads && message.path().startsWith(activePath)) {
+        if (holdsReads && message.path().startsWith(heldPath)) {
             message.setDelayedReply(true);
             heldReads.append(message);
             return true;
@@ -443,12 +451,7 @@ private:
         } else if (method == QLatin1String("RequestScan")) {
             finishSearch();
             if (!newPoint.ssid.isEmpty()) {
-                const QString path = networkPath + QStringLiteral("/AccessPoint/new");
-                points.insert(path, std::exchange(newPoint, {}));
-                auto signal =
-                    QDBusMessage::createSignal(wifiPath, wirelessInterface, QStringLiteral("AccessPointAdded"));
-                signal << QVariant::fromValue(QDBusObjectPath(path));
-                bus.send(signal);
+                addPoint(networkPath + QStringLiteral("/AccessPoint/new"), std::exchange(newPoint, {}));
             }
         } else if (method == QLatin1String("RemoveDevice")) {
             removeDevice(pathAt(0));

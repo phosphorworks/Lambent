@@ -177,8 +177,10 @@ QJsonObject stateOf(const BluetoothDevice& device, bool withNames)
 } // namespace
 
 BluetoothIpcTarget::BluetoothIpcTarget(const ShellIpcContext& context)
-    : StatusIpcTarget(context, QStringLiteral("bluetooth"), bluetoothFunctions(),
-                      QStringLiteral("Bluetooth has another state."))
+    : StatusIpcTarget(
+          context, QStringLiteral("bluetooth"), bluetoothFunctions(),
+          QStringLiteral("Bluetooth has another state. It also comes after an unlock, when devices left out the "
+                         "names."))
     , m_host(context.airplane->bluetooth())
 {
     m_scanEnd.setSingleShot(true);
@@ -325,6 +327,9 @@ QJsonArray BluetoothIpcTarget::list(bool withNames) const
     QJsonArray result;
     for (const BluetoothDevice* device : std::as_const(devices)) {
         result.append(stateOf(*device, withNames));
+    }
+    if (!withNames && !result.isEmpty()) {
+        rememberLeftOut();
     }
     return result;
 }

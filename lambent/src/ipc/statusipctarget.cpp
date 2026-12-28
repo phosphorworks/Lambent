@@ -20,6 +20,17 @@ StatusIpcTarget::StatusIpcTarget(const ShellIpcContext& context, const QString& 
                        .arguments = {{.name = QStringLiteral("state"), .description = stateDescription}},
                        .query = QStringLiteral("status")}})
 {
+    QObject::connect(context.scene, &ShellScene::lockedChanged, this, [this] {
+        if (!this->context().scene->isLocked() && std::exchange(m_leftOut, false)) {
+            repeatEvent();
+        }
+    });
+}
+
+void StatusIpcTarget::repeatEvent()
+{
+    m_repeats = true;
+    scheduleEvent();
 }
 
 QJsonObject StatusIpcTarget::eventState() const
@@ -32,6 +43,11 @@ void StatusIpcTarget::rememberStatus()
     m_sent = eventState();
 }
 
+void StatusIpcTarget::rememberLeftOut() const
+{
+    m_leftOut = true;
+}
+
 void StatusIpcTarget::scheduleEvent()
 {
     if (m_eventScheduled) {
@@ -41,7 +57,7 @@ void StatusIpcTarget::scheduleEvent()
     QTimer::singleShot(0, this, [this] {
         m_eventScheduled = false;
         const QJsonObject state = eventState();
-        if (m_sent != state) {
+        if (std::exchange(m_repeats, false) || m_sent != state) {
             m_sent = state;
             Q_EMIT changed(state);
             if (router()) {

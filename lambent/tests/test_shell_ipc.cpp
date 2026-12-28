@@ -1320,6 +1320,89 @@ private Q_SLOTS:
         QCOMPARE(appearance.functionsWithoutClass(), QStringList{});
     }
 
+    // Without the event, a caller that asked while the session was locked does
+    // not know that the names are there again.
+    void anAnswerWithoutPrivateFieldsBringsAnEventAfterTheUnlock_data()
+    {
+        QTest::addColumn<QString>("function");
+        for (const char* function : {"network.status", "network.accessPoints", "network.connections",
+                                     "bluetooth.devices", "idle.status", "globalshortcuts.status"}) {
+            QTest::newRow(function) << QString::fromLatin1(function);
+        }
+    }
+
+    void anAnswerWithoutPrivateFieldsBringsAnEventAfterTheUnlock()
+    {
+        QFETCH(QString, function);
+        Shell shell;
+        QVERIFY(shell.start());
+        QVERIFY(!shell.call(QStringLiteral("idle.inhibit"), {QStringLiteral("Film")}).isError());
+        QVERIFY(!shell.call(QStringLiteral("network.connect"), {QStringLiteral("Home")}).isError());
+        const auto events = shell.changesOf(function.section(u'.', 0, 0));
+        QVERIFY(events);
+        QTRY_VERIFY(shell.idle.isInhibited());
+        // Until no more events come from the two calls.
+        for (qsizetype before = -1; before != events->size();) {
+            before = events->size();
+            QTest::qWait(200);
+        }
+        events->clear();
+
+        // Nobody asked, so nothing was left out.
+        shell.setLocked(true);
+        shell.setLocked(false);
+        QTest::qWait(100);
+        QCOMPARE(events->size(), 0);
+
+        shell.setLocked(true);
+        QVERIFY(!shell.call(function).isError());
+        QTest::qWait(100);
+        QCOMPARE(events->size(), 0);
+        shell.setLocked(false);
+        QTRY_COMPARE(events->size(), 1);
+        QVERIFY(!events->constFirst().isEmpty());
+        // One event for each lock.
+        shell.setLocked(true);
+        shell.setLocked(false);
+        QTest::qWait(100);
+        QCOMPARE(events->size(), 1);
+    }
+
+    // The shortcuts portal and the file dialog tell no name of an app or a file.
+    void thePortalsTellTheirState()
+    {
+        Shell shell;
+        QVERIFY(shell.start());
+        const auto files = shell.changesOf(QStringLiteral("filepicker"));
+        QVERIFY(files);
+        QVERIFY(!shell.call(QStringLiteral("filepicker.folder"), {QString(), QStringLiteral("Secret")}).isError());
+        QTRY_COMPARE(files->size(), 1);
+        QCOMPARE(files->constLast(), shell.call(QStringLiteral("filepicker.status")).result.toObject());
+        QCOMPARE(files->constLast().value(QStringLiteral("active")), QJsonValue(true));
+        QCOMPARE(files->constLast().value(QStringLiteral("mode")), QJsonValue(QStringLiteral("folder")));
+        shell.fileChooser.cancel();
+        QTRY_COMPARE(files->size(), 2);
+        QCOMPARE(files->constLast().value(QStringLiteral("active")), QJsonValue(false));
+
+        const auto shortcuts = shell.changesOf(QStringLiteral("globalshortcuts"));
+        QVERIFY(shortcuts);
+        shell.shortcuts.setSocketPathOverride(shell.dir.filePath(QStringLiteral("no-such.sock")));
+        QTRY_COMPARE(shortcuts->size(), 1);
+        QCOMPARE(shortcuts->constLast().value(QStringLiteral("ipcAvailable")), QJsonValue(true));
+        QCOMPARE(shortcuts->constLast().size(), 8);
+        for (const char* field : {"configureSessionHandle", "configureAppId", "configureError"}) {
+            QVERIFY2(!shortcuts->constLast().contains(QLatin1StringView(field)), field);
+        }
+        // The event tells that the list or the error is another one, without a text of it.
+        const QJsonObject same = shortcuts->constLast();
+        Q_EMIT shell.shortcuts.configureShortcutsChanged();
+        QTRY_COMPARE(shortcuts->size(), 2);
+        Q_EMIT shell.shortcuts.configureErrorChanged();
+        QTRY_COMPARE(shortcuts->size(), 3);
+        QCOMPARE(shortcuts->at(1), same);
+        QCOMPARE(shortcuts->at(2), same);
+    }
+
     // docs/lambentctl.md and the man page come from this file. After a change of
     // a function, build this test, run it with LAMBENT_WRITE_SCHEMAS=1 and
     // build the target lambentctl_page.
@@ -2140,8 +2223,38 @@ private Q_SLOTS:
             add("power", "right", 0);
         }
         QCOMPARE(shell.call(QStringLiteral("bar.list")).result.toArray(), expected);
+
+        // Each change is one event, and a setting of something else is none.
+        QList<QJsonArray> events;
+        connect(&shell.client, &PhosphorIpc::IpcClient::eventReceived, &shell.client,
+                [&events](qint64, const QString&, const QString&, const QJsonArray& arguments) {
+                    events.append(arguments.at(0).toArray());
+                });
+        std::optional<IpcReply> subscribed;
+        shell.client.subscribe(QStringLiteral("bar"), QStringLiteral("changed"), [&subscribed](const IpcReply& reply) {
+            subscribed = reply;
+        });
+        QTRY_VERIFY(subscribed.has_value());
+        QVERIFY2(!subscribed->isError(), qPrintable(subscribed->errorMessage));
+        QVERIFY(store->setValue(QStringLiteral("radius"), 7));
+        QTest::qWait(100);
+        QCOMPARE(events.size(), 0);
         shell.shellScene.detach(shell.scene.get());
         QCOMPARE(shell.call(QStringLiteral("bar.list")).result.toArray(), QJsonArray());
+        QTRY_COMPARE(events.size(), 1);
+        QCOMPARE(events.constLast(), QJsonArray());
+        shell.shellScene.attach(shell.scene.get());
+        QTRY_COMPARE(events.size(), 2);
+        QCOMPARE(events.constLast(), expected);
+        QVariantMap shorter = layout;
+        shorter.insert(QStringLiteral("right"), QVariantList{});
+        QVERIFY(store->setValue(QStringLiteral("barLayout"), shorter));
+        QTRY_COMPARE(events.size(), 3);
+        QCOMPARE(events.constLast().size(), 2 * screens.size());
+        shell.screens.none = true;
+        Q_EMIT shell.screens.changes.screensChanged();
+        QTRY_COMPARE(events.size(), 4);
+        QCOMPARE(events.constLast(), QJsonArray());
     }
 
     void theDockTellsItsState()
@@ -3171,6 +3284,8 @@ private Q_SLOTS:
             return shell.call(QStringLiteral("clipboard.clear"), arguments).errorCode;
         };
         const QJsonObject one{{QStringLiteral("count"), 1}};
+        const auto events = shell.changesOf(QStringLiteral("clipboard"));
+        QVERIFY(events);
         QCOMPARE(count(), QJsonValue(one));
         QCOMPARE(clear({}), QStringLiteral("NOT_CONFIRMED"));
         QCOMPARE(clear({false}), QStringLiteral("NOT_CONFIRMED"));
@@ -3190,7 +3305,10 @@ private Q_SLOTS:
         QCOMPARE(count(), QJsonValue(one));
         QVERIFY(store.rmdir(index));
         QCOMPARE(clear({true}), QString());
-        QCOMPARE(count(), QJsonValue(QJsonObject{{QStringLiteral("count"), 0}}));
+        const QJsonObject none{{QStringLiteral("count"), 0}};
+        QCOMPARE(count(), QJsonValue(none));
+        QTRY_COMPARE(events->size(), 1);
+        QCOMPARE(events->constFirst(), none);
         QVERIFY(QDir(store.filePath(QStringLiteral("blobs"))).isEmpty());
     }
 
@@ -3551,12 +3669,18 @@ private Q_SLOTS:
                  (QJsonObject{{QStringLiteral("type"), QStringLiteral("802-11-wireless")},
                               {QStringLiteral("active"), true}}));
         shell.setLocked(false);
+        // The names were left out of that late reply too.
+        QTRY_COMPARE(events->size(), 1);
+        events->clear();
 
         shell.fakeRadios.setConnectivity(2, QStringLiteral("802-11-wireless"));
         QTRY_COMPARE(events->size(), 1);
         QCOMPARE(events->at(0),
                  (QJsonObject{{QStringLiteral("connectivity"), QStringLiteral("portal")},
-                              {QStringLiteral("connected"), true}}));
+                              {QStringLiteral("connected"), true},
+                              {QStringLiteral("wifi"), QJsonValue()},
+                              {QStringLiteral("wired"), false},
+                              {QStringLiteral("wwan"), false}}));
 
         // While the session is locked, no answer has the name of a network.
         QVERIFY(!shell.call(QStringLiteral("network.connect"), {QStringLiteral("Home")}).isError());
@@ -3578,6 +3702,87 @@ private Q_SLOTS:
         shell.fakeRadios.refused.clear();
         shell.radioBus.unregisterService(RadioTestSupport::manager);
         QTRY_COMPARE(shell.call(QStringLiteral("network.connections")).errorCode, QStringLiteral("UNAVAILABLE"));
+    }
+
+    // The name of the network stays out of the event, and its strength alone brings none.
+    void anotherConnectionBringsAnEvent()
+    {
+        using namespace RadioTestSupport;
+        Shell shell;
+        QVERIFY(shell.start());
+        QVERIFY(!shell.call(QStringLiteral("network.connect"), {QStringLiteral("Home")}).isError());
+        const auto events = shell.changesOf(QStringLiteral("network"));
+        QVERIFY(events);
+        const auto settle = [&events] {
+            for (qsizetype before = -1; before != events->size();) {
+                before = events->size();
+                QTest::qWait(200);
+            }
+        };
+        settle();
+        events->clear();
+        const auto wifi = [&events] {
+            return events->value(events->size() - 1).value(QStringLiteral("wifi"));
+        };
+        const auto strength = [&shell] {
+            return shell.call(QStringLiteral("network.status"))
+                .result[QLatin1String("wifi")][QLatin1String("strength")];
+        };
+        const auto point = [](int number) {
+            return networkPath + QStringLiteral("/AccessPoint/%1").arg(number);
+        };
+
+        shell.fakeRadios.setStrength(point(3), 71);
+        QTRY_COMPARE(strength(), QJsonValue(71));
+        // Another access point of the same network.
+        shell.fakeRadios.setActivePoint(point(1));
+        QTRY_COMPARE(strength(), QJsonValue(40));
+        // And one that comes at that moment, so its name is not there yet.
+        shell.fakeRadios.addPoint(point(7), {.ssid = QStringLiteral("Home"), .strength = 55, .isSecured = true});
+        shell.fakeRadios.setActivePoint(point(7));
+        QTRY_COMPARE(strength(), QJsonValue(55));
+        settle();
+        QCOMPARE(events->size(), 0);
+
+        // The session unlocks before the name is there. The event after it is not the last one.
+        shell.setLocked(true);
+        QVERIFY(!shell.call(QStringLiteral("network.status")).isError());
+        shell.fakeRadios.heldPath = point(8);
+        shell.fakeRadios.holdsReads = true;
+        shell.fakeRadios.addPoint(point(8), {.ssid = QStringLiteral("Home"), .strength = 65, .isSecured = true});
+        shell.fakeRadios.setActivePoint(point(8));
+        QTRY_VERIFY(!shell.fakeRadios.heldReads.isEmpty());
+        shell.setLocked(false);
+        QTRY_COMPARE(events->size(), 1);
+        shell.fakeRadios.releaseReads();
+        QTRY_COMPARE(wifi(), QJsonValue(QJsonObject{{QStringLiteral("strength"), 65}}));
+
+        // NetworkManager lets the device go and takes it back.
+        for (const bool isManaged : {false, true}) {
+            shell.fakeRadios.changed(wifiPath, deviceInterface, {{QStringLiteral("Managed"), isManaged}});
+            settle();
+        }
+        QTRY_VERIFY(wifi().isObject());
+        events->clear();
+
+        shell.fakeRadios.setActivePoint(point(2));
+        QTRY_COMPARE(events->size(), 1);
+        QCOMPARE(wifi(), QJsonValue(QJsonObject{{QStringLiteral("strength"), 60}}));
+
+        // The cable, and then no Wi-Fi.
+        shell.fakeRadios.changed(modemPath, deviceInterface,
+                                 {{QStringLiteral("DeviceType"), 1u}, {QStringLiteral("State"), uint(Activated)}});
+        QTRY_COMPARE(events->size(), 2);
+        QCOMPARE(events->constLast().value(QStringLiteral("wired")), QJsonValue(true));
+        shell.fakeRadios.changed(modemPath, deviceInterface, {{QStringLiteral("State"), uint(Disconnected)}});
+        QTRY_COMPARE(events->size(), 3);
+        QCOMPARE(events->constLast().value(QStringLiteral("wired")), QJsonValue(false));
+        shell.fakeRadios.setWifiState(Disconnected);
+        QTRY_COMPARE(events->size(), 4);
+        QVERIFY(wifi().isNull());
+        for (const QJsonObject& event : std::as_const(*events)) {
+            QVERIFY(!QJsonDocument(event).toJson().contains("Cafe"));
+        }
     }
 
     void theConnectedWifiDeviceCounts()
@@ -4530,6 +4735,15 @@ private Q_SLOTS:
         QCOMPARE(status[QLatin1String("compositor")][QLatin1String("connected")], QJsonValue(false));
         QCOMPARE(status[QLatin1String("portals")], QJsonValue(false));
         QCOMPARE(status[QLatin1String("outputs")].toArray().size(), QGuiApplication::screens().size());
+
+        const auto events = shell.changesOf(QStringLiteral("shell"));
+        QVERIFY(events);
+        shell.screens.none = true;
+        Q_EMIT shell.screens.changes.screensChanged();
+        QTRY_COMPARE(events->size(), 1);
+        QCOMPARE(events->constFirst(), shell.call(QStringLiteral("shell.status")).result.toObject());
+        QCOMPARE(events->constFirst().value(QStringLiteral("outputs")), QJsonValue(QJsonArray()));
+        shell.screens.none = false;
 
         QSignalSpy reloads(&shell.shellScene, &ShellScene::reloadRequested);
         shell.setLocked(true);

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
-#include "ipc/ShellIpcTarget.h"
+#include "ipc/StatusIpcTarget.h"
 
 #include <QStringList>
 #include <QVariantList>
@@ -11,7 +11,7 @@
 namespace PhosphorShellApp {
 
 /// `filepicker`: the file dialog of the shell.
-class FilePickerIpcTarget final : public ShellIpcTarget
+class FilePickerIpcTarget final : public StatusIpcTarget
 {
     Q_OBJECT
 public:
@@ -22,7 +22,7 @@ public:
     Q_INVOKABLE void folder(const QString& path, const QString& title);
     Q_INVOKABLE void close();
     /// No file names and no paths: they are private.
-    Q_INVOKABLE QVariantMap status() const;
+    [[nodiscard]] QJsonObject status() const override;
 
 private:
     void openDialog(const QString& mode, const QString& path, const QString& title, bool multiple,
@@ -30,17 +30,18 @@ private:
 };
 
 /// `globalshortcuts`: the dialog of an app that asks for shortcuts.
-class GlobalShortcutsIpcTarget : public ShellIpcTarget
+class GlobalShortcutsIpcTarget : public StatusIpcTarget
 {
     Q_OBJECT
 public:
     explicit GlobalShortcutsIpcTarget(const ShellIpcContext& context);
-    Q_INVOKABLE QVariantMap status() const;
+    [[nodiscard]] QJsonObject status() const override;
     Q_INVOKABLE QVariantList shortcuts() const;
     Q_INVOKABLE void cancel();
 
 protected:
     GlobalShortcutsIpcTarget(const ShellIpcContext& context, const QList<PhosphorIpc::IpcFunctionInfo>& more);
+    [[nodiscard]] QJsonObject eventState() const override;
 };
 
 /// `globalshortcuts` in test mode. These functions answer the dialog in place

@@ -193,6 +193,7 @@ Q_SIGNALS:
     void ipcAvailableChanged();
     void ipcConnectedChanged();
     void sessionCountChanged();
+    void pendingRequestCountChanged();
     void configureStateChanged();
     void configureShortcutsChanged();
     void configureErrorChanged();
@@ -289,6 +290,7 @@ private:
     void sendPortalReply(const QDBusMessage& message, quint32 responseCode, const QVariantMap& results = {}) const;
     void emitShortcutsChanged(const QString& sessionHandle, const PortalShortcutList& shortcuts) const;
     void cleanupPendingRequest(PendingRequest& request, bool synchronous);
+    void tellPendingRequests();
     void cleanupConfigureLoad(PendingConfigureLoad& load, bool synchronous);
     void abortConfigureLoad(bool sendError, QDBusError::ErrorType errorType, const QString& errorMessage,
                             bool synchronous);
@@ -309,6 +311,8 @@ private:
     QSet<QString> m_watchedPeers;
     std::unique_ptr<DesktopVirtualObject> m_desktopObject;
     std::vector<PendingRequest> m_pendingRequests;
+    /// The number at the last pendingRequestCountChanged().
+    std::size_t m_toldPendingRequests = 0;
     std::vector<ActiveSession> m_sessions;
 
     std::optional<PendingConfigureLoad> m_pendingConfigureLoad;

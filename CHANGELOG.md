@@ -232,6 +232,8 @@ All notable changes to Lambent are documented in this file. The format is based 
 - `ScreenCastPortal` implements `org.freedesktop.impl.portal.ScreenCast` v4 on `PortalDesktopHost`, capturing outputs
   and windows over `ext-image-copy-capture-v1` and publishing raw SHM video streams to PipeWire. `lambent.portal`
   advertises the interface. (phosphorworks/workspace#151)
+- `bar.changed`, `clipboard.changed`, `filepicker.changed`, `globalshortcuts.changed` and `shell.changed` tell the new
+  state of these targets. They have no name of an app and no text of the user. (phosphorworks/workspace#199)
 
 ### Changed
 
@@ -427,6 +429,10 @@ All notable changes to Lambent are documented in this file. The format is based 
 
 ### Fixed
 
+- `network.changed` also comes when the Wi-Fi network, the cable or the mobile connection changes. It has the state of
+  `network.status` without the name of the network. (phosphorworks/workspace#199)
+- `network.changed`, `bluetooth.changed` and `idle.changed` come once more after the unlock, when an answer left out a
+  name or a reason while the session was locked. (phosphorworks/workspace#199)
 - Undo no longer brings a password back after the authentication dialog or the Wi-Fi page cleared its field, or the code
   of a Bluetooth device. That code also no longer goes to the accessibility bus as a whole when the page changes.
 - The Return key no longer accepts the pairing of a Bluetooth device from the hidden field of its PIN. Before, a key that

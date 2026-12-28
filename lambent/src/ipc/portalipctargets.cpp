@@ -96,7 +96,7 @@ QList<IpcFunctionInfo> shortcutFunctions(const QList<IpcFunctionInfo>& more)
 } // namespace
 
 FilePickerIpcTarget::FilePickerIpcTarget(const ShellIpcContext& context)
-    : ShellIpcTarget(
+    : StatusIpcTarget(
           context, QStringLiteral("filepicker"),
           {{.name = QStringLiteral("open"),
             .lockClass = IpcLockClass::Refused,
@@ -143,8 +143,14 @@ FilePickerIpcTarget::FilePickerIpcTarget(const ShellIpcContext& context)
                                    .type = QStringLiteral("string")},
                                   {.name = QStringLiteral("lastOutcome"),
                                    .description = QStringLiteral("How the last dialog ended."),
-                                   .type = QStringLiteral("string")}}}}})
+                                   .type = QStringLiteral("string")}}}}},
+          QStringLiteral("The dialog of the files opened or closed, or another one took its place."))
 {
+    for (auto signal :
+         {&FileChooserPortal::activeChanged, &FileChooserPortal::requestChanged, &FileChooserPortal::outcomeChanged}) {
+        connect(context.fileChooser, signal, this, &FilePickerIpcTarget::scheduleEvent);
+    }
+    rememberStatus();
 }
 
 void FilePickerIpcTarget::openDialog(const QString& mode, const QString& path, const QString& title, bool multiple,
@@ -194,7 +200,7 @@ void FilePickerIpcTarget::close()
     context().fileChooser->cancel();
 }
 
-QVariantMap FilePickerIpcTarget::status() const
+QJsonObject FilePickerIpcTarget::status() const
 {
     const auto* chooser = context().fileChooser;
     return {{QStringLiteral("active"), chooser->isActive()},
@@ -208,18 +214,40 @@ GlobalShortcutsIpcTarget::GlobalShortcutsIpcTarget(const ShellIpcContext& contex
 }
 
 GlobalShortcutsIpcTarget::GlobalShortcutsIpcTarget(const ShellIpcContext& context, const QList<IpcFunctionInfo>& more)
-    : ShellIpcTarget(context, QStringLiteral("globalshortcuts"), shortcutFunctions(more))
+    : StatusIpcTarget(
+          context, QStringLiteral("globalshortcuts"), shortcutFunctions(more),
+          QStringLiteral("The shortcuts portal or its dialog has another state, or the dialog shows another "
+                         "error or other shortcuts. It also comes after an unlock, when status left out private "
+                         "fields."),
+          QStringLiteral("The new state, as status gives it while the session is locked."))
 {
+    using Portal = GlobalShortcutsPortal;
+    for (auto signal :
+         {&Portal::registeredChanged, &Portal::ipcAvailableChanged, &Portal::ipcConnectedChanged,
+          &Portal::sessionCountChanged, &Portal::pendingRequestCountChanged, &Portal::configureStateChanged}) {
+        connect(context.globalShortcuts, signal, this, &GlobalShortcutsIpcTarget::scheduleEvent);
+    }
+    // The error and the shortcuts stay out of the event.
+    connect(context.globalShortcuts, &Portal::configureShortcutsChanged, this, &GlobalShortcutsIpcTarget::repeatEvent);
+    connect(context.globalShortcuts, &Portal::configureErrorChanged, this, &GlobalShortcutsIpcTarget::repeatEvent);
+    rememberStatus();
 }
 
-QVariantMap GlobalShortcutsIpcTarget::status() const
+QJsonObject GlobalShortcutsIpcTarget::status() const
 {
-    QVariantMap state = context().globalShortcuts->status();
     if (isReduced()) {
-        state.remove(QStringLiteral("configureSessionHandle"));
-        state.remove(QStringLiteral("configureAppId"));
-        state.remove(QStringLiteral("configureError"));
+        rememberLeftOut();
+        return eventState();
     }
+    return QJsonObject::fromVariantMap(context().globalShortcuts->status());
+}
+
+QJsonObject GlobalShortcutsIpcTarget::eventState() const
+{
+    QJsonObject state = QJsonObject::fromVariantMap(context().globalShortcuts->status());
+    state.remove(QStringLiteral("configureSessionHandle"));
+    state.remove(QStringLiteral("configureAppId"));
+    state.remove(QStringLiteral("configureError"));
     return state;
 }
 

@@ -110,6 +110,8 @@ public:
     }
 
 Q_SIGNALS:
+    /// Another scene is attached, or none.
+    void sceneChanged();
     void lockInUseChanged();
     void openSurfaceChanged();
     /// tray() is another object.

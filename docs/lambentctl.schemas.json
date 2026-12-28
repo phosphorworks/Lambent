@@ -1715,6 +1715,18 @@
                 }
             ],
             "signals": [
+                {
+                    "description": "A bar has other widgets, or a bar came or went.",
+                    "name": "changed",
+                    "params": [
+                        {
+                            "description": "The widgets of each bar, as list gives them.",
+                            "name": "widgets",
+                            "type": "array"
+                        }
+                    ],
+                    "query": "list"
+                }
             ],
             "target": "bar"
         },
@@ -2210,7 +2222,7 @@
             ],
             "signals": [
                 {
-                    "description": "Bluetooth has another state.",
+                    "description": "Bluetooth has another state. It also comes after an unlock, when devices left out the names.",
                     "name": "changed",
                     "params": [
                         {
@@ -2521,6 +2533,18 @@
                 }
             ],
             "signals": [
+                {
+                    "description": "The clipboard history has another number of entries. No text of it is in the event.",
+                    "name": "changed",
+                    "params": [
+                        {
+                            "description": "The new state, as status gives it.",
+                            "name": "state",
+                            "type": "object"
+                        }
+                    ],
+                    "query": "status"
+                }
             ],
             "target": "clipboard"
         },
@@ -2993,6 +3017,34 @@
         {
             "functions": [
                 {
+                    "description": "Tells if the dialog is open. The answer has no file names.",
+                    "lockClass": "allowed",
+                    "name": "status",
+                    "params": [
+                    ],
+                    "returns": {
+                        "description": "The state of the dialog.",
+                        "fields": [
+                            {
+                                "description": "The dialog is open.",
+                                "name": "active",
+                                "type": "boolean"
+                            },
+                            {
+                                "description": "The kind of the dialog: open, save, saveFiles or folder.",
+                                "name": "mode",
+                                "type": "string"
+                            },
+                            {
+                                "description": "How the last dialog ended.",
+                                "name": "lastOutcome",
+                                "type": "string"
+                            }
+                        ],
+                        "type": "object"
+                    }
+                },
+                {
                     "description": "Opens the dialog that selects files to open.",
                     "errors": [
                         {
@@ -3124,37 +3176,21 @@
                     "name": "close",
                     "params": [
                     ]
-                },
-                {
-                    "description": "Tells if the dialog is open. The answer has no file names.",
-                    "lockClass": "allowed",
-                    "name": "status",
-                    "params": [
-                    ],
-                    "returns": {
-                        "description": "The state of the dialog.",
-                        "fields": [
-                            {
-                                "description": "The dialog is open.",
-                                "name": "active",
-                                "type": "boolean"
-                            },
-                            {
-                                "description": "The kind of the dialog: open, save, saveFiles or folder.",
-                                "name": "mode",
-                                "type": "string"
-                            },
-                            {
-                                "description": "How the last dialog ended.",
-                                "name": "lastOutcome",
-                                "type": "string"
-                            }
-                        ],
-                        "type": "object"
-                    }
                 }
             ],
             "signals": [
+                {
+                    "description": "The dialog of the files opened or closed, or another one took its place.",
+                    "name": "changed",
+                    "params": [
+                        {
+                            "description": "The new state, as status gives it.",
+                            "name": "state",
+                            "type": "object"
+                        }
+                    ],
+                    "query": "status"
+                }
             ],
             "target": "filepicker"
         },
@@ -3251,6 +3287,18 @@
                 }
             ],
             "signals": [
+                {
+                    "description": "The shortcuts portal or its dialog has another state, or the dialog shows another error or other shortcuts. It also comes after an unlock, when status left out private fields.",
+                    "name": "changed",
+                    "params": [
+                        {
+                            "description": "The new state, as status gives it while the session is locked.",
+                            "name": "state",
+                            "type": "object"
+                        }
+                    ],
+                    "query": "status"
+                }
             ],
             "target": "globalshortcuts"
         },
@@ -3435,7 +3483,7 @@
             ],
             "signals": [
                 {
-                    "description": "The session became idle or active, or another hold counts.",
+                    "description": "The session became idle or active, or another hold counts. It also comes after an unlock, when status left out the reasons.",
                     "name": "changed",
                     "params": [
                         {
@@ -4092,7 +4140,7 @@
         {
             "functions": [
                 {
-                    "description": "The connections of the computer.",
+                    "description": "The connections of the computer. No event tells a change of the signal strength alone, because it changes all the time.",
                     "lockClass": "reduced",
                     "name": "status",
                     "params": [
@@ -4402,11 +4450,11 @@
             ],
             "signals": [
                 {
-                    "description": "The computer has another connectivity.",
+                    "description": "The computer has another connectivity, Wi-Fi network, cable or mobile connection. A change of the signal strength alone brings no event. It also comes after an unlock, when status, accessPoints or connections left out the names.",
                     "name": "changed",
                     "params": [
                         {
-                            "description": "connectivity, as status gives it, and connected, which is true while a connection carries the traffic. No name of a network is in it.",
+                            "description": "The new state, as status gives it, but without the name of the network, and connected, which is true while a connection carries the traffic.",
                             "name": "state",
                             "type": "object"
                         }
@@ -6190,7 +6238,7 @@
         {
             "functions": [
                 {
-                    "description": "What the computer can do. The system can ask for a password first.",
+                    "description": "What the computer can do. The system can ask for a password first. There is no event, because the system does not tell when an answer changes. Ask before each use.",
                     "errors": [
                         {
                             "code": "UNAVAILABLE",
@@ -6445,6 +6493,18 @@
                 }
             ],
             "signals": [
+                {
+                    "description": "The shell has another compositor connection or another list of monitors, or its portals came or went.",
+                    "name": "changed",
+                    "params": [
+                        {
+                            "description": "The new state, as status gives it.",
+                            "name": "state",
+                            "type": "object"
+                        }
+                    ],
+                    "query": "status"
+                }
             ],
             "target": "shell"
         },

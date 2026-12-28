@@ -738,6 +738,11 @@ private Q_SLOTS:
         QCOMPARE(initCreate.arguments().at(0).toUInt(), 0u);
 
         // Defer BindShortcuts on the IPC server, reject unauthorized Request.Close, then cancel via owner.
+        QList<int> pendingCounts;
+        QObject counter;
+        connect(m_portal.get(), &PhosphorShellApp::GlobalShortcutsPortal::pendingRequestCountChanged, &counter, [&] {
+            pendingCounts.append(m_portal->status().value(QStringLiteral("pendingRequestCount")).toInt());
+        });
         m_shortcutsTarget->deferNextBind = true;
         const QString bindReq = QStringLiteral("/org/freedesktop/portal/desktop/request/c1/cancelbind");
         QDBusPendingCall bindPending =
@@ -749,6 +754,7 @@ private Q_SLOTS:
         QCOMPARE(deniedClose.errorName(), QDBusError::errorString(QDBusError::AccessDenied));
 
         QCOMPARE(callRequestClose(*m_client, bindReq).type(), QDBusMessage::ReplyMessage);
+        QCOMPARE(pendingCounts, (QList<int>{1, 0}));
 
         QDBusPendingCallWatcher bindWatcher(bindPending);
         QSignalSpy bindDone(&bindWatcher, &QDBusPendingCallWatcher::finished);

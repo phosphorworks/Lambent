@@ -239,6 +239,10 @@ is a file in this directory and a line in that function.
 - **Lock classes**: `registerShellIpcTargets()` sets a check that reads the lock class before each call. A function is
   allowed, reduced or refused while the session is locked. A function without a class is refused, and a test fails for
   it. No target checks the lock itself.
+- **Events**: a target with a state has an event, `changed` in most targets. It has no private field, and its
+  description tells which changes bring it. `session.status` has no event, because logind does not tell when its answer
+  changes. When a target left out a private field while the session was locked, it sends its event once more after the
+  unlock.
 - **The scene**: `shell.qml` owns the drawer, the dialogs and the lock screen. It gives `ShellScene` one object with the
   functions that the targets call, and the lock state. `ShellScene::functions()` lists them. Each returns `false` when
   the scene refused, and the target makes an error of it.

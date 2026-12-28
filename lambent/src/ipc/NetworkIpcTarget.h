@@ -69,6 +69,13 @@ private:
 
     [[nodiscard]] QJsonObject eventState() const override;
     [[nodiscard]] QJsonObject state(bool withNames) const;
+    /// eventState() with the name of the Wi-Fi network in place of its strength.
+    /// Only another one brings an event. The name stays in this process.
+    [[nodiscard]] QJsonObject comparedState() const;
+    /// The active access point is not known yet, or has no name yet.
+    [[nodiscard]] bool isActivePointLoading() const;
+    /// Several signals tell one change.
+    void compareLater();
     [[nodiscard]] QJsonArray networks(bool withNames) const;
     [[nodiscard]] PhosphorServiceNetwork::AccessPoint* activeAccessPoint() const;
     [[nodiscard]] PhosphorServiceNetwork::NetworkConnection*
@@ -96,6 +103,10 @@ private:
     PhosphorServiceNetwork::NetworkConnectionModel m_profiles;
     std::optional<Task> m_task;
     std::optional<Scan> m_scan;
+    QJsonObject m_compared;
+    QTimer m_comparison;
+    bool m_isWaitingForPoint = false;
+    QDeadlineTimer m_pointDeadline;
     QTimer m_taskDeadline;
     QTimer m_scanDeadline;
     QTimer m_scanSettle;
