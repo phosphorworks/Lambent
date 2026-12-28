@@ -2441,22 +2441,6 @@
                     "name": "hide",
                     "params": [
                     ]
-                },
-                {
-                    "description": "Opens the sheet of the shortcuts on a monitor, or closes it when it is open.",
-                    "lockClass": "reduced",
-                    "name": "toggleForScreen",
-                    "params": [
-                        {
-                            "description": "The name of the monitor, or an empty text for the focused one.",
-                            "name": "screenName",
-                            "type": "string"
-                        }
-                    ],
-                    "returns": {
-                        "description": "True when the shell took the request, also when the session is locked or a dialog is open and no sheet shows.",
-                        "type": "boolean"
-                    }
                 }
             ],
             "signals": [

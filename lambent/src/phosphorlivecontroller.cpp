@@ -141,8 +141,7 @@ constexpr std::array<QLatin1String, 8> kShellActionIds{{
     if (lowered == QLatin1String("lock.lock")) {
         return QStringLiteral("lock.lock");
     }
-    if (lowered == QLatin1String("cheatsheet.toggle") || lowered == QLatin1String("cheatsheet.show")
-        || lowered == QLatin1String("cheatsheet.toggleforscreen")) {
+    if (lowered == QLatin1String("cheatsheet.toggle") || lowered == QLatin1String("cheatsheet.show")) {
         return QStringLiteral("cheatsheet.toggle");
     }
     return {};

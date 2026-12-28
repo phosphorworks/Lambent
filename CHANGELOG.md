@@ -400,6 +400,8 @@ All notable changes to Lambent are documented in this file. The format is based 
 
 ### Removed
 
+- The IPC function `cheatsheet.toggleForScreen`. Use `cheatsheet.toggle` with the name of the monitor. An older Phosphor
+  or PlasmaZones shows its own sheet of the shortcuts with this version. (phosphorworks/workspace#199)
 - The D-Bus service `org.phosphor_works.Appearance`. `lambentctl subscribe appearance.changed` and the socket
   `phosphor-appearance.sock` give the same colors. (phosphorworks/workspace#207)
 - The section "All shortcuts" of the shortcut list. Each shortcut is in one of the other sections, and the search still

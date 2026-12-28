@@ -1076,7 +1076,6 @@ QList<Row> rows(const QString& image)
         {QStringLiteral("cheatsheet.show"), {output}, refused, {}, true},
         {QStringLiteral("cheatsheet.toggle"), {}, refused, {}, true},
         {QStringLiteral("cheatsheet.toggle"), {output}, refused, {}, true},
-        {QStringLiteral("cheatsheet.toggleForScreen"), {QStringLiteral("DP-1")}, Lock::Reduced},
         {QStringLiteral("cheatsheet.hide"), {}, allowed},
         {QStringLiteral("clipboard.status"), {}},
         {QStringLiteral("clipboard.show"), {}, refused, {}, true},
@@ -1379,7 +1378,7 @@ private Q_SLOTS:
                                     QStringLiteral("launcher ///"),
                                     QString(QStringLiteral("launcher fire/emoji//") + output),
                                     QString(QStringLiteral("app ") + kApp),
-                                    QStringLiteral("toggle cheatsheet DP-1"),
+                                    QString(QStringLiteral("toggle cheatsheet ") + output),
                                     QString(QStringLiteral("show cheatsheet ") + output),
                                     QStringLiteral("toggle notification//"),
                                     QStringLiteral("lock"),
@@ -2365,30 +2364,38 @@ private Q_SLOTS:
         QCOMPARE(object->property("last").toString(), QStringLiteral("a//c/d"));
     }
 
-    // PlasmaZones calls it, and opens a sheet of its own when the answer is
-    // not true.
-    void theSheetOfTheShortcutsAnswersWithABoolean()
+    // Phosphor and PlasmaZones call it with the name of a monitor. The code of
+    // the error tells them whether to open a sheet of their own.
+    void theSheetOfTheShortcutsTellsWhyItDoesNotOpen()
     {
         Shell shell;
         QVERIFY(shell.start());
-        const auto ask = [&shell] {
-            return shell.call(QStringLiteral("cheatsheet.toggleForScreen"), {QStringLiteral("DP-1")});
+        const QString output = QGuiApplication::screens().constLast()->name();
+        const auto ask = [&shell](const QString& name) {
+            return shell.call(QStringLiteral("cheatsheet.toggle"), {name}).errorCode;
         };
-        QCOMPARE(ask().result, QJsonValue(true));
-        QCOMPARE(shell.scene->calls, QStringList{QStringLiteral("toggle cheatsheet DP-1")});
+        QCOMPARE(ask(output), QString());
+        QCOMPARE(shell.scene->calls, QStringList{QString(QStringLiteral("toggle cheatsheet ") + output)});
+        QCOMPARE(ask(QStringLiteral("no-such-monitor")), QStringLiteral("NO_OUTPUT"));
+        // Older versions of both call a function that is gone. They open their
+        // own sheet after this code.
+        QCOMPARE(shell.call(QStringLiteral("cheatsheet.toggleForScreen"), {output}).errorCode,
+                 QStringLiteral("NO_SUCH_FN"));
 
-        // Locked: the scene is not asked.
         shell.setLocked(true);
-        QCOMPARE(ask().result, QJsonValue(true));
-        QCOMPARE(shell.scene->calls.size(), 1);
+        QCOMPARE(ask(output), QStringLiteral("SESSION_LOCKED"));
         shell.setLocked(false);
 
         shell.openDialog(QStringLiteral("polkit"));
-        QCOMPARE(ask().result, QJsonValue(true));
+        QCOMPARE(ask(output), QStringLiteral("DIALOG_OPEN"));
+        QCOMPARE(ask(QStringLiteral("no-such-monitor")), QStringLiteral("DIALOG_OPEN"));
+        // None of the refused calls reached the scene.
+        QCOMPARE(shell.scene->calls.size(), 1);
 
-        // With no scene, nothing takes the request.
+        // With no scene, the shell shows nothing.
         shell.scene.reset();
-        QCOMPARE(ask().result, QJsonValue(false));
+        shell.popouts.closeAll();
+        QCOMPARE(ask(output), QStringLiteral("UNAVAILABLE"));
     }
 
     // The sheet is a dialog itself. Its own functions still work on it.
@@ -2399,6 +2406,8 @@ private Q_SLOTS:
         shell.openDialog(QStringLiteral("cheatsheet"));
         QVERIFY(!shell.call(QStringLiteral("cheatsheet.show")).isError());
         QVERIFY(!shell.call(QStringLiteral("cheatsheet.toggle")).isError());
+        // It closes for a monitor that the shell does not know too.
+        QVERIFY(!shell.call(QStringLiteral("cheatsheet.toggle"), {QStringLiteral("no-such-monitor")}).isError());
     }
 
     // A reload destroys the scene and makes a new one.
