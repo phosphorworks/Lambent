@@ -294,6 +294,10 @@ public:
         }
         m_model.appendRow(item.release());
     }
+    void setTitle(int row, const QString& title)
+    {
+        m_model.item(row)->setData(title, m_model.roleNames().key("title"));
+    }
     void removeFirst()
     {
         m_model.removeRow(0);
@@ -809,15 +813,19 @@ struct Shell
     }
 
     /// The events of `target.changed`, in their order.
-    std::shared_ptr<QList<QJsonObject>> changesOf(const QString& target,
-                                                  const QString& event = QStringLiteral("changed"))
+    template<typename State = QJsonObject>
+    std::shared_ptr<QList<State>> changesOf(const QString& target, const QString& event = QStringLiteral("changed"))
     {
-        auto events = std::make_shared<QList<QJsonObject>>();
+        auto events = std::make_shared<QList<State>>();
         QObject::connect(
             &client, &PhosphorIpc::IpcClient::eventReceived, &client,
             [events, target, event](qint64, const QString& from, const QString& sent, const QJsonArray& arguments) {
                 if (from == target && sent == event) {
-                    events->append(arguments.at(0).toObject());
+                    if constexpr (std::is_same_v<State, QJsonArray>) {
+                        events->append(arguments.at(0).toArray());
+                    } else {
+                        events->append(arguments.at(0).toObject());
+                    }
                 }
             });
         std::optional<IpcReply> subscribed;
@@ -1427,6 +1435,278 @@ private Q_SLOTS:
             }
         }
         QCOMPARE(reduced.size(), 7);
+    }
+
+    // A caller that keeps an answer needs to know when it is another one.
+    void eachQueryHasAnEvent()
+    {
+        // They do something, and answer with the result.
+        const QStringList actions{
+            QStringLiteral("audio.setVolume"),
+            QStringLiteral("audio.changeVolume"),
+            QStringLiteral("audio.setMuted"),
+            QStringLiteral("audio.toggleMuted"),
+            QStringLiteral("audio.setInputVolume"),
+            QStringLiteral("audio.changeInputVolume"),
+            QStringLiteral("audio.setInputMuted"),
+            QStringLiteral("audio.toggleInputMuted"),
+            QStringLiteral("audio.setOutput"),
+            QStringLiteral("audio.setInput"),
+            QStringLiteral("audio.setStreamVolume"),
+            QStringLiteral("audio.setStreamMuted"),
+            QStringLiteral("audio.setStreamOutput"),
+            QStringLiteral("bluetooth.scan"),
+            QStringLiteral("bluetooth.connect"),
+            QStringLiteral("bluetooth.disconnect"),
+            QStringLiteral("bluetooth.setTrusted"),
+            QStringLiteral("bluetooth.forget"),
+            QStringLiteral("brightness.set"),
+            QStringLiteral("brightness.change"),
+            QStringLiteral("network.scan"),
+            QStringLiteral("network.connect"),
+            QStringLiteral("network.disconnect"),
+            QStringLiteral("notifications.send"),
+            QStringLiteral("notifications.dismissLatest"),
+            QStringLiteral("powerprofile.set"),
+            QStringLiteral("powerprofile.cycle"),
+            QStringLiteral("radios.setAirplaneMode"),
+            QStringLiteral("radios.setWifi"),
+            QStringLiteral("radios.setBluetooth"),
+            QStringLiteral("radios.setWwan"),
+            QStringLiteral("radios.restore"),
+        };
+        // The description of each one gives the reason, or the event that covers it.
+        const QStringList withoutEvent{
+            QStringLiteral("appearance.setting"), QStringLiteral("config.get"),
+            QStringLiteral("config.validate"),    QStringLiteral("globalshortcuts.shortcuts"),
+            QStringLiteral("launcher.filters"),   QStringLiteral("panels.list"),
+            QStringLiteral("session.status"),
+        };
+        Shell shell;
+        QStringList left = actions + withoutEvent;
+        for (const QString& target : shell.router.listTargets()) {
+            const QJsonObject schema = shell.router.schemaFor(target);
+            const QJsonArray events = schema.value(QStringLiteral("signals")).toArray();
+            const QJsonArray functions = schema.value(QStringLiteral("functions")).toArray();
+            QStringList told;
+            for (const QJsonValue& event : events) {
+                told.append(event[QLatin1String("query")].toString());
+            }
+            QStringList names;
+            for (const QJsonValue& function : functions) {
+                const QString name = function[QLatin1String("name")].toString();
+                names.append(name);
+                // A function with an effect changes something.
+                if (function[QLatin1String("returns")].isUndefined() || !function[QLatin1String("effect")].isUndefined()
+                    || told.contains(name)) {
+                    continue;
+                }
+                const QString full = target + u'.' + name;
+                QVERIFY2(left.removeOne(full), qPrintable(full + QStringLiteral(" has no event")));
+                if (withoutEvent.contains(full)) {
+                    QVERIFY2(function[QLatin1String("description")].toString().contains(QLatin1String("event")),
+                             qPrintable(full + QStringLiteral(" does not tell why it has no event")));
+                }
+            }
+            for (const QString& query : std::as_const(told)) {
+                QVERIFY2(names.contains(query), qPrintable(target + QStringLiteral(" has no query ") + query));
+            }
+        }
+        QCOMPARE(left, QStringList{});
+    }
+
+    void theSoundTellsTheChangesOfItsLists()
+    {
+        Shell shell;
+        QVERIFY(shell.start());
+        const QString audio = QStringLiteral("audio");
+        const auto outputs = shell.changesOf<QJsonArray>(audio, QStringLiteral("outputsChanged"));
+        const auto inputs = shell.changesOf<QJsonArray>(audio, QStringLiteral("inputsChanged"));
+        const auto streams = shell.changesOf<QJsonArray>(audio, QStringLiteral("streamsChanged"));
+        QVERIFY(outputs && inputs && streams);
+        const auto device = [](const char* id, bool isDefault) {
+            return QJsonObject{{QStringLiteral("id"), QLatin1String(id)}, {QStringLiteral("default"), isDefault}};
+        };
+        QVERIFY(!shell.call(QStringLiteral("audio.setOutput"), {QStringLiteral("hdmi")}).isError());
+        QTRY_COMPARE(outputs->size(), 1);
+        QCOMPARE(outputs->at(0), (QJsonArray{device("speaker", false), device("hdmi", true)}));
+        // The volume is not in the list, and the event does not tell the new name.
+        QVERIFY(!shell.call(QStringLiteral("audio.setVolume"), {41}).isError());
+        shell.audio.now.outputs[0].name = QStringLiteral("Secret");
+        Q_EMIT shell.audio.changed();
+        QTRY_COMPARE(outputs->size(), 2);
+        QCOMPARE(outputs->at(1), outputs->at(0));
+
+        shell.audio.now.inputs.append({QStringLiteral("usb"), QStringLiteral("Desk"), 50, false});
+        Q_EMIT shell.audio.changed();
+        QTRY_COMPARE(inputs->size(), 1);
+        QCOMPARE(inputs->at(0), (QJsonArray{device("mic", true), device("usb", false)}));
+
+        QVERIFY(!shell.call(QStringLiteral("audio.setStreamVolume"), {QStringLiteral("72"), 30}).isError());
+        QTRY_COMPARE(streams->size(), 1);
+        QCOMPARE(streams->at(0).at(1).toObject(),
+                 (QJsonObject{{QStringLiteral("id"), QStringLiteral("72")},
+                              {QStringLiteral("volume"), 30},
+                              {QStringLiteral("muted"), false},
+                              {QStringLiteral("outputId"), QStringLiteral("hdmi")}}));
+        shell.audio.now.available = false;
+        Q_EMIT shell.audio.changed();
+        QTRY_COMPARE(streams->size(), 2);
+        QCOMPARE(streams->constLast(), QJsonArray());
+        QTRY_COMPARE(outputs->size(), 3);
+        QTRY_COMPARE(inputs->size(), 2);
+    }
+
+    void thePlayersTellTheirChanges()
+    {
+        Shell shell;
+        QVERIFY(shell.start());
+        const auto events = shell.changesOf<QJsonArray>(QStringLiteral("media"), QStringLiteral("playersChanged"));
+        QVERIFY(events);
+        const auto list = [&shell] {
+            return shell.call(QStringLiteral("media.list")).result.toArray();
+        };
+        shell.player.change(QStringLiteral("PlaybackStatus"), QStringLiteral("Playing"));
+        QTRY_COMPARE(events->size(), 1);
+        QCOMPARE(events->constLast(), list());
+        QCOMPARE(events->constLast().at(0)[QLatin1String("state")].toString(), QStringLiteral("playing"));
+        FakePlayer other(QStringLiteral("other"));
+        QVERIFY(other.isRegistered());
+        QTRY_COMPARE(events->constLast().size(), 2);
+        QTRY_COMPARE(events->constLast(), list());
+        QVERIFY(other.leave());
+        QTRY_COMPARE(events->constLast().size(), 1);
+        QCOMPARE(events->constLast(), list());
+        // The volume is not in the list.
+        const auto before = events->size();
+        shell.player.change(QStringLiteral("Volume"), 0.5);
+        QTRY_COMPARE(shell.call(QStringLiteral("media.status")).result[QLatin1String("volume")], QJsonValue(50));
+        QTest::qWait(50);
+        QCOMPARE(events->size(), before);
+        // The end of the queue is a change of the status without another track.
+        const auto states = shell.changesOf(QStringLiteral("media"));
+        QVERIFY(states);
+        shell.player.change(QStringLiteral("CanGoNext"), false);
+        QTRY_COMPARE(states->size(), 1);
+        QCOMPARE(states->at(0)[QLatin1String("canGoNext")], QJsonValue(false));
+    }
+
+    // The name and the address of a device, and the name of a network, are private.
+    void theRadiosTellTheChangesOfTheirLists()
+    {
+        Shell shell;
+        QVERIFY(shell.start());
+        const QString network = QStringLiteral("network");
+        const auto devices = shell.changesOf<QJsonArray>(QStringLiteral("bluetooth"), QStringLiteral("devicesChanged"));
+        const auto points = shell.changesOf<QJsonArray>(network, QStringLiteral("accessPointsChanged"));
+        const auto connections = shell.changesOf(network, QStringLiteral("connectionsChanged"));
+        QVERIFY(devices && points && connections);
+        const auto locked = [&shell](const char* query) {
+            shell.setLocked(true);
+            const QJsonArray answer = shell.call(QLatin1String(query)).result.toArray();
+            shell.setLocked(false);
+            return answer;
+        };
+        // The last properties of the start.
+        QTest::qWait(200);
+        devices->clear();
+        points->clear();
+        connections->clear();
+
+        shell.fakeRadios.setBattery(kHeadphonesPath, 55);
+        QTRY_COMPARE(devices->size(), 1);
+        QCOMPARE(devices->at(0).at(0)[QLatin1String("battery")].toInt(), 55);
+        // The answer in a locked session is what the event tells. The caller can ask for the names after the unlock.
+        QCOMPARE(locked("bluetooth.devices"), devices->at(0));
+        QTRY_COMPARE(devices->size(), 2);
+        QCOMPARE(devices->at(1), devices->at(0));
+        shell.fakeRadios.removeDevice(kNewKeyboardPath);
+        QTRY_COMPARE(devices->size(), 3);
+        QCOMPARE(devices->constLast().size(), 1);
+
+        const QString point = RadioTestSupport::networkPath + QStringLiteral("/AccessPoint/");
+        // Another order of the strengths is no other list.
+        shell.fakeRadios.setStrength(point + u'2', 99);
+        QTRY_COMPARE(
+            shell.call(QStringLiteral("network.accessPoints")).result.toArray().at(0)[QLatin1String("strength")],
+            QJsonValue(99));
+        QTest::qWait(50);
+        QCOMPARE(points->size(), 0);
+        shell.fakeRadios.addPoint(point + u'7',
+                                  {.ssid = QStringLiteral("Library"), .strength = 20, .isSecured = false});
+        QTRY_COMPARE(points->size(), 1);
+        QCOMPARE(locked("network.accessPoints"), points->at(0));
+        QTRY_COMPARE(points->size(), 2);
+        QCOMPARE(connections->size(), 0);
+
+        shell.fakeRadios.addProfile({.uuid = QStringLiteral("uuid-library"),
+                                     .name = QStringLiteral("Library"),
+                                     .type = QStringLiteral("802-11-wireless"),
+                                     .ssid = QStringLiteral("Library")});
+        const QJsonObject four{{QStringLiteral("count"), 4}};
+        QTRY_VERIFY(!connections->isEmpty());
+        QTRY_COMPARE(connections->constLast(), four);
+        // The network is a saved one now.
+        QTRY_COMPARE(points->size(), 3);
+        // The user gives the profile another network, and it keeps its name.
+        shell.fakeRadios.setProfileSsid(3, QStringLiteral("Archive"));
+        QTRY_COMPARE(points->size(), 4);
+        QCOMPARE(points->at(3), points->at(1));
+        QTest::qWait(50);
+        const auto before = connections->size();
+        QVERIFY(!shell.call(QStringLiteral("network.connect"), {QStringLiteral("Home")}).isError());
+        QTRY_VERIFY(connections->size() > before);
+        QCOMPARE(connections->constLast(), four);
+        // The connections have a mark of their own for the unlock.
+        QTest::qWait(50);
+        connections->clear();
+        QCOMPARE(locked("network.connections").size(), 4);
+        QTRY_COMPARE(*connections, QList<QJsonObject>{four});
+    }
+
+    void theOtherListsTellTheirChanges()
+    {
+        Shell shell;
+        QVERIFY(shell.start());
+        const QString event = QStringLiteral("listChanged");
+        const QString appearance = QStringLiteral("appearance");
+        const auto tray = shell.changesOf(QStringLiteral("tray"), event);
+        const auto notifications = shell.changesOf(QStringLiteral("notifications"), event);
+        const auto presets = shell.changesOf(appearance, QStringLiteral("presetsChanged"));
+        const auto wallpapers = shell.changesOf(appearance, QStringLiteral("wallpapersChanged"));
+        QVERIFY(tray && notifications && presets && wallpapers);
+        const auto count = [](qsizetype number) {
+            return QJsonObject{{QStringLiteral("count"), number}};
+        };
+
+        shell.tray.setTitle(0, QStringLiteral("Secret"));
+        QTRY_COMPARE(*tray, QList<QJsonObject>{count(1)});
+
+        const QString send = QStringLiteral("notifications.send");
+        const IpcReply first = shell.call(send, {QStringLiteral("Build"), QStringLiteral("one")});
+        QTRY_COMPARE(notifications->size(), 1);
+        const QJsonObject one{{QStringLiteral("count"), 1}, {QStringLiteral("unread"), 1}};
+        QCOMPARE(notifications->at(0), one);
+        // Another text of the same notification leaves the numbers.
+        const QJsonObject replaces{{QStringLiteral("replacesId"), first.result[QLatin1String("id")]}};
+        QVERIFY(!shell.call(send, {QStringLiteral("Build"), QStringLiteral("two"), replaces}).isError());
+        QTRY_COMPARE(notifications->size(), 2);
+        QCOMPARE(notifications->at(1), one);
+
+        const auto size = [&shell](const char* query) {
+            return shell.call(QLatin1String(query)).result.toArray().size();
+        };
+        const auto before = size("appearance.presets");
+        QVERIFY(!shell.call(QStringLiteral("appearance.savePreset"), {QStringLiteral("Listed")}).isError());
+        QTRY_VERIFY(!presets->isEmpty());
+        QCOMPARE(presets->constLast(), count(before + 1));
+        QVERIFY(!shell.call(QStringLiteral("appearance.setWallpaper"), {m_image}).isError());
+        QTRY_VERIFY(!wallpapers->isEmpty());
+        QTRY_COMPARE(wallpapers->constLast(), count(size("appearance.wallpapers")));
+        // The same images, but no monitor shows this one now.
+        wallpapers->clear();
+        QVERIFY(!shell.call(QStringLiteral("appearance.clearWallpaper")).isError());
+        QTRY_VERIFY(!wallpapers->isEmpty());
     }
 
     // The shortcuts portal and the file dialog tell no name of an app or a file.
@@ -2117,30 +2397,30 @@ private Q_SLOTS:
         shell.lights.write(QStringLiteral("backlight/panel"), QStringLiteral("brightness"), 25);
         QCOMPARE(next(), QStringLiteral("brightness 25 2"));
         QVERIFY(!shell.call(QStringLiteral("media.play")).isError());
-        QCOMPARE(next(), QStringLiteral("media playing sample 5"));
+        QCOMPARE(next(), QStringLiteral("media playing sample 8"));
         shell.player.change(QStringLiteral("PlaybackStatus"), QStringLiteral("Stopped"));
-        QCOMPARE(next(), QStringLiteral("media stopped sample 5"));
+        QCOMPARE(next(), QStringLiteral("media stopped sample 8"));
         // A new track is a change, but the event does not tell it.
         QVariantMap metadata = shell.player.properties.value(QStringLiteral("Metadata")).toMap();
         metadata.insert(QStringLiteral("xesam:title"), QStringLiteral("Another"));
         shell.player.change(QStringLiteral("Metadata"), metadata);
-        QCOMPARE(next(), QStringLiteral("media stopped sample 5"));
+        QCOMPARE(next(), QStringLiteral("media stopped sample 8"));
 
         // It comes while the session is locked too. After the unlock, it comes
         // again when a status left the track out, and only then.
         shell.setLocked(true);
         shell.player.change(QStringLiteral("PlaybackStatus"), QStringLiteral("Paused"));
-        QCOMPARE(next(), QStringLiteral("media paused sample 5"));
+        QCOMPARE(next(), QStringLiteral("media paused sample 8"));
         shell.setLocked(false);
         QTest::qWait(100);
         QCOMPARE(events, QStringList());
         shell.setLocked(true);
         QVERIFY(!shell.call(QStringLiteral("media.status")).isError());
         shell.setLocked(false);
-        QCOMPARE(next(), QStringLiteral("media paused sample 5"));
+        QCOMPARE(next(), QStringLiteral("media paused sample 8"));
 
         QVERIFY(shell.player.leave());
-        QCOMPARE(next(), QStringLiteral("media stopped  5"));
+        QCOMPARE(next(), QStringLiteral("media stopped  8"));
         QTest::qWait(100);
         QCOMPARE(events, QStringList());
     }
@@ -4729,6 +5009,11 @@ private Q_SLOTS:
         };
         const QString validate = QStringLiteral("validate");
         const QString diagnostics = QStringLiteral("diagnostics");
+        const auto events = shell.changesOf(QStringLiteral("config"), QStringLiteral("diagnosticsChanged"));
+        QVERIFY(events);
+        const auto count = [](int number) {
+            return QJsonObject{{QStringLiteral("count"), number}};
+        };
         QCOMPARE(ask(validate), QJsonArray{});
         QCOMPARE(ask(diagnostics), QJsonArray{});
         const auto write = [](const QString& path, const QByteArray& text) {
@@ -4751,8 +5036,10 @@ private Q_SLOTS:
                  QStringLiteral("INVALID_ARG"));
         // The shell did not read these files yet.
         QCOMPARE(ask(diagnostics), QJsonArray{});
-        shell.bell.config().load();
-        QCOMPARE(ask(diagnostics), QJsonArray{wrong});
+        QCOMPARE(events->size(), 0);
+        shell.bell.config().followFile();
+        QTRY_COMPARE(ask(diagnostics), QJsonArray{wrong});
+        QTRY_COMPARE(*events, QList<QJsonObject>{count(1)});
         const IpcReply refused =
             shell.call(QStringLiteral("config.set"), {QStringLiteral("power.criticalGraceSec"), 5});
         QCOMPARE(refused.errorCode, QStringLiteral("WRITE_FAILED"));
@@ -4764,6 +5051,7 @@ private Q_SLOTS:
         shell.rules.followFile();
         QTRY_COMPARE(ask(diagnostics).size(), 2);
         QCOMPARE(ask(diagnostics).at(1)[QLatin1String("section")].toString(), QStringLiteral("notifications"));
+        QTRY_COMPARE(events->constLast(), count(2));
 
         // No text of a mistake has the location.
         QVERIFY(write(shell.nightLightFile(), R"({"latitude": 91.25, "longitude": 13.4})"));
@@ -4781,6 +5069,19 @@ private Q_SLOTS:
         QVERIFY(!listed.isEmpty());
         QVERIFY(!listed.toJson().contains("latitude"));
         QCOMPARE(all.at(3)[QLatin1String("section")].toString(), QStringLiteral("templates"));
+        // The night light only read its file, so its mistake has no message.
+        QTRY_COMPARE(events->constLast(), count(4));
+        // A correction is a change too, also when no setting has another value.
+        QVERIFY(QFile::remove(shell.templates.manifestPath()));
+        QTRY_COMPARE(events->constLast(), count(3));
+        QVERIFY(write(bell, "{}"));
+        QTRY_COMPARE(events->constLast(), count(2));
+        // A command removes a wrong entry of a setting that never had a value, so no setting changes.
+        QVERIFY(write(shell.idle.config().path(), R"({"battery": {"lockTimeoutSec": "90s"}})"));
+        shell.idle.config().load();
+        QTRY_COMPARE(events->constLast(), count(3));
+        QVERIFY(!shell.call(QStringLiteral("config.unset"), {QStringLiteral("idle.battery.lockTimeoutSec")}).isError());
+        QTRY_COMPARE(events->constLast(), count(2));
     }
 
     // Each file with settings has the message, and the change of one file does not touch the others.
@@ -4983,8 +5284,8 @@ private Q_SLOTS:
         QVERIFY(shell.start());
         QList<bool> told;
         connect(&shell.client, &PhosphorIpc::IpcClient::eventReceived, &shell.client,
-                [&told](qint64, const QString& target, const QString&, const QJsonArray& arguments) {
-                    if (target == QLatin1String("lock")) {
+                [&told](qint64, const QString& target, const QString& event, const QJsonArray& arguments) {
+                    if (target == QLatin1String("lock") && event == QLatin1String("lockedChanged")) {
                         told.append(arguments.at(0).toObject().value(QStringLiteral("locked")).toBool());
                     }
                 });
@@ -5001,9 +5302,15 @@ private Q_SLOTS:
                 .arg(state.value(QStringLiteral("state")).toString())
                 .arg(state.value(QStringLiteral("supported")).toBool());
         };
+        const auto steps = shell.changesOf(QStringLiteral("lock"), QStringLiteral("stateChanged"));
+        QVERIFY(steps);
+        const auto step = [](const char* name) {
+            return QJsonObject{{QStringLiteral("state"), QLatin1String(name)}, {QStringLiteral("supported"), true}};
+        };
         QCOMPARE(status(), QStringLiteral("0 unlocked 0"));
         shell.shellScene.setLockState(shell.scene.get(), int(State::Unlocked), true);
         QCOMPARE(status(), QStringLiteral("0 unlocked 1"));
+        QTRY_COMPARE(*steps, QList<QJsonObject>{step("unlocked")});
         shell.setLocked(true);
         shell.shellScene.setLockState(shell.scene.get(), int(State::Authenticating), true);
         QCOMPARE(status(), QStringLiteral("1 authenticating 1"));
@@ -5013,6 +5320,7 @@ private Q_SLOTS:
         QCOMPARE(status(), QStringLiteral("1 authenticating 1"));
         shell.setLocked(false);
         QTRY_COMPARE(told, (QList<bool>{true, false}));
+        QCOMPARE(*steps, (QList<QJsonObject>{step("unlocked"), step("authenticating")}));
     }
 
     // Two holds, and keep awake with the key. Each ends alone.

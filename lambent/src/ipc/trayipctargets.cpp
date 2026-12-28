@@ -151,11 +151,27 @@ TrayIpcTarget::TrayIpcTarget(const ShellIpcContext& context)
             .description = QStringLiteral("Opens the menu of an app."),
             .arguments = {appKey(), panelOutput()},
             .errors = QList<IpcErrorInfo>{noTrayApp(), noOutput()} + openErrors()}},
-          QStringLiteral("An app comes into the tray or leaves it."))
+          QStringLiteral("An app comes into the tray or leaves it."),
+          QStringLiteral("The new state, as status gives it."),
+          {{.name = QStringLiteral("listChanged"),
+            .description = QStringLiteral("An app comes into the tray, leaves it, or has another place, title, status "
+                                          "or menu. The event does not tell the app."),
+            .arguments = {{.name = QStringLiteral("state"),
+                           .description = QStringLiteral("count, the number of the apps.")}},
+            .query = QStringLiteral("list")}})
 {
+    m_listEvent = makeEvent(
+        &TrayIpcTarget::listChanged,
+        [this] {
+            return QJsonValue(list());
+        },
+        std::function([this] {
+            return status();
+        }));
     connect(context.scene, &ShellScene::trayChanged, this, [this] {
         follow();
         scheduleEvent();
+        m_listEvent->schedule();
     });
     follow();
     rememberStatus();
@@ -167,6 +183,7 @@ void TrayIpcTarget::follow()
     if (const auto* tray = context().scene->tray()) {
         m_itemsChanged = connect(tray, &PhosphorServiceSni::TrayItems::itemsChanged, this, [this] {
             scheduleEvent();
+            m_listEvent->schedule();
         });
     }
 }

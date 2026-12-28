@@ -41,6 +41,9 @@ public:
     Q_INVOKABLE void setTrusted(const QString& address, bool trusted);
     Q_INVOKABLE void forget(const QString& address, bool confirm = false);
 
+Q_SIGNALS:
+    void devicesChanged(const QJsonArray& state);
+
 private:
     enum class Change : std::uint8_t {
         Connect,
@@ -89,6 +92,7 @@ private:
     void endScan(const QString& error);
 
     PhosphorServiceBluetooth::BluetoothHost* m_host;
+    QueryEvent* m_devicesEvent = nullptr;
     /// The key is the D-Bus path of the device.
     std::map<QString, Task> m_tasks;
     std::optional<Scan> m_scan;

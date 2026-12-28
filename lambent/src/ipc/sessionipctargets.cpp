@@ -183,6 +183,12 @@ LockIpcTarget::LockIpcTarget(const ShellIpcContext& context)
                        .description = QStringLiteral("The session locked or unlocked."),
                        .arguments = {{.name = QStringLiteral("state"),
                                       .description = QStringLiteral("locked, as status gives it.")}},
+                       .query = QStringLiteral("status")},
+                      {.name = QStringLiteral("stateChanged"),
+                       .description = QStringLiteral("The lock screen is at another step, or the compositor can lock "
+                                                     "the session now, or cannot."),
+                       .arguments = {{.name = QStringLiteral("state"),
+                                      .description = QStringLiteral("state and supported, as status gives them.")}},
                        .query = QStringLiteral("status")}})
 {
     QObject::connect(context.scene, &ShellScene::lockedChanged, this, [this] {
@@ -192,6 +198,13 @@ LockIpcTarget::LockIpcTarget(const ShellIpcContext& context)
             router()->broadcastEvent(name(), QStringLiteral("lockedChanged"), {state});
         }
     });
+    const auto step = [this] {
+        QJsonObject state = status();
+        state.remove(QStringLiteral("locked"));
+        return state;
+    };
+    const auto* event = makeEvent(&LockIpcTarget::stateChanged, step, std::function<QJsonObject()>(step));
+    QObject::connect(context.scene, &ShellScene::lockStateChanged, event, &QueryEvent::schedule);
 }
 
 QJsonObject LockIpcTarget::status() const

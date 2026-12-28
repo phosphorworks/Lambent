@@ -417,7 +417,9 @@ void ConfigFile::take(Settings settings)
         }
     }
     m_settings = std::move(settings);
-    if (!paths.isEmpty()) {
+    const QPointer<ConfigFile> self(this);
+    compareMistakes();
+    if (self && !paths.isEmpty()) {
         Q_EMIT changed(paths);
     }
 }
@@ -426,6 +428,15 @@ void ConfigFile::takeMistake(const SettingsFileMistake& mistake)
 {
     m_unreadable = mistake;
     qCWarning(lcConfigFile) << "a mistake in the settings file" << m_path << "line" << mistake.line << mistake.reason;
+    compareMistakes();
+}
+
+void ConfigFile::compareMistakes()
+{
+    if (auto now = mistakes(); now != m_knownMistakes) {
+        m_knownMistakes = std::move(now);
+        Q_EMIT mistakesChanged();
+    }
 }
 
 void ConfigFile::takeRead(const Read& read)
@@ -541,8 +552,11 @@ void ConfigFile::onFileMistake(const SettingsFileMistake& mistake)
     m_isUntold = false;
     // The next text is an edit, also when it is the one from before.
     m_text.reset();
+    const QPointer<ConfigFile> self(this);
     takeMistake(mistake);
-    tellMistakes();
+    if (self) {
+        tellMistakes();
+    }
 }
 
 void ConfigFile::tellMistakes()

@@ -239,9 +239,61 @@ NetworkIpcTarget::NetworkIpcTarget(const ShellIpcContext& context)
               "connections left out the names."),
           QStringLiteral(
               "The new state, as status gives it, but without the name of the network, and connected, which is true "
-              "while a connection carries the traffic."))
+              "while a connection carries the traffic."),
+          {{.name = QStringLiteral("accessPointsChanged"),
+            .description =
+                QStringLiteral("A network comes, goes or changes. A change of the signal strength alone brings no "
+                               "event. It also comes after an unlock, when accessPoints left out the names."),
+            .arguments = {{.name = QStringLiteral("state"),
+                           .description =
+                               QStringLiteral("The networks, as accessPoints gives them, but without the names.")}},
+            .query = QStringLiteral("accessPoints")},
+           {.name = QStringLiteral("connectionsChanged"),
+            .description =
+                QStringLiteral("A saved connection comes, goes or changes, or a device starts or ends a connection. "
+                               "The shell does not follow the VPN connections, so the start or the end of one can "
+                               "bring no event. It also comes after an unlock, when connections left out the names."),
+            .arguments = {{.name = QStringLiteral("state"),
+                           .description = QStringLiteral("count, the number of the saved connections.")}},
+            .query = QStringLiteral("connections")}})
     , m_host(context.airplane->network())
 {
+    m_accessPointsEvent = makeEvent(
+        &NetworkIpcTarget::accessPointsChanged,
+        [this] {
+            return comparedNetworks();
+        },
+        std::function([this] {
+            return networks(false);
+        }));
+    m_connectionsEvent = makeEvent(
+        &NetworkIpcTarget::connectionsChanged,
+        [this] {
+            return comparedConnections();
+        },
+        std::function([this] {
+            return QJsonObject{{QStringLiteral("count"), savedConnections().size()}};
+        }));
+    for (auto* event : {m_accessPointsEvent, m_connectionsEvent}) {
+        // A network is saved when a connection has its name.
+        QObject::connect(&m_profiles, &QAbstractItemModel::rowsInserted, event, &QueryEvent::schedule);
+        QObject::connect(&m_profiles, &QAbstractItemModel::rowsRemoved, event, &QueryEvent::schedule);
+        QObject::connect(&m_profiles, &QAbstractItemModel::modelReset, event, &QueryEvent::schedule);
+        QObject::connect(&m_profiles, &QAbstractItemModel::dataChanged, event, &QueryEvent::schedule);
+    }
+    // The model does not tell another network name or security of a profile.
+    const auto followSettings = [this] {
+        for (int row = 0; row < m_profiles.rowCount(); ++row) {
+            if (const NetworkConnection* profile = m_profiles.connectionAt(row)) {
+                QObject::connect(profile, &NetworkConnection::settingsChanged, m_accessPointsEvent,
+                                 &QueryEvent::schedule, Qt::UniqueConnection);
+            }
+        }
+    };
+    QObject::connect(&m_profiles, &QAbstractItemModel::rowsInserted, m_accessPointsEvent, followSettings);
+    QObject::connect(&m_profiles, &QAbstractItemModel::modelReset, m_accessPointsEvent, followSettings);
+    followSettings();
+    QObject::connect(m_host, &NetworkHost::availableChanged, m_connectionsEvent, &QueryEvent::schedule);
     m_taskDeadline.setSingleShot(true);
     m_scanDeadline.setSingleShot(true);
     m_scanDeadline.setInterval(kScanMs);
@@ -369,6 +421,12 @@ void NetworkIpcTarget::watch(NetworkDevice* device)
         QObject::connect(device, signal, this, &NetworkIpcTarget::compareLater);
     }
     QObject::connect(device, &NetworkDevice::activeAccessPointPathChanged, this, &NetworkIpcTarget::compareLater);
+    // A device can end one connection and have the next one before the comparison.
+    QObject::connect(device, &NetworkDevice::stateChanged, this, [this, device] {
+        if (device->state() == NetworkDevice::Activated) {
+            ++m_activations;
+        }
+    });
     compareLater();
 }
 
@@ -516,6 +574,8 @@ QJsonObject NetworkIpcTarget::comparedState() const
 
 void NetworkIpcTarget::compareLater()
 {
+    m_accessPointsEvent->schedule();
+    m_connectionsEvent->schedule();
     m_comparison.start(0);
 }
 
@@ -548,17 +608,71 @@ QJsonArray NetworkIpcTarget::networks(bool withNames) const
                             {QStringLiteral("connected"), isActive}};
         if (withNames) {
             network.insert(QStringLiteral("ssid"), point->ssid());
-        } else {
-            rememberLeftOut();
         }
         result.append(network);
     }
     return result;
 }
 
+QJsonValue NetworkIpcTarget::comparedNetworks() const
+{
+    QMap<QString, QJsonValue> byName;
+    const QJsonArray all = networks(true);
+    for (const QJsonValue& entry : all) {
+        QJsonObject network = entry.toObject();
+        network.remove(QStringLiteral("strength"));
+        // Two networks can have one name, when only one of them is secured.
+        const QChar kind = network.value(QStringLiteral("secured")).toBool() ? u's' : u'o';
+        byName.insert(kind + network.value(QStringLiteral("ssid")).toString(), network);
+    }
+    QJsonArray sorted;
+    for (const QJsonValue& network : std::as_const(byName)) {
+        sorted.append(network);
+    }
+    return sorted;
+}
+
+QList<const NetworkConnection*> NetworkIpcTarget::savedConnections() const
+{
+    QList<const NetworkConnection*> profiles;
+    for (int row = 0; row < m_profiles.rowCount(); ++row) {
+        // The settings of a new connection come a moment later.
+        if (const NetworkConnection* profile = m_profiles.connectionAt(row); profile && !profile->uuid().isEmpty()) {
+            profiles.append(profile);
+        }
+    }
+    return profiles;
+}
+
+QJsonValue NetworkIpcTarget::comparedConnections() const
+{
+    if (!m_host->available()) {
+        return {};
+    }
+    QJsonArray profiles;
+    for (const NetworkConnection* profile : savedConnections()) {
+        profiles.append(QStringList{profile->uuid(), profile->id(), profile->connectionType()}.join(u'\n'));
+    }
+    QJsonObject devices;
+    for (const NetworkDevice* device : m_host->devices()) {
+        if (device->state() > NetworkDevice::Disconnected) {
+            devices.insert(device->dbusPath(), device->state() == NetworkDevice::Activated);
+        }
+    }
+    return QJsonObject{{QStringLiteral("profiles"), profiles},
+                       {QStringLiteral("devices"), devices},
+                       {QStringLiteral("activations"), m_activations}};
+}
+
 QJsonArray NetworkIpcTarget::accessPoints() const
 {
-    return networks(!isReduced());
+    const bool withNames = !isReduced();
+    const QJsonArray result = networks(withNames);
+    if (!withNames && !result.isEmpty()) {
+        rememberLeftOut();
+        m_accessPointsEvent->rememberLeftOut();
+    }
+    return result;
 }
 
 void NetworkIpcTarget::connections()
@@ -580,12 +694,7 @@ void NetworkIpcTarget::connections()
     const auto finish = [this, query] {
         const bool withNames = !query->reply.isReduced();
         QJsonArray result;
-        for (int row = 0; row < m_profiles.rowCount(); ++row) {
-            const NetworkConnection* profile = m_profiles.connectionAt(row);
-            // The settings of a new connection come a moment later.
-            if (!profile || profile->uuid().isEmpty()) {
-                continue;
-            }
+        for (const NetworkConnection* profile : savedConnections()) {
             QJsonObject connection{{QStringLiteral("type"), profile->connectionType()},
                                    {QStringLiteral("active"), query->active.contains(profile->uuid())}};
             if (withNames) {
@@ -593,6 +702,7 @@ void NetworkIpcTarget::connections()
                 connection.insert(QStringLiteral("name"), profile->id());
             } else {
                 rememberLeftOut();
+                m_connectionsEvent->rememberLeftOut();
             }
             result.append(connection);
         }

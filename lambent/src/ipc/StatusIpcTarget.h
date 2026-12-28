@@ -22,7 +22,8 @@ Q_SIGNALS:
 protected:
     StatusIpcTarget(const ShellIpcContext& context, const QString& name, QList<PhosphorIpc::IpcFunctionInfo> functions,
                     const QString& eventDescription,
-                    const QString& stateDescription = QStringLiteral("The new state, as status gives it."));
+                    const QString& stateDescription = QStringLiteral("The new state, as status gives it."),
+                    const QList<PhosphorIpc::IpcEventInfo>& more = {});
     /// What `changed` tells. It is the whole state, except where a part of it
     /// changes too often or is private.
     [[nodiscard]] virtual QJsonObject eventState() const;

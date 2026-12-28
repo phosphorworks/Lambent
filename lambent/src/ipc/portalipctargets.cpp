@@ -85,7 +85,9 @@ QList<IpcFunctionInfo> shortcutFunctions(const QList<IpcFunctionInfo>& more)
                                        .isPrivate = true}}}},
                {.name = QStringLiteral("shortcuts"),
                 .lockClass = IpcLockClass::Refused,
-                .description = QStringLiteral("Lists the shortcuts in the open dialog."),
+                .description =
+                    QStringLiteral("Lists the shortcuts in the open dialog. The event changed also comes when "
+                                   "they are other ones."),
                 .result = {.description = QStringLiteral("The shortcuts, or an empty list without a dialog.")}},
                {.name = QStringLiteral("cancel"),
                 .lockClass = IpcLockClass::Refused,

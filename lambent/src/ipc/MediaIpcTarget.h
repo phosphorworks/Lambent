@@ -37,6 +37,7 @@ public:
 
 Q_SIGNALS:
     void changed(const QJsonObject& state);
+    void playersChanged(const QJsonArray& state);
 
 private:
     using Player = PhosphorServiceMpris::MprisPlayer;
@@ -49,6 +50,7 @@ private:
     /// also when its fields are the same, as for a new track.
     void scheduleEvent(bool always = false);
 
+    QueryEvent* m_playersEvent = nullptr;
     QJsonObject m_sent;
     bool m_eventScheduled = false;
     bool m_always = false;

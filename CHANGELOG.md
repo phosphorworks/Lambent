@@ -135,6 +135,12 @@ All notable changes to Lambent are documented in this file. The format is based 
 - `notifications.rulesChanged` tells each change of the rules of the apps, with only their number. The schema now also
   marks the fields of `media.status` and `idle.status` that are absent while the session is locked.
   (phosphorworks/workspace#199)
+- Each list of `lambentctl` that can change has an event: `outputsChanged`, `inputsChanged` and `streamsChanged` of
+  `audio`, `media.playersChanged`, `bluetooth.devicesChanged`, `accessPointsChanged` and `connectionsChanged` of
+  `network`, `notifications.listChanged`, `tray.listChanged`, `presetsChanged` and `wallpapersChanged` of `appearance`,
+  and `config.diagnosticsChanged`. None of them has a field that an answer in a locked session leaves out.
+  `lock.stateChanged` tells the step of the lock screen, and `media.changed` also has `canSeek`, `canGoNext` and
+  `canGoPrevious`. The description of a query without an event tells the reason. (phosphorworks/workspace#199)
 - `lambent --test-mode` adds the functions that only a test needs. (phosphorworks/workspace#204)
 - The shell also publishes its interface font on the IPC target `appearance` (`uiFont`). The text scale, the corner
   radius, the density and the animations are there too. Afterglow draws its window chrome with that font.

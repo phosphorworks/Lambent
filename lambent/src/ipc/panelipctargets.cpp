@@ -189,7 +189,8 @@ LauncherIpcTarget::LauncherIpcTarget(const ShellIpcContext& context)
             .description = QStringLiteral("Closes the launcher.")},
            {.name = QStringLiteral("filters"),
             .lockClass = IpcLockClass::Allowed,
-            .description = QStringLiteral("The filters and the groups of emoji that open takes."),
+            .description = QStringLiteral("The filters and the groups of emoji that open takes. No event tells another "
+                                          "answer, because they stay the same while the shell runs."),
             .result = {.fields = {{.name = QStringLiteral("filters"), .type = QStringLiteral("array")},
                                   {.name = QStringLiteral("categories"), .type = QStringLiteral("array")}}}}})
 {
@@ -264,7 +265,10 @@ PanelsIpcTarget::PanelsIpcTarget(const ShellIpcContext& context)
                                }()}}},
            {.name = QStringLiteral("list"),
             .lockClass = IpcLockClass::Allowed,
-            .description = QStringLiteral("The panels that show takes, with their pages."),
+            .description = QStringLiteral(
+                "The panels that show takes, with their pages. They stay the same while the shell runs. The order of "
+                "the pages follows the settings of the bar, and the event appearance.settingsChanged tells "
+                "them. A preview in Appearance can change the order without an event."),
             .result = {.type = QStringLiteral("array"),
                        .fields = {{.name = QStringLiteral("id"), .type = QStringLiteral("string")},
                                   {.name = QStringLiteral("pages"),

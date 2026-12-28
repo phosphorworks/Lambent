@@ -66,8 +66,13 @@ Q_SIGNALS:
     void changed(const QJsonObject& appearance);
     /// On the wire, the event of the same name carries `keys`.
     void settingsChanged(const QStringList& keys);
+    void presetsChanged(const QJsonObject& state);
+    void wallpapersChanged(const QJsonObject& state);
 
 private:
+    /// The presets and the images that the library has in memory.
+    [[nodiscard]] QJsonArray knownPresets() const;
+    [[nodiscard]] QJsonArray knownWallpapers() const;
     /// Tells the settings that differ from those of the last event. The changes that come together are one event.
     void scheduleSettingsEvent();
     /// True for an absolute path. The shell does not know the working directory of the caller. False: the error is

@@ -22,6 +22,7 @@ public:
 
 Q_SIGNALS:
     void lockedChanged(const QJsonObject& state);
+    void stateChanged(const QJsonObject& state);
 };
 
 /// `session`: the sleep of the computer and the end of the session.

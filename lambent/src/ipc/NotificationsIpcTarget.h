@@ -39,6 +39,7 @@ public:
 Q_SIGNALS:
     void changed(const QJsonObject& state);
     void rulesChanged(const QJsonObject& state);
+    void listChanged(const QJsonObject& state);
 
 private:
     /// The payload of the notification @p id. Empty: the error is sent.
@@ -51,6 +52,8 @@ private:
     void refuseRule(const QString& app, PhosphorShellNotifications::NotificationRulesModel::SaveError error);
     /// The rules in memory. rules() reads the file first.
     [[nodiscard]] QJsonArray knownRules() const;
+    /// The newest notifications, as list() gives them.
+    [[nodiscard]] QJsonArray entries(int limit) const;
     /// Sends one event of a kind for the changes that come together.
     void scheduleEvent();
 

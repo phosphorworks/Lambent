@@ -180,9 +180,28 @@ BluetoothIpcTarget::BluetoothIpcTarget(const ShellIpcContext& context)
     : StatusIpcTarget(
           context, QStringLiteral("bluetooth"), bluetoothFunctions(),
           QStringLiteral("Bluetooth has another state. It also comes after an unlock, when devices left out the "
-                         "names."))
+                         "names."),
+          QStringLiteral("The new state, as status gives it."),
+          {{.name = QStringLiteral("devicesChanged"),
+            .description = QStringLiteral(
+                "A device comes, goes or changes. It also comes after an unlock, when devices left out the names."),
+            .arguments = {{.name = QStringLiteral("state"),
+                           .description = QStringLiteral(
+                               "The devices, as devices gives them, but without the address and the name.")}},
+            .query = QStringLiteral("devices")}})
     , m_host(context.airplane->bluetooth())
 {
+    m_devicesEvent = makeEvent(
+        &BluetoothIpcTarget::devicesChanged,
+        [this] {
+            return QJsonValue(list(true));
+        },
+        std::function([this] {
+            return list(false);
+        }));
+    for (auto signal : {&BluetoothHost::deviceAdded, &BluetoothHost::deviceRemoved}) {
+        QObject::connect(m_host, signal, m_devicesEvent, &QueryEvent::schedule);
+    }
     m_scanEnd.setSingleShot(true);
     QObject::connect(&m_scanEnd, &QTimer::timeout, this, [this] {
         endScan(QString());
@@ -266,6 +285,12 @@ void BluetoothIpcTarget::watchAdapter(BluetoothAdapter* adapter)
 
 void BluetoothIpcTarget::watchDevice(BluetoothDevice* device)
 {
+    for (auto signal :
+         {&BluetoothDevice::addressChanged, &BluetoothDevice::nameChanged, &BluetoothDevice::aliasChanged,
+          &BluetoothDevice::iconChanged, &BluetoothDevice::pairedChanged, &BluetoothDevice::trustedChanged,
+          &BluetoothDevice::connectedChanged, &BluetoothDevice::batteryPercentageChanged}) {
+        QObject::connect(device, signal, m_devicesEvent, &QueryEvent::schedule);
+    }
     for (auto signal : {&BluetoothDevice::connectedChanged, &BluetoothDevice::trustedChanged}) {
         QObject::connect(device, signal, this, [this, device] {
             settle(*device);
@@ -328,15 +353,18 @@ QJsonArray BluetoothIpcTarget::list(bool withNames) const
     for (const BluetoothDevice* device : std::as_const(devices)) {
         result.append(stateOf(*device, withNames));
     }
-    if (!withNames && !result.isEmpty()) {
-        rememberLeftOut();
-    }
     return result;
 }
 
 QJsonArray BluetoothIpcTarget::devices() const
 {
-    return list(!isReduced());
+    const bool withNames = !isReduced();
+    const QJsonArray result = list(withNames);
+    if (!withNames && !result.isEmpty()) {
+        rememberLeftOut();
+        m_devicesEvent->rememberLeftOut();
+    }
+    return result;
 }
 
 BluetoothAdapter* BluetoothIpcTarget::adapterOf(const BluetoothDevice& device) const

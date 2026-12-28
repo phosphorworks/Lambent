@@ -42,6 +42,10 @@ public:
     Q_INVOKABLE void connect(const QString& ssid);
     Q_INVOKABLE void disconnect();
 
+Q_SIGNALS:
+    void accessPointsChanged(const QJsonArray& state);
+    void connectionsChanged(const QJsonObject& state);
+
 private:
     /// A change of the Wi-Fi connection that waits for the state of the device.
     struct Task
@@ -77,6 +81,13 @@ private:
     /// Several signals tell one change.
     void compareLater();
     [[nodiscard]] QJsonArray networks(bool withNames) const;
+    /// The networks with no strength, in an order that does not come from it.
+    [[nodiscard]] QJsonValue comparedNetworks() const;
+    /// Those whose settings are known.
+    [[nodiscard]] QList<const PhosphorServiceNetwork::NetworkConnection*> savedConnections() const;
+    /// The saved connections, and the devices that join one or have one. The shell gets no signal for the active
+    /// connections.
+    [[nodiscard]] QJsonValue comparedConnections() const;
     [[nodiscard]] PhosphorServiceNetwork::AccessPoint* activeAccessPoint() const;
     [[nodiscard]] PhosphorServiceNetwork::NetworkConnection*
     savedProfile(const PhosphorServiceNetwork::AccessPoint& point) const;
@@ -101,6 +112,10 @@ private:
     QPointer<PhosphorServiceNetwork::NetworkDevice> m_wifi;
     PhosphorServiceNetwork::AccessPointModel m_points;
     PhosphorServiceNetwork::NetworkConnectionModel m_profiles;
+    QueryEvent* m_accessPointsEvent = nullptr;
+    QueryEvent* m_connectionsEvent = nullptr;
+    /// How often a device got a connection.
+    int m_activations = 0;
     std::optional<Task> m_task;
     std::optional<Scan> m_scan;
     QJsonObject m_compared;
