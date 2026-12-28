@@ -235,6 +235,9 @@ All notable changes to Lambent are documented in this file. The format is based 
 
 ### Changed
 
+- All texts and controls of the shell follow the text size of the user. Before, Quick Settings, the bar, the map of the
+  windows and others kept their size.
+- The menu that pins or unpins an app in the launcher has the look of the design. Before, it was a white box.
 - In the light mode, the bar and its panels are almost opaque. A dark wallpaper made them gray, and a resting button was
   almost not visible. The dark mode and the wallpaper palette do not change. (phosphorworks/workspace#251)
 - A screen reader reads the popup of a message of the system when it shows. It reads the full text, and only the title
