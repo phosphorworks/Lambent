@@ -62,7 +62,7 @@ QList<IpcFunctionInfo> idleFunctions()
     return {
         {.name = QStringLiteral("status"),
          .lockClass = IpcLockClass::Reduced,
-         .description = QStringLiteral("The state of the idle time. While the session is locked, it has no reasons."),
+         .description = QStringLiteral("The state of the idle time."),
          .result =
              {.fields =
                   {{.name = QStringLiteral("idle"),
@@ -86,9 +86,12 @@ QList<IpcFunctionInfo> idleFunctions()
                    {.name = QStringLiteral("inhibitors"),
                     .description = QStringLiteral("The holds of the shell, each with id, app, kind and reason. kind "
                                                   "is command for idle.inhibit, keepAwake for keep awake of the user, "
-                                                  "or portal for an app. The reason is absent while the session is "
-                                                  "locked."),
+                                                  "or portal for an app."),
                     .type = QStringLiteral("array")},
+                   {.name = QStringLiteral("inhibitors.reason"),
+                    .description = QStringLiteral("Why the session must stay awake."),
+                    .type = text,
+                    .isPrivate = true},
                    {.name = QStringLiteral("timeouts"),
                     .description =
                         QStringLiteral("The idle times in seconds, as dim, lock, dpms and suspend. 0: never."),

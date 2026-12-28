@@ -299,17 +299,26 @@ QJsonObject ruleObject(const QVariantMap& rule)
 } // namespace
 
 NotificationsIpcTarget::NotificationsIpcTarget(const ShellIpcContext& context)
-    : ShellIpcTarget(context, QStringLiteral("notifications"), functions(),
-                     {{.name = QStringLiteral("changed"),
-                       .description = QStringLiteral("The list or do not disturb changed."),
-                       .arguments = {{.name = QStringLiteral("state"),
-                                      .description = QStringLiteral("The same fields as status.")}},
-                       .query = QStringLiteral("status")}})
+    : ShellIpcTarget(
+          context, QStringLiteral("notifications"), functions(),
+          {{.name = QStringLiteral("changed"),
+            .description = QStringLiteral("The list or do not disturb changed."),
+            .arguments = {{.name = QStringLiteral("state"),
+                           .description = QStringLiteral("The same fields as status.")}},
+            .query = QStringLiteral("status")},
+           {.name = QStringLiteral("rulesChanged"),
+            .description = QStringLiteral("The rules of the apps changed. The event does not tell the apps."),
+            .arguments = {{.name = QStringLiteral("state"),
+                           .description = QStringLiteral("count, the number of the rules.")}},
+            .query = QStringLiteral("rules")}})
     , m_sent(status())
+    , m_sentRules(knownRules())
 {
     const NotificationController* notifications = context.notifications;
     connect(notifications, &NotificationController::entriesChanged, this, &NotificationsIpcTarget::scheduleEvent);
     connect(notifications, &NotificationController::doNotDisturbChanged, this, &NotificationsIpcTarget::scheduleEvent);
+    connect(context.notificationRules, &NotificationRulesModel::rulesChanged, this,
+            &NotificationsIpcTarget::scheduleEvent);
 }
 
 QJsonObject NotificationsIpcTarget::send(const QString& summary, const QString& body, const QVariantMap& options)
@@ -480,8 +489,13 @@ void NotificationsIpcTarget::invoke(int id, const QString& action)
 
 QJsonArray NotificationsIpcTarget::rules() const
 {
-    QJsonArray rules;
     context().notificationRules->loadIfChanged();
+    return knownRules();
+}
+
+QJsonArray NotificationsIpcTarget::knownRules() const
+{
+    QJsonArray rules;
     const QVariantList all = context().notificationRules->rules();
     for (const QVariant& rule : all) {
         rules.append(ruleObject(rule.toMap()));
@@ -596,6 +610,15 @@ void NotificationsIpcTarget::scheduleEvent()
             Q_EMIT changed(state);
             if (router()) {
                 router()->broadcastEvent(name(), QStringLiteral("changed"), {state});
+            }
+        }
+        const QJsonArray rules = knownRules();
+        if (m_sentRules != rules) {
+            m_sentRules = rules;
+            const QJsonObject number{{QStringLiteral("count"), rules.size()}};
+            Q_EMIT rulesChanged(number);
+            if (router()) {
+                router()->broadcastEvent(name(), QStringLiteral("rulesChanged"), {number});
             }
         }
     });

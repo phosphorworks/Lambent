@@ -101,7 +101,6 @@ QList<IpcFunctionInfo> mediaFunctions()
     const QString text = QStringLiteral("string");
     const QString number = QStringLiteral("number");
     const QString truth = QStringLiteral("boolean");
-    const QString notLocked = QStringLiteral("Not while the session is locked.");
     const QString seconds = QStringLiteral("s");
     return {
         {.name = QStringLiteral("list"),
@@ -135,10 +134,13 @@ QList<IpcFunctionInfo> mediaFunctions()
                                {.name = QStringLiteral("canSeek"), .type = truth},
                                {.name = QStringLiteral("canGoNext"), .type = truth},
                                {.name = QStringLiteral("canGoPrevious"), .type = truth},
-                               {.name = QStringLiteral("title"), .description = notLocked, .type = text},
-                               {.name = QStringLiteral("artist"), .description = notLocked, .type = text},
-                               {.name = QStringLiteral("album"), .description = notLocked, .type = text},
-                               {.name = QStringLiteral("artUrl"), .description = notLocked, .type = text}}},
+                               {.name = QStringLiteral("title"), .type = text, .isPrivate = true},
+                               {.name = QStringLiteral("artist"), .type = text, .isPrivate = true},
+                               {.name = QStringLiteral("album"), .type = text, .isPrivate = true},
+                               {.name = QStringLiteral("artUrl"),
+                                .description = QStringLiteral("The address of the picture."),
+                                .type = text,
+                                .isPrivate = true}}},
          .errors = {noPlayerError()}},
         playerAction(QStringLiteral("play"), QStringLiteral("Starts the player.")),
         playerAction(QStringLiteral("pause"), QStringLiteral("Pauses the player.")),

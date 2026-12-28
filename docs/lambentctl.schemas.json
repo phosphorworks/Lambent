@@ -3305,7 +3305,7 @@
         {
             "functions": [
                 {
-                    "description": "The state of the idle time. While the session is locked, it has no reasons.",
+                    "description": "The state of the idle time.",
                     "lockClass": "reduced",
                     "name": "status",
                     "params": [
@@ -3333,9 +3333,15 @@
                                 "type": "object"
                             },
                             {
-                                "description": "The holds of the shell, each with id, app, kind and reason. kind is command for idle.inhibit, keepAwake for keep awake of the user, or portal for an app. The reason is absent while the session is locked.",
+                                "description": "The holds of the shell, each with id, app, kind and reason. kind is command for idle.inhibit, keepAwake for keep awake of the user, or portal for an app.",
                                 "name": "inhibitors",
                                 "type": "array"
+                            },
+                            {
+                                "description": "Why the session must stay awake.",
+                                "name": "inhibitors.reason",
+                                "private": true,
+                                "type": "string"
                             },
                             {
                                 "description": "The idle times in seconds, as dim, lock, dpms and suspend. 0: never.",
@@ -3794,23 +3800,24 @@
                                 "type": "boolean"
                             },
                             {
-                                "description": "Not while the session is locked.",
                                 "name": "title",
+                                "private": true,
                                 "type": "string"
                             },
                             {
-                                "description": "Not while the session is locked.",
                                 "name": "artist",
+                                "private": true,
                                 "type": "string"
                             },
                             {
-                                "description": "Not while the session is locked.",
                                 "name": "album",
+                                "private": true,
                                 "type": "string"
                             },
                             {
-                                "description": "Not while the session is locked.",
+                                "description": "The address of the picture.",
                                 "name": "artUrl",
+                                "private": true,
                                 "type": "string"
                             }
                         ],
@@ -5511,6 +5518,18 @@
                         }
                     ],
                     "query": "status"
+                },
+                {
+                    "description": "The rules of the apps changed. The event does not tell the apps.",
+                    "name": "rulesChanged",
+                    "params": [
+                        {
+                            "description": "count, the number of the rules.",
+                            "name": "state",
+                            "type": "object"
+                        }
+                    ],
+                    "query": "rules"
                 }
             ],
             "target": "notifications"

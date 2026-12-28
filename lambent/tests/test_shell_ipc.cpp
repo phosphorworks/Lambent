@@ -809,17 +809,19 @@ struct Shell
     }
 
     /// The events of `target.changed`, in their order.
-    std::shared_ptr<QList<QJsonObject>> changesOf(const QString& target)
+    std::shared_ptr<QList<QJsonObject>> changesOf(const QString& target,
+                                                  const QString& event = QStringLiteral("changed"))
     {
         auto events = std::make_shared<QList<QJsonObject>>();
-        QObject::connect(&client, &PhosphorIpc::IpcClient::eventReceived, &client,
-                         [events, target](qint64, const QString& from, const QString&, const QJsonArray& arguments) {
-                             if (from == target) {
-                                 events->append(arguments.at(0).toObject());
-                             }
-                         });
+        QObject::connect(
+            &client, &PhosphorIpc::IpcClient::eventReceived, &client,
+            [events, target, event](qint64, const QString& from, const QString& sent, const QJsonArray& arguments) {
+                if (from == target && sent == event) {
+                    events->append(arguments.at(0).toObject());
+                }
+            });
         std::optional<IpcReply> subscribed;
-        client.subscribe(target, QStringLiteral("changed"), [&subscribed](const IpcReply& reply) {
+        client.subscribe(target, event, [&subscribed](const IpcReply& reply) {
             subscribed = reply;
         });
         const bool answered = waitFor([&subscribed] {
@@ -1226,6 +1228,30 @@ QList<Row> rows(const QString& image)
     };
 }
 
+/// The names of the fields of an answer. A field in another one is "outer.inner",
+/// as in the tables, also for the entries of a list.
+QSet<QString> fieldsOf(const QJsonValue& value, const QString& prefix = {})
+{
+    QSet<QString> names;
+    const QJsonArray entries = value.isArray() ? value.toArray() : QJsonArray{value};
+    for (const QJsonValue& entry : entries) {
+        const QJsonObject object = entry.toObject();
+        for (auto it = object.begin(); it != object.end(); ++it) {
+            const QString name = prefix + it.key();
+            names.insert(name);
+            names.unite(fieldsOf(it.value(), name + u'.'));
+        }
+    }
+    return names;
+}
+
+QStringList sorted(const QSet<QString>& names)
+{
+    QStringList list = names.values();
+    list.sort();
+    return list;
+}
+
 QByteArray settingsFile()
 {
     QFile file(AppearanceStore::singletonPath());
@@ -1366,6 +1392,41 @@ private Q_SLOTS:
         shell.setLocked(false);
         QTest::qWait(100);
         QCOMPARE(events->size(), 1);
+    }
+
+    // A program reads from the table which fields it does not get while the
+    // session is locked, so the table must tell exactly those.
+    void theTablesMarkWhatALockedAnswerLeavesOut()
+    {
+        Shell shell;
+        QVERIFY(shell.start());
+        QVERIFY(!shell.call(QStringLiteral("idle.inhibit"), {QStringLiteral("Film")}).isError());
+        QVERIFY(!shell.call(QStringLiteral("network.connect"), {QStringLiteral("Home")}).isError());
+        QTRY_VERIFY(shell.idle.isInhibited());
+        QStringList reduced;
+        for (const QString& target : shell.router.listTargets()) {
+            for (const PhosphorIpc::IpcFunctionInfo& info : shell.router.functionInfo(target)) {
+                if (info.lockClass != PhosphorIpc::IpcLockClass::Reduced) {
+                    continue;
+                }
+                const QString function = target + u'.' + info.name;
+                reduced.append(function);
+                QSet<QString> marked;
+                for (const PhosphorIpc::IpcResultField& field : info.result.fields) {
+                    if (field.isPrivate) {
+                        marked.insert(field.name);
+                    }
+                }
+                const QSet<QString> open = fieldsOf(shell.call(function).result);
+                QVERIFY2(!open.isEmpty(), qPrintable(function));
+                shell.setLocked(true);
+                const QSet<QString> locked = fieldsOf(shell.call(function).result);
+                shell.setLocked(false);
+                QVERIFY2(!locked.isEmpty(), qPrintable(function));
+                QCOMPARE((QStringList{function} + sorted(open - locked)), (QStringList{function} + sorted(marked)));
+            }
+        }
+        QCOMPARE(reduced.size(), 7);
     }
 
     // The shortcuts portal and the file dialog tell no name of an app or a file.
@@ -3164,6 +3225,50 @@ private Q_SLOTS:
         QVERIFY(!call("removeRule", {QStringLiteral("Fox")}).isError());
         QVERIFY(!call("removeRule", {kApp}).isError());
         QCOMPARE(call("rules").result.toArray(), QJsonArray());
+    }
+
+    // The name of an app in a rule can be a text of the user, so the event has
+    // only the number of the rules.
+    void theRulesOfTheAppsTellTheirChanges()
+    {
+        Shell shell;
+        QVERIFY(shell.start());
+        const auto events = shell.changesOf(QStringLiteral("notifications"), QStringLiteral("rulesChanged"));
+        QVERIFY(events);
+        const auto count = [](int number) {
+            return QJsonObject{{QStringLiteral("count"), number}};
+        };
+        const auto setRule = [&shell](const QJsonArray& arguments) {
+            return !shell.call(QStringLiteral("notifications.setRule"), arguments).isError();
+        };
+        QVERIFY(setRule({kApp, true}));
+        QTRY_COMPARE(*events, QList<QJsonObject>{count(1)});
+        // Another value is a change too, and the same one is none.
+        QVERIFY(setRule({kApp, false, 4000}));
+        QTRY_COMPARE(*events, (QList<QJsonObject>{count(1), count(1)}));
+        QVERIFY(setRule({kApp, false, 4000}));
+        QTest::qWait(100);
+        QCOMPARE(events->size(), 2);
+
+        // The panel makes a rule.
+        QVERIFY(shell.rules.addRule(QStringLiteral("org.example.Fox"), QStringLiteral("Secret")));
+        QTRY_COMPARE(events->size(), 3);
+        QCOMPARE(events->constLast(), count(2));
+        // The changes that come together are one event.
+        QVERIFY(shell.rules.removeRule(QStringLiteral("org.example.Fox")));
+        QVERIFY(shell.rules.removeRule(kApp));
+        QTRY_COMPARE(events->size(), 4);
+        QCOMPARE(events->constLast(), count(0));
+
+        // The user edits the file.
+        shell.rules.followFile();
+        QFile file(shell.rules.stateFilePath());
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        QVERIFY(file.write(R"({"version": 1, "rules": [{"appId": "org.example.Fox", "suppress": true}]})") > 0);
+        file.close();
+        QTRY_COMPARE(events->size(), 5);
+        QCOMPARE(events->constLast(), count(1));
+        QCOMPARE(shell.call(QStringLiteral("notifications.rules")).result.toArray().size(), 1);
     }
 
     // No event has the text of a notification.
