@@ -1295,6 +1295,8 @@ target_link_libraries(test_session_hold_message
         PhosphorPopoutQmlplugin
         PhosphorShellPower::PhosphorShellPowerQml
         PhosphorShellPowerQmlplugin
+        PhosphorShellWidgets::PhosphorShellWidgetsQml
+        PhosphorShellWidgetsQmlplugin
         PhosphorDesign::PhosphorDesignQml
         PhosphorDesignQmlplugin
         PhosphorTheme::PhosphorThemeQml

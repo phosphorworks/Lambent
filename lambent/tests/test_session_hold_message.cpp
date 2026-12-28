@@ -155,11 +155,16 @@ private Q_SLOTS:
 
     void theMessageHasTheTextSizeOfTheUser()
     {
+        // The shell holds one, which gives the text size of the user to the design.
+        QQmlComponent component(m_engine.get());
+        component.setData("import Phosphor.Widgets\nThemeSync {}", QUrl());
+        const std::unique_ptr<QObject> sync(component.create());
+        QVERIFY2(sync, qPrintable(component.errorString()));
         auto* const store = PhosphorTheme::AppearanceStore::create(nullptr, nullptr);
-        QVERIFY(store->setValue(QStringLiteral("textScale"), 115));
         m_end->show(true);
         const std::unique_ptr<QObject> surface = content();
         QVERIFY(surface);
+        QVERIFY(store->setValue(QStringLiteral("textScale"), 115));
         QCOMPARE(surface->property("textScale").toDouble(), 1.15);
         QVERIFY(store->setValue(QStringLiteral("textScale"), 100));
         QCOMPARE(surface->property("textScale").toDouble(), 1.0);

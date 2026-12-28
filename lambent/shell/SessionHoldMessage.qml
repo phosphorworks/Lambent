@@ -6,7 +6,6 @@
 import QtQml
 import Phosphor.Popout
 import Phosphor.Power
-import Phosphor.Theme
 
 QtObject {
     id: root
@@ -84,7 +83,6 @@ QtObject {
 
             action: surface.sessionEnd?.action ?? ""
             holders: surface.sessionEnd?.holders ?? []
-            textScale: Appearance.textScale
             onAccepted: surface.sessionEnd.goOn()
             onRejected: surface.sessionEnd.cancel()
         }

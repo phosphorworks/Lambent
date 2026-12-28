@@ -196,7 +196,7 @@ Item {
                     Design.PushButton {
                         id: backToAppearance
                         text: qsTr("Back to Appearance")
-                        font.pixelSize: Math.round(Design.Metrics.textBody * Appearance.textScale)
+                        font.pixelSize: Design.Metrics.textBody
                         onClicked: {
                             PickerRegistry.desktopPreview = false;
                             surface.focusAppearance();
@@ -205,7 +205,7 @@ Item {
                     Design.PushButton {
                         objectName: "applyInPreview"
                         text: qsTr("Apply changes")
-                        font.pixelSize: Math.round(Design.Metrics.textBody * Appearance.textScale)
+                        font.pixelSize: Design.Metrics.textBody
                         highlighted: true
                         enabled: AppearanceStore.dirty && !AppearanceLibrary.busy
                         onClicked: {
