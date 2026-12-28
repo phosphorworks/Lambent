@@ -155,7 +155,7 @@ constexpr auto NotPaired = "NOT_PAIRED";
 /// A target lives as long as the process, so a subscription stays when the
 /// shell reloads its scene. Its function table is the only place that has the
 /// lock class of each function. The access check of the router reads the class
-/// (shellAccessCheck), and no target checks the lock itself.
+/// (registerShellIpcTargets), and no target checks the lock itself.
 class ShellIpcTarget : public QObject, protected PhosphorIpc::IpcCallContext
 {
     Q_OBJECT
