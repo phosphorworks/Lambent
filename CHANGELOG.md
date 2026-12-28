@@ -430,8 +430,9 @@ All notable changes to Lambent are documented in this file. The format is based 
 - The Return key no longer accepts the pairing of a Bluetooth device from the hidden field of its PIN. Before, a key that
   stayed down after the PIN also answered the next question of the device.
 - A right-click in a text field of the shell opens the text menu of the design, with Undo, Redo, Cut, Copy, Paste, Delete
-  and Select all. Before, it opened the menu of Qt or no menu. The search of the launcher and the folder of the palettes
-  have no menu yet.
+  and Select all. Before, it opened the menu of Qt or no menu. The menu closes at once when its panel starts to close.
+- The window map also uses an answer that the compositor gives after more than 5 seconds. Before, it showed no windows
+  until the next connection. (phosphorworks/workspace#200)
 - A Bluetooth adapter that the user plugs in during airplane mode stays on after it, when the user turned Bluetooth on.
   After Bluetooth off, it goes off again when its service turns it on by itself.
 - The end of airplane mode no longer waits 10 seconds and fails when a Bluetooth adapter comes on during it.
