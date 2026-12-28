@@ -1757,6 +1757,7 @@ bool GlobalShortcutsPortal::handleCreateSessionCall(const QDBusMessage& message)
         .requestObject = reqObj.release(),
         .timeoutTimer = timer,
     });
+    tellPendingRequests();
     watchPeer(ownerService);
     timer->start(m_requestTimeoutMs);
 
@@ -1963,6 +1964,7 @@ bool GlobalShortcutsPortal::handleBindShortcutsCall(const QDBusMessage& message)
         .requestObject = reqObj.release(),
         .timeoutTimer = timer,
     });
+    tellPendingRequests();
     watchPeer(ownerService);
     timer->start(m_requestTimeoutMs);
 
@@ -2088,6 +2090,7 @@ bool GlobalShortcutsPortal::handleListShortcutsCall(const QDBusMessage& message)
         .requestObject = reqObj.release(),
         .timeoutTimer = timer,
     });
+    tellPendingRequests();
     watchPeer(ownerService);
     timer->start(m_requestTimeoutMs);
 
@@ -3033,6 +3036,18 @@ void GlobalShortcutsPortal::cleanupPendingRequest(PendingRequest& request, bool 
         if (!synchronous) {
             obj->deleteLater();
         }
+    }
+    // The caller took the request out of the list.
+    if (!synchronous) {
+        tellPendingRequests();
+    }
+}
+
+void GlobalShortcutsPortal::tellPendingRequests()
+{
+    if (m_toldPendingRequests != m_pendingRequests.size()) {
+        m_toldPendingRequests = m_pendingRequests.size();
+        Q_EMIT pendingRequestCountChanged();
     }
 }
 

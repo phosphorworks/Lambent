@@ -147,7 +147,7 @@ change is done, or with an error.
 | `lambentctl call bluetooth.forget ADDRESS true` | Removes a device. Without `true`, it only tells the name |
 
 `radios.status`, `network.status` and `bluetooth.status` print the state, and each target has the event `changed`.
-`network.changed` tells no name of a network.
+`network.changed` tells no name of a network, and a change of the signal strength alone brings no event.
 
 ### Tray and clipboard
 

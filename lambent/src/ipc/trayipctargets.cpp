@@ -231,7 +231,7 @@ void TrayIpcTarget::menu(const QString& key, const QString& output)
 }
 
 ClipboardIpcTarget::ClipboardIpcTarget(const ShellIpcContext& context)
-    : ShellIpcTarget(
+    : StatusIpcTarget(
           context, QStringLiteral("clipboard"),
           {{.name = QStringLiteral("status"),
             .lockClass = IpcLockClass::Refused,
@@ -257,8 +257,12 @@ ClipboardIpcTarget::ClipboardIpcTarget(const ShellIpcContext& context)
                         .description = QStringLiteral("confirm is not true.")},
                        {.code = QString::fromLatin1(PhosphorIpc::ErrorCode::WriteFailed),
                         .description = QStringLiteral("The files of the history were not cleared.")}},
-            .effect = IpcEffect::Saved}})
+            .effect = IpcEffect::Saved}},
+          QStringLiteral("The clipboard history has another number of entries. No text of it is in the event."))
 {
+    connect(context.launcher->clipboard(), &PhosphorServiceClipboard::ClipboardService::countChanged, this,
+            &ClipboardIpcTarget::scheduleEvent);
+    rememberStatus();
 }
 
 QJsonObject ClipboardIpcTarget::status() const

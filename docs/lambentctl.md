@@ -1026,6 +1026,20 @@ Activates a widget of the bar, as a click on it does.
 
 While the session is locked, the call fails.
 
+#### bar.changed
+
+```text
+lambentctl subscribe bar.changed
+```
+
+A bar has other widgets, or a bar came or went.
+
+| Argument | Value | Description |
+| --- | --- | --- |
+| `widgets` | array | The widgets of each bar, as list gives them. |
+
+This is an event. With `--initial`, the state comes from `bar.list`.
+
 ### battery
 
 #### battery.status
@@ -1273,7 +1287,7 @@ While the session is locked, the call fails. The answer can take 32 seconds.
 lambentctl subscribe bluetooth.changed
 ```
 
-Bluetooth has another state.
+Bluetooth has another state. It also comes after an unlock, when devices left out the names.
 
 | Argument | Value | Description |
 | --- | --- | --- |
@@ -1479,6 +1493,20 @@ Removes each entry of the clipboard history. This cannot be undone. The text tha
 | `WRITE_FAILED` | The files of the history were not cleared. |
 
 The value is saved. While the session is locked, the call fails.
+
+#### clipboard.changed
+
+```text
+lambentctl subscribe clipboard.changed
+```
+
+The clipboard history has another number of entries. No text of it is in the event.
+
+| Argument | Value | Description |
+| --- | --- | --- |
+| `state` | object | The new state, as status gives it. |
+
+This is an event. With `--initial`, the state comes from `clipboard.status`.
 
 ### config
 
@@ -1765,6 +1793,24 @@ This is an event. With `--initial`, the state comes from `dock.status`.
 
 ### filepicker
 
+#### filepicker.status
+
+```text
+lambentctl filepicker status
+```
+
+Tells if the dialog is open. The answer has no file names.
+
+Result: object. The state of the dialog.
+
+| Field | Value | Description |
+| --- | --- | --- |
+| `active` | boolean | The dialog is open. |
+| `mode` | string | The kind of the dialog: open, save, saveFiles or folder. |
+| `lastOutcome` | string | How the last dialog ended. |
+
+The function also works while the session is locked.
+
 #### filepicker.open
 
 ```text
@@ -1858,23 +1904,19 @@ Closes the dialog, as its Cancel button does.
 
 While the session is locked, the call fails.
 
-#### filepicker.status
+#### filepicker.changed
 
 ```text
-lambentctl filepicker status
+lambentctl subscribe filepicker.changed
 ```
 
-Tells if the dialog is open. The answer has no file names.
+The dialog of the files opened or closed, or another one took its place.
 
-Result: object. The state of the dialog.
-
-| Field | Value | Description |
+| Argument | Value | Description |
 | --- | --- | --- |
-| `active` | boolean | The dialog is open. |
-| `mode` | string | The kind of the dialog: open, save, saveFiles or folder. |
-| `lastOutcome` | string | How the last dialog ended. |
+| `state` | object | The new state, as status gives it. |
 
-The function also works while the session is locked.
+This is an event. With `--initial`, the state comes from `filepicker.status`.
 
 ### globalshortcuts
 
@@ -1925,6 +1967,20 @@ lambentctl globalshortcuts cancel
 Closes the dialog and refuses the request of the app.
 
 While the session is locked, the call fails.
+
+#### globalshortcuts.changed
+
+```text
+lambentctl subscribe globalshortcuts.changed
+```
+
+The shortcuts portal or its dialog has another state, or the dialog shows another error or other shortcuts. It also comes after an unlock, when status left out private fields.
+
+| Argument | Value | Description |
+| --- | --- | --- |
+| `state` | object | The new state, as status gives it while the session is locked. |
+
+This is an event. With `--initial`, the state comes from `globalshortcuts.status`.
 
 ### idle
 
@@ -2045,7 +2101,7 @@ The value is temporary. The function also works while the session is locked.
 lambentctl subscribe idle.changed
 ```
 
-The session became idle or active, or another hold counts.
+The session became idle or active, or another hold counts. It also comes after an unlock, when status left out the reasons.
 
 | Argument | Value | Description |
 | --- | --- | --- |
@@ -2487,7 +2543,7 @@ This is an event. With `--initial`, the state comes from `media.status`.
 lambentctl network status
 ```
 
-The connections of the computer.
+The connections of the computer. No event tells a change of the signal strength alone, because it changes all the time.
 
 Result: object.
 
@@ -2638,11 +2694,11 @@ While the session is locked, the call fails. The answer can take 12 seconds.
 lambentctl subscribe network.changed
 ```
 
-The computer has another connectivity.
+The computer has another connectivity, Wi-Fi network, cable or mobile connection. A change of the signal strength alone brings no event. It also comes after an unlock, when status, accessPoints or connections left out the names.
 
 | Argument | Value | Description |
 | --- | --- | --- |
-| `state` | object | connectivity, as status gives it, and connected, which is true while a connection carries the traffic. No name of a network is in it. |
+| `state` | object | The new state, as status gives it, but without the name of the network, and connected, which is true while a connection carries the traffic. |
 
 This is an event. With `--initial`, the state comes from `network.status`.
 
@@ -3630,7 +3686,7 @@ This is an event. With `--initial`, the state comes from `radios.status`.
 lambentctl session status
 ```
 
-What the computer can do. The system can ask for a password first.
+What the computer can do. The system can ask for a password first. There is no event, because the system does not tell when an answer changes. Ask before each use.
 
 Result: object.
 
@@ -3778,6 +3834,20 @@ lambentctl shell reload
 Loads the scene of the shell again. Each open panel and dialog closes.
 
 While the session is locked, the call fails.
+
+#### shell.changed
+
+```text
+lambentctl subscribe shell.changed
+```
+
+The shell has another compositor connection or another list of monitors, or its portals came or went.
+
+| Argument | Value | Description |
+| --- | --- | --- |
+| `state` | object | The new state, as status gives it. |
+
+This is an event. With `--initial`, the state comes from `shell.status`.
 
 ### tray
 

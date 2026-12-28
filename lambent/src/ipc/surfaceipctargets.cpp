@@ -8,6 +8,7 @@
 #include "PhosphorLiveController.h"
 
 #include <PhosphorIpc/IpcProtocol.h>
+#include <PhosphorIpc/IpcRouter.h>
 #include <PhosphorLayer/IScreenProvider.h>
 #include <PhosphorPopout/PopoutController.h>
 #include <PhosphorTheme/AppearanceStore.h>
@@ -15,8 +16,10 @@
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QScreen>
+#include <QTimer>
 
 #include <array>
+#include <utility>
 
 namespace PhosphorShellApp {
 
@@ -125,8 +128,41 @@ BarIpcTarget::BarIpcTarget(const ShellIpcContext& context)
                         .description = QStringLiteral("No monitor has the name.")},
                        unavailableError(),
                        {.code = QString::fromLatin1(ShellErrorCode::NoWidget),
-                        .description = QStringLiteral("The bar has no such widget that a click activates.")}}}})
+                        .description = QStringLiteral("The bar has no such widget that a click activates.")}}}},
+          {{.name = QStringLiteral("changed"),
+            .description = QStringLiteral("A bar has other widgets, or a bar came or went."),
+            .arguments = {{.name = QStringLiteral("widgets"),
+                           .description = QStringLiteral("The widgets of each bar, as list gives them.")}},
+            .query = QStringLiteral("list")}})
 {
+    connect(context.appearance, &PhosphorTheme::AppearanceStore::changed, this, &BarIpcTarget::scheduleEvent);
+    connect(context.bar, &BarController::factoryIdsChanged, this, &BarIpcTarget::scheduleEvent);
+    connect(context.scene, &ShellScene::sceneChanged, this, &BarIpcTarget::scheduleEvent);
+    if (const auto* screens = context.screens->notifier()) {
+        connect(screens, &PhosphorLayer::ScreenProviderNotifier::screensChanged, this, &BarIpcTarget::scheduleEvent);
+    }
+    m_sent = list();
+}
+
+void BarIpcTarget::scheduleEvent()
+{
+    if (std::exchange(m_eventScheduled, true)) {
+        return;
+    }
+    QTimer::singleShot(0, this, [this] {
+        m_eventScheduled = false;
+        const QJsonArray widgets = list();
+        if (m_sent != widgets) {
+            m_sent = widgets;
+            Q_EMIT changed(widgets);
+            if (router()) {
+                // Braces around an array can copy it in place of an array with it.
+                QJsonArray arguments;
+                arguments.append(widgets);
+                router()->broadcastEvent(name(), QStringLiteral("changed"), arguments);
+            }
+        }
+    });
 }
 
 QJsonArray BarIpcTarget::list() const

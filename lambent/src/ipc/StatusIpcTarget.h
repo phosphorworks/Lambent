@@ -28,12 +28,21 @@ protected:
     [[nodiscard]] virtual QJsonObject eventState() const;
     /// The changes that come together are one event.
     void scheduleEvent();
+    /// The event comes also with the same state: a private field changed, or the
+    /// caller can read it again.
+    void repeatEvent();
     /// Before the first change, at the end of the constructor.
     void rememberStatus();
+    /// An answer left out a private field. After the unlock, `changed` comes once
+    /// more, also with the same state, so that the caller asks again.
+    void rememberLeftOut() const;
 
 private:
     QJsonObject m_sent;
     bool m_eventScheduled = false;
+    /// The next event comes also when the state is the same.
+    bool m_repeats = false;
+    mutable bool m_leftOut = false;
 };
 
 } // namespace PhosphorShellApp

@@ -16,6 +16,16 @@ public:
     explicit BarIpcTarget(const ShellIpcContext& context);
     [[nodiscard]] Q_INVOKABLE QJsonArray list() const;
     Q_INVOKABLE void activate(const QString& id, const QString& output = {});
+
+Q_SIGNALS:
+    void changed(const QJsonArray& widgets);
+
+private:
+    /// The changes that come together are one event.
+    void scheduleEvent();
+
+    QJsonArray m_sent;
+    bool m_eventScheduled = false;
 };
 
 /// `cheatsheet`: the sheet of the shortcuts.

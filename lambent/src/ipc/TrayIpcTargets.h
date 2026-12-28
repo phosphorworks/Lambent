@@ -29,12 +29,12 @@ private:
 };
 
 /// `clipboard`: the history of the clipboard. No function and no event has a text of it.
-class ClipboardIpcTarget final : public ShellIpcTarget
+class ClipboardIpcTarget final : public StatusIpcTarget
 {
     Q_OBJECT
 public:
     explicit ClipboardIpcTarget(const ShellIpcContext& context);
-    [[nodiscard]] Q_INVOKABLE QJsonObject status() const;
+    [[nodiscard]] QJsonObject status() const override;
     Q_INVOKABLE void show(const QString& output = {});
     Q_INVOKABLE void clear(bool confirm = false);
 };

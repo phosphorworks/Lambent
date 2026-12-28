@@ -20,6 +20,7 @@
 #include <QSet>
 
 #include <algorithm>
+#include <chrono>
 #include <functional>
 #include <memory>
 #include <tuple>
@@ -49,6 +50,8 @@ constexpr int kScanSettleMs = 300;
 /// The time that the next network has to start after the old one ended.
 constexpr int kTakeoverMs = 1000;
 constexpr int kReadMs = 5000;
+/// The longest wait for the name of the active access point. A hidden network has none.
+constexpr int kPointMs = 1000;
 /// NM_DEVICE_STATE_REASON_NO_SECRETS.
 constexpr uint kNoSecrets = 7;
 /// NM_DEVICE_STATE_REASON_NEW_ACTIVATION.
@@ -112,7 +115,9 @@ QList<IpcFunctionInfo> networkFunctions()
     return {
         {.name = QStringLiteral("status"),
          .lockClass = IpcLockClass::Reduced,
-         .description = QStringLiteral("The connections of the computer."),
+         .description =
+             QStringLiteral("The connections of the computer. No event tells a change of the signal strength "
+                            "alone, because it changes all the time."),
          .result = {.fields = stateFields()}},
         {.name = QStringLiteral("accessPoints"),
          .lockClass = IpcLockClass::Reduced,
@@ -228,9 +233,13 @@ void readProperties(const QString& path, const QString& interface, QObject* owne
 NetworkIpcTarget::NetworkIpcTarget(const ShellIpcContext& context)
     : StatusIpcTarget(
           context, QStringLiteral("network"), networkFunctions(),
-          QStringLiteral("The computer has another connectivity."),
-          QStringLiteral("connectivity, as status gives it, and connected, which is true while a connection carries "
-                         "the traffic. No name of a network is in it."))
+          QStringLiteral(
+              "The computer has another connectivity, Wi-Fi network, cable or mobile connection. A change of the "
+              "signal strength alone brings no event. It also comes after an unlock, when status, accessPoints or "
+              "connections left out the names."),
+          QStringLiteral(
+              "The new state, as status gives it, but without the name of the network, and connected, which is true "
+              "while a connection carries the traffic."))
     , m_host(context.airplane->network())
 {
     m_taskDeadline.setSingleShot(true);
@@ -266,9 +275,7 @@ NetworkIpcTarget::NetworkIpcTarget(const ShellIpcContext& context)
                  QStringLiteral("The search did not end in %1 seconds.").arg(kScanMs / 1000));
     });
     for (auto signal : {&NetworkHost::connectivityChanged, &NetworkHost::primaryConnectionTypeChanged}) {
-        QObject::connect(m_host, signal, this, [this] {
-            scheduleEvent();
-        });
+        QObject::connect(m_host, signal, this, &NetworkIpcTarget::compareLater);
     }
     QObject::connect(m_host, &NetworkHost::deviceAdded, this, [this](NetworkDevice* device) {
         watch(device);
@@ -276,6 +283,31 @@ NetworkIpcTarget::NetworkIpcTarget(const ShellIpcContext& context)
     });
     // The removed device can still be in the list.
     QObject::connect(m_host, &NetworkHost::deviceRemoved, this, &NetworkIpcTarget::chooseDevice, Qt::QueuedConnection);
+    QObject::connect(m_host, &NetworkHost::deviceRemoved, this, &NetworkIpcTarget::compareLater);
+    m_comparison.setSingleShot(true);
+    // The event after an unlock does not wait for the name of an access point, so a correction can follow it.
+    QObject::connect(this, &StatusIpcTarget::changed, this, [this] {
+        m_compared = comparedState();
+    });
+    QObject::connect(&m_comparison, &QTimer::timeout, this, [this] {
+        // The name comes a moment after a new access point. An event before it would tell another network.
+        if (isActivePointLoading()) {
+            if (!m_isWaitingForPoint) {
+                m_isWaitingForPoint = true;
+                m_pointDeadline.setRemainingTime(kPointMs);
+            }
+            if (!m_pointDeadline.hasExpired()) {
+                m_comparison.start(std::chrono::milliseconds(m_pointDeadline.remainingTime()));
+                return;
+            }
+        }
+        m_isWaitingForPoint = false;
+        const QJsonObject now = comparedState();
+        if (m_compared != now) {
+            m_compared = now;
+            repeatEvent();
+        }
+    });
     QObject::connect(m_host, &NetworkHost::operationFinished, this,
                      [this](const QString& operation, const QString& path, const QString& errorName) {
                          const bool isWifi = m_wifi && path == m_wifi->dbusPath();
@@ -317,10 +349,15 @@ NetworkIpcTarget::NetworkIpcTarget(const ShellIpcContext& context)
     // The name of the active access point can come after the state.
     QObject::connect(&m_points, &QAbstractItemModel::rowsInserted, this, &NetworkIpcTarget::settle);
     QObject::connect(&m_points, &QAbstractItemModel::dataChanged, this, &NetworkIpcTarget::settle);
+    QObject::connect(&m_points, &QAbstractItemModel::rowsInserted, this, &NetworkIpcTarget::compareLater);
+    QObject::connect(&m_points, &QAbstractItemModel::rowsRemoved, this, &NetworkIpcTarget::compareLater);
+    QObject::connect(&m_points, &QAbstractItemModel::modelReset, this, &NetworkIpcTarget::compareLater);
+    QObject::connect(&m_points, &QAbstractItemModel::dataChanged, this, &NetworkIpcTarget::compareLater);
     for (NetworkDevice* device : m_host->devices()) {
         watch(device);
     }
     chooseDevice();
+    m_compared = comparedState();
     rememberStatus();
 }
 
@@ -329,7 +366,10 @@ void NetworkIpcTarget::watch(NetworkDevice* device)
     for (auto signal :
          {&NetworkDevice::deviceTypeChanged, &NetworkDevice::managedChanged, &NetworkDevice::stateChanged}) {
         QObject::connect(device, signal, this, &NetworkIpcTarget::chooseDevice);
+        QObject::connect(device, signal, this, &NetworkIpcTarget::compareLater);
     }
+    QObject::connect(device, &NetworkDevice::activeAccessPointPathChanged, this, &NetworkIpcTarget::compareLater);
+    compareLater();
 }
 
 void NetworkIpcTarget::chooseDevice()
@@ -355,8 +395,9 @@ void NetworkIpcTarget::chooseDevice()
         return;
     }
     if (m_wifi) {
-        QObject::disconnect(m_wifi, &NetworkDevice::stateChanged, this, nullptr);
-        QObject::disconnect(m_wifi, &NetworkDevice::activeAccessPointPathChanged, this, nullptr);
+        // Not the connections of watch(), which stay for the life of the device.
+        QObject::disconnect(m_wifi, &NetworkDevice::stateChanged, this, &NetworkIpcTarget::settle);
+        QObject::disconnect(m_wifi, &NetworkDevice::activeAccessPointPathChanged, this, &NetworkIpcTarget::settle);
         QObject::disconnect(m_wifi, &NetworkDevice::detailsChanged, this, nullptr);
     }
     m_wifi = wifi;
@@ -440,13 +481,42 @@ QJsonObject NetworkIpcTarget::state(bool withNames) const
 
 QJsonObject NetworkIpcTarget::status() const
 {
-    return state(!isReduced());
+    const bool withNames = !isReduced();
+    const QJsonObject result = state(withNames);
+    if (!withNames && result.value(QStringLiteral("wifi")).isObject()) {
+        rememberLeftOut();
+    }
+    return result;
 }
 
 QJsonObject NetworkIpcTarget::eventState() const
 {
-    return {{QStringLiteral("connectivity"), connectivityName(m_host->connectivity())},
-            {QStringLiteral("connected"), !m_host->primaryConnectionType().isEmpty()}};
+    QJsonObject result = state(false);
+    result.insert(QStringLiteral("connected"), !m_host->primaryConnectionType().isEmpty());
+    return result;
+}
+
+bool NetworkIpcTarget::isActivePointLoading() const
+{
+    if (!m_wifi || m_wifi->state() != NetworkDevice::Activated || m_wifi->activeAccessPointPath().size() <= 1) {
+        return false;
+    }
+    const AccessPoint* point = activeAccessPoint();
+    return !point || point->ssid().isEmpty();
+}
+
+QJsonObject NetworkIpcTarget::comparedState() const
+{
+    QJsonObject result = eventState();
+    if (const AccessPoint* point = activeAccessPoint()) {
+        result.insert(QStringLiteral("wifi"), QJsonArray{point->ssid(), point->secured()});
+    }
+    return result;
+}
+
+void NetworkIpcTarget::compareLater()
+{
+    m_comparison.start(0);
 }
 
 QJsonArray NetworkIpcTarget::networks(bool withNames) const
@@ -478,6 +548,8 @@ QJsonArray NetworkIpcTarget::networks(bool withNames) const
                             {QStringLiteral("connected"), isActive}};
         if (withNames) {
             network.insert(QStringLiteral("ssid"), point->ssid());
+        } else {
+            rememberLeftOut();
         }
         result.append(network);
     }
@@ -519,6 +591,8 @@ void NetworkIpcTarget::connections()
             if (withNames) {
                 connection.insert(QStringLiteral("id"), profile->uuid());
                 connection.insert(QStringLiteral("name"), profile->id());
+            } else {
+                rememberLeftOut();
             }
             result.append(connection);
         }

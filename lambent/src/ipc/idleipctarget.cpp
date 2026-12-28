@@ -166,10 +166,12 @@ QList<IpcFunctionInfo> idleFunctions()
 } // namespace
 
 IdleIpcTarget::IdleIpcTarget(const ShellIpcContext& context)
-    : StatusIpcTarget(context, QStringLiteral("idle"), idleFunctions(),
-                      QStringLiteral("The session became idle or active, or another hold counts."),
-                      QStringLiteral("idle, stage, inhibited and keepAwake, as status gives them, and inhibitorCount, "
-                                     "the number of the inhibitors."))
+    : StatusIpcTarget(
+          context, QStringLiteral("idle"), idleFunctions(),
+          QStringLiteral("The session became idle or active, or another hold counts. It also comes after an "
+                         "unlock, when status left out the reasons."),
+          QStringLiteral("idle, stage, inhibited and keepAwake, as status gives them, and inhibitorCount, "
+                         "the number of the inhibitors."))
 {
     QObject::connect(context.idle, &IdleController::idleChanged, this, &IdleIpcTarget::scheduleEvent);
     QObject::connect(context.idle, &IdleController::inhibitedChanged, this, &IdleIpcTarget::scheduleEvent);
@@ -210,6 +212,8 @@ QJsonObject IdleIpcTarget::status() const
                           {QStringLiteral("kind"), kindOf(hold.source)}};
         if (hasReasons) {
             entry.insert(QStringLiteral("reason"), hold.reason);
+        } else {
+            rememberLeftOut();
         }
         inhibitors.append(entry);
     }

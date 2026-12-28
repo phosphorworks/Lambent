@@ -28,11 +28,15 @@ QList<QByteArrayView> ShellScene::functions()
 
 void ShellScene::attach(QObject* scene)
 {
-    if (m_scene != scene) {
+    const bool isOther = m_scene != scene;
+    if (isOther) {
         changeOpenSurface({});
         changeTray(nullptr);
     }
     m_scene = scene;
+    if (isOther) {
+        Q_EMIT sceneChanged();
+    }
     if (!scene) {
         return;
     }
@@ -54,6 +58,7 @@ void ShellScene::detach(QObject* scene)
         m_scene.clear();
         changeOpenSurface({});
         changeTray(nullptr);
+        Q_EMIT sceneChanged();
     }
 }
 
