@@ -774,6 +774,7 @@ endif()
 if(TARGET PhosphorShellBar::PhosphorShellBarQml AND TARGET PhosphorServiceNetwork::PhosphorServiceNetwork)
     add_executable(test_shell_qml_compiles
         test_shell_qml_compiles.cpp
+        FakePlacementModesHost.h
         ${LAMBENT_SOURCE_DIR}/src/ControlCenterController.h
         ${LAMBENT_SOURCE_DIR}/src/controlcentercontroller.cpp
         ${LAMBENT_SOURCE_DIR}/src/FileChooserPortal.h
@@ -1050,6 +1051,7 @@ endif()
 # and typed workspaces/windows events).
 add_executable(test_phosphor_live_controller
     test_phosphor_live_controller.cpp
+    FakePlacementModesHost.h
     ${LAMBENT_SOURCE_DIR}/src/PhosphorLiveController.h
     ${LAMBENT_SOURCE_DIR}/src/phosphorlivecontroller.cpp
 )

@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include "FakePlacementModesHost.h"
 #include "PhosphorLiveController.h"
 
 #include <PhosphorIdentity/WindowId.h>
@@ -1931,6 +1932,250 @@ private Q_SLOTS:
         QVERIFY(map.windowMetadata().isEmpty());
 
         ctrl.stop();
+    }
+
+    void arbitraryPlacementModesFlowThroughControllerAndPlacementMap()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString compositorSock = dir.filePath(QStringLiteral("phosphor-modes.sock"));
+        const QString placementSock = dir.filePath(QStringLiteral("placement-modes.sock"));
+
+        // Verify buildShortcutRowsFromBinds preserves explicit canonical modeIds and defaults omitted mode to general.
+        const QVariantList sampleBinds{
+            QVariantMap{
+                {QStringLiteral("id"), QStringLiteral("monocle-cycle")},
+                {QStringLiteral("kind"), QStringLiteral("action")},
+                {QStringLiteral("trigger"), QStringLiteral("key")},
+                {QStringLiteral("combo"), QStringLiteral("Super+m")},
+                {QStringLiteral("action"), QStringLiteral("monocle-cycle")},
+                {QStringLiteral("mode"), QStringLiteral("monocle")},
+            },
+            QVariantMap{
+                {QStringLiteral("id"), QStringLiteral("autotile-retile")},
+                {QStringLiteral("kind"), QStringLiteral("action")},
+                {QStringLiteral("trigger"), QStringLiteral("key")},
+                {QStringLiteral("combo"), QStringLiteral("Super+r")},
+                {QStringLiteral("action"), QStringLiteral("autotile-retile")},
+                {QStringLiteral("mode"), QStringLiteral("autotile")},
+            },
+            QVariantMap{
+                {QStringLiteral("id"), QStringLiteral("plain-action")},
+                {QStringLiteral("kind"), QStringLiteral("action")},
+                {QStringLiteral("trigger"), QStringLiteral("key")},
+                {QStringLiteral("combo"), QStringLiteral("Super+g")},
+                {QStringLiteral("action"), QStringLiteral("plain-action")},
+            },
+        };
+        const QVariantList builtRows =
+            PhosphorShellApp::PhosphorLiveController::buildShortcutRowsFromBinds(sampleBinds);
+        QCOMPARE(builtRows.size(), 3);
+        QCOMPARE(builtRows[0].toMap().value(QStringLiteral("mode")).toString(), QStringLiteral("monocle"));
+        QCOMPARE(builtRows[1].toMap().value(QStringLiteral("mode")).toString(), QStringLiteral("autotile"));
+        QCOMPARE(builtRows[2].toMap().value(QStringLiteral("mode")).toString(), QStringLiteral("general"));
+
+        // Verify normalization, alias mapping, reserved-scope rejection, and non-string fallback.
+        const auto makeModeBind = [](const QString& action, const QVariant& mode) {
+            return QVariantMap{
+                {QStringLiteral("id"), action},
+                {QStringLiteral("kind"), QStringLiteral("action")},
+                {QStringLiteral("trigger"), QStringLiteral("key")},
+                {QStringLiteral("combo"), QStringLiteral("Super+x")},
+                {QStringLiteral("action"), action},
+                {QStringLiteral("mode"), mode},
+            };
+        };
+        const QVariantList edgeCaseBinds{
+            makeModeBind(QStringLiteral("padded-monocle"), QStringLiteral("  Monocle  ")),
+            makeModeBind(QStringLiteral("tiling-alias"), QStringLiteral("tiling")),
+            makeModeBind(QStringLiteral("whitespace-only"), QStringLiteral("   ")),
+            makeModeBind(QStringLiteral("bad-underscore"), QStringLiteral("bad_mode")),
+            makeModeBind(QStringLiteral("leading-dash"), QStringLiteral("-bad")),
+            makeModeBind(QStringLiteral("inner-space"), QStringLiteral("foo bar")),
+            makeModeBind(QStringLiteral("off-mode"), QStringLiteral("off")),
+            makeModeBind(QStringLiteral("none-mode"), QStringLiteral("none")),
+            makeModeBind(QStringLiteral("reserved-shell"), QStringLiteral("shell")),
+            makeModeBind(QStringLiteral("bool-mode"), QVariant(true)),
+            makeModeBind(QStringLiteral("int-mode"), QVariant(42)),
+        };
+        const QVariantList edgeRows =
+            PhosphorShellApp::PhosphorLiveController::buildShortcutRowsFromBinds(edgeCaseBinds);
+        QCOMPARE(edgeRows.size(), 11);
+        QCOMPARE(edgeRows[0].toMap().value(QStringLiteral("mode")).toString(), QStringLiteral("monocle"));
+        QCOMPARE(edgeRows[1].toMap().value(QStringLiteral("mode")).toString(), QStringLiteral("autotile"));
+        for (int i = 2; i < edgeRows.size(); ++i) {
+            QCOMPARE(edgeRows[i].toMap().value(QStringLiteral("mode")).toString(), QStringLiteral("general"));
+        }
+
+        PhosphorIpc::IpcRouter compositorRouter;
+        MockWorkspacesTarget wsTarget(&compositorRouter);
+        MockWindowsTarget winTarget(&compositorRouter);
+        MockBindsTarget bindsTarget(&compositorRouter);
+
+        wsTarget.snapshot = QVariantMap{
+            {QStringLiteral("activeWorkspace"), 4},
+            {QStringLiteral("workspaces"),
+             QVariantList{
+                 QVariantMap{{QStringLiteral("number"), 1},
+                             {QStringLiteral("name"), QStringLiteral("One")},
+                             {QStringLiteral("active"), false},
+                             {QStringLiteral("layoutMode"), QStringLiteral("snapping")}},
+                 QVariantMap{{QStringLiteral("number"), 2},
+                             {QStringLiteral("name"), QStringLiteral("Two")},
+                             {QStringLiteral("active"), false},
+                             {QStringLiteral("layoutMode"), QStringLiteral("autotile")}},
+                 QVariantMap{{QStringLiteral("number"), 3},
+                             {QStringLiteral("name"), QStringLiteral("Three")},
+                             {QStringLiteral("active"), false},
+                             {QStringLiteral("layoutMode"), QStringLiteral("scrolling")}},
+                 QVariantMap{{QStringLiteral("number"), 4},
+                             {QStringLiteral("name"), QStringLiteral("Focus")},
+                             {QStringLiteral("active"), true},
+                             {QStringLiteral("layoutMode"), QStringLiteral("monocle")}},
+                 QVariantMap{{QStringLiteral("number"), 5},
+                             {QStringLiteral("name"), QStringLiteral("Free")},
+                             {QStringLiteral("active"), false},
+                             {QStringLiteral("layoutMode"), QString()}},
+             }},
+            {QStringLiteral("windows"),
+             QVariantList{
+                 QVariantMap{{QStringLiteral("stableId"), QStringLiteral("mono-win-1")},
+                             {QStringLiteral("appId"), QStringLiteral("org.example.reader")},
+                             {QStringLiteral("title"), QStringLiteral("Manual")},
+                             {QStringLiteral("iconName"), QStringLiteral("accessories-text-editor")},
+                             {QStringLiteral("focused"), true},
+                             {QStringLiteral("frameX"), 0},
+                             {QStringLiteral("frameY"), 36},
+                             {QStringLiteral("frameWidth"), 1920},
+                             {QStringLiteral("frameHeight"), 1044}},
+             }},
+        };
+        bindsTarget.binds = sampleBinds;
+
+        QVERIFY(compositorRouter.registerTarget(QStringLiteral("workspaces"), &wsTarget));
+        QVERIFY(compositorRouter.registerTarget(QStringLiteral("windows"), &winTarget));
+        QVERIFY(compositorRouter.registerTarget(QStringLiteral("binds"), &bindsTarget));
+        QVERIFY(compositorRouter.start(compositorSock));
+
+        FakePlacementModesHost placementHost;
+
+        const QString output = QStringLiteral("DP-1");
+        placementHost.screens.screens = QJsonArray{
+            QJsonObject{
+                {QStringLiteral("screen"), output},
+                {QStringLiteral("output"), output},
+                {QStringLiteral("geometry"),
+                 QJsonObject{{QStringLiteral("x"), 0},
+                             {QStringLiteral("y"), 0},
+                             {QStringLiteral("width"), 1920},
+                             {QStringLiteral("height"), 1080}}},
+                {QStringLiteral("availableGeometry"),
+                 QJsonObject{{QStringLiteral("x"), 0},
+                             {QStringLiteral("y"), 36},
+                             {QStringLiteral("width"), 1920},
+                             {QStringLiteral("height"), 1044}}},
+                {QStringLiteral("pixelSize"),
+                 QJsonObject{{QStringLiteral("width"), 1920}, {QStringLiteral("height"), 1080}}},
+            },
+        };
+        placementHost.assignments.stateRows = QJsonArray{
+            QJsonObject{{QStringLiteral("screen"), output},
+                        {QStringLiteral("mode"), QStringLiteral("monocle")},
+                        {QStringLiteral("desktop"), 1},
+                        {QStringLiteral("layoutsAvailable"), true}},
+        };
+        placementHost.modes.modes = QJsonArray{
+            placementModeObject(QStringLiteral("snapping"), QStringLiteral("Snapping"),
+                                QStringLiteral("view-grid-symbolic"), 10, {}),
+            placementModeObject(QStringLiteral("autotile"), QStringLiteral("Autotile"),
+                                QStringLiteral("view-split-left-right"), 20, {}),
+            placementModeObject(QStringLiteral("scrolling"), QStringLiteral("Scrolling"), QStringLiteral("view-column"),
+                                30, {}),
+            placementModeObject(QStringLiteral("monocle"), QStringLiteral("Monocle"), QStringLiteral("view-fullscreen"),
+                                40, {output}),
+        };
+
+        QVERIFY(placementHost.start(placementSock));
+
+        PhosphorShell::PlacementMap map(nullptr, nullptr, placementSock);
+        auto* screen = map.forScreen(output);
+        QVERIFY(screen != nullptr);
+
+        PhosphorShellApp::PhosphorLiveController ctrl;
+        ctrl.setSocketPathOverride(compositorSock);
+        ctrl.attachPlacementMap(&map);
+        QSignalSpy wsSpy(&ctrl, &PhosphorShellApp::PhosphorLiveController::workspacesChanged);
+        ctrl.start();
+
+        QTRY_VERIFY_WITH_TIMEOUT(ctrl.connected() && ctrl.hasSnapshot(), 2000);
+        QTRY_COMPARE_WITH_TIMEOUT(ctrl.activeLayoutMode(), QStringLiteral("monocle"), 2000);
+        QCOMPARE(ctrl.workspaces().size(), 5);
+        QCOMPARE(ctrl.workspaces()[0].toMap().value(QStringLiteral("layoutMode")).toString(),
+                 QStringLiteral("snapping"));
+        QCOMPARE(ctrl.workspaces()[1].toMap().value(QStringLiteral("layoutMode")).toString(),
+                 QStringLiteral("autotile"));
+        QCOMPARE(ctrl.workspaces()[2].toMap().value(QStringLiteral("layoutMode")).toString(),
+                 QStringLiteral("scrolling"));
+        QCOMPARE(ctrl.workspaces()[3].toMap().value(QStringLiteral("layoutMode")).toString(),
+                 QStringLiteral("monocle"));
+        QCOMPARE(ctrl.workspaces()[4].toMap().value(QStringLiteral("layoutMode")).toString(), QString());
+
+        // Switching the active workspace to modeless ("") passes empty string cleanly without coercion.
+        const int wsSigBeforeModeless = wsSpy.count();
+        const QVariantList modelessWorkspaces{
+            QVariantMap{{QStringLiteral("number"), 1},
+                        {QStringLiteral("active"), true},
+                        {QStringLiteral("layoutMode"), QStringLiteral("snapping")}},
+            QVariantMap{{QStringLiteral("number"), 4},
+                        {QStringLiteral("active"), true},
+                        {QStringLiteral("layoutMode"), QString()}},
+        };
+        wsTarget.snapshot.insert(QStringLiteral("workspaces"), modelessWorkspaces);
+        wsTarget.broadcastWorkspacesUpdated(modelessWorkspaces);
+        QTRY_VERIFY_WITH_TIMEOUT(wsSpy.count() > wsSigBeforeModeless, 2000);
+        QCOMPARE(ctrl.activeLayoutMode(), QString());
+
+        // Switching back to "monocle" via workspacesUpdated restores activeLayoutMode verbatim.
+        const QVariantList monocleWorkspaces{
+            QVariantMap{{QStringLiteral("number"), 4},
+                        {QStringLiteral("active"), true},
+                        {QStringLiteral("layoutMode"), QStringLiteral("monocle")}},
+        };
+        wsTarget.snapshot.insert(QStringLiteral("workspaces"), monocleWorkspaces);
+        wsTarget.broadcastWorkspacesUpdated(monocleWorkspaces);
+        QTRY_COMPARE_WITH_TIMEOUT(ctrl.activeLayoutMode(), QStringLiteral("monocle"), 2000);
+
+        // mergeShortcutCatalog keeps custom "monocle" rows from both Placement daemon and compositor binds.
+        QTRY_COMPARE_WITH_TIMEOUT(ctrl.shortcutRows().size(), 3, 2000);
+        const QVariantList daemonRows{
+            QVariantMap{{QStringLiteral("id"), QStringLiteral("monocle_toggle_stack")},
+                        {QStringLiteral("mode"), QStringLiteral("monocle")},
+                        {QStringLiteral("triggers"), QStringList{QStringLiteral("Meta+Shift+M")}}},
+        };
+        const QVariantList merged = ctrl.mergeShortcutCatalog(daemonRows);
+        QCOMPARE(merged.size(), 4);
+        QCOMPARE(merged[0].toMap().value(QStringLiteral("id")).toString(), QStringLiteral("monocle_toggle_stack"));
+        QCOMPARE(merged[0].toMap().value(QStringLiteral("mode")).toString(), QStringLiteral("monocle"));
+        QCOMPARE(merged[1].toMap().value(QStringLiteral("id")).toString(), QStringLiteral("compositor:monocle-cycle"));
+        QCOMPARE(merged[1].toMap().value(QStringLiteral("mode")).toString(), QStringLiteral("monocle"));
+
+        // PlacementMap discovers the 4th "monocle" mode and receives live window metadata from PhosphorLiveController.
+        QTRY_VERIFY_WITH_TIMEOUT(map.modesKnown(), 2000);
+        QCOMPARE(map.availableModes().size(), 4);
+        QTRY_COMPARE_WITH_TIMEOUT(screen->modeId(), QStringLiteral("monocle"), 2000);
+        QCOMPARE(screen->modeDescriptor().value(QStringLiteral("name")).toString(), QStringLiteral("Monocle"));
+        QCOMPARE(screen->modeDescriptor().value(QStringLiteral("shortcutScope")).toString(), QStringLiteral("monocle"));
+        QTRY_VERIFY_WITH_TIMEOUT(map.windowMetadata().contains(QStringLiteral("org.example.reader|mono-win-1")), 2000);
+        const auto meta = map.windowMetadata().value(QStringLiteral("org.example.reader|mono-win-1"));
+        QCOMPARE(meta.appId, QStringLiteral("org.example.reader"));
+        QCOMPARE(meta.title, QStringLiteral("Manual"));
+        QCOMPARE(meta.iconName, QStringLiteral("accessories-text-editor"));
+        QCOMPARE(meta.frameGeometry, QRectF(0, 36, 1920, 1044));
+
+        ctrl.detachPlacementMap(&map);
+        ctrl.stop();
+        placementHost.stop();
+        compositorRouter.stop();
     }
 };
 

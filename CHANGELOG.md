@@ -246,6 +246,9 @@ All notable changes to Lambent are documented in this file. The format is based 
 
 ### Changed
 
+- The window map, mode selector and shortcut cheatsheet discover placement modes from the placement host at runtime.
+  Mode-scoped compositor shortcuts keep their canonical placement mode in the cheatsheet, and invalid or reserved modes
+  fall back to `general`. (phosphorworks/workspace#195)
 - All texts and controls of the shell follow the text size of the user. Before, Quick Settings, the bar, the map of the
   windows and others kept their size.
 - The menu that pins or unpins an app in the launcher has the look of the design. Before, it was a white box.
