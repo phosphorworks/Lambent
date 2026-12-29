@@ -23,27 +23,6 @@ namespace {
 
 Q_LOGGING_CATEGORY(lcSystemBell, "lambent.systembell", QtWarningMsg)
 
-using Kind = ConfigRule::Kind;
-
-constexpr QLatin1StringView kEnabled("enabled");
-constexpr QLatin1StringView kAudible("audible");
-constexpr QLatin1StringView kVisual("visual");
-constexpr QLatin1StringView kRespectDoNotDisturb("respectDoNotDisturb");
-constexpr QLatin1StringView kSoundPath("soundPath");
-constexpr QLatin1StringView kMinInterval("minIntervalMs");
-
-constexpr std::array kBellRules{
-    ConfigRule{.path = kEnabled, .fallback = 1},
-    ConfigRule{.path = kAudible, .fallback = 1},
-    ConfigRule{.path = kVisual, .fallback = 1},
-    ConfigRule{.path = kRespectDoNotDisturb, .fallback = 1},
-    ConfigRule{.path = kSoundPath, .kind = Kind::Text, .maximum = SystemBellController::MaxSoundPathLength},
-    ConfigRule{.path = kMinInterval,
-               .kind = Kind::Integer,
-               .fallback = SystemBellController::DefaultMinIntervalMs,
-               .maximum = SystemBellController::MaxMinIntervalMs},
-};
-
 constexpr std::array<QLatin1String, 6> kFreedesktopBellRelativePaths{{
     QLatin1String("freedesktop/stereo/bell.oga"),
     QLatin1String("freedesktop/stereo/bell.ogg"),
@@ -76,14 +55,14 @@ constexpr std::array<QLatin1String, 6> kFreedesktopBellRelativePaths{{
 
 SystemBellController::SystemBellController(QObject* parent)
     : QObject(parent)
-    , m_config(PhosphorPaths::appConfigDir() + QStringLiteral("/bell.json"), kBellRules)
+    , m_config(PhosphorPaths::appConfigDir() + QStringLiteral("/bell.json"), BellSettings::Rules)
 {
     init();
 }
 
 SystemBellController::SystemBellController(QString configPath, SoundPlayer soundPlayer, QObject* parent)
     : QObject(parent)
-    , m_config(std::move(configPath), kBellRules)
+    , m_config(std::move(configPath), BellSettings::Rules)
     , m_soundPlayer(std::move(soundPlayer))
 {
     init();
@@ -263,12 +242,12 @@ void SystemBellController::applyConfig()
 
 void SystemBellController::readConfig()
 {
-    m_enabled = m_config.value(kEnabled).toBool();
-    m_audible = m_config.value(kAudible).toBool();
-    m_visual = m_config.value(kVisual).toBool();
-    m_respectDoNotDisturb = m_config.value(kRespectDoNotDisturb).toBool();
-    m_soundPath = m_config.value(kSoundPath).toString().trimmed();
-    m_minIntervalMs = m_config.value(kMinInterval).toInt();
+    m_enabled = m_config.value(BellSettings::Enabled).toBool();
+    m_audible = m_config.value(BellSettings::Audible).toBool();
+    m_visual = m_config.value(BellSettings::Visual).toBool();
+    m_respectDoNotDisturb = m_config.value(BellSettings::RespectDoNotDisturb).toBool();
+    m_soundPath = m_config.value(BellSettings::SoundPath).toString().trimmed();
+    m_minIntervalMs = m_config.value(BellSettings::MinInterval).toInt();
 }
 
 qint64 SystemBellController::nowMonotonicMs() const

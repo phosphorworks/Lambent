@@ -117,6 +117,9 @@ private Q_SLOTS:
     {
         auto owner = controller();
         auto& settings = *owner;
+        // The span of the shared table itself, not a copy of it.
+        QCOMPARE(settings.nightLightConfig().rules().data(), PhosphorShellApp::NightLightSettings::Rules.data());
+        QCOMPARE(settings.nightLightConfig().rules().size(), PhosphorShellApp::NightLightSettings::Rules.size());
         QVERIFY(settings.nightLightAvailable());
         QVERIFY(settings.nightLightScheduleAvailable());
         QVERIFY(!settings.nightLightEnabled());

@@ -4,6 +4,7 @@
 #pragma once
 
 #include "ConfigFile.h"
+#include "SettingsTables.h"
 
 #include <PhosphorServiceIdle/IdleService.h>
 #include <PhosphorWayland/CompositorLost.h>
@@ -75,22 +76,22 @@ class IdleController final : public QObject
     Q_PROPERTY(PhosphorServiceIdle::IdleService* service READ service CONSTANT)
 
 public:
-    static constexpr int DefaultAcDimTimeoutSec = 240;
-    static constexpr int DefaultAcLockTimeoutSec = 300;
-    static constexpr int DefaultAcDpmsTimeoutSec = 600;
-    static constexpr int DefaultAcSuspendTimeoutSec = 1800;
+    static constexpr int DefaultAcDimTimeoutSec = IdleSettings::DefaultAcDimTimeoutSec;
+    static constexpr int DefaultAcLockTimeoutSec = IdleSettings::DefaultAcLockTimeoutSec;
+    static constexpr int DefaultAcDpmsTimeoutSec = IdleSettings::DefaultAcDpmsTimeoutSec;
+    static constexpr int DefaultAcSuspendTimeoutSec = IdleSettings::DefaultAcSuspendTimeoutSec;
 
-    static constexpr int DefaultBatteryDimTimeoutSec = 120;
-    static constexpr int DefaultBatteryLockTimeoutSec = 180;
-    static constexpr int DefaultBatteryDpmsTimeoutSec = 300;
-    static constexpr int DefaultBatterySuspendTimeoutSec = 600;
+    static constexpr int DefaultBatteryDimTimeoutSec = IdleSettings::DefaultBatteryDimTimeoutSec;
+    static constexpr int DefaultBatteryLockTimeoutSec = IdleSettings::DefaultBatteryLockTimeoutSec;
+    static constexpr int DefaultBatteryDpmsTimeoutSec = IdleSettings::DefaultBatteryDpmsTimeoutSec;
+    static constexpr int DefaultBatterySuspendTimeoutSec = IdleSettings::DefaultBatterySuspendTimeoutSec;
 
     static constexpr int DefaultDimTimeoutSec = DefaultAcDimTimeoutSec;
     static constexpr int DefaultLockTimeoutSec = DefaultAcLockTimeoutSec;
     static constexpr int DefaultDpmsTimeoutSec = DefaultAcDpmsTimeoutSec;
     static constexpr int DefaultSuspendTimeoutSec = DefaultAcSuspendTimeoutSec;
 
-    static constexpr int MaxTimeoutSec = 86400;
+    static constexpr int MaxTimeoutSec = IdleSettings::MaxTimeoutSec;
     static constexpr int ArmRetryIntervalMs = 250;
     static constexpr int MaxArmRetries = 20;
 

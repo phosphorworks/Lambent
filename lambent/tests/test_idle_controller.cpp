@@ -80,6 +80,9 @@ private Q_SLOTS:
         RecordedPowerBackend power;
 
         PhosphorShellApp::IdleController ctrl(dir.filePath(QStringLiteral("idle.json")), power.make());
+        // The span of the shared table itself, not a copy of it.
+        QCOMPARE(ctrl.config().rules().data(), PhosphorShellApp::IdleSettings::Rules.data());
+        QCOMPARE(ctrl.config().rules().size(), PhosphorShellApp::IdleSettings::Rules.size());
         QVERIFY(ctrl.isOutputPowerAvailable());
         QVERIFY(!ctrl.hasUserConfig());
         QVERIFY(!ctrl.isOnBattery());

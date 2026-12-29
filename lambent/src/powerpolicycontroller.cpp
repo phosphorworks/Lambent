@@ -21,7 +21,6 @@
 #include <QLoggingCategory>
 
 #include <algorithm>
-#include <array>
 #include <cmath>
 #include <cstdlib>
 #include <utility>
@@ -56,38 +55,6 @@ constexpr int kDbusCallTimeoutMs = 5000;
     }
 }
 
-using Kind = ConfigRule::Kind;
-
-/// In the order of CriticalAction.
-constexpr std::array kCriticalActions{QLatin1StringView("suspend"), QLatin1StringView("hibernate"),
-                                      QLatin1StringView("ignore")};
-
-constexpr QLatin1StringView kLowBattery("lowBatteryThresholdPct");
-constexpr QLatin1StringView kCriticalBattery("criticalBatteryThresholdPct");
-constexpr QLatin1StringView kCriticalGrace("criticalGraceSec");
-constexpr QLatin1StringView kCriticalAction("criticalAction");
-constexpr QLatin1StringView kOverrideInhibit("overrideSuspendInhibitOnCritical");
-
-constexpr std::array kPowerPolicyRules{
-    ConfigRule{.path = kLowBattery,
-               .kind = Kind::Integer,
-               .fallback = PowerPolicyController::DefaultLowBatteryThresholdPct,
-               .minimum = PowerPolicyController::MinLowBatteryThresholdPct,
-               .maximum = PowerPolicyController::MaxLowBatteryThresholdPct},
-    ConfigRule{.path = kCriticalBattery,
-               .kind = Kind::Integer,
-               .fallback = PowerPolicyController::DefaultCriticalBatteryThresholdPct,
-               .minimum = PowerPolicyController::MinCriticalBatteryThresholdPct,
-               .maximum = PowerPolicyController::MaxLowBatteryThresholdPct - 1,
-               .below = kLowBattery},
-    ConfigRule{.path = kCriticalGrace,
-               .kind = Kind::Integer,
-               .fallback = PowerPolicyController::DefaultCriticalGraceSec,
-               .maximum = PowerPolicyController::MaxCriticalGraceSec},
-    ConfigRule{.path = kCriticalAction, .kind = Kind::Choice, .choices = kCriticalActions},
-    ConfigRule{.path = kOverrideInhibit, .fallback = PowerPolicyController::DefaultOverrideSuspendInhibitOnCritical},
-};
-
 [[nodiscard]] int clampRoundedPercent(double value) noexcept
 {
     if (!std::isfinite(value)) {
@@ -113,7 +80,7 @@ PowerPolicyController::PowerPolicyController(QString configPath, QDBusConnection
                                              NotificationController* notificationController, QString sysfsRoot,
                                              QObject* parent)
     : QObject(parent)
-    , m_config(std::move(configPath), kPowerPolicyRules)
+    , m_config(std::move(configPath), PowerPolicySettings::Rules)
     , m_systemBus(std::move(systemBus))
     , m_upowerService(std::move(upowerService))
     , m_logindService(std::move(logindService))
@@ -130,7 +97,7 @@ PowerPolicyController::PowerPolicyController(QString configPath, QDBusConnection
 PowerPolicyController::PowerPolicyController(QString configPath, SystemBackend backend, IdleController* idleController,
                                              InhibitPortal* inhibitPortal, QObject* parent)
     : QObject(parent)
-    , m_config(std::move(configPath), kPowerPolicyRules)
+    , m_config(std::move(configPath), PowerPolicySettings::Rules)
     , m_useDbusBackend(false)
     , m_backend(std::move(backend))
     , m_idleController(idleController)
@@ -253,28 +220,31 @@ bool PowerPolicyController::isSuspendInhibited() const
 
 void PowerPolicyController::setLowBatteryThresholdPct(int percent)
 {
-    (void)m_config.save(kLowBattery, std::clamp(percent, MinLowBatteryThresholdPct, MaxLowBatteryThresholdPct));
+    (void)m_config.save(PowerPolicySettings::LowBattery,
+                        std::clamp(percent, MinLowBatteryThresholdPct, MaxLowBatteryThresholdPct));
 }
 
 void PowerPolicyController::setCriticalBatteryThresholdPct(int percent)
 {
     const int maxCritical = std::max(MinCriticalBatteryThresholdPct, m_lowBatteryThresholdPct - 1);
-    (void)m_config.save(kCriticalBattery, std::clamp(percent, MinCriticalBatteryThresholdPct, maxCritical));
+    (void)m_config.save(PowerPolicySettings::CriticalBattery,
+                        std::clamp(percent, MinCriticalBatteryThresholdPct, maxCritical));
 }
 
 void PowerPolicyController::setCriticalGraceSec(int seconds)
 {
-    (void)m_config.save(kCriticalGrace, std::clamp(seconds, 0, MaxCriticalGraceSec));
+    (void)m_config.save(PowerPolicySettings::CriticalGrace, std::clamp(seconds, 0, MaxCriticalGraceSec));
 }
 
 void PowerPolicyController::setCriticalAction(CriticalAction action)
 {
-    (void)m_config.save(kCriticalAction, QString(kCriticalActions[std::size_t(action)]));
+    (void)m_config.save(PowerPolicySettings::CriticalAction,
+                        QString(PowerPolicySettings::CriticalActions[std::size_t(action)]));
 }
 
 void PowerPolicyController::setOverrideSuspendInhibitOnCritical(bool overrideInhibit)
 {
-    (void)m_config.save(kOverrideInhibit, overrideInhibit);
+    (void)m_config.save(PowerPolicySettings::OverrideInhibit, overrideInhibit);
 }
 
 void PowerPolicyController::updateBatteryPolicy()
@@ -314,12 +284,13 @@ void PowerPolicyController::applyConfig()
 
 void PowerPolicyController::readConfig()
 {
-    m_lowBatteryThresholdPct = m_config.value(kLowBattery).toInt();
-    m_criticalBatteryThresholdPct = m_config.value(kCriticalBattery).toInt();
-    m_criticalGraceSec = m_config.value(kCriticalGrace).toInt();
-    const auto action = std::ranges::find(kCriticalActions, m_config.value(kCriticalAction).toString());
-    m_criticalAction = CriticalAction(action - kCriticalActions.begin());
-    m_overrideSuspendInhibitOnCritical = m_config.value(kOverrideInhibit).toBool();
+    m_lowBatteryThresholdPct = m_config.value(PowerPolicySettings::LowBattery).toInt();
+    m_criticalBatteryThresholdPct = m_config.value(PowerPolicySettings::CriticalBattery).toInt();
+    m_criticalGraceSec = m_config.value(PowerPolicySettings::CriticalGrace).toInt();
+    const auto action = std::ranges::find(PowerPolicySettings::CriticalActions,
+                                          m_config.value(PowerPolicySettings::CriticalAction).toString());
+    m_criticalAction = CriticalAction(action - PowerPolicySettings::CriticalActions.begin());
+    m_overrideSuspendInhibitOnCritical = m_config.value(PowerPolicySettings::OverrideInhibit).toBool();
 }
 
 void PowerPolicyController::watchDisplayDevice()

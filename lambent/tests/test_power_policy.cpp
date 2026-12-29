@@ -1009,6 +1009,15 @@ private Q_SLOTS:
 
         {
             PhosphorShellApp::PowerPolicyController policy(cfgPath, sys.make());
+            // The span of the shared table itself, not a copy of it.
+            QCOMPARE(policy.config().rules().data(), PhosphorShellApp::PowerPolicySettings::Rules.data());
+            QCOMPARE(policy.config().rules().size(), PhosphorShellApp::PowerPolicySettings::Rules.size());
+            QCOMPARE(policy.lowBatteryThresholdPct(), 15);
+            QCOMPARE(policy.criticalBatteryThresholdPct(), 5);
+            QCOMPARE(policy.criticalGraceSec(), 30);
+            QCOMPARE(policy.criticalAction(), PhosphorShellApp::PowerPolicyController::CriticalAction::Suspend);
+            QCOMPARE(policy.overrideSuspendInhibitOnCritical(), true);
+
             policy.setLowBatteryThresholdPct(20);
             policy.setCriticalBatteryThresholdPct(8);
             policy.setCriticalGraceSec(45);

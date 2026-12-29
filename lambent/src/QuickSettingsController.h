@@ -3,6 +3,7 @@
 #pragma once
 
 #include "ConfigFile.h"
+#include "SettingsTables.h"
 
 #include <PhosphorServiceNightLight/NightLight.h>
 
@@ -101,8 +102,8 @@ class QuickSettingsController : public QObject
     Q_PROPERTY(QString powerError READ powerError NOTIFY changed)
     Q_PROPERTY(QString error READ error NOTIFY changed)
 public:
-    static constexpr int kMinTemperature = 1000;
-    static constexpr int kMaxTemperature = 6500;
+    static constexpr int kMinTemperature = NightLightSettings::MinTemperature;
+    static constexpr int kMaxTemperature = NightLightSettings::MaxTemperature;
     /// The time that the power profile service has for its answer.
     static constexpr int kPowerAnswerMs = 10000;
 

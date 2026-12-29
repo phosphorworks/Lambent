@@ -4,6 +4,7 @@
 #pragma once
 
 #include "ConfigFile.h"
+#include "SettingsTables.h"
 
 #include <QDBusConnection>
 #include <QHash>
@@ -100,15 +101,16 @@ public:
     };
     Q_ENUM(CriticalAction)
 
-    static constexpr int DefaultLowBatteryThresholdPct = 15;
-    static constexpr int DefaultCriticalBatteryThresholdPct = 5;
-    static constexpr int MinLowBatteryThresholdPct = 2;
-    static constexpr int MaxLowBatteryThresholdPct = 50;
-    static constexpr int MinCriticalBatteryThresholdPct = 1;
+    static constexpr int DefaultLowBatteryThresholdPct = PowerPolicySettings::DefaultLowBatteryThresholdPct;
+    static constexpr int DefaultCriticalBatteryThresholdPct = PowerPolicySettings::DefaultCriticalBatteryThresholdPct;
+    static constexpr int MinLowBatteryThresholdPct = PowerPolicySettings::MinLowBatteryThresholdPct;
+    static constexpr int MaxLowBatteryThresholdPct = PowerPolicySettings::MaxLowBatteryThresholdPct;
+    static constexpr int MinCriticalBatteryThresholdPct = PowerPolicySettings::MinCriticalBatteryThresholdPct;
     static constexpr int HysteresisPct = 3;
-    static constexpr int DefaultCriticalGraceSec = 30;
-    static constexpr int MaxCriticalGraceSec = 300;
-    static constexpr bool DefaultOverrideSuspendInhibitOnCritical = true;
+    static constexpr int DefaultCriticalGraceSec = PowerPolicySettings::DefaultCriticalGraceSec;
+    static constexpr int MaxCriticalGraceSec = PowerPolicySettings::MaxCriticalGraceSec;
+    static constexpr bool DefaultOverrideSuspendInhibitOnCritical =
+        PowerPolicySettings::DefaultOverrideSuspendInhibitOnCritical;
 
     struct BatterySnapshot
     {

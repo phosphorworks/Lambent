@@ -58,11 +58,9 @@ add_executable(test_quick_settings_controller
     FakeQuickSettings.h
     ${LAMBENT_SOURCE_DIR}/src/QuickSettingsController.h
     ${LAMBENT_SOURCE_DIR}/src/quicksettingscontroller.cpp
-    ${LAMBENT_SOURCE_DIR}/src/ConfigFile.h
-    ${LAMBENT_SOURCE_DIR}/src/configfile.cpp
 )
 target_link_libraries(test_quick_settings_controller PRIVATE Qt6::Test Qt6::Core Qt6::DBus
-    PhosphorFsLoader::PhosphorFsLoader
+    lambent_settings
     PhosphorPaths::PhosphorPaths PhosphorServiceNightLight::PhosphorServiceNightLight)
 target_include_directories(test_quick_settings_controller PRIVATE ${LAMBENT_SOURCE_DIR}/src)
 target_compile_definitions(test_quick_settings_controller PRIVATE
@@ -146,8 +144,6 @@ if(TARGET PhosphorShellFilePicker::PhosphorShellFilePicker)
         ${LAMBENT_SOURCE_DIR}/src/filechooserportal.cpp
         ${LAMBENT_SOURCE_DIR}/src/IdleController.h
         ${LAMBENT_SOURCE_DIR}/src/idlecontroller.cpp
-        ${LAMBENT_SOURCE_DIR}/src/ConfigFile.h
-        ${LAMBENT_SOURCE_DIR}/src/configfile.cpp
         ${LAMBENT_SOURCE_DIR}/src/IdleHolds.h
         ${LAMBENT_SOURCE_DIR}/src/idleholds.cpp
         ${LAMBENT_SOURCE_DIR}/src/InhibitPortal.h
@@ -161,7 +157,7 @@ if(TARGET PhosphorShellFilePicker::PhosphorShellFilePicker)
             Qt6::Test
             Qt6::Core
             Qt6::DBus
-            PhosphorFsLoader::PhosphorFsLoader
+            lambent_settings
             PhosphorPaths::PhosphorPaths
             PhosphorServiceIdle::PhosphorServiceIdle
             PhosphorShellFilePicker::PhosphorShellFilePicker
@@ -182,8 +178,6 @@ if(TARGET PhosphorShellFilePicker::PhosphorShellFilePicker)
         ${LAMBENT_SOURCE_DIR}/src/globalshortcutsportal.cpp
         ${LAMBENT_SOURCE_DIR}/src/IdleController.h
         ${LAMBENT_SOURCE_DIR}/src/idlecontroller.cpp
-        ${LAMBENT_SOURCE_DIR}/src/ConfigFile.h
-        ${LAMBENT_SOURCE_DIR}/src/configfile.cpp
         ${LAMBENT_SOURCE_DIR}/src/IdleHolds.h
         ${LAMBENT_SOURCE_DIR}/src/idleholds.cpp
         ${LAMBENT_SOURCE_DIR}/src/InhibitPortal.h
@@ -197,7 +191,7 @@ if(TARGET PhosphorShellFilePicker::PhosphorShellFilePicker)
             Qt6::Test
             Qt6::Core
             Qt6::DBus
-            PhosphorFsLoader::PhosphorFsLoader
+            lambent_settings
             PhosphorIpc::PhosphorIpc
             PhosphorPaths::PhosphorPaths
             PhosphorServiceIdle::PhosphorServiceIdle
@@ -255,8 +249,6 @@ if(TARGET PhosphorShellFilePicker::PhosphorShellFilePicker)
         ${LAMBENT_SOURCE_DIR}/src/filechooserportal.cpp
         ${LAMBENT_SOURCE_DIR}/src/IdleController.h
         ${LAMBENT_SOURCE_DIR}/src/idlecontroller.cpp
-        ${LAMBENT_SOURCE_DIR}/src/ConfigFile.h
-        ${LAMBENT_SOURCE_DIR}/src/configfile.cpp
         ${LAMBENT_SOURCE_DIR}/src/IdleHolds.h
         ${LAMBENT_SOURCE_DIR}/src/idleholds.cpp
         ${LAMBENT_SOURCE_DIR}/src/InhibitPortal.h
@@ -275,7 +267,7 @@ if(TARGET PhosphorShellFilePicker::PhosphorShellFilePicker)
             Qt6::Core
             Qt6::Gui
             Qt6::DBus
-            PhosphorFsLoader::PhosphorFsLoader
+            lambent_settings
             PhosphorPaths::PhosphorPaths
             PhosphorServiceIdle::PhosphorServiceIdle
             PhosphorShellFilePicker::PhosphorShellFilePicker
@@ -293,8 +285,6 @@ if(TARGET PhosphorShellFilePicker::PhosphorShellFilePicker)
         ${LAMBENT_SOURCE_DIR}/src/filechooserportal.cpp
         ${LAMBENT_SOURCE_DIR}/src/IdleController.h
         ${LAMBENT_SOURCE_DIR}/src/idlecontroller.cpp
-        ${LAMBENT_SOURCE_DIR}/src/ConfigFile.h
-        ${LAMBENT_SOURCE_DIR}/src/configfile.cpp
         ${LAMBENT_SOURCE_DIR}/src/IdleHolds.h
         ${LAMBENT_SOURCE_DIR}/src/idleholds.cpp
         ${LAMBENT_SOURCE_DIR}/src/InhibitPortal.h
@@ -315,7 +305,7 @@ if(TARGET PhosphorShellFilePicker::PhosphorShellFilePicker)
             Qt6::Core
             Qt6::Gui
             Qt6::DBus
-            PhosphorFsLoader::PhosphorFsLoader
+            lambent_settings
             PhosphorPaths::PhosphorPaths
             PhosphorServiceIdle::PhosphorServiceIdle
             PhosphorShellFilePicker::PhosphorShellFilePicker
@@ -453,8 +443,6 @@ if(TARGET PhosphorServiceNotifications::PhosphorServiceNotifications)
         ${LAMBENT_SOURCE_DIR}/src/airplanecontroller.cpp
         ${LAMBENT_SOURCE_DIR}/src/ColorModeController.h
         ${LAMBENT_SOURCE_DIR}/src/colormodecontroller.cpp
-        ${LAMBENT_SOURCE_DIR}/src/ConfigFile.h
-        ${LAMBENT_SOURCE_DIR}/src/configfile.cpp
         ${LAMBENT_SOURCE_DIR}/src/NotificationController.h
         ${LAMBENT_SOURCE_DIR}/src/notificationcontroller.cpp
         ${LAMBENT_SOURCE_DIR}/src/QuickSettingsController.h
@@ -472,7 +460,7 @@ if(TARGET PhosphorServiceNotifications::PhosphorServiceNotifications)
             Qt6::Core
             Qt6::Gui
             Qt6::DBus
-            PhosphorFsLoader::PhosphorFsLoader
+            lambent_settings
             PhosphorPaths::PhosphorPaths
             PhosphorServiceBluetooth::PhosphorServiceBluetooth
             PhosphorServiceIconTheme::PhosphorServiceIconTheme
@@ -524,8 +512,6 @@ add_executable(test_keep_awake_controller
     ${LAMBENT_SOURCE_DIR}/src/keepawakecontroller.cpp
     ${LAMBENT_SOURCE_DIR}/src/TimedSwitch.h
     ${LAMBENT_SOURCE_DIR}/src/timedswitch.cpp
-    ${LAMBENT_SOURCE_DIR}/src/ConfigFile.h
-    ${LAMBENT_SOURCE_DIR}/src/configfile.cpp
 )
 target_link_libraries(test_keep_awake_controller
     PRIVATE
@@ -533,7 +519,7 @@ target_link_libraries(test_keep_awake_controller
         Qt6::Core
         Qt6::DBus
         Qt6::Gui
-        PhosphorFsLoader::PhosphorFsLoader
+        lambent_settings
         PhosphorPaths::PhosphorPaths
         PhosphorServiceIdle::PhosphorServiceIdle
         PhosphorWayland::PhosphorWayland
@@ -1136,27 +1122,28 @@ add_test(NAME test_shell_effects COMMAND test_shell_effects)
 # The settings files that the user can edit by hand.
 add_executable(test_config_file
     test_config_file.cpp
-    ${LAMBENT_SOURCE_DIR}/src/ConfigFile.h
-    ${LAMBENT_SOURCE_DIR}/src/configfile.cpp
 )
 target_include_directories(test_config_file PRIVATE ${LAMBENT_SOURCE_DIR}/src)
-target_link_libraries(test_config_file PRIVATE Qt6::Test Qt6::Core PhosphorFsLoader::PhosphorFsLoader)
+target_link_libraries(test_config_file PRIVATE Qt6::Test Qt6::Core lambent_settings)
 add_test(NAME test_config_file COMMAND test_config_file)
+
+# The tables of the settings files. It links nothing of the shell.
+add_executable(test_settings_tables test_settings_tables.cpp)
+target_link_libraries(test_settings_tables PRIVATE Qt6::Test lambent_settings)
+add_test(NAME test_settings_tables COMMAND test_settings_tables)
 
 # Idle ladder and zwlr_output_power_manager_v1 DPMS controller.
 add_executable(test_idle_controller
     test_idle_controller.cpp
     ${LAMBENT_SOURCE_DIR}/src/IdleController.h
     ${LAMBENT_SOURCE_DIR}/src/idlecontroller.cpp
-    ${LAMBENT_SOURCE_DIR}/src/ConfigFile.h
-    ${LAMBENT_SOURCE_DIR}/src/configfile.cpp
 )
 target_include_directories(test_idle_controller PRIVATE ${LAMBENT_SOURCE_DIR}/src)
 target_link_libraries(test_idle_controller
     PRIVATE
         Qt6::Test
         Qt6::Core
-        PhosphorFsLoader::PhosphorFsLoader
+        lambent_settings
         PhosphorPaths::PhosphorPaths
         PhosphorServiceIdle::PhosphorServiceIdle
         PhosphorWayland::PhosphorWayland
@@ -1178,8 +1165,6 @@ add_executable(test_power_policy
     ${LAMBENT_SOURCE_DIR}/src/timedswitch.cpp
     ${LAMBENT_SOURCE_DIR}/src/PowerPolicyController.h
     ${LAMBENT_SOURCE_DIR}/src/powerpolicycontroller.cpp
-    ${LAMBENT_SOURCE_DIR}/src/ConfigFile.h
-    ${LAMBENT_SOURCE_DIR}/src/configfile.cpp
 )
 target_include_directories(test_power_policy PRIVATE ${LAMBENT_SOURCE_DIR}/src)
 target_link_libraries(test_power_policy
@@ -1188,7 +1173,7 @@ target_link_libraries(test_power_policy
         Qt6::Core
         Qt6::DBus
         Qt6::Gui
-        PhosphorFsLoader::PhosphorFsLoader
+        lambent_settings
         PhosphorPaths::PhosphorPaths
         PhosphorServiceBrightness::PhosphorServiceBrightness
         PhosphorServiceIconTheme::PhosphorServiceIconTheme
@@ -1308,8 +1293,6 @@ add_test(NAME test_session_hold_message COMMAND test_session_hold_message)
 # message of the power menu.
 add_executable(test_session_end
     test_session_end.cpp
-    ${LAMBENT_SOURCE_DIR}/src/ConfigFile.h
-    ${LAMBENT_SOURCE_DIR}/src/configfile.cpp
     ${LAMBENT_SOURCE_DIR}/src/IdleController.h
     ${LAMBENT_SOURCE_DIR}/src/idlecontroller.cpp
     ${LAMBENT_SOURCE_DIR}/src/IdleHolds.h
@@ -1329,7 +1312,7 @@ target_link_libraries(test_session_end
         Qt6::Test
         Qt6::Core
         Qt6::DBus
-        PhosphorFsLoader::PhosphorFsLoader
+        lambent_settings
         PhosphorIpc::PhosphorIpc
         PhosphorPaths::PhosphorPaths
         PhosphorServiceIdle::PhosphorServiceIdle
@@ -1345,8 +1328,6 @@ add_executable(test_system_bell
     ${LAMBENT_SOURCE_DIR}/src/phosphorlivecontroller.cpp
     ${LAMBENT_SOURCE_DIR}/src/SystemBellController.h
     ${LAMBENT_SOURCE_DIR}/src/systembellcontroller.cpp
-    ${LAMBENT_SOURCE_DIR}/src/ConfigFile.h
-    ${LAMBENT_SOURCE_DIR}/src/configfile.cpp
 )
 target_include_directories(test_system_bell PRIVATE ${LAMBENT_SOURCE_DIR}/src)
 target_link_libraries(test_system_bell
@@ -1361,7 +1342,7 @@ target_link_libraries(test_system_bell
         PhosphorIdentity::PhosphorIdentity
         PhosphorIpc::PhosphorIpc
         PhosphorLayer::PhosphorLayer
-        PhosphorFsLoader::PhosphorFsLoader
+        lambent_settings
         PhosphorPaths::PhosphorPaths
         PhosphorShell::PhosphorShell
         PhosphorShell::PhosphorShellQml
@@ -1466,8 +1447,6 @@ add_executable(test_shell_ipc
     ${LAMBENT_SOURCE_DIR}/src/ipc/radiosipctarget.cpp
     ${LAMBENT_SOURCE_DIR}/src/ipc/StatusIpcTarget.h
     ${LAMBENT_SOURCE_DIR}/src/ipc/statusipctarget.cpp
-    ${LAMBENT_SOURCE_DIR}/src/ConfigFile.h
-    ${LAMBENT_SOURCE_DIR}/src/configfile.cpp
     ${LAMBENT_SOURCE_DIR}/src/SettingsFiles.h
     ${LAMBENT_SOURCE_DIR}/src/SystemBellController.h
     ${LAMBENT_SOURCE_DIR}/src/systembellcontroller.cpp
@@ -1554,7 +1533,7 @@ target_link_libraries(test_shell_ipc
         Qt6::Gui
         Qt6::Qml
         Qt6::Quick
-        PhosphorFsLoader::PhosphorFsLoader
+        lambent_settings
         PhosphorIdentity::PhosphorIdentity
         PhosphorIpc::PhosphorIpc
         PhosphorLayer::PhosphorLayer
