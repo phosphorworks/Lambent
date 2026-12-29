@@ -30,9 +30,9 @@ phosphor-shell-libs (see Other repositories).
 
 ## Layout
 
-The application is in `lambent/` (`src/`, `shell/`, `cli/`, `tests/`, `data/`, entered from the root CMakeLists.txt
-through `lambent/CMakeLists.txt`). The root holds the build setup (`cmake/`, `CMakePresets.json`, `flake.nix`),
-`packaging/`, `docs/` and `scripts/`.
+The application is in `lambent/` (`src/`, `settings/`, `shell/`, `cli/`, `tests/`, `data/`, entered from the root
+CMakeLists.txt through `lambent/CMakeLists.txt`). The root holds the build setup (`cmake/`, `CMakePresets.json`,
+`flake.nix`), `packaging/`, `docs/` and `scripts/`.
 
 ## Build and test
 

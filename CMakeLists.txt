@@ -77,6 +77,8 @@ include(KDEClangFormat)
 file(GLOB_RECURSE LAMBENT_CLANG_FORMAT_FILES
     ${CMAKE_CURRENT_SOURCE_DIR}/lambent/src/*.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/lambent/src/*.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/lambent/settings/*.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/lambent/settings/*.h
     ${CMAKE_CURRENT_SOURCE_DIR}/lambent/cli/*.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/lambent/cli/*.h
     ${CMAKE_CURRENT_SOURCE_DIR}/lambent/tests/*.cpp

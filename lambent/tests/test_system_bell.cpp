@@ -138,6 +138,9 @@ private Q_SLOTS:
         // Missing file uses safe defaults.
         {
             SystemBellController ctrl(cfgPath, player);
+            // The span of the shared table itself, not a copy of it.
+            QCOMPARE(ctrl.config().rules().data(), PhosphorShellApp::BellSettings::Rules.data());
+            QCOMPARE(ctrl.config().rules().size(), PhosphorShellApp::BellSettings::Rules.size());
             QVERIFY(ctrl.enabled());
             QVERIFY(ctrl.audible());
             QVERIFY(ctrl.visual());

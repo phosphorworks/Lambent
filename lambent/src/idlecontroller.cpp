@@ -9,7 +9,6 @@
 #include <QPointer>
 
 #include <algorithm>
-#include <array>
 #include <utility>
 #include <vector>
 
@@ -23,44 +22,6 @@ Q_LOGGING_CATEGORY(lcIdleController, "lambent.idle", QtWarningMsg)
 {
     return static_cast<int>(std::clamp<qint64>(seconds, 0, IdleController::MaxTimeoutSec));
 }
-
-using Kind = ConfigRule::Kind;
-
-/// A time of 0 leaves the stage out.
-constexpr std::array kIdleRules{
-    ConfigRule{.path = QLatin1StringView("ac.dimTimeoutSec"),
-               .kind = Kind::Integer,
-               .fallback = IdleController::DefaultAcDimTimeoutSec,
-               .maximum = IdleController::MaxTimeoutSec},
-    ConfigRule{.path = QLatin1StringView("ac.lockTimeoutSec"),
-               .kind = Kind::Integer,
-               .fallback = IdleController::DefaultAcLockTimeoutSec,
-               .maximum = IdleController::MaxTimeoutSec},
-    ConfigRule{.path = QLatin1StringView("ac.dpmsTimeoutSec"),
-               .kind = Kind::Integer,
-               .fallback = IdleController::DefaultAcDpmsTimeoutSec,
-               .maximum = IdleController::MaxTimeoutSec},
-    ConfigRule{.path = QLatin1StringView("ac.suspendTimeoutSec"),
-               .kind = Kind::Integer,
-               .fallback = IdleController::DefaultAcSuspendTimeoutSec,
-               .maximum = IdleController::MaxTimeoutSec},
-    ConfigRule{.path = QLatin1StringView("battery.dimTimeoutSec"),
-               .kind = Kind::Integer,
-               .fallback = IdleController::DefaultBatteryDimTimeoutSec,
-               .maximum = IdleController::MaxTimeoutSec},
-    ConfigRule{.path = QLatin1StringView("battery.lockTimeoutSec"),
-               .kind = Kind::Integer,
-               .fallback = IdleController::DefaultBatteryLockTimeoutSec,
-               .maximum = IdleController::MaxTimeoutSec},
-    ConfigRule{.path = QLatin1StringView("battery.dpmsTimeoutSec"),
-               .kind = Kind::Integer,
-               .fallback = IdleController::DefaultBatteryDpmsTimeoutSec,
-               .maximum = IdleController::MaxTimeoutSec},
-    ConfigRule{.path = QLatin1StringView("battery.suspendTimeoutSec"),
-               .kind = Kind::Integer,
-               .fallback = IdleController::DefaultBatterySuspendTimeoutSec,
-               .maximum = IdleController::MaxTimeoutSec},
-};
 
 constexpr QLatin1StringView kDim("dimTimeoutSec");
 constexpr QLatin1StringView kLock("lockTimeoutSec");
@@ -78,7 +39,7 @@ struct StageSpec
 
 IdleController::IdleController(QObject* parent)
     : QObject(parent)
-    , m_config(PhosphorPaths::appConfigDir() + QStringLiteral("/idle.json"), kIdleRules)
+    , m_config(PhosphorPaths::appConfigDir() + QStringLiteral("/idle.json"), IdleSettings::Rules)
     , m_outputPower(std::make_unique<PhosphorWayland::OutputPowerManager>(nullptr))
 {
     m_powerBackend = PowerBackend{
@@ -105,7 +66,7 @@ IdleController::IdleController(QObject* parent)
 
 IdleController::IdleController(QString configPath, PowerBackend backend, QObject* parent)
     : QObject(parent)
-    , m_config(std::move(configPath), kIdleRules)
+    , m_config(std::move(configPath), IdleSettings::Rules)
     , m_powerBackend(std::move(backend))
 {
     init();

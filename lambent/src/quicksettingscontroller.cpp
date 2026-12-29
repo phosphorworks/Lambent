@@ -13,7 +13,6 @@
 #include <QDBusVariant>
 #include <QJsonValue>
 
-#include <array>
 #include <utility>
 
 namespace PhosphorShellApp {
@@ -59,29 +58,6 @@ QString scheduleName(NightLight::Mode mode)
     }
     return {};
 }
-using Kind = ConfigRule::Kind;
-constexpr QLatin1StringView kNightEnabled("enabled");
-constexpr QLatin1StringView kNightSchedule("schedule");
-constexpr QLatin1StringView kNightTemperature("temperature");
-constexpr QLatin1StringView kNightEvening("evening");
-constexpr QLatin1StringView kNightMorning("morning");
-constexpr QLatin1StringView kNightLatitude("latitude");
-constexpr QLatin1StringView kNightLongitude("longitude");
-constexpr std::array kNightSchedules{QLatin1StringView("custom"), QLatin1StringView("manual"),
-                                     QLatin1StringView("automatic")};
-constexpr std::array kNightRules{
-    ConfigRule{.path = kNightEnabled},
-    ConfigRule{.path = kNightSchedule, .kind = Kind::Choice, .choices = kNightSchedules},
-    ConfigRule{.path = kNightTemperature,
-               .kind = Kind::Integer,
-               .fallback = NightLight::DefaultNightTemperature,
-               .minimum = QuickSettingsController::kMinTemperature,
-               .maximum = QuickSettingsController::kMaxTemperature},
-    ConfigRule{.path = kNightEvening, .kind = Kind::Time, .fallback = 18 * 60},
-    ConfigRule{.path = kNightMorning, .kind = Kind::Time, .fallback = 6 * 60, .unlike = kNightEvening},
-    ConfigRule{.path = kNightLatitude, .kind = Kind::Number, .minimum = -90, .maximum = 90},
-    ConfigRule{.path = kNightLongitude, .kind = Kind::Number, .minimum = -180, .maximum = 180},
-};
 }
 QuickSettingsController::QuickSettingsController(QObject* parent)
     : QuickSettingsController(QDBusConnection::systemBus(), std::make_unique<NightLight>(),
@@ -93,7 +69,7 @@ QuickSettingsController::QuickSettingsController(QDBusConnection system, std::un
     : QObject(parent)
     , m_system(std::move(system))
     , m_nightLight(std::move(nightLight))
-    , m_nightConfig(std::move(nightLightConfig), kNightRules)
+    , m_nightConfig(std::move(nightLightConfig), NightLightSettings::Rules)
 {
     applyNightConfig();
     connect(&m_nightConfig, &ConfigFile::changed, this, &QuickSettingsController::applyNightConfig);
@@ -175,15 +151,15 @@ bool QuickSettingsController::nightLightNeedsLocation() const
 }
 void QuickSettingsController::applyNightConfig()
 {
-    m_nightLight->setNightTemperature(m_nightConfig.value(kNightTemperature).toInt());
-    m_nightLight->setHours(QTime::fromString(m_nightConfig.value(kNightEvening).toString(), timeFormat),
-                           QTime::fromString(m_nightConfig.value(kNightMorning).toString(), timeFormat));
+    m_nightLight->setNightTemperature(m_nightConfig.value(NightLightSettings::Temperature).toInt());
+    m_nightLight->setHours(QTime::fromString(m_nightConfig.value(NightLightSettings::Evening).toString(), timeFormat),
+                           QTime::fromString(m_nightConfig.value(NightLightSettings::Morning).toString(), timeFormat));
     if (nightLightHasLocation())
-        m_nightLight->setLocation(m_nightConfig.value(kNightLatitude).toDouble(),
-                                  m_nightConfig.value(kNightLongitude).toDouble());
+        m_nightLight->setLocation(m_nightConfig.value(NightLightSettings::Latitude).toDouble(),
+                                  m_nightConfig.value(NightLightSettings::Longitude).toDouble());
     else
         m_nightLight->clearLocation();
-    if (const auto mode = scheduleMode(m_nightConfig.value(kNightSchedule).toString())) {
+    if (const auto mode = scheduleMode(m_nightConfig.value(NightLightSettings::Schedule).toString())) {
         const bool wasManual = m_nightLight->mode() == NightLight::Mode::Constant;
         m_nightLight->setMode(*mode);
         // A pause of the manual schedule has no end. With a schedule, it ends
@@ -191,7 +167,7 @@ void QuickSettingsController::applyNightConfig()
         if (m_cookie && wasManual && *mode != NightLight::Mode::Constant)
             m_nightLight->uninhibit(*std::exchange(m_cookie, m_nightLight->inhibit(true)));
     }
-    const bool isEnabled = m_nightConfig.value(kNightEnabled).toBool();
+    const bool isEnabled = m_nightConfig.value(NightLightSettings::Enabled).toBool();
     // Turning it off ends a pause: there is nothing left to hold off.
     if (!isEnabled)
         setNightLightPaused(false);
@@ -199,7 +175,8 @@ void QuickSettingsController::applyNightConfig()
 }
 bool QuickSettingsController::nightLightHasLocation() const
 {
-    return m_nightConfig.value(kNightLatitude).isDouble() && m_nightConfig.value(kNightLongitude).isDouble();
+    return m_nightConfig.value(NightLightSettings::Latitude).isDouble()
+        && m_nightConfig.value(NightLightSettings::Longitude).isDouble();
 }
 QString QuickSettingsController::errorText(const NightLightRefusal& refusal)
 {
@@ -222,18 +199,18 @@ std::expected<void, NightLightRefusal> QuickSettingsController::saveNightConfig(
     // Only what this change sets: the file keeps the other values.
     QList<ConfigFile::Change> changes;
     if (change.enabled)
-        changes.append({kNightEnabled, *change.enabled});
+        changes.append({NightLightSettings::Enabled, *change.enabled});
     if (change.mode)
-        changes.append({kNightSchedule, scheduleName(*change.mode)});
+        changes.append({NightLightSettings::Schedule, scheduleName(*change.mode)});
     if (change.temperature)
-        changes.append({kNightTemperature, *change.temperature});
+        changes.append({NightLightSettings::Temperature, *change.temperature});
     if (change.times) {
-        changes.append({kNightEvening, change.times->evening.toString(timeFormat)});
-        changes.append({kNightMorning, change.times->morning.toString(timeFormat)});
+        changes.append({NightLightSettings::Evening, change.times->evening.toString(timeFormat)});
+        changes.append({NightLightSettings::Morning, change.times->morning.toString(timeFormat)});
     }
     if (change.location) {
-        changes.append({kNightLatitude, change.location->latitude});
-        changes.append({kNightLongitude, change.location->longitude});
+        changes.append({NightLightSettings::Latitude, change.location->latitude});
+        changes.append({NightLightSettings::Longitude, change.location->longitude});
     }
     if (const auto saved = m_nightConfig.save(changes); !saved) {
         if (saved.error().kind == ConfigFile::SaveError::Kind::NotSaved)

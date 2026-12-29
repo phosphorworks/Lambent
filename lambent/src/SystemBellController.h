@@ -4,6 +4,7 @@
 #pragma once
 
 #include "ConfigFile.h"
+#include "SettingsTables.h"
 
 #include <QElapsedTimer>
 #include <QObject>
@@ -54,9 +55,9 @@ class SystemBellController final : public QObject
     Q_PROPERTY(int bellCount READ bellCount NOTIFY bellCountChanged)
 
 public:
-    static constexpr int DefaultMinIntervalMs = 100;
-    static constexpr int MaxMinIntervalMs = 60000;
-    static constexpr int MaxSoundPathLength = 4096;
+    static constexpr int DefaultMinIntervalMs = BellSettings::DefaultMinIntervalMs;
+    static constexpr int MaxMinIntervalMs = BellSettings::MaxMinIntervalMs;
+    static constexpr int MaxSoundPathLength = BellSettings::MaxSoundPathLength;
     static constexpr int DefaultVisualCueDurationMs = 450;
     static constexpr int MaxVisualCueDurationMs = 10000;
 

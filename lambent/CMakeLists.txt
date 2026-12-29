@@ -10,6 +10,10 @@ set(LAMBENT_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
 
 # Lambent's version and application ID, for main.cpp.
 configure_file(src/version.h.in "${PROJECT_BINARY_DIR}/generated/version.h" @ONLY)
+
+# Before src/ is an include directory: this library does not see the headers of the shell.
+add_subdirectory(settings)
+
 include_directories("${PROJECT_BINARY_DIR}/generated" "${CMAKE_CURRENT_SOURCE_DIR}/src")
 
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -178,10 +182,7 @@ add_executable(lambent
     src/appearanceipctarget.cpp
     src/AppearanceTemplateFanout.h
     src/appearancetemplatefanout.cpp
-    # The settings files that the user can edit: one class for the files with plain values, and what follows each file
-    # and sends its messages.
-    src/ConfigFile.h
-    src/configfile.cpp
+    # What follows each settings file that the user can edit, and sends its messages.
     src/SettingsFiles.h
     # The targets of `lambentctl`: one file for each group of targets, the
     # function that registers them, and what they know of the QML scene.
@@ -260,6 +261,8 @@ target_link_libraries(lambent
         # Lambent's folder of the suite: every config and data path.
         PhosphorPaths::PhosphorPaths
         PhosphorFsLoader::PhosphorFsLoader
+        # The settings files with plain values and their tables.
+        lambent_settings
         Qt6::QuickControls2
         PhosphorControl::PhosphorControl
         PhosphorShell::PhosphorShell
