@@ -24,8 +24,9 @@
 // it needs no window, no D-Bus and no service daemon. What a component
 // costs to actually build is test_panel_open_cost's job.
 
-#include "FakeTrack.h"
 #include "ControlCenterController.h"
+#include "FakePlacementModesHost.h"
+#include "FakeTrack.h"
 #include "FileChooserPortal.h"
 #include "ToastController.h"
 #include <PhosphorControl/LocalizedContext.h>
@@ -61,6 +62,8 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QImage>
+#include <QJsonArray>
+#include <QJsonObject>
 #include <QJSValue>
 #include <QPointer>
 #include <QQmlComponent>
@@ -382,6 +385,7 @@ private Q_SLOTS:
     void aTransientPanelLeavesTheBodyOfABarOpen();
     void theServicesShowTheirDisplays();
     void cheatsheetSurfaceWiresShellBindings();
+    void cheatsheetSurfaceHandlesCustomMonoclePlacementMode();
     void theThemeAndTheShellDrawTheSameGlass();
     void theThemeAndTheShellOpenTheSameGlass();
     void aSettingThatIsNotAColorLeavesTheThemeAlone();
@@ -429,6 +433,21 @@ QQuickItem* namedItem(QQuickItem* root, const QString& name)
             return found;
     }
     return nullptr;
+}
+
+QList<QStringList> extractKeycaps(const QVariant& value)
+{
+    const QVariant normalized = value.canConvert<QJSValue>() ? value.value<QJSValue>().toVariant() : value;
+    QList<QStringList> chords;
+    for (const QVariant& entry : normalized.toList()) {
+        const QVariant chordVariant = entry.canConvert<QJSValue>() ? entry.value<QJSValue>().toVariant() : entry;
+        QStringList keys;
+        for (const QVariant& part : chordVariant.toList()) {
+            keys.append(part.toString());
+        }
+        chords.append(keys);
+    }
+    return chords;
 }
 
 /// The files that must be among those collected. Guard for the guard: the
@@ -3246,20 +3265,6 @@ void TestShellQmlCompiles::theServicesShowTheirDisplays()
 
 void TestShellQmlCompiles::cheatsheetSurfaceWiresShellBindings()
 {
-    const auto extractKeycaps = [](const QVariant& value) {
-        const QVariant normalized = value.canConvert<QJSValue>() ? value.value<QJSValue>().toVariant() : value;
-        QList<QStringList> chords;
-        for (const QVariant& entry : normalized.toList()) {
-            const QVariant chordVariant = entry.canConvert<QJSValue>() ? entry.value<QJSValue>().toVariant() : entry;
-            QStringList keys;
-            for (const QVariant& part : chordVariant.toList()) {
-                keys.append(part.toString());
-            }
-            chords.append(keys);
-        }
-        return chords;
-    };
-
     PhosphorIpc::IpcRouter ipcRouter;
     FakeCompositorLive compositorLive;
     compositorLive.setConnected(true);
@@ -3432,6 +3437,171 @@ void TestShellQmlCompiles::cheatsheetSurfaceWiresShellBindings()
         }
         QVERIFY2(unsetMessages.isEmpty(), qPrintable(unsetMessages.join(QLatin1Char('\n'))));
     }
+}
+
+void TestShellQmlCompiles::cheatsheetSurfaceHandlesCustomMonoclePlacementMode()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString placementSock = dir.filePath(QStringLiteral("placement.sock"));
+
+    const bool hadPlacementEnv = qEnvironmentVariableIsSet("PHOSPHOR_PLACEMENT_SOCKET");
+    const QByteArray savedPlacementEnv = qgetenv("PHOSPHOR_PLACEMENT_SOCKET");
+    qputenv("PHOSPHOR_PLACEMENT_SOCKET", placementSock.toUtf8());
+    const auto restoreEnv = qScopeGuard([&] {
+        if (hadPlacementEnv) {
+            qputenv("PHOSPHOR_PLACEMENT_SOCKET", savedPlacementEnv);
+        } else {
+            qunsetenv("PHOSPHOR_PLACEMENT_SOCKET");
+        }
+    });
+
+    const QString output = QStringLiteral("TEST-1");
+    FakePlacementModesHost placementHost;
+
+    placementHost.root.shortcutRows = QJsonArray{
+        QJsonObject{{QStringLiteral("id"), QStringLiteral("monocle_cycle_stack")},
+                    {QStringLiteral("label"), QStringLiteral("Cycle monocle stack")},
+                    {QStringLiteral("description"), QStringLiteral("Focus the next window in monocle.")},
+                    {QStringLiteral("group"), QStringLiteral("Monocle")},
+                    {QStringLiteral("mode"), QStringLiteral("monocle")},
+                    {QStringLiteral("sequences"), QJsonArray{QStringLiteral("Meta+M")}}},
+    };
+    placementHost.screens.screens = QJsonArray{
+        QJsonObject{
+            {QStringLiteral("screen"), output},
+            {QStringLiteral("output"), output},
+            {QStringLiteral("geometry"),
+             QJsonObject{{QStringLiteral("x"), 0},
+                         {QStringLiteral("y"), 0},
+                         {QStringLiteral("width"), 1280},
+                         {QStringLiteral("height"), 800}}},
+            {QStringLiteral("availableGeometry"),
+             QJsonObject{{QStringLiteral("x"), 0},
+                         {QStringLiteral("y"), 0},
+                         {QStringLiteral("width"), 1280},
+                         {QStringLiteral("height"), 800}}},
+            {QStringLiteral("pixelSize"),
+             QJsonObject{{QStringLiteral("width"), 1280}, {QStringLiteral("height"), 800}}},
+        },
+    };
+    placementHost.assignments.stateRows = QJsonArray{
+        QJsonObject{{QStringLiteral("screen"), output},
+                    {QStringLiteral("mode"), QStringLiteral("monocle")},
+                    {QStringLiteral("desktop"), 1},
+                    {QStringLiteral("layoutsAvailable"), true}},
+    };
+    placementHost.modes.modes = QJsonArray{
+        placementModeObject(QStringLiteral("snapping"), QStringLiteral("Snapping"),
+                            QStringLiteral("view-grid-symbolic"), 10, {}),
+        placementModeObject(QStringLiteral("autotile"), QStringLiteral("Autotile"),
+                            QStringLiteral("view-split-left-right"), 20, {}),
+        placementModeObject(QStringLiteral("scrolling"), QStringLiteral("Scrolling"), QStringLiteral("view-column"), 30,
+                            {}),
+        placementModeObject(QStringLiteral("monocle"), QStringLiteral("Monocle"), QStringLiteral("view-fullscreen"), 40,
+                            {output}),
+    };
+
+    QVERIFY(placementHost.start(placementSock));
+
+    PhosphorIpc::IpcRouter ipcRouter;
+    FakeCompositorLive compositorLive;
+    compositorLive.setConnected(true);
+    compositorLive.setShortcutRows(QVariantList{
+        QVariantMap{
+            {QStringLiteral("id"), QStringLiteral("compositor:monocle-focus-top")},
+            {QStringLiteral("label"), QStringLiteral("Monocle focus top")},
+            {QStringLiteral("description"), QStringLiteral("Compositor action monocle-focus-top.")},
+            {QStringLiteral("mode"), QStringLiteral("monocle")},
+            {QStringLiteral("category"), QStringLiteral("Compositor")},
+            {QStringLiteral("triggers"), QStringList{QStringLiteral("Meta+Shift+M")}},
+            {QStringLiteral("assigned"), true},
+        },
+    });
+    compositorLive.setShellBindings({});
+
+    QQmlEngine engine;
+    PhosphorIpc::IpcEngine::install(&engine, &ipcRouter);
+
+    QQmlComponent chromeStubComp(&engine);
+    chromeStubComp.setData("import QtQuick\nQtObject { property Component decorationComponent: null }\n",
+                           QUrl(QStringLiteral("qrc:/chrome-stub-monocle.qml")));
+    std::unique_ptr<QObject> chromeStub(chromeStubComp.create());
+    QVERIFY2(chromeStub, qPrintable(chromeStubComp.errorString()));
+
+    QQuickWindow window;
+    window.resize(1280, 800);
+
+    FakePopoutController popouts(&engine);
+
+    engine.rootContext()->setContextProperty(QStringLiteral("Popouts"), &popouts);
+    engine.rootContext()->setContextProperty(QStringLiteral("CompositorLive"), &compositorLive);
+    engine.rootContext()->setContextProperty(QStringLiteral("ShellChrome"), chromeStub.get());
+    engine.rootContext()->setContextProperty(QStringLiteral("ShellEffects"), QVariant::fromValue<QObject*>(nullptr));
+
+    QSignalSpy warnings(&engine, &QQmlEngine::warnings);
+
+    const auto surfaceSource = QFINDTESTDATA("../shell/CheatsheetSurface.qml");
+    QVERIFY(!surfaceSource.isEmpty());
+    QQmlComponent surfaceComp(&engine, QUrl::fromLocalFile(surfaceSource));
+    QVERIFY2(!surfaceComp.isError(), qPrintable(surfaceComp.errorString()));
+
+    std::unique_ptr<QObject> surface(surfaceComp.create());
+    QVERIFY2(surface, qPrintable(surfaceComp.errorString()));
+
+    bool opened = false;
+    QVERIFY(QMetaObject::invokeMethod(surface.get(), "show", Q_RETURN_ARG(bool, opened), Q_ARG(QVariant, QString())));
+    QVERIFY(opened);
+
+    auto* sheet = qobject_cast<QQuickItem*>(popouts.content());
+    QVERIFY(sheet);
+
+    auto* second = QGuiApplication::screens().at(1);
+    window.setGeometry(QRect(second->geometry().topLeft(), QSize(1280, 800)));
+    sheet->setParentItem(window.contentItem());
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    QCOMPARE(window.screen(), second);
+    QCOMPARE(surface->property("openScreen").toString(), output);
+
+    // PlacementMap discovers the 4th "monocle" mode and Cheatsheet opens straight into the "monocle" scope.
+    QTRY_COMPARE_WITH_TIMEOUT(sheet->property("currentScope").toString(), QStringLiteral("monocle"), 3000);
+    QTRY_COMPARE_WITH_TIMEOUT(sheet->property("scope").toString(), QStringLiteral("monocle"), 3000);
+    QCOMPARE(sheet->property("placementScope").toBool(), true);
+    QTRY_VERIFY_WITH_TIMEOUT(!sheet->property("catalogLoading").toBool(), 3000);
+    QCOMPARE(sheet->property("unavailable").toBool(), false);
+
+    // Both Placement daemon and CompositorLive "monocle" rows flow through CheatsheetSurface and render keycaps.
+    QQuickItem* daemonMonocleKeys = nullptr;
+    QTRY_VERIFY_WITH_TIMEOUT(
+        (daemonMonocleKeys = namedItem(sheet, QStringLiteral("shortcutBindings:monocle_cycle_stack"))) != nullptr,
+        3000);
+    QVERIFY(daemonMonocleKeys->isVisible());
+    QCOMPARE(extractKeycaps(daemonMonocleKeys->property("bindings")),
+             (QList<QStringList>{{QStringLiteral("Meta"), QStringLiteral("M")}}));
+
+    QQuickItem* compositorMonocleKeys = nullptr;
+    QTRY_VERIFY_WITH_TIMEOUT(
+        (compositorMonocleKeys = namedItem(sheet, QStringLiteral("shortcutBindings:compositor:monocle-focus-top")))
+            != nullptr,
+        3000);
+    QVERIFY(compositorMonocleKeys->isVisible());
+    QCOMPARE(extractKeycaps(compositorMonocleKeys->property("bindings")),
+             (QList<QStringList>{{QStringLiteral("Meta"), QStringLiteral("Shift"), QStringLiteral("M")}}));
+
+    QVERIFY(QMetaObject::invokeMethod(surface.get(), "hide"));
+    QVERIFY(popouts.content() == nullptr);
+    surface.reset();
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    placementHost.stop();
+
+    QStringList messages;
+    for (const auto& warning : warnings) {
+        for (const auto& error : qvariant_cast<QList<QQmlError>>(warning.first())) {
+            messages.append(error.toString());
+        }
+    }
+    QVERIFY2(messages.isEmpty(), qPrintable(messages.join(QLatin1Char('\n'))));
 }
 
 // The shell draws its glass with WallpaperScheme::glassSurface, and every

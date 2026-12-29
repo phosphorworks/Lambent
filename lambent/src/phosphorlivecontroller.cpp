@@ -16,6 +16,7 @@
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QLoggingCategory>
+#include <QMetaType>
 #include <QPointer>
 #include <QPromise>
 #include <QRect>
@@ -1563,12 +1564,23 @@ QVariantList PhosphorLiveController::buildShortcutRowsFromBinds(const QVariantLi
             const QString descTarget = !action.isEmpty() ? action : (!label.isEmpty() ? label : key);
             const QString desc = !command.isEmpty() ? QStringLiteral("Runs %1.").arg(command.join(QLatin1Char(' ')))
                                                     : QStringLiteral("Compositor action %1.").arg(descTarget);
+            const QVariant rawMode = bind.value(QStringLiteral("mode"));
+            QString mode;
+            if (rawMode.typeId() == QMetaType::QString) {
+                const QString canonical = PhosphorShell::PlacementMapParser::canonicalModeId(rawMode.toString());
+                if (!canonical.isEmpty() && canonical != QLatin1String("shell")) {
+                    mode = canonical;
+                }
+            }
+            if (mode.isEmpty()) {
+                mode = QStringLiteral("general");
+            }
             extraMeta.insert(rowId,
                              QVariantMap{
                                  {QStringLiteral("id"), rowId},
                                  {QStringLiteral("label"), label},
                                  {QStringLiteral("description"), desc},
-                                 {QStringLiteral("mode"), QStringLiteral("general")},
+                                 {QStringLiteral("mode"), mode},
                                  {QStringLiteral("category"), QStringLiteral("Compositor")},
                              });
         }
