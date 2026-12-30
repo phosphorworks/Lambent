@@ -36,6 +36,7 @@ qt_add_qml_module(lambent_control_module_qml
         qml/ChoiceRow.qml
         qml/CountRow.qml
         qml/DegreesBox.qml
+        qml/DockPage.qml
         qml/ExtensionRows.qml
         qml/LambentPage.qml
         qml/LocationRow.qml

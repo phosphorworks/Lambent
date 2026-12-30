@@ -19,7 +19,8 @@ PageRow {
     property string suffix
     // The unit of the file, for a value that is no whole number of `suffix`.
     property string fileSuffix
-    // The word for 0, which turns the setting off.
+    // The value that turns the setting off, and the word for it.
+    property real offValue: 0
     property string offText
     // The greatest value that fits to the other settings.
     property real limit: Infinity
@@ -27,7 +28,7 @@ PageRow {
     property real _highest: to
 
     function _format(number: real): string {
-        if (number === 0)
+        if (number === offValue)
             return offText;
         const whole = Number.isInteger(number);
         const unit = whole ? suffix : fileSuffix;
@@ -55,7 +56,7 @@ PageRow {
         format: root.offText !== "" ? root._format : null
         Accessible.name: root.label
         // A screen reader reads the number of the slider.
-        Accessible.description: root.offText !== "" && value === 0 ? root.offText : ""
+        Accessible.description: root.offText !== "" && value === root.offValue ? root.offText : ""
         onMoved: {
             root.write(Math.round(Math.min(value, root.limit) * root.unitScale));
             value = Qt.binding(() => root._shown);

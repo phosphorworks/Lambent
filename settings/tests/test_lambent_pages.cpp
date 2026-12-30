@@ -330,6 +330,7 @@ private Q_SLOTS:
         QTest::newRow("night light with the sun")
             << QByteArray("night-light") << QByteArray("nightlight.json") << QByteArray(R"({"schedule": "automatic"})");
         QTest::newRow("bar") << QByteArray("bar") << QByteArray() << QByteArray();
+        QTest::newRow("dock") << QByteArray("dock") << QByteArray() << QByteArray();
     }
     void eachSettingHasItsRow()
     {
@@ -678,6 +679,32 @@ private Q_SLOTS:
         QCOMPARE(saved.value(QLatin1String("statsGpuId")), QJsonValue(QStringLiteral("gone-card")));
         QCOMPARE(saved.value(QLatin1String("barInset")), QJsonValue(7));
         QCOMPARE(saved.value(QLatin1String("trayLimit")), QJsonValue(3));
+    }
+
+    // The dock is off until the user turns it on. A magnification of 100 % is none.
+    void theDockShowsTheRealValues()
+    {
+        write("appearance.json", R"({"version": 1, "settings": {"dockIconSize": 37, "dockMagnify": 100}})");
+        OPEN("dock");
+        QQuickItem* const size = control(row("dockIconSize"), "QQuickSlider");
+        QQuickItem* const magnify = control(row("dockMagnify"), "QQuickSlider");
+        QVERIFY(!size->isEnabled());
+        click(object("dockEnabled"));
+        QCOMPARE(value("dockEnabled"), QVariant(true));
+        QVERIFY(size->isEnabled());
+        QCOMPARE(size->property("value"), QVariant(37.0));
+        QCOMPARE(readout(magnify), QStringLiteral("Off"));
+        m_controller->apply();
+        const QJsonObject saved =
+            QJsonDocument::fromJson(bytes("appearance.json")).object().value(QLatin1String("settings")).toObject();
+        QCOMPARE(saved.value(QLatin1String("dockIconSize")), QJsonValue(37));
+        QCOMPARE(saved.value(QLatin1String("dockMagnify")), QJsonValue(100));
+
+        magnify->forceActiveFocus(Qt::TabFocusReason);
+        QTest::keyClick(m_window.get(), Qt::Key_Right);
+        QCOMPARE(value("dockMagnify"), QVariant(110));
+        QTest::keyClick(m_window.get(), Qt::Key_Left);
+        QCOMPARE(readout(magnify), QStringLiteral("Off"));
     }
 
     // The slider has steps of 100 K. The file can have more.

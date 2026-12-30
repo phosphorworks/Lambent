@@ -120,7 +120,7 @@ private:
     return {
         {QStringLiteral("look"), look, {}},
         {QStringLiteral("bar"), bar, QStringLiteral("BarPage.qml")},
-        {QStringLiteral("dock"), dock, {}},
+        {QStringLiteral("dock"), dock, QStringLiteral("DockPage.qml")},
         {QStringLiteral("notifications"), notifications, {}},
         {QStringLiteral("lock-screen"), lockScreen, QStringLiteral("LockScreenPage.qml")},
         {QStringLiteral("night-light"), nightLight, QStringLiteral("NightLightPage.qml")},
