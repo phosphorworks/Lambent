@@ -15,7 +15,7 @@
 #      when it finds no shell.qml on disk).
 #
 # The same files are still installed to ${DATADIR}/phosphor-works/lambent/ by the
-# install(DIRECTORY) in lambent/CMakeLists.txt, so users can `cp -r` and edit.
+# install(DIRECTORY) at the end of this file, so users can `cp -r` and edit.
 # Both paths read identical source — the resource is the build-time
 # snapshot, the installed files are the user-editable copy.
 
@@ -93,4 +93,18 @@ target_link_libraries(lambent_shell
     PUBLIC
         PhosphorDesign::PhosphorDesignQml
         PhosphorDesignQmlplugin
+)
+
+# Install the example shell so users can copy it into their config dir and
+# edit. ShellLoader::resolve() probes Lambent's folder of the suite in
+# GenericConfigLocation (~/.config), then in GenericDataLocation (this
+# install), then the linked-in qrc:/ copy that main.cpp hands it. The copy on
+# disk finds its shaders and pictures beside it, so this installs every file
+# except the build file, with no list of file types to keep up to date. Qt
+# writes .qmlls.ini into the source folder (QT_QML_GENERATE_QMLLS_INI), with a
+# path of the build tree in it.
+install(DIRECTORY ./
+    DESTINATION ${KDE_INSTALL_DATADIR}/${PHOSPHOR_SUITE_DIRECTORY_NAME}/${LAMBENT_APP_DIRECTORY_NAME}
+    PATTERN "CMakeLists.txt" EXCLUDE
+    PATTERN ".qmlls.ini" EXCLUDE
 )

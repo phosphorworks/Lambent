@@ -447,6 +447,8 @@ All notable changes to Lambent are documented in this file. The format is based 
 
 ### Fixed
 
+- The default wallpaper shows after an install. The installed shell had no picture files, so a desktop without a
+  wallpaper of the user stayed plain dark.
 - In a Phosphor that is a window of another session, the shell no longer lets the computer sleep at a critical battery.
   It still warns the user. (phosphorworks/workspace#28)
 - `network.changed` also comes when the Wi-Fi network, the cable or the mobile connection changes. It has the state of
