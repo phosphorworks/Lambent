@@ -31,6 +31,7 @@ xkeyboard-config
 # (phosphor-service-brightness's optional external-monitor backend).
 pipewire-devel
 polkit-qt6-1-devel
+polkit-devel
 pam-devel
 libddcutil-devel
 # dbus-run-session, which PhosphorTestIsolation runs each test under.

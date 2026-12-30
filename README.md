@@ -44,7 +44,7 @@ The build needs these packages:
 - Qt 6.11 with its private headers
 - extra-cmake-modules
 - The Wayland and Vulkan headers
-- libxkbcommon, libpipewire, polkit-qt6 and PAM
+- libxkbcommon, libpipewire, polkit, polkit-qt6 and PAM
 
 The first configure downloads the pinned phosphor-libs, phosphor-shell-libs, phosphor-shader-packs and branding
 archives (`cmake/LambentDependencies.cmake`) into `.cache/cpm`.
