@@ -37,6 +37,7 @@ qt_add_qml_module(lambent_control_module_qml
         qml/CountRow.qml
         qml/DegreesBox.qml
         qml/DockPage.qml
+        qml/EditableList.qml
         qml/ExtensionRows.qml
         qml/LambentPage.qml
         qml/LocationRow.qml
@@ -44,6 +45,7 @@ qt_add_qml_module(lambent_control_module_qml
         qml/NightLightPage.qml
         qml/PageRow.qml
         qml/PageSection.qml
+        qml/PinnedApps.qml
         qml/PolicyRows.qml
         qml/SliderRow.qml
         qml/SortGrip.qml
@@ -92,6 +94,7 @@ target_link_libraries(lambent_control_module_core
         PhosphorPaths::PhosphorPaths
         PhosphorServiceSni::PhosphorServiceSni
         PhosphorShell::PhosphorShell
+        PhosphorShellLauncher::PhosphorShellLauncher
         Qt6::DBus
 )
 

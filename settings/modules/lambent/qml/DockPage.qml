@@ -205,4 +205,8 @@ LambentPage {
             }
         }
     }
+
+    PinnedApps {
+        page: root
+    }
 }

@@ -14,6 +14,12 @@ SettingsFlickable {
     required property QtObject settingsApp
     default property alias sections: column.data
 
+    // Scrolls down until `to` shows, but keeps `from` in view. The two are heights in an item of the page.
+    function showItem(item: Item, from: real, to: real): void {
+        const y = item.mapToItem(contentItem, 0, 0).y;
+        contentY = Math.max(contentY, Math.min(y + to - height, y + from, contentHeight - height));
+    }
+
     // The host has a margin around the page already.
     pageMargin: 0
     naturalContentHeight: column.height

@@ -162,7 +162,6 @@ private Q_SLOTS:
             {QStringLiteral("a copy of the value of the compositor"), {QStringLiteral("gap")}},
             {QStringLiteral("its row belongs on a page of another module, and no such row is here yet"),
              {QStringLiteral("monoFont"), QStringLiteral("motion")}},
-            {QStringLiteral("the user changes it in the shell, where the apps are"), {QStringLiteral("pinnedApps")}},
         };
         QStringList decided;
         for (const QStringList& keys : withoutRow) {

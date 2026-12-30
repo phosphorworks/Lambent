@@ -19,7 +19,7 @@
             "Name": "Dock and apps",
             "Icon": "applications-all",
             "Keywords": ["dock", "apps", "taskbar", "icons"],
-            "Anchors": ["dock", "dockEnabled", "dockEdge", "dockIconSize", "dockMagnify", "dockAutoHide", "dockDownloads", "dockTrash", "apps", "appsScope", "appsGrouping", "appsNames", "appsIndicators", "appsFocusPill", "appsBadges", "appsCounts", "appsLines", "appsLively"]
+            "Anchors": ["dock", "dockEnabled", "dockEdge", "dockIconSize", "dockMagnify", "dockAutoHide", "dockDownloads", "dockTrash", "apps", "appsScope", "appsGrouping", "appsNames", "appsIndicators", "appsFocusPill", "appsBadges", "appsCounts", "appsLines", "appsLively", "pinned", "pinnedApps"]
         },
         {
             "Id": "lock-screen",
@@ -76,6 +76,7 @@
         {"Page": "dock", "Anchor": "appsCounts", "Title": "Badge count", "Keywords": ["number", "unread"]},
         {"Page": "dock", "Anchor": "appsLines", "Title": "Group separators of the apps", "Keywords": ["lines"]},
         {"Page": "dock", "Anchor": "appsLively", "Title": "Icon animation of the apps", "Keywords": ["motion"]},
+        {"Page": "dock", "Anchor": "pinnedApps", "Title": "Pinned apps", "Keywords": ["pin", "unpin", "order", "favorites"]},
         {"Page": "lock-screen", "Anchor": "lockLayout", "Title": "Lock screen layout", "Keywords": ["split", "centered"]},
         {"Page": "lock-screen", "Anchor": "lockMedia", "Title": "Media controls on the lock screen", "Keywords": ["music"]},
         {"Page": "lock-screen", "Anchor": "lockNotifications", "Title": "Notifications on the lock screen", "Keywords": ["privacy"]},
