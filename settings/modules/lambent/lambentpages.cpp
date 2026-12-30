@@ -5,8 +5,13 @@
 
 #include "appearancefile.h"
 #include "lambentsettings.h"
+#include "trayapps.h"
 
 #include <PhosphorConfig/Schema.h>
+#include <PhosphorShell/SystemStats.h>
+
+#include <algorithm>
+#include <utility>
 
 namespace Lambent::ControlModule {
 
@@ -56,6 +61,7 @@ private:
     Section(look, "text").appearance({"uiFont", "textScale"});
 
     QList<ConfigEntry> bar;
+    Section(bar, "barWidgets").appearance({"barLayout"});
     Section(bar, "barPlace").appearance({"edge", "barInset", "drawerFused"});
     Section(bar, "appIcons").appearance({"trayIcons", "trayLimit", "trayAttention", "trayOrder", "trayVisibility"});
     Section(bar, "statusIcons").appearance({"statusOrder", "statusVisibility", "statusLimit", "statusBatteryPercent"});
@@ -113,7 +119,7 @@ private:
 
     return {
         {QStringLiteral("look"), look, {}},
-        {QStringLiteral("bar"), bar, {}},
+        {QStringLiteral("bar"), bar, QStringLiteral("BarPage.qml")},
         {QStringLiteral("dock"), dock, {}},
         {QStringLiteral("notifications"), notifications, {}},
         {QStringLiteral("lock-screen"), lockScreen, QStringLiteral("LockScreenPage.qml")},
@@ -174,6 +180,105 @@ bool LookPageController::surfaceTintApplies() const
 bool LookPageController::hasOwnPalette() const
 {
     return m_settings.appearance().hasOwnPalette();
+}
+
+BarPageController::BarPageController(const QString& id, LambentSettings& settings, const QList<ConfigEntry>& entries,
+                                     TrayApps* apps, std::unique_ptr<PhosphorShell::SystemStats> stats, QObject* parent)
+    : LambentPageController(id, settings, entries, parent)
+    , m_settings(settings)
+    , m_apps(apps)
+    , m_stats(std::move(stats))
+{
+    connect(apps, &TrayApps::changed, this, &BarPageController::refreshTrayApps);
+    connect(this, &BarPageController::changed, this, &BarPageController::refreshTrayApps);
+    connect(this, &BarPageController::dirtyChanged, this, &BarPageController::refreshTrayApps);
+    refreshTrayApps();
+
+    // One reading has the cards. The page shows no usage, so it does not read again.
+    connect(m_stats.get(), &PhosphorShell::SystemStats::changed, this, &BarPageController::takeGraphicsCards);
+    m_stats->watch(this, true);
+}
+
+BarPageController::~BarPageController() = default;
+
+QVariantList BarPageController::trayApps() const
+{
+    return m_trayApps;
+}
+
+QVariantList BarPageController::graphicsCards() const
+{
+    return m_graphicsCards;
+}
+
+void BarPageController::moveWidget(const QString& id, const QString& part, int index)
+{
+    // The shell has the rule for the groups in a part. A store with no file takes the move.
+    const QString key = QStringLiteral("barLayout");
+    PhosphorTheme::AppearanceStore store{QString()};
+    if (store.setValue(key, values()->value(key)) && store.moveWidget(id, part, index)) {
+        m_settings.setValue(SettingsGroup::Appearance, key, store.values().value(key));
+    }
+}
+
+void BarPageController::refreshTrayApps()
+{
+    const QStringList order = values()->value(QStringLiteral("trayOrder")).toStringList();
+    QStringList keys = order;
+    if (isDirty()) {
+        // Each row keeps its place.
+        for (const QVariant& app : std::as_const(m_trayApps)) {
+            keys.append(app.toMap().value(QStringLiteral("key")).toString());
+        }
+    }
+    for (const TrayApps::App& app : m_apps->apps()) {
+        keys.append(app.key);
+    }
+    keys += values()->value(QStringLiteral("trayVisibility")).toMap().keys();
+    keys.removeDuplicates();
+
+    QVariantList next;
+    for (const QString& key : std::as_const(keys)) {
+        const auto app = std::ranges::find(m_apps->apps(), key, &TrayApps::App::key);
+        QString text = app == m_apps->apps().end() ? QString() : app->text;
+        if (text.isEmpty()) {
+            // The key of an app is "id:NAME" or "fallback:TITLE|PATH".
+            text = key.section(u':', 1);
+            if (key.startsWith(QLatin1String("fallback:")) && !text.startsWith(u'|')) {
+                text = text.section(u'|', 0, 0);
+            }
+        }
+        next.append(QVariantMap{{QStringLiteral("key"), key}, {QStringLiteral("text"), text}});
+    }
+    if (next != m_trayApps) {
+        m_trayApps = std::move(next);
+        Q_EMIT trayAppsChanged();
+    }
+}
+
+void BarPageController::takeGraphicsCards()
+{
+    const QVariantList cards = m_stats->snapshot().value(QStringLiteral("gpus")).toList();
+    // This is a signal of the stats, so they go later.
+    m_stats->disconnect(this);
+    m_stats.release()->deleteLater();
+
+    const auto nameOf = [](const QVariant& card) {
+        return card.toMap().value(QStringLiteral("name")).toString();
+    };
+    QVariantList next;
+    for (const QVariant& card : cards) {
+        const QString id = card.toMap().value(QStringLiteral("id")).toString();
+        const QString name = nameOf(card);
+        // Two cards can have the same name.
+        const bool isOnly = std::ranges::count(cards, name, nameOf) == 1;
+        next.append(QVariantMap{{QStringLiteral("id"), id},
+                                {QStringLiteral("text"), isOnly ? name : QStringLiteral("%1 (%2)").arg(name, id)}});
+    }
+    if (next != m_graphicsCards) {
+        m_graphicsCards = std::move(next);
+        Q_EMIT graphicsCardsChanged();
+    }
 }
 
 } // namespace Lambent::ControlModule

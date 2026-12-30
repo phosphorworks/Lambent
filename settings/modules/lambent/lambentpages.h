@@ -9,9 +9,16 @@
 #include <QString>
 #include <QStringList>
 
+#include <memory>
+
+namespace PhosphorShell {
+class SystemStats;
+}
+
 namespace Lambent::ControlModule {
 
 class LambentSettings;
+class TrayApps;
 
 /// One page of the module. Its ID is the one in lambent-module.json.
 struct PageData
@@ -66,6 +73,45 @@ Q_SIGNALS:
 
 private:
     LambentSettings& m_settings;
+};
+
+/// The page "Bar".
+class BarPageController final : public LambentPageController
+{
+    Q_OBJECT
+    /// The apps of the tray, each { key, text }: the order of the user first, then the other ones that run. An app that
+    /// the settings name is there too while it does not run. An app stays while the page has a change to apply, so that
+    /// its row does not go away under the user.
+    Q_PROPERTY(QVariantList trayApps READ trayApps NOTIFY trayAppsChanged)
+    /// Each { id, text }. It is empty until the first look at the computer.
+    Q_PROPERTY(QVariantList graphicsCards READ graphicsCards NOTIFY graphicsCardsChanged)
+
+public:
+    /// The page uses @p apps as long as it lives, but not in its destructor. It takes one reading of @p stats and then
+    /// lets it go, because an open reading can keep a graphics card awake.
+    BarPageController(const QString& id, LambentSettings& settings, const QList<PhosphorControl::ConfigEntry>& entries,
+                      TrayApps* apps, std::unique_ptr<PhosphorShell::SystemStats> stats, QObject* parent = nullptr);
+    ~BarPageController() override;
+
+    [[nodiscard]] QVariantList trayApps() const;
+    [[nodiscard]] QVariantList graphicsCards() const;
+    /// Puts the widget @p id in a part of the bar, "left", "center" or "right". It goes before the one that is at
+    /// @p index there without it, and -1 is the end. With no part the bar does not have the widget any more.
+    Q_INVOKABLE void moveWidget(const QString& id, const QString& part, int index);
+
+Q_SIGNALS:
+    void trayAppsChanged();
+    void graphicsCardsChanged();
+
+private:
+    void refreshTrayApps();
+    void takeGraphicsCards();
+
+    LambentSettings& m_settings;
+    TrayApps* m_apps;
+    std::unique_ptr<PhosphorShell::SystemStats> m_stats;
+    QVariantList m_trayApps;
+    QVariantList m_graphicsCards;
 };
 
 } // namespace Lambent::ControlModule

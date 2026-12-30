@@ -30,7 +30,11 @@ qt_add_qml_module(lambent_control_module_qml
     RESOURCE_PREFIX /qt/qml
     OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/qml/org/phosphor/lambent/controlmodule"
     QML_FILES
+        qml/BarPage.qml
+        qml/BarPicture.qml
+        qml/BarWidgets.qml
         qml/ChoiceRow.qml
+        qml/CountRow.qml
         qml/DegreesBox.qml
         qml/ExtensionRows.qml
         qml/LambentPage.qml
@@ -39,9 +43,13 @@ qt_add_qml_module(lambent_control_module_qml
         qml/NightLightPage.qml
         qml/PageRow.qml
         qml/PageSection.qml
+        qml/PolicyRows.qml
         qml/SliderRow.qml
+        qml/SortGrip.qml
         qml/SwitchRow.qml
         qml/TimeRow.qml
+        qml/ValueList.qml
+        qml/ValueListRow.qml
 )
 foreach(_module PhosphorControlQml PhosphorDesignQml PhosphorStyleQml PhosphorSettingsQml)
     if(TARGET ${_module})
@@ -64,6 +72,8 @@ add_library(lambent_control_module_core STATIC
     rulesfile.h
     stagedfile.cpp
     stagedfile.h
+    trayapps.cpp
+    trayapps.h
 )
 target_include_directories(lambent_control_module_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_compile_definitions(lambent_control_module_core PRIVATE
@@ -79,6 +89,9 @@ target_link_libraries(lambent_control_module_core
         Qt6::Core
     PRIVATE
         PhosphorPaths::PhosphorPaths
+        PhosphorServiceSni::PhosphorServiceSni
+        PhosphorShell::PhosphorShell
+        Qt6::DBus
 )
 
 # The page of the notifications has no QML yet, and only the tests build it. The model of its rules is in the library of

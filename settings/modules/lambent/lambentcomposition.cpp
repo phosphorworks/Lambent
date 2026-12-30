@@ -5,14 +5,19 @@
 
 #include "lambentpages.h"
 #include "lambentsettings.h"
+#include "trayapps.h"
 
 #include <PhosphorControl/ApplicationController.h>
 #include <PhosphorControl/ModuleContext.h>
 #include <PhosphorControl/Notice.h>
 #include <PhosphorControl/PageRegistry.h>
 #include <PhosphorPaths/SuiteDirectories.h>
+#include <PhosphorShell/SystemStats.h>
 
+#include <QDBusConnection>
 #include <QUrl>
+
+#include <memory>
 
 namespace Lambent::ControlModule {
 
@@ -31,6 +36,10 @@ LambentComposition::LambentComposition(PhosphorControl::ModuleContext& context, 
         LambentPageController* controller = nullptr;
         if (page.id == QLatin1String("look")) {
             controller = new LookPageController(id, *settings, page.entries, this);
+        } else if (page.id == QLatin1String("bar")) {
+            auto* const apps = new TrayApps(QDBusConnection::sessionBus(), this);
+            controller = new BarPageController(id, *settings, page.entries, apps,
+                                               std::make_unique<PhosphorShell::SystemStats>(), this);
         } else {
             controller = new LambentPageController(id, *settings, page.entries, this);
         }
