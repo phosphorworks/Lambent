@@ -218,6 +218,9 @@ public:
         return m_criticalWarningSent;
     }
     [[nodiscard]] bool isSuspendInhibited() const;
+    /// False in a session that is a window of another one (IdleController::controlsComputer()). The shell then warns
+    /// about the battery, but it does not let the computer sleep and does not dim its screen.
+    [[nodiscard]] bool controlsComputer() const;
 
     void setLowBatteryThresholdPct(int percent);
     void setCriticalBatteryThresholdPct(int percent);
@@ -292,6 +295,7 @@ private:
     void cancelCriticalGrace(bool emitCancelledSignal);
     void handleCriticalGraceTimeout();
     void updateBatteryPolicy();
+    void onControlsComputerChanged();
     void withdrawCriticalWarning();
     void replaceCriticalWarning();
     void dismissActiveBatteryNotification();

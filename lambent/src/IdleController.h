@@ -262,6 +262,10 @@ public:
     /// False in a session that is a window of another one: the session can lock, but it must not dim the screen of the
     /// computer or suspend it.
     void setControlsComputer(bool controls);
+    [[nodiscard]] bool controlsComputer() const noexcept
+    {
+        return m_controlsComputer;
+    }
 
     void setDimHandler(std::function<bool(bool)> handler);
     void setSuspendHandler(std::function<bool()> handler);
@@ -293,6 +297,7 @@ Q_SIGNALS:
     void onBatteryChanged();
     void timeoutsChanged();
     void compositorOwnsIdleChanged();
+    void controlsComputerChanged();
     void dimRequested();
     void lockRequested();
     void suspendRequested();

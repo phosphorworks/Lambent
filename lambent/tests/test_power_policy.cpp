@@ -1245,6 +1245,101 @@ private Q_SLOTS:
         QVERIFY(policy.isCriticalGraceActive());
     }
 
+    // A session that is a window of another one: the battery is not its business. The logind here is a fake one on a
+    // bus of the test.
+    void aWindowOfAnotherSessionLeavesTheComputerAlone()
+    {
+        using Policy = PhosphorShellApp::PowerPolicyController;
+        PrivateBusFixture busFixture;
+        QVERIFY(busFixture.start());
+        const QString mockConnName = QStringLiteral("power-policy-nested-mock");
+        const QString clientConnName = QStringLiteral("power-policy-nested-client");
+        QDBusConnection mockBus = QDBusConnection::connectToBus(busFixture.address(), mockConnName);
+        QDBusConnection clientBus = QDBusConnection::connectToBus(busFixture.address(), clientConnName);
+        const auto cleanupConns = qScopeGuard([&]() {
+            QDBusConnection::disconnectFromBus(clientConnName);
+            QDBusConnection::disconnectFromBus(mockConnName);
+        });
+        const QString logindService = QStringLiteral("org.phosphor.test.Logind");
+        QVERIFY(mockBus.registerService(logindService));
+        FakeLogindManager fakeLogind(mockBus);
+        QVERIFY(mockBus.registerVirtualObject(QStringLiteral("/org/freedesktop/login1"), &fakeLogind,
+                                              QDBusConnection::SingleNode));
+        const auto sleeps = [&clientBus, &logindService, &suspends = fakeLogind.suspendInteractiveArgs,
+                             &hibernates = fakeLogind.hibernateInteractiveArgs] {
+            // The bus keeps the order, so each earlier call arrived before this answer.
+            const QDBusMessage call = QDBusMessage::createMethodCall(
+                logindService, QStringLiteral("/org/freedesktop/login1"),
+                QStringLiteral("org.freedesktop.login1.Manager"), QStringLiteral("CanSuspend"));
+            return callAsync(clientBus, call).type() == QDBusMessage::ReplyMessage ? suspends.size() + hibernates.size()
+                                                                                   : -1;
+        };
+
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        PhosphorShellApp::IdleController idle(dir.filePath(QStringLiteral("idle.json")), makeDpmsBackend());
+        PhosphorServiceNotifications::NotificationServer notifServer(clientBus,
+                                                                     QStringLiteral("org.phosphor.test.Notify"));
+        PhosphorShellApp::NotificationController notifications(&notifServer);
+        Policy policy(dir.filePath(QStringLiteral("power-policy.json")), clientBus, QString(), logindService, &idle,
+                      nullptr, &notifications);
+        policy.setCriticalGraceDelayMsForTesting(20);
+        const auto body = [&notifications] {
+            return notifications.data(notifications.index(0), notifications.roleNames().key("body")).toString();
+        };
+        const Policy::BatterySnapshot critical{.hasBattery = true,
+                                               .onBattery = true,
+                                               .discharging = true,
+                                               .percentage = 4.0};
+        const Policy::BatterySnapshot full{.hasBattery = true, .percentage = 100.0};
+
+        for (const auto action : {Policy::CriticalAction::Suspend, Policy::CriticalAction::Hibernate}) {
+            policy.setCriticalAction(action);
+            idle.setControlsComputer(false);
+            policy.applyBatterySnapshot(critical);
+            // The user still gets a warning, and it names no sleep.
+            QVERIFY(policy.isCriticalWarningSent());
+            QVERIFY2(body().contains(QStringLiteral("Connect power now")), qPrintable(body()));
+            QVERIFY(!policy.isCriticalGraceActive());
+            QVERIFY(!policy.triggerCriticalPowerActionNow());
+            QVERIFY(!policy.requestIdleSuspend());
+            QTest::qWait(60);
+            QCOMPARE(sleeps(), 0);
+            policy.applyBatterySnapshot(full);
+        }
+
+        // A countdown of a session that turns out to be a window ends, and its warning goes with it.
+        policy.setCriticalGraceDelayMsForTesting(60000);
+        idle.setControlsComputer(true);
+        policy.applyBatterySnapshot(critical);
+        QVERIFY(policy.isCriticalGraceActive());
+        QVERIFY(body().contains(QStringLiteral("hibernates")));
+        idle.setControlsComputer(false);
+        QVERIFY(!policy.isCriticalGraceActive());
+        QVERIFY2(body().contains(QStringLiteral("Connect power now")), qPrintable(body()));
+
+        // Hibernate fails when the session is a window already. Suspend is not the next try.
+        idle.setControlsComputer(true);
+        fakeLogind.failNextHibernate = true;
+        QVERIFY(policy.triggerCriticalPowerActionNow());
+        idle.setControlsComputer(false);
+        QTRY_COMPARE(fakeLogind.hibernateInteractiveArgs.size(), 1);
+        QCOMPARE(sleeps(), 1);
+        QTest::qWait(50);
+        QCOMPARE(sleeps(), 1);
+        // The session was only away for a moment, so the countdown starts again.
+        idle.setControlsComputer(true);
+        QVERIFY(policy.isCriticalGraceActive());
+        policy.applyBatterySnapshot(full);
+
+        // In a full session, the countdown lets the computer sleep.
+        policy.setCriticalAction(Policy::CriticalAction::Suspend);
+        policy.setCriticalGraceDelayMsForTesting(20);
+        idle.setControlsComputer(true);
+        policy.applyBatterySnapshot(critical);
+        QTRY_COMPARE(fakeLogind.suspendInteractiveArgs.size(), 1);
+    }
+
     // The computer sleeps over the end of do not disturb. The timer of the end
     // did not count that time, so the signal of logind must turn it off.
     void aResumeEndsDoNotDisturb()

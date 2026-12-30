@@ -447,6 +447,8 @@ All notable changes to Lambent are documented in this file. The format is based 
 
 ### Fixed
 
+- In a Phosphor that is a window of another session, the shell no longer lets the computer sleep at a critical battery.
+  It still warns the user. (phosphorworks/workspace#28)
 - `network.changed` also comes when the Wi-Fi network, the cable or the mobile connection changes. It has the state of
   `network.status` without the name of the network. (phosphorworks/workspace#199)
 - `network.changed`, `bluetooth.changed` and `idle.changed` come once more after the unlock, when an answer left out a

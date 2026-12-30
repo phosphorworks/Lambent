@@ -272,9 +272,9 @@ These are the idle times without a value of your own:
 In a Phosphor session, the shell runs the idle times, and the two times of Phosphor have no effect. Phosphor runs its
 own two times only in these cases: the shell has no connection to it, the shell could not load its scene, or Phosphor
 refuses. So one program at a time locks the session. In a Phosphor that is a window of another session, the shell does
-not dim the screen or suspend the computer. When Phosphor runs the times, `config.get` has the owner `phosphor`, and
-`config.set` fails with `NOT_SUPPORTED` for the idle times. The error names the setting of Phosphor for the lock and for
-the screens. Phosphor has no setting for the other two.
+not dim the screen or suspend the computer, also not at a critical battery. When Phosphor runs the times, `config.get`
+has the owner `phosphor`, and `config.set` fails with `NOT_SUPPORTED` for the idle times. The error names the setting of
+Phosphor for the lock and for the screens. Phosphor has no setting for the other two.
 
 The shell takes your edits of these files in `~/.config/phosphor-works/lambent/` at once:
 
