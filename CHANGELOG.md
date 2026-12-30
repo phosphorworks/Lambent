@@ -246,6 +246,12 @@ All notable changes to Lambent are documented in this file. The format is based 
 
 ### Changed
 
+- A held Space, Return or Enter is one press on each button of the shell. Before, each repeat of the key pressed most
+  buttons again. The buttons for the month before and after of the calendar go on while the user holds the key or the
+  pointer.
+- The launcher, the Bluetooth page, the file picker, the wallpapers, the palettes and the sound outputs in the menu of
+  the volume icon sort names as a person expects: 2 comes before 10, and a letter with an accent is beside the plain
+  one. Pictures that the user added sort by the name that they show. The connected Bluetooth devices come first.
 - **Breaking:** in a Phosphor session, Lambent now always runs the idle times, also without a value in `idle.json`. So
   an idle computer now also dims and suspends. The two idle times of Phosphor run only while Lambent has no connection to
   it. This needs a Phosphor with `session.claimIdle`. With an older one, Phosphor keeps its times.
@@ -449,6 +455,10 @@ All notable changes to Lambent are documented in this file. The format is based 
 
 - The default wallpaper shows after an install. The installed shell had no picture files, so a desktop without a
   wallpaper of the user stayed plain dark.
+- Return in the field for a new folder of the file picker only makes the folder. Before, it could also answer the picker.
+  A held key that opens a folder no longer also chooses it, and a held Escape no longer closes the field and the picker.
+- A held Escape is one press in each window of the shell. Before, its repeats could close more than one thing.
+- At the start of UPower, a battery that is there no longer looks missing for a moment.
 - In a Phosphor that is a window of another session, the shell no longer lets the computer sleep at a critical battery.
   It still warns the user. (phosphorworks/workspace#28)
 - `network.changed` also comes when the Wi-Fi network, the cable or the mobile connection changes. It has the state of
