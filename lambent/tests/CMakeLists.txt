@@ -1713,3 +1713,12 @@ endif()
 # The targets need named screens, as PickerController takes a screen by name.
 phosphor_append_test_environment(test_shell_ipc
     "QT_QPA_PLATFORM=offscreen:configfile=${CMAKE_CURRENT_SOURCE_DIR}/two-screens.json")
+
+# The installed example shell has every file of its source folder.
+add_test(NAME test_shell_install
+    COMMAND ${CMAKE_COMMAND}
+        -DSHELL_BINARY_DIR=${CMAKE_CURRENT_BINARY_DIR}/../shell
+        -DSHELL_SOURCE_DIR=${LAMBENT_SOURCE_DIR}/shell
+        -DSTAGE_DIR=${CMAKE_CURRENT_BINARY_DIR}/shell-install
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/check_shell_install.cmake)
+phosphor_apply_command_test_isolation(test_shell_install)
