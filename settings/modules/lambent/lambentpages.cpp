@@ -58,9 +58,10 @@ private:
 
     QList<ConfigEntry> bar;
     Section(bar, "barPlace").appearance({"edge", "barInset", "drawerFused"});
-    Section(bar, "appIcons").appearance({"trayIcons", "trayLimit", "trayAttention"});
+    Section(bar, "appIcons").appearance({"trayIcons", "trayLimit", "trayAttention", "trayOrder", "trayVisibility"});
     Section(bar, "statusIcons").appearance({"statusOrder", "statusVisibility", "statusLimit", "statusBatteryPercent"});
-    Section(bar, "systemUsage").appearance({"statsStyle", "statsMetrics", "statsMemoryUnit", "statsInterval"});
+    Section(bar, "systemUsage")
+        .appearance({"statsStyle", "statsMetrics", "statsGpuId", "statsMemoryUnit", "statsInterval"});
     Section(bar, "mediaPlayer").appearance({"media", "visualizer"});
 
     QList<ConfigEntry> dock;

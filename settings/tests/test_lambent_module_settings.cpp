@@ -15,6 +15,7 @@
 
 #include <QFile>
 #include <QGuiApplication>
+#include <QHash>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -141,13 +142,41 @@ private Q_SLOTS:
             }
         }
         QCOMPARE(shown.size(), count);
-        QStringList hidden;
         for (const auto& key : settings.keys()) {
-            if (!shown.contains(key)) {
-                hidden.append(key.second);
+            QVERIFY2(shown.contains(key)
+                         || key == std::pair(QString(SettingsGroup::Bell), QStringLiteral("minIntervalMs")),
+                     qPrintable(key.second));
+        }
+
+        // The settings of the shell without a row, by the reason. A person decides about each new one.
+        const QHash<QString, QStringList> withoutRow{
+            {QStringLiteral("the page of the wallpaper is not here yet"),
+             {QStringLiteral("wallpapers"), QStringLiteral("paletteScreen")}},
+            {QStringLiteral("the shell makes it from the wallpaper"),
+             {QStringLiteral("wallpaperColors"), QStringLiteral("wallpaperPalette"),
+              QStringLiteral("wallpaperTraits")}},
+            {QStringLiteral("a part of the choice of the palette"),
+             {QStringLiteral("includedPalette"), QStringLiteral("paletteBeforeWallpaper"),
+              QStringLiteral("libraryPalette"), QStringLiteral("libraryPaletteName"),
+              QStringLiteral("libraryPaletteFormat")}},
+            {QStringLiteral("a copy of the value of the compositor"), {QStringLiteral("gap")}},
+            {QStringLiteral("its row belongs on a page of another module, and no such row is here yet"),
+             {QStringLiteral("monoFont"), QStringLiteral("motion")}},
+            {QStringLiteral("the user changes it in the shell, where the apps and the widgets are"),
+             {QStringLiteral("barLayout"), QStringLiteral("pinnedApps")}},
+        };
+        QStringList decided;
+        for (const QStringList& keys : withoutRow) {
+            decided += keys;
+        }
+        for (const auto& [group, key] : shown) {
+            if (group == kLook) {
+                decided.append(key);
             }
         }
-        QCOMPARE(hidden, QStringList{QStringLiteral("minIntervalMs")});
+        decided.sort();
+        // A key that is there twice, or that the shell does not have, fails here too.
+        QCOMPARE(decided, AppearanceStore::defaults().keys());
         QVERIFY(QDir(m_dir->path()).isEmpty());
     }
 
@@ -212,6 +241,41 @@ private Q_SLOTS:
         idle.discard();
         QVERIFY(!idle.isDirty());
         QCOMPARE(settings.value(kIdle, kLockTime), QVariant(300));
+    }
+
+    // A page offers steps and choices, and a file can hold any value of the range. Only a change of that row changes
+    // it.
+    void aValueBetweenTheStepsStays()
+    {
+        const QJsonObject look{
+            {QStringLiteral("dockIconSize"), 37},
+            {QStringLiteral("trayOrder"), QJsonArray{QStringLiteral("id:Steam")}},
+            {QStringLiteral("trayVisibility"), QJsonObject{{QStringLiteral("id:Gone"), QStringLiteral("pinned")}}},
+            {QStringLiteral("statsGpuId"), QStringLiteral("0000:99:00.0")}};
+        write("appearance.json",
+              QJsonDocument(QJsonObject{{QStringLiteral("version"), 1}, {QStringLiteral("settings"), look}}).toJson());
+        write("idle.json", R"({"ac": {"dimTimeoutSec": 95, "suspendTimeoutSec": 80000}})");
+        write("nightlight.json", R"({"latitude": 52.3702, "longitude": 4.8952})");
+        LambentSettings settings(m_dir->path());
+        QCOMPARE(settings.value(kLook, QStringLiteral("dockIconSize")), QVariant(37));
+        QCOMPARE(settings.value(kIdle, QStringLiteral("ac.dimTimeoutSec")), QVariant(95));
+        QCOMPARE(settings.value(kNight, QStringLiteral("latitude")), QVariant(52.3702));
+
+        settings.setValue(kLook, QStringLiteral("trayLimit"), 3);
+        settings.setValue(kIdle, kLockTime, 600);
+        settings.setValue(kNight, QStringLiteral("temperature"), 4000);
+        QVERIFY(settings.commit());
+        const QJsonObject saved = json("appearance.json").value(QLatin1String("settings")).toObject();
+        for (auto it = look.begin(); it != look.end(); ++it) {
+            QCOMPARE(saved.value(it.key()), it.value());
+        }
+        QCOMPARE(saved.value(QLatin1String("trayLimit")), QJsonValue(3));
+        QCOMPARE(json("idle.json").value(QLatin1String("ac")).toObject(),
+                 (QJsonObject{{QStringLiteral("dimTimeoutSec"), 95},
+                              {QStringLiteral("lockTimeoutSec"), 600},
+                              {QStringLiteral("suspendTimeoutSec"), 80000}}));
+        QCOMPARE(json("nightlight.json").value(QLatin1String("latitude")), QJsonValue(52.3702));
+        QCOMPARE(json("nightlight.json").value(QLatin1String("longitude")), QJsonValue(4.8952));
     }
 
     void aValueThatTheShellRefusesChangesNothing()
