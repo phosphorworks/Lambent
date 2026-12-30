@@ -243,8 +243,8 @@ All notable changes to Lambent are documented in this file. The format is based 
   advertises the interface. (phosphorworks/workspace#151)
 - `bar.changed`, `clipboard.changed`, `filepicker.changed`, `globalshortcuts.changed` and `shell.changed` tell the new
   state of these targets. They have no name of an app and no text of the user. (phosphorworks/workspace#199)
-- Facet has the first pages of Lambent: Lock screen and Night light. They change the settings files of the shell, and
-  the shell follows them. (phosphorworks/workspace#28)
+- Facet has the first pages of Lambent: Bar, Lock screen and Night light. They change the settings files of the shell,
+  and the shell follows them. (phosphorworks/workspace#28)
 
 ### Changed
 

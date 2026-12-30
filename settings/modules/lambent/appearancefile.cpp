@@ -64,6 +64,7 @@ struct Row
         {.key = "uiFont"},
         {.key = "textScale", .range = Range{90, 115}},
         // Bar
+        {.key = "barLayout"},
         {.key = "edge", .choices = choicesOf("top bottom")},
         {.key = "barInset", .range = Range{6, 30}},
         {.key = "drawerFused"},

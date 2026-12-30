@@ -36,11 +36,16 @@ target_link_libraries(test_lambent_pages
         PhosphorDesignQmlplugin
         PhosphorSettings::PhosphorSettingsQml
         PhosphorSettingsQmlplugin
+        PhosphorShell::PhosphorShell
         PhosphorStyle::PhosphorStyleQml
         PhosphorStyleQmlplugin
+        Qt6::DBus
         Qt6::Quick
         Qt6::QuickControls2
         Qt6::Test
+)
+target_compile_definitions(test_lambent_pages PRIVATE
+    LAMBENT_BAR_SOURCE="${CMAKE_CURRENT_SOURCE_DIR}/../../lambent/src/barcontroller.cpp"
 )
 add_test(NAME test_lambent_pages COMMAND test_lambent_pages)
 

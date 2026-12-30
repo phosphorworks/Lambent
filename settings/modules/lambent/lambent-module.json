@@ -8,6 +8,13 @@
     "IssuesUrl": "https://github.com/phosphorworks/Lambent/issues",
     "Pages": [
         {
+            "Id": "bar",
+            "Name": "Bar",
+            "Icon": "configure-toolbars",
+            "Keywords": ["bar", "panel", "tray", "widgets"],
+            "Anchors": ["barWidgets", "barLayout", "barPlace", "edge", "barInset", "drawerFused", "appIcons", "trayIcons", "trayLimit", "trayAttention", "trayOrder", "trayVisibility", "statusIcons", "statusOrder", "statusVisibility", "statusLimit", "statusBatteryPercent", "systemUsage", "statsStyle", "statsMetrics", "statsGpuId", "statsMemoryUnit", "statsInterval", "mediaPlayer", "media", "visualizer"]
+        },
+        {
             "Id": "lock-screen",
             "Name": "Lock screen",
             "Icon": "system-lock-screen",
@@ -26,6 +33,26 @@
         {"Page": "night-light", "Id": "screens", "Version": 1}
     ],
     "Search": [
+        {"Page": "bar", "Anchor": "barLayout", "Title": "Widgets of the bar", "Keywords": ["add", "order"]},
+        {"Page": "bar", "Anchor": "edge", "Title": "Screen edge of the bar", "Keywords": ["top", "bottom"]},
+        {"Page": "bar", "Anchor": "barInset", "Title": "Distance of the bar from the edge", "Keywords": ["gap"]},
+        {"Page": "bar", "Anchor": "drawerFused", "Title": "Attach popups to bar", "Keywords": ["panels"]},
+        {"Page": "bar", "Anchor": "trayIcons", "Title": "Icon colors in the tray", "Keywords": ["monochrome"]},
+        {"Page": "bar", "Anchor": "trayLimit", "Title": "Maximum visible icons in the tray", "Keywords": ["number"]},
+        {"Page": "bar", "Anchor": "trayAttention", "Title": "Bring up tray icons that need attention", "Keywords": ["attention"]},
+        {"Page": "bar", "Anchor": "trayOrder", "Title": "Order of the app icons", "Keywords": ["tray", "sort"]},
+        {"Page": "bar", "Anchor": "trayVisibility", "Title": "App icons in the tray", "Keywords": ["hidden", "pinned"]},
+        {"Page": "bar", "Anchor": "statusOrder", "Title": "Order of the status icons", "Keywords": ["sort"]},
+        {"Page": "bar", "Anchor": "statusVisibility", "Title": "Status icons", "Keywords": ["wifi", "sound", "bluetooth"]},
+        {"Page": "bar", "Anchor": "statusLimit", "Title": "Maximum visible status icons", "Keywords": ["number"]},
+        {"Page": "bar", "Anchor": "statusBatteryPercent", "Title": "Battery percentage", "Keywords": ["percent"]},
+        {"Page": "bar", "Anchor": "statsStyle", "Title": "Style of the system usage", "Keywords": ["meters", "graphs"]},
+        {"Page": "bar", "Anchor": "statsMetrics", "Title": "Shown values of the system usage", "Keywords": ["cpu", "gpu", "memory", "network", "storage"]},
+        {"Page": "bar", "Anchor": "statsGpuId", "Title": "Graphics card", "Keywords": ["gpu"]},
+        {"Page": "bar", "Anchor": "statsMemoryUnit", "Title": "Memory shown as", "Keywords": ["percent", "amount"]},
+        {"Page": "bar", "Anchor": "statsInterval", "Title": "Update interval of the system usage", "Keywords": ["seconds"]},
+        {"Page": "bar", "Anchor": "media", "Title": "Media controls in the bar", "Keywords": ["music", "player"]},
+        {"Page": "bar", "Anchor": "visualizer", "Title": "Visualizer", "Keywords": ["music", "ribbon", "halo"]},
         {"Page": "lock-screen", "Anchor": "lockLayout", "Title": "Lock screen layout", "Keywords": ["split", "centered"]},
         {"Page": "lock-screen", "Anchor": "lockMedia", "Title": "Media controls on the lock screen", "Keywords": ["music"]},
         {"Page": "lock-screen", "Anchor": "lockNotifications", "Title": "Notifications on the lock screen", "Keywords": ["privacy"]},
