@@ -275,9 +275,14 @@ void IdleController::setCompositorOwnsIdle(bool owned)
 
 void IdleController::setControlsComputer(bool controls)
 {
-    if (m_controlsComputer != controls) {
-        m_controlsComputer = controls;
-        rebuildStages();
+    if (m_controlsComputer == controls) {
+        return;
+    }
+    m_controlsComputer = controls;
+    const QPointer<IdleController> self(this);
+    rebuildStages();
+    if (self) {
+        Q_EMIT controlsComputerChanged();
     }
 }
 

@@ -5539,6 +5539,7 @@ private Q_SLOTS:
         QVERIFY(shell.idle.effectiveDpmsTimeoutSec() > 0);
         QCOMPARE(shell.idle.effectiveDimTimeoutSec(), 0);
         QCOMPARE(shell.idle.effectiveSuspendTimeoutSec(), 0);
+        QVERIFY(!shell.idle.controlsComputer());
         QVERIFY(!isDouble);
     }
 

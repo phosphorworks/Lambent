@@ -197,7 +197,28 @@ void PowerPolicyController::attachIdleController()
     m_idleController->setSuspendInhibitedProvider([self]() {
         return self ? self->isSuspendInhibited() : false;
     });
+    QObject::connect(m_idleController, &IdleController::controlsComputerChanged, this,
+                     &PowerPolicyController::onControlsComputerChanged);
     m_idleController->setOnBattery(isOnBattery());
+}
+
+bool PowerPolicyController::controlsComputer() const
+{
+    return !m_idleController || m_idleController->controlsComputer();
+}
+
+void PowerPolicyController::onControlsComputerChanged()
+{
+    const QPointer<PowerPolicyController> self(this);
+    if (!controlsComputer()) {
+        cancelCriticalGrace(/*emitCancelledSignal=*/true);
+        if (self && m_displayDimmed) {
+            (void)setDisplayDimmed(false);
+        }
+    }
+    if (self) {
+        updateBatteryPolicy();
+    }
 }
 
 void PowerPolicyController::detachIdleController()
@@ -562,7 +583,8 @@ bool PowerPolicyController::evaluateBatteryPolicy()
         m_lowWarningSent = true;
 
         // No countdown runs while an app holds off the sleep.
-        const bool countsDown = !m_criticalActionTaken && m_criticalAction != CriticalAction::Ignore
+        const bool countsDown = controlsComputer() && !m_criticalActionTaken
+            && m_criticalAction != CriticalAction::Ignore
             && (m_overrideSuspendInhibitOnCritical || !isSuspendInhibited());
         const bool willHibernate = (m_criticalAction == CriticalAction::Hibernate) && canHibernateResolved();
         // The warning that is out names a countdown that does not come, does not name the one that starts now, or
@@ -738,7 +760,7 @@ bool PowerPolicyController::triggerCriticalPowerActionNow()
 
 bool PowerPolicyController::executeCriticalAction()
 {
-    if (m_criticalAction == CriticalAction::Ignore) {
+    if (m_criticalAction == CriticalAction::Ignore || !controlsComputer()) {
         return false;
     }
     if (!m_overrideSuspendInhibitOnCritical && isSuspendInhibited()) {
@@ -768,6 +790,9 @@ bool PowerPolicyController::executeCriticalAction()
 
 bool PowerPolicyController::requestIdleSuspend()
 {
+    if (!controlsComputer()) {
+        return false;
+    }
     if (isSuspendInhibited()) {
         qCDebug(lcPowerPolicy) << "Idle auto-suspend suppressed by active inhibitor";
         return false;
@@ -854,6 +879,10 @@ bool PowerPolicyController::invokeHibernateAction(bool fallbackToSuspend)
 
 bool PowerPolicyController::callLogindPowerAction(const QString& method, bool fallbackToSuspend)
 {
+    // The session can change while Hibernate waits for its answer, and Suspend is the next try.
+    if (!controlsComputer()) {
+        return false;
+    }
     if (m_logindService.isEmpty() || !m_systemBus.isConnected()) {
         qCWarning(lcPowerPolicy) << "logind" << method << "skipped: system bus is not connected";
         return false;
@@ -875,8 +904,13 @@ bool PowerPolicyController::callLogindPowerAction(const QString& method, bool fa
                              qCWarning(lcPowerPolicy) << "logind" << method << "failed:" << reply.error().message();
                              if (fallbackToSuspend && method != QLatin1String("Suspend")) {
                                  qCInfo(lcPowerPolicy) << "Falling back to logind Suspend";
-                                 (void)self->callLogindPowerAction(QStringLiteral("Suspend"),
-                                                                   /*fallbackToSuspend=*/false);
+                                 if (!self->callLogindPowerAction(QStringLiteral("Suspend"),
+                                                                  /*fallbackToSuspend=*/false)
+                                     && !self->controlsComputer()) {
+                                     // The countdown starts again when the shell controls the computer again.
+                                     self->m_criticalActionTaken = false;
+                                     self->updateBatteryPolicy();
+                                 }
                              } else {
                                  self->replaceCriticalWarning();
                              }
@@ -887,6 +921,9 @@ bool PowerPolicyController::callLogindPowerAction(const QString& method, bool fa
 
 bool PowerPolicyController::setDisplayDimmed(bool dimmed)
 {
+    if (dimmed && !controlsComputer()) {
+        return false;
+    }
     if (!m_useDbusBackend) {
         if (!m_backend.setDimmed) {
             return false;
