@@ -36,10 +36,9 @@ namespace PhosphorShellApp {
  * - `suspend`: respects `isSuspendInhibited()` and `IdleService::isInhibited()`,
  *   emits `suspendRequested()`, and invokes the suspend handler (`logind` Suspend).
  *
- * A timeout of 0 omits that stage completely. When a compositor owns session
- * idle timers (`compositorOwnsIdle == true`) and no user `idle.json` override
- * exists, the client-side ladder disarms cleanly to avoid duplicate locks or
- * competing DPMS transitions.
+ * A timeout of 0 omits that stage completely. While the compositor runs the idle
+ * times (`compositorOwnsIdle == true`), this class has no stages, so only one
+ * program locks the session and turns the outputs off.
  */
 class IdleController final : public QObject
 {
@@ -72,7 +71,6 @@ class IdleController final : public QObject
                    timeoutsChanged)
     Q_PROPERTY(
         bool compositorOwnsIdle READ compositorOwnsIdle WRITE setCompositorOwnsIdle NOTIFY compositorOwnsIdleChanged)
-    Q_PROPERTY(bool hasUserConfig READ hasUserConfig NOTIFY timeoutsChanged)
     Q_PROPERTY(PhosphorServiceIdle::IdleService* service READ service CONSTANT)
 
 public:
@@ -228,23 +226,15 @@ public:
     [[nodiscard]] int effectiveDpmsTimeoutSec() const noexcept;
     [[nodiscard]] int effectiveSuspendTimeoutSec() const noexcept;
 
+    /// True while Phosphor runs the idle times, so the times of this class have no effect.
     [[nodiscard]] bool compositorOwnsIdle() const noexcept
     {
         return m_compositorOwnsIdle;
-    }
-    [[nodiscard]] bool hasUserConfig() const noexcept
-    {
-        return m_hasUserConfig;
     }
     /// The settings of `idle.json`. A change of them changes the ladder.
     [[nodiscard]] ConfigFile& config() noexcept
     {
         return m_config;
-    }
-    /// True when Phosphor runs the idle times and the user has none here, so the times of this class have no effect.
-    [[nodiscard]] bool isIdleOfCompositor() const noexcept
-    {
-        return m_compositorOwnsIdle && !m_hasUserConfig;
     }
     [[nodiscard]] PhosphorServiceIdle::IdleService* service() noexcept
     {
@@ -269,6 +259,9 @@ public:
     void setBatterySuspendTimeoutSec(int seconds);
 
     void setCompositorOwnsIdle(bool owned);
+    /// False in a session that is a window of another one: the session can lock, but it must not dim the screen of the
+    /// computer or suspend it.
+    void setControlsComputer(bool controls);
 
     void setDimHandler(std::function<bool(bool)> handler);
     void setSuspendHandler(std::function<bool()> handler);
@@ -330,8 +323,8 @@ private:
     int m_lastHandledStage = 0;
     int m_armRetries = 0;
     bool m_onBattery = false;
-    bool m_hasUserConfig = false;
     bool m_compositorOwnsIdle = false;
+    bool m_controlsComputer = true;
     bool m_dimmedByIdle = false;
     bool m_dpmsOffByIdle = false;
     bool m_compositorLost = false;

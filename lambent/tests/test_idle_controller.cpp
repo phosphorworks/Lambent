@@ -84,7 +84,6 @@ private Q_SLOTS:
         QCOMPARE(ctrl.config().rules().data(), PhosphorShellApp::IdleSettings::Rules.data());
         QCOMPARE(ctrl.config().rules().size(), PhosphorShellApp::IdleSettings::Rules.size());
         QVERIFY(ctrl.isOutputPowerAvailable());
-        QVERIFY(!ctrl.hasUserConfig());
         QVERIFY(!ctrl.isOnBattery());
         QCOMPARE(ctrl.dimTimeoutSec(), PhosphorShellApp::IdleController::DefaultAcDimTimeoutSec);
         QCOMPARE(ctrl.lockTimeoutSec(), PhosphorShellApp::IdleController::DefaultLockTimeoutSec);
@@ -94,13 +93,13 @@ private Q_SLOTS:
         const QVariantList stages = ctrl.stages();
         QCOMPARE(stages.size(), 4);
         QCOMPARE(stages[0].toMap().value(PhosphorServiceIdle::StageKey::Name).toString(), QStringLiteral("dim"));
-        QCOMPARE(stages[0].toMap().value(PhosphorServiceIdle::StageKey::TimeoutMs).toLongLong(), 240000);
+        QCOMPARE(stages[0].toMap().value(PhosphorServiceIdle::StageKey::TimeoutMs).toLongLong(), 300000);
         QCOMPARE(stages[1].toMap().value(PhosphorServiceIdle::StageKey::Name).toString(), QStringLiteral("lock"));
         QCOMPARE(stages[1].toMap().value(PhosphorServiceIdle::StageKey::TimeoutMs).toLongLong(), 300000);
         QCOMPARE(stages[2].toMap().value(PhosphorServiceIdle::StageKey::Name).toString(), QStringLiteral("dpms"));
         QCOMPARE(stages[2].toMap().value(PhosphorServiceIdle::StageKey::TimeoutMs).toLongLong(), 600000);
         QCOMPARE(stages[3].toMap().value(PhosphorServiceIdle::StageKey::Name).toString(), QStringLiteral("suspend"));
-        QCOMPARE(stages[3].toMap().value(PhosphorServiceIdle::StageKey::TimeoutMs).toLongLong(), 1800000);
+        QCOMPARE(stages[3].toMap().value(PhosphorServiceIdle::StageKey::TimeoutMs).toLongLong(), 900000);
 
         QSignalSpy dimSpy(&ctrl, &PhosphorShellApp::IdleController::dimRequested);
         QSignalSpy dimmedSpy(&ctrl, &PhosphorShellApp::IdleController::dimmedChanged);
@@ -191,7 +190,7 @@ private Q_SLOTS:
         QCOMPARE(batteryStages[0].toMap().value(PhosphorServiceIdle::StageKey::TimeoutMs).toLongLong(), 120000);
         QCOMPARE(batteryStages[1].toMap().value(PhosphorServiceIdle::StageKey::Name).toString(),
                  QStringLiteral("lock"));
-        QCOMPARE(batteryStages[1].toMap().value(PhosphorServiceIdle::StageKey::TimeoutMs).toLongLong(), 180000);
+        QCOMPARE(batteryStages[1].toMap().value(PhosphorServiceIdle::StageKey::TimeoutMs).toLongLong(), 300000);
         QCOMPARE(batteryStages[2].toMap().value(PhosphorServiceIdle::StageKey::Name).toString(),
                  QStringLiteral("dpms"));
         QCOMPARE(batteryStages[2].toMap().value(PhosphorServiceIdle::StageKey::TimeoutMs).toLongLong(), 300000);
@@ -223,7 +222,6 @@ private Q_SLOTS:
 
         // Persisted JSON reloads both AC and battery profiles cleanly.
         PhosphorShellApp::IdleController reloaded(cfgPath, power.make());
-        QVERIFY(reloaded.hasUserConfig());
         QCOMPARE(reloaded.acDimTimeoutSec(), 180);
         QCOMPARE(reloaded.acLockTimeoutSec(), 360);
         QCOMPARE(reloaded.acDpmsTimeoutSec(), 720);
@@ -361,7 +359,6 @@ private Q_SLOTS:
         ctrl.setLockTimeoutSec(120);
         ctrl.setDpmsTimeoutSec(120);
         ctrl.setSuspendTimeoutSec(120);
-        QVERIFY(ctrl.hasUserConfig());
         QCOMPARE(ctrl.stages().size(), 4);
         QCOMPARE(ctrl.stages()[0].toMap().value(PhosphorServiceIdle::StageKey::Name).toString(), QStringLiteral("dim"));
         QCOMPARE(ctrl.stages()[1].toMap().value(PhosphorServiceIdle::StageKey::Name).toString(),
@@ -399,7 +396,6 @@ private Q_SLOTS:
 
         // Persisted JSON reloads cleanly in a new controller instance.
         PhosphorShellApp::IdleController reloaded(cfgPath, power.make());
-        QVERIFY(reloaded.hasUserConfig());
         QCOMPARE(reloaded.dimTimeoutSec(), 0);
         QCOMPARE(reloaded.lockTimeoutSec(), 0);
         QCOMPARE(reloaded.dpmsTimeoutSec(), 0);
@@ -407,7 +403,7 @@ private Q_SLOTS:
         QVERIFY(reloaded.stages().isEmpty());
     }
 
-    void compositorOwnershipDisarmsDefaultsWithoutOverridingUserConfig()
+    void noStagesWhileTheCompositorOwnsTheIdleTimes()
     {
         QTemporaryDir dir;
         QVERIFY(dir.isValid());
@@ -417,7 +413,7 @@ private Q_SLOTS:
         PhosphorShellApp::IdleController ctrl(cfgPath, power.make());
         QCOMPARE(ctrl.stages().size(), 4);
 
-        // When Phosphor owns session idle and user has no idle.json, client ladder disarms.
+        QSignalSpy timeoutsSpy(&ctrl, &PhosphorShellApp::IdleController::timeoutsChanged);
         ctrl.setCompositorOwnsIdle(true);
         QVERIFY(ctrl.compositorOwnsIdle());
         QCOMPARE(ctrl.effectiveDimTimeoutSec(), 0);
@@ -426,15 +422,14 @@ private Q_SLOTS:
         QCOMPARE(ctrl.effectiveSuspendTimeoutSec(), 0);
         QVERIFY(ctrl.stages().isEmpty());
 
-        // Leaving Phosphor re-arms the default ladder.
-        ctrl.setCompositorOwnsIdle(false);
-        QCOMPARE(ctrl.stages().size(), 4);
-
-        // Explicit user configuration overrides compositor deferral.
-        ctrl.setCompositorOwnsIdle(true);
-        QVERIFY(ctrl.stages().isEmpty());
+        // A time of the user waits too. Otherwise two programs lock the session.
         ctrl.setLockTimeoutSec(180);
-        QVERIFY(ctrl.hasUserConfig());
+        QCOMPARE(timeoutsSpy.count(), 1);
+        QCOMPARE(ctrl.lockTimeoutSec(), 180);
+        QCOMPARE(ctrl.effectiveLockTimeoutSec(), 0);
+        QVERIFY(ctrl.stages().isEmpty());
+
+        ctrl.setCompositorOwnsIdle(false);
         QCOMPARE(ctrl.effectiveLockTimeoutSec(), 180);
         QCOMPARE(ctrl.stages().size(), 4);
     }
@@ -452,7 +447,6 @@ private Q_SLOTS:
 
         RecordedPowerBackend power;
         PhosphorShellApp::IdleController ctrl(cfgPath, power.make());
-        QVERIFY(!ctrl.hasUserConfig());
         QCOMPARE(ctrl.dimTimeoutSec(), PhosphorShellApp::IdleController::DefaultAcDimTimeoutSec);
         QCOMPARE(ctrl.lockTimeoutSec(), PhosphorShellApp::IdleController::DefaultLockTimeoutSec);
         QCOMPARE(ctrl.dpmsTimeoutSec(), PhosphorShellApp::IdleController::DefaultDpmsTimeoutSec);
@@ -467,7 +461,6 @@ private Q_SLOTS:
         QSignalSpy changedSpy(&ctrl, &PhosphorShellApp::IdleController::timeoutsChanged);
         ctrl.config().load();
         QCOMPARE(changedSpy.count(), 1);
-        QVERIFY(ctrl.hasUserConfig());
         QCOMPARE(ctrl.dimTimeoutSec(), 70);
         QVERIFY(write(R"({"ac": {"dimTimeoutSec": -1, "lockTimeoutSec": 90}})"));
         ctrl.config().load();

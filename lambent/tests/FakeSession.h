@@ -19,6 +19,7 @@
 #include <QJsonObject>
 #include <QList>
 #include <QObject>
+#include <QSet>
 #include <QString>
 #include <QStringList>
 #include <QTemporaryDir>
@@ -218,8 +219,9 @@ class FakePhosphorIdle final : public QObject, protected PhosphorIpc::IpcCallCon
 public:
     FakePhosphorIdle()
     {
-        QObject::connect(&router, &PhosphorIpc::IpcRouter::connectionClosed, this, [this] {
+        QObject::connect(&router, &PhosphorIpc::IpcRouter::connectionClosed, this, [this](quint64 connection) {
             holds.clear();
+            claims.remove(connection);
         });
     }
     [[nodiscard]] bool start()
@@ -231,6 +233,7 @@ public:
     {
         router.stop();
         holds.clear();
+        claims.clear();
     }
     [[nodiscard]] QString socket() const
     {
@@ -239,9 +242,10 @@ public:
 
     Q_INVOKABLE QVariantMap status()
     {
-        return {{QStringLiteral("lockBeforeSleep"), true},   {QStringLiteral("sleepInhibitorHeld"), true},
-                {QStringLiteral("idleLockTimeoutSec"), 300}, {QStringLiteral("idleDpmsTimeoutSec"), 600},
-                {QStringLiteral("idle"), m_isIdle},          {QStringLiteral("idleInhibited"), !holds.isEmpty()}};
+        return {{QStringLiteral("fullSession"), isFullSession},     {QStringLiteral("lockBeforeSleep"), true},
+                {QStringLiteral("sleepInhibitorHeld"), true},       {QStringLiteral("idleLockTimeoutSec"), 300},
+                {QStringLiteral("idleDpmsTimeoutSec"), 600},        {QStringLiteral("idle"), m_isIdle},
+                {QStringLiteral("idleInhibited"), !holds.isEmpty()}};
     }
     Q_INVOKABLE QVariantMap inhibitIdle(const QString& reason, int minutes, bool untilDisconnect)
     {
@@ -269,6 +273,19 @@ public:
         tellIdle(m_isIdle);
         return isGone;
     }
+    /// The shell runs the idle times until its connection ends.
+    Q_INVOKABLE bool claimIdle()
+    {
+        if (refusesClaims) {
+            sendErrorReply(QStringLiteral("UNAVAILABLE"), QStringLiteral("The session does not run."));
+            return false;
+        }
+        claims.insert(connectionId());
+        if (silentClaims) {
+            waitingClaim = deferReply();
+        }
+        return true;
+    }
     void answer()
     {
         for (qsizetype i = 0; i < waitingIds.size(); ++i) {
@@ -291,6 +308,13 @@ public:
     bool silent = false;
     bool refuses = false;
     int refused = 0;
+    /// The connections that run the idle times. Without one, Phosphor runs them.
+    QSet<quint64> claims;
+    bool refusesClaims = false;
+    bool isFullSession = true;
+    /// It accepts the claim, and the test answers with waitingClaim.
+    bool silentClaims = false;
+    PhosphorIpc::IpcPendingReply waitingClaim;
     /// The reasons of the holds by their ID.
     QHash<QString, QString> holds;
     std::vector<PhosphorIpc::IpcPendingReply> waiting;

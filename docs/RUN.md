@@ -260,10 +260,21 @@ lambentctl call config.unset idle.battery.lockTimeoutSec
 `config.unset` takes the setting out of the file, so it has its default. `config.changed` gives the paths of the
 settings that changed.
 
-In a Phosphor session, Phosphor runs the idle times until you have a value of your own in `idle.json`. `config.get` then
-has the owner `phosphor`, and `config.set` fails with `NOT_SUPPORTED` for these times. The error names the setting of
-Phosphor for the lock and for the screens. Phosphor has no setting for the other two. To use the times of the shell
-there, write a value in `idle.json`.
+These are the idle times without a value of your own:
+
+| Step | Plugged in | On battery |
+| --- | --- | --- |
+| Dim the screen | 5 minutes | 2 minutes |
+| Lock the session | 5 minutes | 5 minutes |
+| Turn the screens off | 10 minutes | 5 minutes |
+| Suspend the computer | 15 minutes | 10 minutes |
+
+In a Phosphor session, the shell runs the idle times, and the two times of Phosphor have no effect. Phosphor runs its
+own two times only in these cases: the shell has no connection to it, the shell could not load its scene, or Phosphor
+refuses. So one program at a time locks the session. In a Phosphor that is a window of another session, the shell does
+not dim the screen or suspend the computer. When Phosphor runs the times, `config.get` has the owner `phosphor`, and
+`config.set` fails with `NOT_SUPPORTED` for the idle times. The error names the setting of Phosphor for the lock and for
+the screens. Phosphor has no setting for the other two.
 
 The shell takes your edits of these files in `~/.config/phosphor-works/lambent/` at once:
 

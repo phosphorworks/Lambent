@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include "IdleController.h"
 #include "IdleHolds.h"
 #include "PhosphorLiveController.h"
 
@@ -39,6 +40,24 @@ void followCompositor(IdleHolds& holds, const PhosphorLiveController& compositor
 {
     QObject::connect(&compositor, &PhosphorLiveController::connectedChanged, &holds, &IdleHolds::compositorChanged);
     QObject::connect(&compositor, &PhosphorLiveController::availableChanged, &holds, &IdleHolds::compositorChanged);
+}
+
+void followCompositor(IdleController& idle, const PhosphorLiveController& compositor)
+{
+    const auto sync = [&idle, &compositor] {
+        const bool isPhosphor = compositor.available();
+        const bool ofCompositor = isPhosphor && !compositor.idleClaimed();
+        // The times end before the other value changes, and start after it.
+        if (ofCompositor) {
+            idle.setCompositorOwnsIdle(true);
+        }
+        idle.setControlsComputer(!isPhosphor || compositor.isFullSession());
+        idle.setCompositorOwnsIdle(ofCompositor);
+    };
+    sync();
+    QObject::connect(&compositor, &PhosphorLiveController::availableChanged, &idle, sync);
+    QObject::connect(&compositor, &PhosphorLiveController::idleClaimedChanged, &idle, sync);
+    QObject::connect(&compositor, &PhosphorLiveController::sessionStatusChanged, &idle, sync);
 }
 
 } // namespace PhosphorShellApp

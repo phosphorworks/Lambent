@@ -2096,7 +2096,7 @@ Result: object.
 | --- | --- | --- |
 | `idle` | boolean | The first idle time ended, with no input since. |
 | `stage` | string | The last step of the shell: dim, lock, dpms or suspend. Empty: there was none, or the compositor owns the idle times. |
-| `inhibited` | boolean | Something stops the idle time. With the owner compositor, it can be a window or an app that inhibitors does not have. phosphorctl call session.inhibitors gives all of them. |
+| `inhibited` | boolean | Something stops the idle time. In a Phosphor session, it can be a window or an app that inhibitors does not have. phosphorctl call session.inhibitors gives all of them. |
 | `keepAwake` | object | Keep awake of the user, with enabled and until. until is the end in UTC, as ISO 8601, or null when it is off or has no end. |
 | `inhibitors` | array | The holds of the shell, each with id, app, kind and reason. kind is command for idle.inhibit, keepAwake for keep awake of the user, or portal for an app. |
 | `inhibitors.reason` | string; not in a reduced answer | Why the session must stay awake. |

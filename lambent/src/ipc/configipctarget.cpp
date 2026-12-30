@@ -246,7 +246,7 @@ QJsonObject ConfigIpcTarget::get(const QString& path)
     if (!setting) {
         return {};
     }
-    const bool isOfCompositor = setting->isIdle && context().idle->isIdleOfCompositor();
+    const bool isOfCompositor = setting->isIdle && context().idle->compositorOwnsIdle();
     return {{QStringLiteral("value"), setting->file->value(setting->rule->path)},
             {QStringLiteral("default"), setting->rule->defaultValue()},
             {QStringLiteral("saved"), setting->file->isSaved(setting->rule->path)},
@@ -259,7 +259,7 @@ void ConfigIpcTarget::set(const QString& path, const QVariant& value)
     if (!setting) {
         return;
     }
-    if (setting->isIdle && context().idle->isIdleOfCompositor()) {
+    if (setting->isIdle && context().idle->compositorOwnsIdle()) {
         const QString other = compositorSetting(setting->rule->path);
         fail(PhosphorIpc::ErrorCode::NotSupported,
              other.isEmpty() ? QStringLiteral("Phosphor runs the idle times, and it has no setting for this one.")

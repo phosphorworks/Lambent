@@ -4960,7 +4960,7 @@ private Q_SLOTS:
                                        QStringLiteral("power.criticalBatteryThresholdPct")}));
     }
 
-    // With Phosphor, its own idle times count until the user has times for the shell.
+    // While Phosphor runs the idle times, those of the shell have no effect, also those of the user.
     void configNamesTheOwnerOfTheIdleTimes()
     {
         Shell shell;
@@ -4981,13 +4981,11 @@ private Q_SLOTS:
             QCOMPARE(reply.errorCode, QStringLiteral("NOT_SUPPORTED"));
             QVERIFY2(reply.errorMessage.contains(QLatin1String(text)), qPrintable(reply.errorMessage));
         }
-        QVERIFY(!shell.idle.hasUserConfig());
         QVERIFY(!shell.call(QStringLiteral("config.set"), {QStringLiteral("bell.enabled"), false}).isError());
 
         shell.idle.setCompositorOwnsIdle(false);
-        QVERIFY(!shell.call(QStringLiteral("config.set"), {lock, 90}).isError());
-        shell.idle.setCompositorOwnsIdle(true);
         QCOMPARE(owner(lock), QStringLiteral("lambent"));
+        QVERIFY(!shell.call(QStringLiteral("config.set"), {lock, 90}).isError());
         // A wrong edit keeps the time of the user, and the command corrects it.
         QFile file(shell.idle.config().path());
         QVERIFY(file.open(QIODevice::WriteOnly) && file.write(R"({"battery": {"lockTimeoutSec": "90s"}})") > 0);
@@ -4996,8 +4994,9 @@ private Q_SLOTS:
         QCOMPARE(owner(lock), QStringLiteral("lambent"));
         QVERIFY(!shell.idle.stages().isEmpty());
         QVERIFY(!shell.call(QStringLiteral("config.set"), {lock, 90}).isError());
-        QVERIFY(!shell.call(QStringLiteral("config.unset"), {lock}).isError());
+        shell.idle.setCompositorOwnsIdle(true);
         QCOMPARE(owner(lock), QStringLiteral("phosphor"));
+        QVERIFY(!shell.call(QStringLiteral("config.unset"), {lock}).isError());
     }
 
     void configTellsTheMistakesInTheFiles()
@@ -5443,6 +5442,104 @@ private Q_SLOTS:
             QCOMPARE(set(wrong).errorCode, QStringLiteral("INVALID_ARG"));
         }
         QCOMPARE(state(), off);
+    }
+
+    // Two programs with idle times lock the session two times, and no program leaves it open.
+    void oneProgramRunsTheIdleTimes()
+    {
+        SessionTestSupport::FakePhosphorIdle phosphor;
+        QVERIFY(phosphor.start());
+        Shell shell;
+        QVERIFY(shell.start());
+        followCompositor(shell.idle, shell.compositor);
+        const auto shellRuns = [&shell] {
+            return !shell.idle.stages().isEmpty();
+        };
+        const auto owner = [&shell] {
+            return shell.call(QStringLiteral("idle.status")).result[QLatin1String("owner")].toString();
+        };
+        // Without Phosphor, only the shell has idle times.
+        QVERIFY(shellRuns());
+
+        // Each start of the times of the shell needs the claim.
+        bool isDouble = false;
+        connect(&shell.idle, &IdleController::stagesChanged, &shell.idle, [&] {
+            isDouble = isDouble || (shell.compositor.available() && shellRuns() && phosphor.claims.isEmpty());
+        });
+        // A time of the user changes nothing here.
+        shell.idle.setLockTimeoutSec(60);
+        shell.compositor.setSocketPathOverride(phosphor.socket());
+        QVERIFY(!shellRuns());
+        QCOMPARE(owner(), QStringLiteral("compositor"));
+
+        // Phosphor accepted the claim, and the shell does not know it yet.
+        phosphor.silentClaims = true;
+        shell.compositor.start();
+        QTRY_COMPARE(phosphor.claims.size(), 1);
+        QTRY_VERIFY(shell.compositor.sessionStatusKnown());
+        QVERIFY(!shellRuns());
+        phosphor.waitingClaim.finish(true);
+        QTRY_VERIFY(shellRuns());
+        QCOMPARE(owner(), QStringLiteral("shell"));
+        phosphor.silentClaims = false;
+        QCOMPARE(shell.idle.stages().size(), 4);
+
+        // A window that Phosphor knows stops the times of the shell too.
+        phosphor.holds.insert(QStringLiteral("video"), QString());
+        phosphor.tellIdle(false);
+        const auto inhibited = [&shell] {
+            return shell.call(QStringLiteral("idle.status")).result[QLatin1String("inhibited")];
+        };
+        QTRY_COMPARE(inhibited(), QJsonValue(true));
+        phosphor.holds.clear();
+        phosphor.tellIdle(false);
+        QTRY_COMPARE(inhibited(), QJsonValue(false));
+
+        // The scene of the shell is gone, so the shell cannot lock. Then it is back.
+        shell.compositor.setClaimsIdle(false);
+        QVERIFY(!shellRuns());
+        QTRY_VERIFY(phosphor.claims.isEmpty());
+        QTRY_VERIFY(shell.compositor.sessionStatusKnown());
+        QVERIFY(!shellRuns());
+        QVERIFY(phosphor.claims.isEmpty());
+        shell.compositor.setClaimsIdle(true);
+        QTRY_VERIFY(shellRuns());
+        QCOMPARE(phosphor.claims.size(), 1);
+
+        // Phosphor goes and comes back.
+        phosphor.stop();
+        QTRY_VERIFY(!shellRuns());
+        QCOMPARE(owner(), QStringLiteral("compositor"));
+        QVERIFY(phosphor.start());
+        QTRY_VERIFY_WITH_TIMEOUT(shellRuns(), 15000);
+        QCOMPARE(phosphor.claims.size(), 1);
+
+        // Only the connection ends.
+        shell.compositor.stop();
+        QVERIFY(!shellRuns());
+        QTRY_VERIFY(phosphor.claims.isEmpty());
+
+        // Phosphor refuses the claim, and accepts the one of the next connection.
+        phosphor.refusesClaims = true;
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression(QStringLiteral("Phosphor keeps the idle times")));
+        shell.compositor.start();
+        QTRY_VERIFY(shell.compositor.sessionStatusKnown());
+        QVERIFY(phosphor.claims.isEmpty());
+        QVERIFY(!shellRuns());
+        QCOMPARE(owner(), QStringLiteral("compositor"));
+        phosphor.refusesClaims = false;
+        shell.compositor.stop();
+        // This Phosphor is a window in another session: the shell locks it, and does not touch the computer.
+        phosphor.isFullSession = false;
+        shell.compositor.start();
+        QTRY_VERIFY(shellRuns());
+        QTRY_VERIFY(shell.compositor.sessionStatusKnown());
+        QCOMPARE(phosphor.claims.size(), 1);
+        QVERIFY(shell.idle.effectiveLockTimeoutSec() > 0);
+        QVERIFY(shell.idle.effectiveDpmsTimeoutSec() > 0);
+        QCOMPARE(shell.idle.effectiveDimTimeoutSec(), 0);
+        QCOMPARE(shell.idle.effectiveSuspendTimeoutSec(), 0);
+        QVERIFY(!isDouble);
     }
 
     // Phosphor has idle times of its own, so the command works only when it holds them too.

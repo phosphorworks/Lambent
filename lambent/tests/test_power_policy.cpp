@@ -472,8 +472,8 @@ private Q_SLOTS:
 
         QVERIFY(!idle.isOnBattery());
         QCOMPARE(idle.stages().size(), 4);
-        QCOMPARE(idle.stages()[0].toMap().value(PhosphorServiceIdle::StageKey::TimeoutMs).toLongLong(), 240000);
-        QCOMPARE(idle.stages()[3].toMap().value(PhosphorServiceIdle::StageKey::TimeoutMs).toLongLong(), 1800000);
+        QCOMPARE(idle.stages()[0].toMap().value(PhosphorServiceIdle::StageKey::TimeoutMs).toLongLong(), 300000);
+        QCOMPARE(idle.stages()[3].toMap().value(PhosphorServiceIdle::StageKey::TimeoutMs).toLongLong(), 900000);
 
         // Unplugging AC switches IdleController immediately to battery timeouts.
         policy.applyBatterySnapshot({
@@ -486,7 +486,7 @@ private Q_SLOTS:
         QVERIFY(idle.isOnBattery());
         QCOMPARE(idle.stages().size(), 4);
         QCOMPARE(idle.stages()[0].toMap().value(PhosphorServiceIdle::StageKey::TimeoutMs).toLongLong(), 120000);
-        QCOMPARE(idle.stages()[1].toMap().value(PhosphorServiceIdle::StageKey::TimeoutMs).toLongLong(), 180000);
+        QCOMPARE(idle.stages()[1].toMap().value(PhosphorServiceIdle::StageKey::TimeoutMs).toLongLong(), 300000);
         QCOMPARE(idle.stages()[2].toMap().value(PhosphorServiceIdle::StageKey::TimeoutMs).toLongLong(), 300000);
         QCOMPARE(idle.stages()[3].toMap().value(PhosphorServiceIdle::StageKey::TimeoutMs).toLongLong(), 600000);
 
@@ -499,8 +499,8 @@ private Q_SLOTS:
         });
         QVERIFY(!policy.isOnBattery());
         QVERIFY(!idle.isOnBattery());
-        QCOMPARE(idle.stages()[0].toMap().value(PhosphorServiceIdle::StageKey::TimeoutMs).toLongLong(), 240000);
-        QCOMPARE(idle.stages()[3].toMap().value(PhosphorServiceIdle::StageKey::TimeoutMs).toLongLong(), 1800000);
+        QCOMPARE(idle.stages()[0].toMap().value(PhosphorServiceIdle::StageKey::TimeoutMs).toLongLong(), 300000);
+        QCOMPARE(idle.stages()[3].toMap().value(PhosphorServiceIdle::StageKey::TimeoutMs).toLongLong(), 900000);
     }
 
     void idleAutoSuspendRespectsInhibitPortalAndResetsOnWake()
