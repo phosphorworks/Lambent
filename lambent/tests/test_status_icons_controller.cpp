@@ -6,6 +6,7 @@
 #include <PhosphorTheme/AppearanceStore.h>
 
 #include <QDir>
+#include <QScopeGuard>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
@@ -330,6 +331,29 @@ private Q_SLOTS:
         QVERIFY(!controller.audioAvailable());
         QVERIFY(!controller.toggle(QStringLiteral("audio")));
         QCOMPARE(controller.icons().size(), 10);
+    }
+
+    // Also with LC_ALL=C, which compares the codes of the letters.
+    void theOutputsHaveTheOrderOfAPerson()
+    {
+        const QLocale before;
+        const auto restore = qScopeGuard([&before] {
+            QLocale::setDefault(before);
+        });
+        for (const QLocale& locale : {QLocale::c(), QLocale(QLocale::English)}) {
+            QLocale::setDefault(locale);
+            QVariantList outputs;
+            for (const auto& name : {QStringLiteral("Output 10"), QStringLiteral("speakers"),
+                                     QStringLiteral("Output 2"), QStringLiteral("Zone"), QStringLiteral("\u00c9cran")})
+                outputs.append(QVariantMap{{QStringLiteral("id"), name}, {QStringLiteral("name"), name}});
+            sortOutputs(outputs);
+            QStringList names;
+            for (const QVariant& output : std::as_const(outputs))
+                names.append(output.toMap().value(QStringLiteral("name")).toString());
+            QCOMPARE(names,
+                     (QStringList{QStringLiteral("\u00c9cran"), QStringLiteral("Output 2"), QStringLiteral("Output 10"),
+                                  QStringLiteral("speakers"), QStringLiteral("Zone")}));
+        }
     }
 };
 QTEST_GUILESS_MAIN(TestStatusIconsController)

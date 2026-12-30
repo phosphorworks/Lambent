@@ -440,14 +440,7 @@ private:
                 }
             }
         }
-        std::sort(result.outputs.begin(), result.outputs.end(), [](const QVariant& a, const QVariant& b) {
-            const auto first = a.toMap(), second = b.toMap();
-            const auto comparison = QString::localeAwareCompare(first.value(QStringLiteral("name")).toString(),
-                                                                second.value(QStringLiteral("name")).toString());
-            return comparison
-                ? comparison < 0
-                : first.value(QStringLiteral("id")).toString() < second.value(QStringLiteral("id")).toString();
-        });
+        sortOutputs(result.outputs);
         recording.sort();
         microphone.attention = microphone.active;
         microphone.summary = !connected ? PhosphorI18n::tr("Sound service unavailable")
