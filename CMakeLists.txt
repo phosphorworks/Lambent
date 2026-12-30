@@ -83,6 +83,8 @@ file(GLOB_RECURSE LAMBENT_CLANG_FORMAT_FILES
     ${CMAKE_CURRENT_SOURCE_DIR}/lambent/cli/*.h
     ${CMAKE_CURRENT_SOURCE_DIR}/lambent/tests/*.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/lambent/tests/*.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/settings/*.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/settings/*.h
 )
 kde_clang_format(${LAMBENT_CLANG_FORMAT_FILES})
 
@@ -163,6 +165,9 @@ set(LAMBENT_APP_DIRECTORY_NAME "lambent")
 # ═══════════════════════════════════════════════════════════════════════════════
 
 add_subdirectory(lambent)  # lambent, lambentctl, the bundled shell tree, desktop integration, tests
+if(BUILD_TESTING)
+    add_subdirectory(settings)  # the control module, which is not installed yet, and its tests
+endif()
 
 # ═══════════════════════════════════════════════════════════════════════════════
 # Finish

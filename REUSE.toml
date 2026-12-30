@@ -30,6 +30,12 @@ path = "lambent/shell/wallpapers/*.png"
 SPDX-FileCopyrightText = "2026 Phosphor Works Team"
 SPDX-License-Identifier = "GPL-3.0-or-later"
 
+# The metadata of the control module.
+[[annotations]]
+path = "settings/modules/lambent/lambent-module.json"
+SPDX-FileCopyrightText = "2026 Phosphor Works Team"
+SPDX-License-Identifier = "GPL-3.0-or-later"
+
 # Release notes bundled into the shell and installed for Facet.
 [[annotations]]
 path = "lambent/data/whatsnew.json"

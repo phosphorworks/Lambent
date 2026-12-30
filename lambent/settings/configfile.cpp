@@ -290,6 +290,9 @@ std::expected<void, ConfigFile::SaveError> ConfigFile::save(const QList<Change>&
 {
     for (const auto& [path, value] : changes) {
         const ConfigRule& rule = ruleOf(path);
+        if (value.isUndefined()) {
+            continue; // It goes out of the file.
+        }
         if (const auto reason = reasonOf(rule, value, rule.maximum)) {
             return std::unexpected(SaveError{SaveError::Kind::WrongValue, *reason});
         }

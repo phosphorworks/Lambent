@@ -167,6 +167,13 @@ private Q_SLOTS:
         QCOMPARE(config.value(kOn), QJsonValue(true));
         QCOMPARE(config.value(kStart), QJsonValue(early));
         QCOMPARE(changed.count(), 1);
+
+        // An undefined value takes its setting out of the file.
+        QVERIFY(config.save({{kStart, QJsonValue::Undefined}, {kEnd, QStringLiteral("07:00")}, {kOn, false}}));
+        QCOMPARE(changed.count(), 2);
+        QVERIFY(!config.isSaved(kStart));
+        QCOMPARE(config.value(kStart), QJsonValue(late));
+        QCOMPARE(config.value(kEnd), QJsonValue(QStringLiteral("07:00")));
     }
 
     // An edit that makes the two the same keeps both from before.
