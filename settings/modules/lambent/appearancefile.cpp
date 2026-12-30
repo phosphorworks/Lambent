@@ -101,6 +101,7 @@ struct Row
         {.key = "appsCounts"},
         {.key = "appsLines"},
         {.key = "appsLively"},
+        {.key = "pinnedApps"},
         // Notifications
         {.key = "notificationGrouping", .choices = choicesOf("app time")},
         {.key = "notificationPreviews"},
