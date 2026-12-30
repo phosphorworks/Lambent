@@ -29,6 +29,7 @@
   vulkan-headers,
   libxkbcommon,
   pipewire,
+  polkit,
   pam,
   ddcutil,
   phosphorLibs,
@@ -63,11 +64,12 @@ stdenv.mkDerivation {
     # phosphor-shell-lock reads the keyboard layout and Caps Lock from the
     # seat's keymap.
     libxkbcommon
-    # The service libraries' system interfaces: PipeWire, polkit-qt6, PAM, and
-    # ddcutil for phosphor-service-brightness's optional external-monitor
+    # The service libraries' system interfaces: PipeWire, polkit and polkit-qt6,
+    # PAM, and ddcutil for phosphor-service-brightness's optional external-monitor
     # backend.
     pipewire
     kdePackages.polkit-qt-1
+    polkit
     pam
     ddcutil
   ];
