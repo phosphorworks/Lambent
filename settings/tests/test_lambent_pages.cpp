@@ -20,6 +20,7 @@
 #include <QFont>
 #include <QFontMetricsF>
 #include <QGuiApplication>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QQmlAbstractUrlInterceptor>
@@ -175,6 +176,9 @@ class TestLambentPages : public QObject
             QTRY_COMPARE(m_trayApps->apps().size(), m_tray.items.size());
             // The page has no part below the window, so each click arrives.
             m_window->resize(800, 1800);
+        } else if (data.id == QLatin1String("dock")) {
+            m_controller = std::make_unique<DockPageController>(data.id, *m_settings, data.entries);
+            m_window->resize(800, 1800);
         } else {
             m_controller = std::make_unique<LambentPageController>(data.id, *m_settings, data.entries);
         }
@@ -220,6 +224,20 @@ class TestLambentPages : public QObject
             return item->objectName() == QLatin1String(name);
         });
     }
+    void addApp(const char* id, const char* name, const QByteArray& more) const
+    {
+        QVERIFY(QDir(m_dir->path()).mkpath(QStringLiteral("data/applications")));
+        write(QByteArray(QByteArray("data/applications/") + id + ".desktop").constData(),
+              QByteArray("[Desktop Entry]\nType=Application\nExec=true\nName=") + name + "\n" + more);
+    }
+    [[nodiscard]] QStringList appTexts(const char* list) const
+    {
+        QStringList texts;
+        for (const QVariant& row : object(list)->property("model").toList()) {
+            texts.append(row.toMap().value(QStringLiteral("text")).toString());
+        }
+        return texts;
+    }
     /// Opens a tab of the page.
     void openTab(const char* id) const
     {
@@ -247,9 +265,9 @@ class TestLambentPages : public QObject
         const QString service = QDBusConnection::sessionBus().baseService();
         m_tray.items = {service + QStringLiteral("/chat"), service + QStringLiteral("/mail")};
     }
-    [[nodiscard]] static QStringList ids(const char* text)
+    [[nodiscard]] static QStringList ids(const char* text, char separator = ' ')
     {
-        return QString::fromLatin1(text).split(u' ');
+        return QString::fromLatin1(text).split(QLatin1Char(separator));
     }
     /// The widgets of a part of the bar, with no groups.
     [[nodiscard]] QStringList widgets(const char* part) const
@@ -304,6 +322,9 @@ private Q_SLOTS:
         QTest::failOnWarning();
         m_tray.items.clear();
         m_dir = std::make_unique<QTemporaryDir>();
+        // The installed apps of the test.
+        qputenv("XDG_DATA_HOME", m_dir->filePath(QStringLiteral("data")).toUtf8());
+        qputenv("XDG_DATA_DIRS", m_dir->filePath(QStringLiteral("data-system")).toUtf8());
         m_app = std::make_unique<PhosphorControl::ApplicationController>();
         m_engine = std::make_unique<QQmlEngine>();
         m_engine->addUrlInterceptor(&m_noKirigami);
@@ -714,6 +735,175 @@ private Q_SLOTS:
         QTest::keyClick(m_window.get(), Qt::Key_Left);
         QCOMPARE(readout(magnify), QStringLiteral("Off"));
         QTRY_VERIFY(!unit());
+    }
+
+    void thePinnedAppsHaveTheirNames()
+    {
+        addApp("org.test.Web", "Web", "Categories=WebBrowser;\n");
+        // The desktop hides this one, but it is there.
+        addApp("org.test.Hidden", "Hidden", "NoDisplay=true\n");
+        // This one is removed, and its file stays.
+        addApp("org.test.Old", "Old", "TryExec=/none/old\n");
+        write(
+            "appearance.json",
+            R"({"version": 1, "settings": {"pinnedApps": ["gone.app.Paint", "org.test.Old", "org.test.Hidden.desktop", "org.test.Web"]}})");
+        OPEN("dock");
+        QTRY_COMPARE(appTexts("pinnedApps"), ids("Paint (not installed)|Old (not installed)|Hidden|Web", '|'));
+        QCOMPARE(object("remove-org.test.Web")->property("text"),
+                 QVariant(QStringLiteral("Remove Web from the pinned apps")));
+        const QVariantMap web = object("pinnedApps")->property("model").toList().last().toMap();
+        QCOMPARE(web.value(QStringLiteral("icon")), QVariant(QStringLiteral("globe")));
+        // There is no app to pin.
+        QVERIFY(!object("pinApp")->isEnabled());
+        QVERIFY(!m_controller->isDirty());
+
+        // An app that comes later gets its name, and its row stays.
+        const QPointer<QQuickItem> row = object("remove-org.test.Web");
+        addApp("org.test.Notes", "Notes", "");
+        QTRY_VERIFY(object("pinApp")->isEnabled());
+        QVERIFY(row);
+    }
+
+    void theUserPinsAnApp()
+    {
+        addApp("org.test.Web", "Web", "");
+        addApp("org.test.Notes", "notes", "");
+        addApp("org.test.Mail", "Mail", "");
+        // The shell refuses an ID with more than 128 characters.
+        addApp(QByteArray(129, 'x').constData(), "Long", "");
+        // The dock finds the app of an ID that has only the last part.
+        write("appearance.json", R"({"version": 1, "settings": {"pinnedApps": ["Mail"], "dockIconSize": 37}})");
+        OPEN("dock");
+        QTRY_VERIFY(object("pinApp")->isEnabled());
+        click(object("pinApp"));
+        QTRY_VERIFY(object("pinMenu")->property("shown").toBool());
+        QStringList labels;
+        for (const QVariant& entry : object("pinMenu")->property("items").toList()) {
+            labels.append(entry.toMap().value(QStringLiteral("label")).toString());
+        }
+        QCOMPARE(labels, ids("notes Web"));
+        QTest::keyClick(m_window.get(), Qt::Key_Down);
+        QTest::keyClick(m_window.get(), Qt::Key_Return);
+        QCOMPARE(value("pinnedApps").toStringList(), ids("Mail org.test.Web"));
+        QTRY_VERIFY(object("pinApp")->hasActiveFocus());
+
+        QVERIFY(QMetaObject::invokeMethod(object("pinnedApps"), "move", Q_ARG(int, 1), Q_ARG(int, 0)));
+        QCOMPARE(value("pinnedApps").toStringList(), ids("org.test.Web Mail"));
+        m_controller->apply();
+        const QJsonObject saved =
+            QJsonDocument::fromJson(bytes("appearance.json")).object().value(QLatin1String("settings")).toObject();
+        QCOMPARE(saved.value(QLatin1String("pinnedApps")),
+                 QJsonValue(QJsonArray{QStringLiteral("org.test.Web"), QStringLiteral("Mail")}));
+
+        // The new rows get their places with the next frame.
+        QVERIFY(!m_window->grabWindow().isNull());
+        click(object("remove-org.test.Web"));
+        QCOMPARE(value("pinnedApps").toStringList(), ids("Mail"));
+        QTRY_VERIFY(object("remove-Mail")->hasActiveFocus());
+        click(object("remove-Mail"));
+        QCOMPARE(value("pinnedApps").toStringList(), QStringList());
+        QTRY_VERIFY(object("pinApp")->hasActiveFocus());
+        QVERIFY(named(m_page, "No pinned apps"));
+    }
+
+    // The shell refuses a list with more than 64 apps.
+    void theListOfPinnedAppsCanBeFull()
+    {
+        addApp("org.test.Web", "Web", "");
+        QJsonArray pins;
+        for (int i = 0; i < 64; ++i) {
+            pins.append(QStringLiteral("app%1").arg(i));
+        }
+        const QJsonObject settings{{QStringLiteral("pinnedApps"), pins}};
+        write("appearance.json",
+              QJsonDocument(QJsonObject{{QStringLiteral("version"), 1}, {QStringLiteral("settings"), settings}})
+                  .toJson());
+        OPEN("dock");
+        QTRY_COMPARE(appTexts("pinnedApps").first(), QStringLiteral("App0 (not installed)"));
+        QVERIFY(!object("pinApp")->isEnabled());
+        auto* const page = qobject_cast<DockPageController*>(m_controller.get());
+        page->unpinApp(QStringLiteral("app0"));
+        QVERIFY(object("pinApp")->isEnabled());
+        page->pinApp(QStringLiteral("org.test.Web"));
+        QVERIFY(!object("pinApp")->isEnabled());
+        QCOMPARE(value("pinnedApps").toStringList().size(), 64);
+        QCOMPARE(value("pinnedApps").toStringList().last(), QStringLiteral("org.test.Web"));
+    }
+
+    void theLastAppToPinLeavesTheFocusInTheList()
+    {
+        addApp("org.test.Web", "Web", "");
+        OPEN("dock");
+        QTRY_VERIFY(object("pinApp")->isEnabled());
+        click(object("pinApp"));
+        QTRY_VERIFY(object("pinMenu")->property("shown").toBool());
+        QTest::keyClick(m_window.get(), Qt::Key_Return);
+        QCOMPARE(value("pinnedApps").toStringList(), ids("org.test.Web"));
+        QVERIFY(!object("pinApp")->isEnabled());
+        QTRY_VERIFY(object("remove-org.test.Web")->hasActiveFocus());
+    }
+
+    // The section is the last one of the page, so its menu opens below the edge of a small window.
+    void theMenuComesIntoView()
+    {
+        for (int i = 0; i < 40; ++i) {
+            addApp(QByteArray("org.test.App" + QByteArray::number(i)).constData(), "App", "");
+        }
+        OPEN("dock");
+        m_window->resize(800, 600);
+        m_page->setSize(m_window->size());
+        QTRY_VERIFY(object("pinApp")->isEnabled());
+        QVERIFY(!m_window->grabWindow().isNull());
+        m_page->setProperty("contentY", m_page->property("contentHeight").toReal() - m_page->height());
+        const QVariant pageHeight = m_page->property("contentHeight");
+        const auto bottomOf = [this](QQuickItem* item) {
+            return item->mapToItem(m_page, QPointF(0, item->height())).y();
+        };
+        click(object("pinApp"));
+        QTRY_VERIFY(object("pinMenu")->property("shown").toBool());
+        QTRY_VERIFY(object("pinMenu")->height() > 200);
+        QTRY_VERIFY(bottomOf(object("pinMenu")) <= m_page->height() + 1);
+        QVERIFY(object("pinApp")->mapToItem(m_page, QPointF()).y() >= 0);
+        // The space goes with the menu.
+        QTest::keyClick(m_window.get(), Qt::Key_Escape);
+        QTRY_COMPARE(m_page->property("contentHeight"), pageHeight);
+        QTRY_VERIFY(m_page->property("contentY").toReal() <= pageHeight.toReal() - m_page->height() + 1);
+    }
+
+    // The end of the list is below the edge of the window, but the menu of its first row is not.
+    void aMenuInViewDoesNotScrollThePage()
+    {
+        OPEN("bar");
+        click(named(object("barPart"), "Right"));
+        m_window->resize(800, 400);
+        m_page->setSize(m_window->size());
+        QVERIFY(!m_window->grabWindow().isNull());
+        QQuickItem* const list = object("barWidgets");
+        QVERIFY(list->mapToItem(m_page, QPointF(0, list->height())).y() > m_page->height());
+        const QVariant position = m_page->property("contentY");
+        const QString first = widgets("right").first();
+        click(object(QByteArray("move-" + first.toUtf8()).constData()));
+        QTRY_VERIFY(object("widgetMenu")->property("shown").toBool());
+        QVERIFY(!m_window->grabWindow().isNull());
+        QCOMPARE(m_page->property("contentY"), position);
+    }
+
+    // A long menu scrolls, and does not make the page as high as the menu.
+    void aLongMenuScrolls()
+    {
+        for (int i = 0; i < 40; ++i) {
+            addApp(QByteArray("org.test.App" + QByteArray::number(i)).constData(), "App", "");
+        }
+        OPEN("dock");
+        QTRY_VERIFY(object("pinApp")->isEnabled());
+        click(object("pinApp"));
+        QTRY_VERIFY(object("pinMenu")->property("shown").toBool());
+        QQuickItem* const flick = findItem(object("pinMenu"), [](const QQuickItem* item) {
+            return item->objectName() == QLatin1String("menuFlick");
+        });
+        QTRY_VERIFY(flick->height() > 0);
+        QVERIFY(flick->property("contentHeight").toReal() > 3 * flick->height());
+        QVERIFY(flick->height() > 200);
     }
 
     // The slider has steps of 100 K. The file can have more.

@@ -15,6 +15,11 @@ namespace PhosphorShell {
 class SystemStats;
 }
 
+namespace PhosphorShellLauncher {
+class AppsProvider;
+class AppStripModel;
+}
+
 namespace Lambent::ControlModule {
 
 class LambentSettings;
@@ -112,6 +117,50 @@ private:
     std::unique_ptr<PhosphorShell::SystemStats> m_stats;
     QVariantList m_trayApps;
     QVariantList m_graphicsCards;
+};
+
+/// The page "Dock and apps".
+class DockPageController final : public LambentPageController
+{
+    Q_OBJECT
+    /// The pinned apps in their order, each { id, text, icon, installed }. The ID is the one in the file.
+    Q_PROPERTY(QVariantList pinnedApps READ pinnedApps NOTIFY pinnedAppsChanged)
+    /// The apps that the user can pin, in the order of their names, each { id, text, icon }. It is empty until
+    /// loadApps() gave the apps, and when the file can have no more pins.
+    Q_PROPERTY(QVariantList otherApps READ otherApps NOTIFY otherAppsChanged)
+
+public:
+    DockPageController(const QString& id, LambentSettings& settings, const QList<PhosphorControl::ConfigEntry>& entries,
+                       QObject* parent = nullptr);
+    ~DockPageController() override;
+
+    [[nodiscard]] QVariantList pinnedApps() const;
+    [[nodiscard]] QVariantList otherApps() const;
+    /// Reads the installed apps and follows them. The page calls it, so that a closed page reads no files.
+    Q_INVOKABLE void loadApps();
+    Q_INVOKABLE void pinApp(const QString& id);
+    Q_INVOKABLE void unpinApp(const QString& id);
+    /// Puts a pinned app at the position @p to.
+    Q_INVOKABLE void movePinnedApp(const QString& id, int to);
+
+Q_SIGNALS:
+    void pinnedAppsChanged();
+    void otherAppsChanged();
+
+private:
+    [[nodiscard]] QStringList pinnedIds() const;
+    void setPinnedIds(const QStringList& ids);
+    void refreshApps();
+
+    LambentSettings& m_settings;
+    /// It is null until loadApps().
+    PhosphorShellLauncher::AppsProvider* m_apps = nullptr;
+    /// The model of the dock. It has the rule for the app of an ID, the name and the icon.
+    PhosphorShellLauncher::AppStripModel* m_strip;
+    /// The IDs that the lists below are for.
+    QStringList m_pins;
+    QVariantList m_pinnedApps;
+    QVariantList m_otherApps;
 };
 
 } // namespace Lambent::ControlModule
