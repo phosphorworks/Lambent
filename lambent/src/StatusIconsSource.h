@@ -2,10 +2,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <QCollator>
 #include <QHash>
+#include <QLocale>
 #include <QObject>
 #include <QStringList>
 #include <QVariantList>
+
+#include <algorithm>
 
 namespace PhosphorServicePipeWire {
 class PipeWireHost;
@@ -43,6 +47,22 @@ struct StatusIconsSnapshot
     bool audioAvailable = false;
     bool operator==(const StatusIconsSnapshot&) const = default;
 };
+
+/// Sorts sound outputs by their name, as a person expects: 2 comes before 10, and a letter with an accent is beside the
+/// plain one. The C locale compares the codes of the letters, so it gets the English order.
+inline void sortOutputs(QVariantList& outputs)
+{
+    const QLocale locale = QLocale().collation();
+    QCollator collator(locale.language() == QLocale::C ? QLocale(QLocale::English) : locale);
+    collator.setNumericMode(true);
+    const auto text = [](const QVariant& output, QLatin1StringView key) {
+        return output.toMap().value(key).toString();
+    };
+    std::ranges::sort(outputs, [&](const QVariant& a, const QVariant& b) {
+        const int order = collator.compare(text(a, QLatin1StringView("name")), text(b, QLatin1StringView("name")));
+        return order != 0 ? order < 0 : text(a, QLatin1StringView("id")) < text(b, QLatin1StringView("id"));
+    });
+}
 
 // Read snapshots and explicit actions form the boundary between indicator
 // preferences and system services. Tests inject a source without connecting
