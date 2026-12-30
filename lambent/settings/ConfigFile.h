@@ -96,7 +96,7 @@ public:
 
     /// Writes one setting. A number that must be less than it goes down with it.
     [[nodiscard]] std::expected<void, SaveError> save(QLatin1StringView path, const QJsonValue& value);
-    /// Writes several settings with one write, or none of them.
+    /// Writes several settings with one write, or none of them. An undefined value takes its setting out of the file.
     using Change = std::pair<QLatin1StringView, QJsonValue>;
     [[nodiscard]] std::expected<void, SaveError> save(const QList<Change>& changes);
     /// Takes one setting out of the file, so it has its default.
