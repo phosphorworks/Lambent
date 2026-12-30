@@ -15,12 +15,12 @@ namespace PhosphorShellApp {
 /// idle.json: the seconds without input before each stage. A time of 0 leaves the stage out.
 namespace IdleSettings {
 
-inline constexpr int DefaultAcDimTimeoutSec = 240;
+inline constexpr int DefaultAcDimTimeoutSec = 300;
 inline constexpr int DefaultAcLockTimeoutSec = 300;
 inline constexpr int DefaultAcDpmsTimeoutSec = 600;
-inline constexpr int DefaultAcSuspendTimeoutSec = 1800;
+inline constexpr int DefaultAcSuspendTimeoutSec = 900;
 inline constexpr int DefaultBatteryDimTimeoutSec = 120;
-inline constexpr int DefaultBatteryLockTimeoutSec = 180;
+inline constexpr int DefaultBatteryLockTimeoutSec = 300;
 inline constexpr int DefaultBatteryDpmsTimeoutSec = 300;
 inline constexpr int DefaultBatterySuspendTimeoutSec = 600;
 inline constexpr int MaxTimeoutSec = 86400;

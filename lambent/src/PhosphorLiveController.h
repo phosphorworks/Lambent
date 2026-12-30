@@ -194,6 +194,11 @@ public:
     {
         return m_overviewActive;
     }
+    /// Phosphor runs the desktop of this computer, and not a window in another session. False until it tells.
+    [[nodiscard]] bool isFullSession() const noexcept
+    {
+        return m_isFullSession;
+    }
     [[nodiscard]] bool sessionStatusKnown() const noexcept
     {
         return m_sessionStatusKnown;
@@ -257,6 +262,15 @@ public:
     /// connection. @p done gets the ID, or the message of the error. It gets
     /// nothing when the connection closes first.
     void inhibitIdle(const QString& reason, std::function<void(std::expected<QString, QString>)> done);
+    /// Phosphor lets this program run the idle times, on the present connection. Phosphor runs them in each other case:
+    /// before its answer, after an error, and without a connection.
+    [[nodiscard]] bool idleClaimed() const noexcept
+    {
+        return m_idleClaimed;
+    }
+    /// False while the shell has no scene, so it cannot lock. Phosphor then runs the idle times. A claim ends only with
+    /// its connection, so this connects again.
+    void setClaimsIdle(bool claims);
     void releaseIdle(const QString& id);
 
     Q_INVOKABLE void refreshSessionStatus();
@@ -319,6 +333,7 @@ Q_SIGNALS:
     void sessionLockedChanged();
     void bindsChanged();
     void idleStateChanged();
+    void idleClaimedChanged();
     void logoutFailed(const QString& error);
     void systemBellRequested(const QVariantMap& event);
 
@@ -337,6 +352,8 @@ private:
     void applySessionStatus(const QVariantMap& status);
     void setSessionLocked(bool locked);
     void setIdleState(IdleState state);
+    void claimIdle();
+    void setIdleClaimed(bool claimed);
     void applyBinds(const QVariantList& binds);
     bool applyWindowUpsert(const QVariantMap& window, bool allowPureGeometryFastPath = false,
                            bool* outPureGeometryUpdate = nullptr);
@@ -385,8 +402,11 @@ private:
     QString m_activeOutput;
     bool m_overviewActive = false;
     bool m_sessionStatusKnown = false;
+    bool m_isFullSession = false;
     bool m_sessionLocked = false;
     IdleState m_idleState;
+    bool m_idleClaimed = false;
+    bool m_claimsIdle = true;
     bool m_sessionLockBeforeSleep = false;
     bool m_sessionSleepInhibitorHeld = false;
     int m_compositorIdleLockTimeoutSec = 0;

@@ -246,6 +246,12 @@ All notable changes to Lambent are documented in this file. The format is based 
 
 ### Changed
 
+- **Breaking:** in a Phosphor session, Lambent now always runs the idle times, also without a value in `idle.json`. So
+  an idle computer now also dims and suspends. The two idle times of Phosphor run only while Lambent has no connection to
+  it. This needs a Phosphor with `session.claimIdle`. With an older one, Phosphor keeps its times.
+  (phosphorworks/workspace#28)
+- New default idle times: plugged in, the screen dims after 5 minutes and the computer suspends after 15. On battery, the
+  session locks after 5 minutes. (phosphorworks/workspace#28)
 - The window map, mode selector and shortcut cheatsheet discover placement modes from the placement host at runtime.
   Mode-scoped compositor shortcuts keep their canonical placement mode in the cheatsheet, and invalid or reserved modes
   fall back to `general`. (phosphorworks/workspace#195)

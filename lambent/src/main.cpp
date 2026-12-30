@@ -600,14 +600,7 @@ int main(int argc, char* argv[])
     // Idle ladder and zwlr_output_power_manager_v1 DPMS owner, declared before
     // the engine so QML bindings to IdleRegistry clear before teardown.
     PhosphorShellApp::IdleController idleController;
-    auto syncCompositorIdleOwnership = [&phosphorLive, &idleController] {
-        idleController.setCompositorOwnsIdle(phosphorLive.connected() && phosphorLive.sessionStatusKnown());
-    };
-    syncCompositorIdleOwnership();
-    QObject::connect(&phosphorLive, &PhosphorShellApp::PhosphorLiveController::connectedChanged, &idleController,
-                     syncCompositorIdleOwnership);
-    QObject::connect(&phosphorLive, &PhosphorShellApp::PhosphorLiveController::sessionStatusChanged, &idleController,
-                     syncCompositorIdleOwnership);
+    PhosphorShellApp::followCompositor(idleController, phosphorLive);
 
     // What keeps the session awake: the apps of the Inhibit portal and `lambentctl`.
     PhosphorShellApp::IdleHolds idleHolds(&idleController, QDBusConnection::sessionBus(),
@@ -1120,8 +1113,13 @@ int main(int argc, char* argv[])
     // this the shell would sit there with no surfaces, no engine and nothing
     // in its own log category saying why. The engine fails loudly precisely
     // so its embedder can react.
-    QObject::connect(&engine, &PhosphorShell::ShellEngine::failed, &app, [](const QString& reason) {
+    QObject::connect(&engine, &PhosphorShell::ShellEngine::failed, &app, [&phosphorLive](const QString& reason) {
         qCCritical(lcShell) << "shell engine failed:" << reason << "— the shell is now headless until the next reload";
+        // The lock screen is a part of the scene.
+        phosphorLive.setClaimsIdle(false);
+    });
+    QObject::connect(&engine, &PhosphorShell::ShellEngine::reloaded, &phosphorLive, [&phosphorLive] {
+        phosphorLive.setClaimsIdle(true);
     });
 
     engine.addEngineHook([&engine, &shellChrome, &launcherController, &appearanceMotionEnabled,

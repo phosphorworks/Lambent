@@ -127,5 +127,8 @@ private:
 [[nodiscard]] IdleHolds::Phosphor phosphorIdle(PhosphorLiveController& compositor);
 /// Tells @p holds when @p compositor connects or goes.
 void followCompositor(IdleHolds& holds, const PhosphorLiveController& compositor);
+/// Lets @p idle run its times only while no Phosphor runs its own: outside Phosphor, and while @p compositor has the
+/// claim on them. So the session always has one program that locks it.
+void followCompositor(IdleController& idle, const PhosphorLiveController& compositor);
 
 } // namespace PhosphorShellApp

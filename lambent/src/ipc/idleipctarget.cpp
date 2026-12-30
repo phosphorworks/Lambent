@@ -74,9 +74,9 @@ QList<IpcFunctionInfo> idleFunctions()
                         "compositor owns the idle times."),
                     .type = text},
                    {.name = QStringLiteral("inhibited"),
-                    .description = QStringLiteral("Something stops the idle time. With the owner compositor, it can "
-                                                  "be a window or an app that inhibitors does not have. phosphorctl "
-                                                  "call session.inhibitors gives all of them."),
+                    .description = QStringLiteral("Something stops the idle time. In a Phosphor session, it can be a "
+                                                  "window or an app that inhibitors does not have. phosphorctl call "
+                                                  "session.inhibitors gives all of them."),
                     .type = boolean},
                    {.name = QStringLiteral("keepAwake"),
                     .description =
@@ -196,11 +196,11 @@ QJsonObject IdleIpcTarget::keepAwakeState() const
 QJsonObject IdleIpcTarget::eventState() const
 {
     const IdleController& idle = *context().idle;
-    const bool ofCompositor = idle.isIdleOfCompositor();
+    const bool ofCompositor = idle.compositorOwnsIdle();
     const PhosphorLiveController::IdleState& phosphor = context().compositor->idleState();
     return {{QStringLiteral("idle"), ofCompositor ? phosphor.idle : idle.isIdle()},
             {QStringLiteral("stage"), ofCompositor ? QString() : idle.currentStageName()},
-            {QStringLiteral("inhibited"), idle.isInhibited() || (ofCompositor && phosphor.inhibited)},
+            {QStringLiteral("inhibited"), idle.isInhibited() || phosphor.inhibited},
             {QStringLiteral("keepAwake"), keepAwakeState()},
             {QStringLiteral("inhibitorCount"), int(context().idleHolds->holds().size())}};
 }
@@ -222,7 +222,7 @@ QJsonObject IdleIpcTarget::status() const
     }
     const IdleController& idle = *context().idle;
     const PhosphorLiveController& compositor = *context().compositor;
-    const bool ofCompositor = idle.isIdleOfCompositor();
+    const bool ofCompositor = idle.compositorOwnsIdle();
     QJsonObject state = eventState();
     state.remove(QStringLiteral("inhibitorCount"));
     state.insert(QStringLiteral("inhibitors"), inhibitors);

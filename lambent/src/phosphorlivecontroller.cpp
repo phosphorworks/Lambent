@@ -438,10 +438,12 @@ PhosphorLiveController::PhosphorLiveController(QObject* parent)
         m_reconnectTimer.stop();
         m_sessionStatusRetryTimer.stop();
         m_sessionStatusRetries = 0;
+        setIdleClaimed(false);
         if (!m_connected) {
             m_connected = true;
             Q_EMIT connectedChanged();
         }
+        claimIdle();
         subscribeEvents();
         requestLiveSnapshot();
         requestOverviewState();
@@ -462,6 +464,7 @@ PhosphorLiveController::PhosphorLiveController(QObject* parent)
         m_sessionStatusRetries = 0;
         m_snapshotInFlight = false;
         m_snapshotPendingAfterFlight = false;
+        setIdleClaimed(false);
         if (m_connected) {
             m_connected = false;
             Q_EMIT connectedChanged();
@@ -549,6 +552,8 @@ void PhosphorLiveController::stop()
     m_sessionStatusRetries = 0;
     m_snapshotInFlight = false;
     m_snapshotPendingAfterFlight = false;
+    // Phosphor gets its idle times back when the connection ends, so the times of the shell end first.
+    setIdleClaimed(false);
     m_client.close();
     if (m_connected) {
         m_connected = false;
@@ -1013,6 +1018,50 @@ void PhosphorLiveController::inhibitIdle(const QString& reason,
                   });
 }
 
+void PhosphorLiveController::setClaimsIdle(bool claims)
+{
+    if (m_claimsIdle == claims) {
+        return;
+    }
+    m_claimsIdle = claims;
+    if (!m_connected) {
+        return;
+    }
+    if (claims) {
+        claimIdle();
+    } else {
+        stop();
+        start();
+    }
+}
+
+void PhosphorLiveController::claimIdle()
+{
+    if (!m_claimsIdle) {
+        return;
+    }
+    const quint64 gen = m_connectionGeneration;
+    // The call has no time limit. After one, Phosphor could still accept the claim, and nobody would run the times.
+    m_client.call(QStringLiteral("session"), QStringLiteral("claimIdle"), {},
+                  [self = QPointer(this), gen](const PhosphorIpc::IpcReply& reply) {
+                      if (!self || self->m_connectionGeneration != gen || !self->m_connected) {
+                          return;
+                      }
+                      if (reply.isError()) {
+                          qCWarning(lcPhosphorLive) << "Phosphor keeps the idle times:" << reply.errorMessage;
+                      }
+                      self->setIdleClaimed(!reply.isError());
+                  });
+}
+
+void PhosphorLiveController::setIdleClaimed(bool claimed)
+{
+    if (m_idleClaimed != claimed) {
+        m_idleClaimed = claimed;
+        Q_EMIT idleClaimedChanged();
+    }
+}
+
 void PhosphorLiveController::releaseIdle(const QString& id)
 {
     if (m_connected) {
@@ -1029,6 +1078,7 @@ void PhosphorLiveController::applySessionStatus(const QVariantMap& status)
     const bool hasRequiredKeys =
         status.contains(QLatin1String("lockBeforeSleep")) && status.contains(QLatin1String("sleepInhibitorHeld"));
     const bool nextKnown = hasRequiredKeys;
+    const bool nextFullSession = status.value(QStringLiteral("fullSession")).toBool();
     const bool nextLockBeforeSleep = hasRequiredKeys && status.value(QStringLiteral("lockBeforeSleep"), false).toBool();
     const bool nextSleepInhibitorHeld =
         hasRequiredKeys && status.value(QStringLiteral("sleepInhibitorHeld"), false).toBool();
@@ -1037,11 +1087,12 @@ void PhosphorLiveController::applySessionStatus(const QVariantMap& status)
     const int nextIdleDpms =
         hasRequiredKeys ? std::max(0, status.value(QStringLiteral("idleDpmsTimeoutSec"), 0).toInt()) : 0;
 
-    const bool changed = m_sessionStatusKnown != nextKnown || m_sessionLockBeforeSleep != nextLockBeforeSleep
-        || m_sessionSleepInhibitorHeld != nextSleepInhibitorHeld || m_compositorIdleLockTimeoutSec != nextIdleLock
-        || m_compositorIdleDpmsTimeoutSec != nextIdleDpms;
+    const bool changed = m_sessionStatusKnown != nextKnown || m_isFullSession != nextFullSession
+        || m_sessionLockBeforeSleep != nextLockBeforeSleep || m_sessionSleepInhibitorHeld != nextSleepInhibitorHeld
+        || m_compositorIdleLockTimeoutSec != nextIdleLock || m_compositorIdleDpmsTimeoutSec != nextIdleDpms;
     if (changed) {
         m_sessionStatusKnown = nextKnown;
+        m_isFullSession = nextFullSession;
         m_sessionLockBeforeSleep = nextLockBeforeSleep;
         m_sessionSleepInhibitorHeld = nextSleepInhibitorHeld;
         m_compositorIdleLockTimeoutSec = nextIdleLock;
@@ -1250,8 +1301,9 @@ void PhosphorLiveController::resetSnapshotState()
     const bool fullscreenChanged = m_fullscreenOutputs.has_value();
     const bool outputChanged = !m_activeOutput.isEmpty();
     const bool overviewChanged = m_overviewActive;
-    const bool sessionChanged = m_sessionStatusKnown || m_sessionLockBeforeSleep || m_sessionSleepInhibitorHeld
-        || (m_compositorIdleLockTimeoutSec != 0) || (m_compositorIdleDpmsTimeoutSec != 0);
+    const bool sessionChanged = m_sessionStatusKnown || m_isFullSession || m_sessionLockBeforeSleep
+        || m_sessionSleepInhibitorHeld || (m_compositorIdleLockTimeoutSec != 0)
+        || (m_compositorIdleDpmsTimeoutSec != 0);
     const bool bindsListChanged = !m_binds.isEmpty() || !m_shortcutRows.isEmpty() || !m_shellBindings.isEmpty();
     if (!wsChanged && !tgChanged && !winChanged && !hadMetadata && !hadSnapshot && !grpChanged && !prtChanged
         && !padChanged && !fullscreenChanged && !outputChanged && !overviewChanged && !sessionChanged
@@ -1277,6 +1329,7 @@ void PhosphorLiveController::resetSnapshotState()
     m_activeOutput.clear();
     m_overviewActive = false;
     m_sessionStatusKnown = false;
+    m_isFullSession = false;
     m_sessionLockBeforeSleep = false;
     m_sessionSleepInhibitorHeld = false;
     m_compositorIdleLockTimeoutSec = 0;

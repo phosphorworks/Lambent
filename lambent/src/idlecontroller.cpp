@@ -146,7 +146,7 @@ bool IdleController::isOutputPowerAvailable() const
 
 int IdleController::effectiveDimTimeoutSec() const noexcept
 {
-    if (isIdleOfCompositor()) {
+    if (m_compositorOwnsIdle || !m_controlsComputer) {
         return 0;
     }
     return activeProfile().dimTimeoutSec;
@@ -154,7 +154,7 @@ int IdleController::effectiveDimTimeoutSec() const noexcept
 
 int IdleController::effectiveLockTimeoutSec() const noexcept
 {
-    if (isIdleOfCompositor()) {
+    if (m_compositorOwnsIdle) {
         return 0;
     }
     return activeProfile().lockTimeoutSec;
@@ -162,7 +162,7 @@ int IdleController::effectiveLockTimeoutSec() const noexcept
 
 int IdleController::effectiveDpmsTimeoutSec() const noexcept
 {
-    if (isIdleOfCompositor()) {
+    if (m_compositorOwnsIdle) {
         return 0;
     }
     return activeProfile().dpmsTimeoutSec;
@@ -170,7 +170,7 @@ int IdleController::effectiveDpmsTimeoutSec() const noexcept
 
 int IdleController::effectiveSuspendTimeoutSec() const noexcept
 {
-    if (isIdleOfCompositor()) {
+    if (m_compositorOwnsIdle || !m_controlsComputer) {
         return 0;
     }
     return activeProfile().suspendTimeoutSec;
@@ -273,6 +273,14 @@ void IdleController::setCompositorOwnsIdle(bool owned)
     }
 }
 
+void IdleController::setControlsComputer(bool controls)
+{
+    if (m_controlsComputer != controls) {
+        m_controlsComputer = controls;
+        rebuildStages();
+    }
+}
+
 void IdleController::setDimHandler(std::function<bool(bool)> handler)
 {
     m_powerBackend.setDimmed = std::move(handler);
@@ -344,18 +352,16 @@ void IdleController::readConfig()
 {
     m_acProfile = profileOf(QStringLiteral("ac"));
     m_batteryProfile = profileOf(QStringLiteral("battery"));
-    m_hasUserConfig = m_config.hasSavedValues();
 }
 
 void IdleController::applyConfig()
 {
     const TimeoutProfile prevAc = m_acProfile;
     const TimeoutProfile prevBattery = m_batteryProfile;
-    const bool prevHasUser = m_hasUserConfig;
     const QPointer<IdleController> self(this);
     readConfig();
     rebuildStages();
-    if (self && (prevAc != m_acProfile || prevBattery != m_batteryProfile || prevHasUser != m_hasUserConfig)) {
+    if (self && (prevAc != m_acProfile || prevBattery != m_batteryProfile)) {
         Q_EMIT timeoutsChanged();
     }
 }

@@ -3407,7 +3407,7 @@
                                 "type": "string"
                             },
                             {
-                                "description": "Something stops the idle time. With the owner compositor, it can be a window or an app that inhibitors does not have. phosphorctl call session.inhibitors gives all of them.",
+                                "description": "Something stops the idle time. In a Phosphor session, it can be a window or an app that inhibitors does not have. phosphorctl call session.inhibitors gives all of them.",
                                 "name": "inhibited",
                                 "type": "boolean"
                             },
