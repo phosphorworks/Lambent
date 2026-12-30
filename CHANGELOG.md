@@ -459,6 +459,11 @@ All notable changes to Lambent are documented in this file. The format is based 
   A held key that opens a folder no longer also chooses it, and a held Escape no longer closes the field and the picker.
 - A held Escape is one press in each window of the shell. Before, its repeats could close more than one thing.
 - At the start of UPower, a battery that is there no longer looks missing for a moment.
+- A scan on the Bluetooth or Wi-Fi page no longer takes the keyboard focus from its row. When the row goes away, the next
+  one gets the focus.
+- The Sound, Bluetooth, Battery and Wi-Fi pages sort their devices and apps by name, so 2 comes before 10. Wi-Fi networks
+  sort by name only when their signal is the same.
+- Some icons of an icon theme, such as the large trash of Adwaita, no longer have a black ground.
 - In a Phosphor that is a window of another session, the shell no longer lets the computer sleep at a critical battery.
   It still warns the user. (phosphorworks/workspace#28)
 - `network.changed` also comes when the Wi-Fi network, the cable or the mobile connection changes. It has the state of
