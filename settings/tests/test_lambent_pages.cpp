@@ -6,16 +6,26 @@
 
 #include "lambentpages.h"
 #include "lambentsettings.h"
+#include "trayapps.h"
 
 #include <PhosphorControl/ApplicationController.h>
+#include <PhosphorShell/SystemStats.h>
 
+#include <QDBusConnection>
+#include <QDBusMetaType>
+#include <QDBusObjectPath>
+#include <QDBusVirtualObject>
+#include <QDir>
 #include <QFile>
+#include <QFont>
+#include <QFontMetricsF>
 #include <QGuiApplication>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QQmlAbstractUrlInterceptor>
 #include <QQmlComponent>
 #include <QQmlEngine>
+#include <QPointer>
 #include <QQmlPropertyMap>
 #include <QQuickItem>
 #include <QQuickWindow>
@@ -56,6 +66,38 @@ public:
     }
 };
 
+/// The tray of the shell, with the apps in it.
+class FakeTray : public QObject
+{
+    Q_OBJECT
+    Q_CLASSINFO("D-Bus Interface", "org.kde.StatusNotifierWatcher")
+    Q_PROPERTY(QStringList RegisteredStatusNotifierItems MEMBER items)
+
+public:
+    QStringList items;
+
+Q_SIGNALS:
+    void StatusNotifierItemRegistered(const QString& item);
+    void StatusNotifierItemUnregistered(const QString& item);
+};
+
+class FakeTrayApp : public QObject
+{
+    Q_OBJECT
+    Q_CLASSINFO("D-Bus Interface", "org.kde.StatusNotifierItem")
+    Q_PROPERTY(QString Id MEMBER id)
+    Q_PROPERTY(QString Title MEMBER title)
+
+public:
+    FakeTrayApp(const QString& appId, const QString& appTitle)
+        : id(appId)
+        , title(appTitle)
+    {
+    }
+    QString id;
+    QString title;
+};
+
 namespace {
 
 template<typename Predicate>
@@ -74,10 +116,31 @@ template<typename Predicate>
 
 } // namespace
 
+/// An app that hangs: it takes each call and does not answer.
+class HungApp : public QDBusVirtualObject
+{
+    Q_OBJECT
+
+public:
+    [[nodiscard]] QString introspect(const QString&) const override
+    {
+        return {};
+    }
+    bool handleMessage(const QDBusMessage&, const QDBusConnection&) override
+    {
+        return true;
+    }
+};
+
 class TestLambentPages : public QObject
 {
     Q_OBJECT
 
+    FakeTray m_tray;
+    FakeTrayApp m_chat{QStringLiteral("chat"), QStringLiteral("Chat")};
+    FakeTrayApp m_mail{QStringLiteral("mail"), QStringLiteral("Mail")};
+    std::unique_ptr<TrayApps> m_trayApps;
+    HungApp m_hung;
     std::unique_ptr<QTemporaryDir> m_dir;
     std::unique_ptr<LambentSettings> m_settings;
     std::unique_ptr<LambentPageController> m_controller;
@@ -103,7 +166,18 @@ class TestLambentPages : public QObject
     {
         const PageData& data = *std::ranges::find(lambentPages(), QString::fromLatin1(id), &PageData::id);
         m_settings = std::make_unique<LambentSettings>(m_dir->path());
-        m_controller = std::make_unique<LambentPageController>(data.id, *m_settings, data.entries);
+        if (data.id == QLatin1String("bar")) {
+            m_trayApps = std::make_unique<TrayApps>(QDBusConnection::sessionBus());
+            m_controller = std::make_unique<BarPageController>(
+                data.id, *m_settings, data.entries, m_trayApps.get(),
+                std::make_unique<PhosphorShell::SystemStats>(m_dir->filePath(QStringLiteral("proc")),
+                                                             m_dir->filePath(QStringLiteral("sys"))));
+            QTRY_COMPARE(m_trayApps->apps().size(), m_tray.items.size());
+            // The page has no part below the window, so each click arrives.
+            m_window->resize(800, 1800);
+        } else {
+            m_controller = std::make_unique<LambentPageController>(data.id, *m_settings, data.entries);
+        }
         QQmlComponent component(m_engine.get());
         component.loadUrl(QUrl(QStringLiteral("qrc:/qt/qml/org/phosphor/lambent/controlmodule/qml/") + data.qmlFile));
         const QVariantMap properties{{QStringLiteral("settingsApp"), QVariant::fromValue(m_app.get())},
@@ -140,6 +214,52 @@ class TestLambentPages : public QObject
             return item->property("text").toString() == QLatin1String(text) && item->isVisible();
         });
     }
+    [[nodiscard]] QQuickItem* object(const char* name) const
+    {
+        return findItem(m_page, [name](const QQuickItem* item) {
+            return item->objectName() == QLatin1String(name);
+        });
+    }
+    /// Opens a tab of the page.
+    void openTab(const char* id) const
+    {
+        click(object(QByteArray(QByteArray("tab-extension-button:") + id).constData()));
+        // The rows of the tab get their places with the next frame.
+        QVERIFY(!m_window->grabWindow().isNull());
+    }
+    /// A graphics card with no name of its own.
+    void addCard(const char* id, const QByteArray& vendor) const
+    {
+        const QString device = QStringLiteral("sys/class/drm/%1/device").arg(QLatin1String(id));
+        QVERIFY(QDir(m_dir->path()).mkpath(device));
+        write(QByteArray(device.toUtf8() + "/vendor").constData(), vendor);
+    }
+    [[nodiscard]] QStringList trayKeys() const
+    {
+        QStringList keys;
+        for (const TrayApps::App& app : m_trayApps->apps()) {
+            keys.append(app.key);
+        }
+        return keys;
+    }
+    void useTray()
+    {
+        const QString service = QDBusConnection::sessionBus().baseService();
+        m_tray.items = {service + QStringLiteral("/chat"), service + QStringLiteral("/mail")};
+    }
+    [[nodiscard]] static QStringList ids(const char* text)
+    {
+        return QString::fromLatin1(text).split(u' ');
+    }
+    /// The widgets of a part of the bar, with no groups.
+    [[nodiscard]] QStringList widgets(const char* part) const
+    {
+        QStringList ids;
+        for (const QVariant& group : value("barLayout").toMap().value(QLatin1String(part)).toList()) {
+            ids += group.toStringList();
+        }
+        return ids;
+    }
     void click(QQuickItem* item) const
     {
         QVERIFY(item);
@@ -168,9 +288,19 @@ class TestLambentPages : public QObject
     }
 
 private Q_SLOTS:
+    void initTestCase()
+    {
+        QDBusConnection bus = QDBusConnection::sessionBus();
+        QVERIFY(bus.registerObject(QStringLiteral("/StatusNotifierWatcher"), &m_tray,
+                                   QDBusConnection::ExportAllProperties | QDBusConnection::ExportAllSignals));
+        QVERIFY(bus.registerObject(QStringLiteral("/chat"), &m_chat, QDBusConnection::ExportAllProperties));
+        QVERIFY(bus.registerObject(QStringLiteral("/mail"), &m_mail, QDBusConnection::ExportAllProperties));
+        QVERIFY(bus.registerService(QStringLiteral("org.kde.StatusNotifierWatcher")));
+    }
     void init()
     {
         QTest::failOnWarning();
+        m_tray.items.clear();
         m_dir = std::make_unique<QTemporaryDir>();
         m_app = std::make_unique<PhosphorControl::ApplicationController>();
         m_engine = std::make_unique<QQmlEngine>();
@@ -184,6 +314,7 @@ private Q_SLOTS:
         m_window.reset();
         m_engine.reset();
         m_controller.reset();
+        m_trayApps.reset();
         m_settings.reset();
         m_app.reset();
     }
@@ -198,6 +329,7 @@ private Q_SLOTS:
         QTest::newRow("night light") << QByteArray("night-light") << QByteArray() << QByteArray();
         QTest::newRow("night light with the sun")
             << QByteArray("night-light") << QByteArray("nightlight.json") << QByteArray(R"({"schedule": "automatic"})");
+        QTest::newRow("bar") << QByteArray("bar") << QByteArray() << QByteArray();
     }
     void eachSettingHasItsRow()
     {
@@ -243,6 +375,309 @@ private Q_SLOTS:
             QJsonDocument::fromJson(bytes("appearance.json")).object().value(QLatin1String("settings")).toObject();
         QCOMPARE(saved.value(QLatin1String("lockLayout")), QJsonValue(QStringLiteral("split")));
         QCOMPARE(saved.value(QLatin1String("dockIconSize")), QJsonValue(37));
+    }
+
+    void theTabsHaveTheirOrderAndTheFirstIsOpen()
+    {
+        OPEN("bar");
+        QVERIFY(!m_window->grabWindow().isNull());
+        QVERIFY(object("tab-extension-pane:bar")->isVisible());
+        qreal last = -1;
+        for (const char* const id : {"bar", "tray", "usage", "media"}) {
+            const QQuickItem* const button = object(QByteArray(QByteArray("tab-extension-button:") + id).constData());
+            QVERIFY2(button, id);
+            const qreal x = button->mapToItem(m_page, QPointF()).x();
+            QVERIFY2(x > last, id);
+            last = x;
+        }
+    }
+
+    // The page names each widget that the shell has, and no other one.
+    void thePageKnowsTheWidgetsOfTheShell()
+    {
+        QFile source(QStringLiteral(LAMBENT_BAR_SOURCE));
+        QVERIFY(source.open(QIODevice::ReadOnly));
+        const QString text = QString::fromUtf8(source.readAll());
+        const QRegularExpression entry(
+            QStringLiteral("\\{QStringLiteral\\(\"(\\w+)\"\\), QStringLiteral\\(\"[^\"]+\"\\), QStringLiteral"));
+        QStringList inShell;
+        for (const QRegularExpressionMatch& match : entry.globalMatch(text)) {
+            inShell.append(match.captured(1));
+        }
+        QVERIFY(inShell.size() > 10);
+        OPEN("bar");
+        const QQuickItem* const editor = findItem(m_page, [](const QQuickItem* item) {
+            return item->property("known").isValid();
+        });
+        QVERIFY(editor);
+        QStringList onPage;
+        for (const QVariant& widget : editor->property("known").toList()) {
+            onPage.append(widget.toMap().value(QStringLiteral("id")).toString());
+        }
+        inShell.sort();
+        onPage.sort();
+        QCOMPARE(onPage, inShell);
+    }
+
+    void theWidgetsMoveAndGo()
+    {
+        write(
+            "appearance.json",
+            R"({"version": 1, "settings": {"barLayout": {"left": [["launcher", "strange"], ["clock"]], "center": [], "right": [["power"]]}}})");
+        OPEN("bar");
+        QCOMPARE(widgets("left"), ids("launcher strange clock"));
+        QVERIFY(!m_controller->isDirty());
+        // The page does not know this widget, so it shows the ID.
+        QVERIFY(named(object("barWidgets"), "strange") || findItem(object("barWidgets"), [](const QQuickItem* item) {
+                    return item->property("text").toString() == QLatin1String("strange");
+                }));
+
+        QVERIFY(QMetaObject::invokeMethod(object("barWidgets"), "move", Q_ARG(int, 2), Q_ARG(int, 0)));
+        QCOMPARE(widgets("left"), ids("clock launcher strange"));
+        // The list follows the value again after a move.
+        m_controller->discard();
+        QCOMPARE(object("barWidgets")->property("model").toList().first().toMap().value(QStringLiteral("id")),
+                 QVariant(QStringLiteral("launcher")));
+
+        click(object("remove-clock"));
+        QCOMPARE(widgets("left"), ids("launcher strange"));
+        QTRY_VERIFY(object("remove-strange")->hasActiveFocus());
+        QCOMPARE(object("remove-strange")->property("text"), QVariant(QStringLiteral("Remove strange from the bar")));
+
+        QCOMPARE(object("move-launcher")->property("text"), QVariant(QStringLiteral("Move Launcher to another part")));
+        click(object("move-launcher"));
+        QTRY_VERIFY(object("widgetMenu")->property("shown").toBool());
+        QTest::keyClick(m_window.get(), Qt::Key_Return);
+        QCOMPARE(widgets("center"), ids("launcher"));
+        QCOMPARE(widgets("right"), ids("power"));
+
+        click(named(object("barPart"), "Center"));
+        QVERIFY(object("remove-launcher"));
+        click(object("remove-launcher"));
+        QCOMPARE(widgets("center"), QStringList());
+        // No row is left, so the button for a new widget has the focus.
+        QTRY_VERIFY(object("addWidget")->hasActiveFocus());
+        QVERIFY(named(m_page, "No widgets in this section"));
+    }
+
+    void anAppIconHasAChoiceAndAPlace()
+    {
+        useTray();
+        write("appearance.json",
+              R"({"version": 1, "settings": {"trayVisibility": {"id:gone": "hidden", "id:chat": "pinned"}}})");
+        OPEN("bar");
+        openTab("tray");
+        QTRY_VERIFY(object("policy-id:chat") && object("policy-id:mail"));
+        // An app that does not run keeps its row.
+        QCOMPARE(object("policy-id:gone")->property("policy"), QVariant(QStringLiteral("hidden")));
+        QCOMPARE(object("policy-id:mail")->property("policy"), QVariant(QStringLiteral("auto")));
+
+        QQuickItem* const list = control(object("policy-id:chat"), "QQuickComboBox");
+        QCOMPARE(list->property("displayText"), QVariant(QStringLiteral("Pinned")));
+        list->forceActiveFocus(Qt::TabFocusReason);
+        QTest::keyClick(m_window.get(), Qt::Key_Up);
+        // The usual choice has no entry.
+        QCOMPARE(value("trayVisibility").toMap(), QVariantMap({{QStringLiteral("id:gone"), QStringLiteral("hidden")}}));
+        QCOMPARE(list->property("displayText"), QVariant(QStringLiteral("Automatic")));
+
+        const auto grip = [this](const char* name) {
+            return findItem(object(name), [](const QQuickItem* item) {
+                return item->property("iconName").toString() == QLatin1String("grip");
+            });
+        };
+        grip("policy-id:chat")->forceActiveFocus(Qt::TabFocusReason);
+        QTest::keyClick(m_window.get(), Qt::Key_Down, Qt::AltModifier);
+        QCOMPARE(value("trayOrder").toStringList(), ids("id:mail id:chat id:gone"));
+        QTRY_VERIFY(grip("policy-id:chat")->hasActiveFocus());
+    }
+
+    // A reset takes the only trace of an app that does not run. Its row stays until Apply.
+    void aRowDoesNotGoUnderTheUser()
+    {
+        write("appearance.json",
+              R"({"version": 1, "settings": {"trayVisibility": {"id:gone": "hidden", "id:zzz": "pinned"}}})");
+        OPEN("bar");
+        openTab("tray");
+        QQuickItem* const list = control(object("policy-id:gone"), "QQuickComboBox");
+        QVERIFY(list);
+        list->forceActiveFocus(Qt::TabFocusReason);
+        for (int i = 0; i < 3; ++i) {
+            QTest::keyClick(m_window.get(), Qt::Key_Up);
+        }
+        QCOMPARE(value("trayVisibility").toMap(), QVariantMap({{QStringLiteral("id:zzz"), QStringLiteral("pinned")}}));
+        QVERIFY(object("policy-id:gone"));
+        QVERIFY(!m_window->grabWindow().isNull());
+        QVERIFY(object("policy-id:gone")->y() < object("policy-id:zzz")->y());
+        QVERIFY(list->hasActiveFocus());
+        m_controller->apply();
+        QTRY_VERIFY(!object("policy-id:gone"));
+    }
+
+    // An app that starts or stops changes only its own row.
+    void theRowsStayWhenAnAppComesOrGoes()
+    {
+        useTray();
+        const QString mail = m_tray.items.takeLast();
+        OPEN("bar");
+        openTab("tray");
+        QTRY_VERIFY(object("policy-id:chat"));
+        QVERIFY(!object("policy-id:mail"));
+        const QPointer<QQuickItem> list = control(object("policy-id:chat"), "QQuickComboBox");
+        list->forceActiveFocus(Qt::TabFocusReason);
+
+        m_tray.items.prepend(mail);
+        Q_EMIT m_tray.StatusNotifierItemRegistered(mail);
+        QTRY_VERIFY(object("policy-id:mail"));
+        QVERIFY(!m_window->grabWindow().isNull());
+        QVERIFY(object("policy-id:mail")->y() < object("policy-id:chat")->y());
+        QVERIFY(list && list->hasActiveFocus());
+
+        m_tray.items.removeOne(mail);
+        Q_EMIT m_tray.StatusNotifierItemUnregistered(mail);
+        QTRY_VERIFY(!object("policy-id:mail"));
+        QVERIFY(list && list->hasActiveFocus());
+    }
+
+    void theTrayCanStartAndStop()
+    {
+        QDBusConnection bus = QDBusConnection::sessionBus();
+        const QString name = QStringLiteral("org.kde.StatusNotifierWatcher");
+        QVERIFY(bus.unregisterService(name));
+        useTray();
+        m_trayApps = std::make_unique<TrayApps>(bus);
+        // Longer than the read of a tray that is there.
+        QTest::qWait(50);
+        const bool isEmpty = m_trayApps->apps().isEmpty();
+        QVERIFY(bus.registerService(name));
+        QVERIFY(isEmpty);
+        QTRY_COMPARE(trayKeys(), ids("id:chat id:mail"));
+        QVERIFY(bus.unregisterService(name));
+        QTRY_COMPARE(trayKeys(), QStringList());
+        QVERIFY(bus.registerService(name));
+        QTRY_COMPARE(trayKeys(), ids("id:chat id:mail"));
+    }
+
+    // An app that hangs, one that is gone, one with a second icon and one with a name that the store refuses.
+    void aFaultyAppDoesNotHideTheOtherOnes()
+    {
+        const QString peer = QStringLiteral("hung");
+        QDBusConnection other = QDBusConnection::connectToBus(QDBusConnection::SessionBus, peer);
+        QVERIFY(other.registerVirtualObject(QStringLiteral("/hung"), &m_hung));
+        FakeTrayApp faulty{QString(), QStringLiteral("two\nlines")};
+        QDBusConnection bus = QDBusConnection::sessionBus();
+        QVERIFY(bus.registerObject(QStringLiteral("/faulty"), &faulty, QDBusConnection::ExportAllProperties));
+        useTray();
+        const QString service = bus.baseService();
+        m_tray.items = QStringList{other.baseService() + QStringLiteral("/hung"),
+                                   QStringLiteral("org.phosphor_works.Test.Gone/item"),
+                                   service + QStringLiteral("/faulty"), service + QStringLiteral("/chat")}
+            + m_tray.items;
+        m_trayApps = std::make_unique<TrayApps>(bus);
+        QTRY_COMPARE(trayKeys(), ids("id:chat id:mail"));
+        bus.unregisterObject(QStringLiteral("/faulty"));
+        QDBusConnection::disconnectFromBus(peer);
+    }
+
+    // The cards come after the page. The list keeps the choice of the file, and one key goes to the next card.
+    void theGraphicsCardsComeLater()
+    {
+        addCard("card0", "0x1002");
+        addCard("card1", "0x1002");
+        addCard("card2", "0x8086");
+        write("appearance.json", R"({"version": 1, "settings": {"statsGpuId": "card1"}})");
+        OPEN("bar");
+        openTab("usage");
+        QQuickItem* const list = control(row("statsGpuId"), "QQuickComboBox");
+        QTRY_COMPARE(list->property("count"), QVariant(4));
+        QCOMPARE(list->property("displayText"), QVariant(QStringLiteral("AMD GPU (card1)")));
+        QCOMPARE(list->property("currentIndex"), QVariant(2));
+        list->forceActiveFocus(Qt::TabFocusReason);
+        QTest::keyClick(m_window.get(), Qt::Key_Down);
+        QCOMPARE(value("statsGpuId"), QVariant(QStringLiteral("card2")));
+        QCOMPARE(list->property("displayText"), QVariant(QStringLiteral("Intel GPU")));
+
+        // The open list has the complete text of each card, also after the font grows.
+        QObject* const popup = list->property("popup").value<QObject*>();
+        const auto fits = [list, popup] {
+            const QFontMetricsF metrics(list->property("font").value<QFont>());
+            return popup->property("width").toReal() > metrics.horizontalAdvance(QStringLiteral("AMD GPU (card1)"));
+        };
+        QVERIFY(fits());
+        QFont font = list->property("font").value<QFont>();
+        font.setPixelSize(4 * font.pixelSize());
+        QVERIFY(list->setProperty("font", font));
+        QVERIFY(fits());
+    }
+
+    void aStatusIconHasAChoiceAndAPlace()
+    {
+        OPEN("bar");
+        openTab("tray");
+        const QStringList order = value("statusOrder").toStringList();
+        QQuickItem* const wifi = object("policy-wifi");
+        QVERIFY(wifi);
+        const QString before = wifi->property("policy").toString();
+        click(named(wifi, "Hidden"));
+        QCOMPARE(value("statusVisibility").toMap().value(QStringLiteral("wifi")), QVariant(QStringLiteral("hidden")));
+        QCOMPARE(wifi->property("modified"), QVariant(true));
+        QVERIFY(QMetaObject::invokeMethod(wifi, "reset"));
+        QCOMPARE(wifi->property("policy").toString(), before);
+        QVERIFY(!m_controller->isDirty());
+        // Each icon has a name that is not its ID.
+        for (const QString& id : order) {
+            const QQuickItem* const row = object((QStringLiteral("policy-") + id).toUtf8().constData());
+            QVERIFY2(row, qPrintable(id));
+            QVERIFY2(row->property("text").toString() != id, qPrintable(id));
+        }
+    }
+
+    // The bar shows one value at least and three at most.
+    void theShownValuesHaveLimits()
+    {
+        write("appearance.json", R"({"version": 1, "settings": {"statsMetrics": ["memory"]}})");
+        OPEN("bar");
+        openTab("usage");
+        QVERIFY(!object("metric-memory")->isEnabled());
+        click(control(object("metric-cpu"), "QQuickSwitch"));
+        QVERIFY(object("metric-memory")->isEnabled());
+        click(control(object("metric-gpu"), "QQuickSwitch"));
+        QCOMPARE(value("statsMetrics").toStringList(), ids("memory cpu gpu"));
+        QVERIFY(!object("metric-network")->isEnabled());
+        click(control(object("metric-memory"), "QQuickSwitch"));
+        QCOMPARE(value("statsMetrics").toStringList(), ids("cpu gpu"));
+        QVERIFY(object("metric-network")->isEnabled());
+    }
+
+    // A change of another row leaves a value with no option or step of its own.
+    void theBarShowsTheRealValues()
+    {
+        addCard("card0", "0x8086");
+        write("appearance.json",
+              R"({"version": 1, "settings": {"statsGpuId": "gone-card", "barInset": 7, "trayLimit": 3}})");
+        OPEN("bar");
+        openTab("usage");
+        const QQuickItem* const cards = control(row("statsGpuId"), "QQuickComboBox");
+        QTRY_COMPARE(cards->property("count"), QVariant(2));
+        QCOMPARE(cards->property("displayText"), QVariant(QStringLiteral("gone-card")));
+        QCOMPARE(cards->property("currentIndex"), QVariant(-1));
+        openTab("tray");
+        QQuickItem* const limit = control(row("trayLimit"), "QQuickSpinBox");
+        QCOMPARE(limit->property("value"), QVariant(3));
+        limit->forceActiveFocus(Qt::TabFocusReason);
+        QTest::keyClick(m_window.get(), Qt::Key_Up);
+        QCOMPARE(value("trayLimit"), QVariant(4));
+        m_controller->discard();
+        QCOMPARE(limit->property("value"), QVariant(3));
+
+        openTab("media");
+        click(named(row("visualizer"), "Halo"));
+        m_controller->apply();
+        const QJsonObject saved =
+            QJsonDocument::fromJson(bytes("appearance.json")).object().value(QLatin1String("settings")).toObject();
+        QCOMPARE(saved.value(QLatin1String("visualizer")), QJsonValue(QStringLiteral("halo")));
+        QCOMPARE(saved.value(QLatin1String("statsGpuId")), QJsonValue(QStringLiteral("gone-card")));
+        QCOMPARE(saved.value(QLatin1String("barInset")), QJsonValue(7));
+        QCOMPARE(saved.value(QLatin1String("trayLimit")), QJsonValue(3));
     }
 
     // The slider has steps of 100 K. The file can have more.
