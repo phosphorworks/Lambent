@@ -468,6 +468,8 @@ All notable changes to Lambent are documented in this file. The format is based 
 - A new notification no longer takes the keyboard focus from the button that has it in the notification center.
 - The first Tab in an open panel of the bar goes to the first control of the panel. In the quick settings, the
   notifications, the calendar and the media panel, it went to the bar.
+- The media panel takes the keyboard when it opens, as the other panels of the bar do. Escape closes it, and Tab goes to
+  its controls. Before, the keys went to the window behind it.
 - The sound of the bell no longer writes a Qt warning to the log each time.
 - The default wallpaper shows after an install. The installed shell had no picture files, so a desktop without a
   wallpaper of the user stayed plain dark.
