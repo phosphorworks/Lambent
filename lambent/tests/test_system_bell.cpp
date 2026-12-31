@@ -532,6 +532,34 @@ private Q_SLOTS:
         QCOMPARE(played, QStringList{customSound});
     }
 
+    void theProgramOfTheSystemPlaysTheSound()
+    {
+        QTest::failOnWarning();
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        // The player of the test writes the file that it gets.
+        const QString player = dir.filePath(QStringLiteral("pw-play"));
+        const QString played = dir.filePath(QStringLiteral("played"));
+        const QString sound = dir.filePath(QStringLiteral("my bell.oga"));
+        QVERIFY(writeFile(player, "#!/bin/sh\nprintf '%s' \"$2\" > \"${0%/*}/played\"\n"));
+        QVERIFY(QFile::setPermissions(player, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+        QVERIFY(writeFile(sound, "oga"));
+        const QByteArray path = qgetenv("PATH");
+        const auto restore = qScopeGuard([&path] {
+            qputenv("PATH", path);
+        });
+        qputenv("PATH", QByteArray(QFile::encodeName(dir.path()) + ':' + path));
+
+        SystemBellController ctrl(QString(), {});
+        ctrl.setSoundPath(sound);
+        QVERIFY(ctrl.handleBellEvent({}));
+        const auto playedFile = [&played] {
+            QFile file(played);
+            return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+        };
+        QTRY_COMPARE(playedFile(), QFile::encodeName(sound));
+    }
+
     void systemBellSurfaceQmlCompilesAndResponds()
     {
         PhosphorShell::registerQmlTypes();

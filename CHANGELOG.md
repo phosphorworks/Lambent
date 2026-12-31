@@ -453,6 +453,7 @@ All notable changes to Lambent are documented in this file. The format is based 
 
 ### Fixed
 
+- The sound of the bell no longer writes a Qt warning to the log each time.
 - The default wallpaper shows after an install. The installed shell had no picture files, so a desktop without a
   wallpaper of the user stayed plain dark.
 - Return in the field for a new folder of the file picker only makes the folder. Before, it could also answer the picker.

@@ -416,7 +416,10 @@ bool SystemBellController::playDefaultSound(const QString& soundFile)
 
     auto* const proc = new QProcess(this);
     m_activePlayer = proc;
+    // Only the errors of the player go to the log of this program.
     proc->setProcessChannelMode(QProcess::ForwardedErrorChannel);
+    proc->setStandardInputFile(QProcess::nullDevice());
+    proc->setStandardOutputFile(QProcess::nullDevice());
     QObject::connect(proc, &QProcess::finished, this, [this, proc](int, QProcess::ExitStatus) {
         if (m_activePlayer.data() == proc) {
             m_activePlayer.clear();
@@ -431,7 +434,7 @@ bool SystemBellController::playDefaultSound(const QString& soundFile)
             proc->deleteLater();
         }
     });
-    proc->start(program, args, QIODevice::NotOpen);
+    proc->start(program, args);
     return true;
 }
 
