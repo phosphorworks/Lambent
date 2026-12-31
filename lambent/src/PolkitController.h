@@ -11,15 +11,18 @@
 #include <PhosphorServicePolkit/AuthRequest.h>
 #include <PhosphorServicePolkit/PolkitAgent.h>
 
+#include <QDBusServiceWatcher>
 #include <QObject>
 #include <QPointer>
 #include <QRect>
 #include <QScreen>
 #include <QString>
 #include <QStringList>
+#include <QTimer>
 #include <QVariantList>
 #include <QVariantMap>
 
+#include <chrono>
 #include <functional>
 
 namespace PhosphorLayer {
@@ -60,12 +63,24 @@ class PolkitController : public QObject
     Q_PROPERTY(QRect anchorRect READ anchorRect NOTIFY placementChanged)
 
 public:
+    struct Registration
+    {
+        /// Empty means the session of this process.
+        QString sessionId;
+        /// The time to the second try. Each later one waits twice as long, up to 5 minutes.
+        std::chrono::milliseconds firstRetry{5000};
+    };
+
     explicit PolkitController(PhosphorLayer::IScreenProvider* screens, QObject* parent = nullptr);
+    PolkitController(PhosphorLayer::IScreenProvider* screens, const Registration& registration,
+                     QObject* parent = nullptr);
     ~PolkitController() override;
 
-    /// Become the session's agent. False (and inert) when another agent
-    /// already holds the session; see PolkitAgent's class docs.
-    bool registerAgent();
+    /// Become the session's agent. Returns at once, and `registered` tells
+    /// the success. When polkitd gives no answer or another agent holds the
+    /// session, the prompt is inert until a later try works: after a time,
+    /// and at once when a new polkitd comes to the bus.
+    void registerAgent();
     [[nodiscard]] bool isRegistered() const;
 
     [[nodiscard]] PhosphorServicePolkit::AuthRequest* activeRequest() const;
@@ -147,8 +162,18 @@ Q_SIGNALS:
 private:
     void setLastError(const QString& error);
     void setInfo(const QString& info);
+    void onRegistrationFailed();
+    void onPolkitdStarted();
 
     PhosphorServicePolkit::PolkitAgent m_agent;
+    std::chrono::milliseconds m_firstRetry;
+    std::chrono::milliseconds m_nextRetry;
+    QTimer m_retryTimer;
+    QDBusServiceWatcher m_polkitd;
+    bool m_registering = false;
+    // A new polkitd came while a try waited, perhaps for the old one.
+    bool m_retryAtOnce = false;
+    bool m_failureLogged = false;
     PhosphorLayer::IScreenProvider* m_screens;
     QString m_lastError;
     QString m_info;
