@@ -872,7 +872,7 @@ Item {
             "media": {
                 "component": mediaPanelComponent,
                 "anchor": "media",
-                "keyboard": false
+                "keyboard": true
             },
             "notification": {
                 "component": notificationPanelComponent,

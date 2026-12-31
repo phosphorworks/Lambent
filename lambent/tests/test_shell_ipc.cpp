@@ -5905,6 +5905,26 @@ Item {
         QCOMPARE(shown("screen"), QString());
     }
 
+    // Without the keyboard, Escape does not close a panel, and Tab does not find its controls.
+    void eachPanelOfAChipTakesTheKeyboard()
+    {
+        QFile file(QFINDTESTDATA("../shell/shell.qml"));
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        const QString source = QString::fromUtf8(file.readAll());
+        const qsizetype from = source.indexOf(QStringLiteral("readonly property var widgetPanels: ({"));
+        QVERIFY(from >= 0);
+        const QString panels = source.mid(from, source.indexOf(QStringLiteral("\n    })"), from) - from);
+        static const QRegularExpression panel(
+            QStringLiteral("\"(\\w+)\": \\{\\s*\"component\": [^}]*\"keyboard\": (\\w+)\\s*\\}"));
+        int count = 0;
+        for (auto it = panel.globalMatch(panels); it.hasNext(); ++count) {
+            const QRegularExpressionMatch match = it.next();
+            QVERIFY2(match.capturedView(2) == QLatin1String("true"), qPrintable(match.captured(1)));
+        }
+        QCOMPARE(count, panels.count(QStringLiteral("\"component\":")));
+        QVERIFY(count > 0);
+    }
+
     // The functions of the drawer are the text of shell.qml itself.
     void thePanelsOfTheScene()
     {
