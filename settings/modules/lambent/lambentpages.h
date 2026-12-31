@@ -15,13 +15,9 @@ namespace PhosphorShell {
 class SystemStats;
 }
 
-namespace PhosphorShellLauncher {
-class AppsProvider;
-class AppStripModel;
-}
-
 namespace Lambent::ControlModule {
 
+class InstalledApps;
 class LambentSettings;
 class TrayApps;
 
@@ -132,7 +128,6 @@ class DockPageController final : public LambentPageController
 public:
     DockPageController(const QString& id, LambentSettings& settings, const QList<PhosphorControl::ConfigEntry>& entries,
                        QObject* parent = nullptr);
-    ~DockPageController() override;
 
     [[nodiscard]] QVariantList pinnedApps() const;
     [[nodiscard]] QVariantList otherApps() const;
@@ -153,10 +148,7 @@ private:
     void refreshApps();
 
     LambentSettings& m_settings;
-    /// It is null until loadApps().
-    PhosphorShellLauncher::AppsProvider* m_apps = nullptr;
-    /// The model of the dock. It has the rule for the app of an ID, the name and the icon.
-    PhosphorShellLauncher::AppStripModel* m_strip;
+    InstalledApps* m_apps;
     /// The IDs that the lists below are for.
     QStringList m_pins;
     QVariantList m_pinnedApps;

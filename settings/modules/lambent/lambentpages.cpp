@@ -4,19 +4,16 @@
 #include "lambentpages.h"
 
 #include "appearancefile.h"
+#include "installedapps.h"
 #include "lambentsettings.h"
 #include "trayapps.h"
 
 #include <PhosphorConfig/Schema.h>
 #include <PhosphorShell/SystemStats.h>
-#include <PhosphorShellLauncher/AppStripModel.h>
-#include <PhosphorShellLauncher/AppsProvider.h>
 
 #include <QSet>
-#include <QStandardPaths>
 
 #include <algorithm>
-#include <limits>
 #include <utility>
 
 namespace Lambent::ControlModule {
@@ -54,19 +51,6 @@ private:
     QList<ConfigEntry>& m_entries;
     QString m_name;
 };
-
-/// The app has its desktop file, but is not in the list of the apps, for example on another desktop only.
-[[nodiscard]] bool hidesItself(const QString& appId)
-{
-    const QString file =
-        QStandardPaths::locate(QStandardPaths::ApplicationsLocation, appId + QLatin1String(".desktop"));
-    if (file.isEmpty()) {
-        return false;
-    }
-    const auto app = PhosphorShellLauncher::DesktopEntry::parse(file, QString());
-    // The user removes an app with "Hidden".
-    return app && !app->hidden;
-}
 
 [[nodiscard]] QList<PageData> makePages()
 {
@@ -141,7 +125,7 @@ private:
         {QStringLiteral("look"), look, {}},
         {QStringLiteral("bar"), bar, QStringLiteral("BarPage.qml")},
         {QStringLiteral("dock"), dock, QStringLiteral("DockPage.qml")},
-        {QStringLiteral("notifications"), notifications, {}},
+        {QStringLiteral("notifications"), notifications, QStringLiteral("NotificationsPage.qml")},
         {QStringLiteral("lock-screen"), lockScreen, QStringLiteral("LockScreenPage.qml")},
         {QStringLiteral("night-light"), nightLight, QStringLiteral("NightLightPage.qml")},
         {QStringLiteral("idle"), idle, {}},
@@ -305,9 +289,9 @@ DockPageController::DockPageController(const QString& id, LambentSettings& setti
                                        QObject* parent)
     : LambentPageController(id, settings, entries, parent)
     , m_settings(settings)
-    , m_strip(new PhosphorShellLauncher::AppStripModel(this))
+    , m_apps(new InstalledApps(this))
 {
-    m_strip->setIncludeSeparators(false);
+    connect(m_apps, &InstalledApps::changed, this, &DockPageController::refreshApps);
     // Each step of a slider is a change too.
     connect(this, &DockPageController::changed, this, [this] {
         if (pinnedIds() != m_pins) {
@@ -316,8 +300,6 @@ DockPageController::DockPageController(const QString& id, LambentSettings& setti
     });
     refreshApps();
 }
-
-DockPageController::~DockPageController() = default;
 
 QVariantList DockPageController::pinnedApps() const
 {
@@ -331,15 +313,7 @@ QVariantList DockPageController::otherApps() const
 
 void DockPageController::loadApps()
 {
-    if (m_apps) {
-        return;
-    }
-    // The empty query gives each app, in the order of the names.
-    m_apps = new PhosphorShellLauncher::AppsProvider(this);
-    m_apps->setListOnEmptyQuery(true);
-    m_apps->setMaximumResults(std::numeric_limits<int>::max());
-    m_strip->setAppsProvider(m_apps);
-    connect(m_apps, &PhosphorShellLauncher::AppsProvider::entriesChanged, this, &DockPageController::refreshApps);
+    m_apps->load();
 }
 
 void DockPageController::pinApp(const QString& id)
@@ -383,37 +357,21 @@ void DockPageController::refreshApps()
     constexpr qsizetype maximumIdLength = 128;
 
     m_pins = pinnedIds();
-    const QList<PhosphorRegistry::LauncherResult> installed =
-        m_apps ? m_apps->results() : QList<PhosphorRegistry::LauncherResult>();
-    QStringList ids = m_pins;
-    QSet<QString> installedIds;
-    for (const auto& app : installed) {
-        ids.append(app.id);
-        installedIds.insert(app.id);
-    }
-    m_strip->setPinnedIds(ids);
+    m_apps->setNamed(m_pins);
 
-    const auto rowOf = [](const QString& id, const QVariantMap& app) {
-        return QVariantMap{{QStringLiteral("id"), id},
-                           {QStringLiteral("text"), app.value(QStringLiteral("name"))},
-                           {QStringLiteral("icon"), app.value(QStringLiteral("iconName"))}};
-    };
     QVariantList pinned;
     QSet<QString> pinnedApps;
     for (const QString& pin : std::as_const(m_pins)) {
-        const QVariantMap app = m_strip->appById(pin);
-        const QString appId = app.value(QStringLiteral("id")).toString();
-        pinnedApps.insert(appId);
-        QVariantMap row = rowOf(pin, app);
-        row.insert(QStringLiteral("installed"),
-                   installed.isEmpty() || installedIds.contains(appId) || hidesItself(appId));
+        pinnedApps.insert(m_apps->appOf(pin));
+        QVariantMap row = m_apps->row(pin);
+        row.insert(QStringLiteral("installed"), m_apps->isInstalled(pin));
         pinned.append(row);
     }
     QVariantList others;
     if (m_pins.size() < maximumPins) {
-        for (const auto& app : installed) {
-            if (!pinnedApps.contains(app.id) && app.id.size() <= maximumIdLength) {
-                others.append(rowOf(app.id, m_strip->appById(app.id)));
+        for (const QString& app : m_apps->ids()) {
+            if (!pinnedApps.contains(app) && app.size() <= maximumIdLength) {
+                others.append(m_apps->row(app));
             }
         }
     }

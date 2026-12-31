@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include "BellSound.h"
 #include "PhosphorLiveController.h"
 #include "SystemBellController.h"
 
@@ -34,6 +35,7 @@
 
 #include <memory>
 
+using PhosphorShellApp::BellSound;
 using PhosphorShellApp::PhosphorLiveController;
 using PhosphorShellApp::SystemBellController;
 using PhosphorTheme::AppearanceStore;
@@ -500,25 +502,24 @@ private Q_SLOTS:
         QVERIFY(writeFile(customSound, "custom"));
 
         // Absolute readable custom path wins over freedesktop lookup.
-        QCOMPARE(SystemBellController::resolveSoundPath(customSound, {soundsRoot}), customSound);
+        QCOMPARE(BellSound::resolve(customSound, {soundsRoot}), customSound);
 
         // Relative custom path is rejected and falls back to freedesktop lookup.
-        QCOMPARE(SystemBellController::resolveSoundPath(QStringLiteral("custom-chime.ogg"), {soundsRoot}), bellOga);
-        QCOMPARE(SystemBellController::resolveSoundPath(QStringLiteral("-evil.oga"), {soundsRoot}), bellOga);
+        QCOMPARE(BellSound::resolve(QStringLiteral("custom-chime.ogg"), {soundsRoot}), bellOga);
+        QCOMPARE(BellSound::resolve(QStringLiteral("-evil.oga"), {soundsRoot}), bellOga);
 
         // Nonexistent custom path falls back to freedesktop lookup (bell.oga first).
-        QCOMPARE(SystemBellController::resolveSoundPath(dir.filePath(QStringLiteral("missing.oga")), {soundsRoot}),
-                 bellOga);
+        QCOMPARE(BellSound::resolve(dir.filePath(QStringLiteral("missing.oga")), {soundsRoot}), bellOga);
 
         // Fallback order checks bell.oga, then bell.ogg, then bell.wav, then empty.
         QVERIFY(QFile::remove(bellOga));
-        QCOMPARE(SystemBellController::resolveSoundPath(QString(), {soundsRoot}), bellOgg);
+        QCOMPARE(BellSound::resolve(QString(), {soundsRoot}), bellOgg);
 
         QVERIFY(QFile::remove(bellOgg));
-        QCOMPARE(SystemBellController::resolveSoundPath(QString(), {soundsRoot}), bellWav);
+        QCOMPARE(BellSound::resolve(QString(), {soundsRoot}), bellWav);
 
         QVERIFY(QFile::remove(bellWav));
-        QVERIFY(SystemBellController::resolveSoundPath(QString(), {soundsRoot}).isEmpty());
+        QVERIFY(BellSound::resolve(QString(), {soundsRoot}).isEmpty());
 
         // Injectable player receives the resolved custom sound path with zero real audio.
         QStringList played;
