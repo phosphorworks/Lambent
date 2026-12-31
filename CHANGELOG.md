@@ -453,6 +453,13 @@ All notable changes to Lambent are documented in this file. The format is based 
 
 ### Fixed
 
+- A Qt program that Lambent starts, such as from the launcher or the dock, opens. Before, it got
+  `QT_WAYLAND_SHELL_INTEGRATION=phosphorwayland` from Lambent, and it stopped at once or used X11.
+- Lambent no longer stops for some seconds when it reads a large text that it copied itself, and the text is complete.
+  Before, the part after 64 KiB could be lost.
+- Return and Enter press each button that has the keyboard focus. Before, only Space pressed some of them.
+- A change in a list no longer takes the keyboard focus from its row. When the row goes away, the next one gets the focus.
+  This now applies to the other lists of the bar, the launcher and the notifications too.
 - The sound of the bell no longer writes a Qt warning to the log each time.
 - The default wallpaper shows after an install. The installed shell had no picture files, so a desktop without a
   wallpaper of the user stayed plain dark.
