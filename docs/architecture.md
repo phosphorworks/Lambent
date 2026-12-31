@@ -16,7 +16,7 @@ The libraries are LGPL and own no policy. The shell process and its composition 
 | Libraries | [phosphor-libs](https://github.com/phosphorworks/phosphor-libs) and [phosphor-shell-libs](https://github.com/phosphorworks/phosphor-shell-libs) | The QML modules of the surfaces, the theme, the popout arbitration and the `phosphor-service-*` services |
 | Shell process | `lambent/src/` | `main.cpp` (the composition: registries, transports, context properties) and the controllers |
 | Settings files | `lambent/settings/` | The static library `lambent_settings`: `ConfigFile` and the tables of `idle.json`, `power-policy.json`, `bell.json` and `nightlight.json`, and `BellSound`. It does not depend on the shell, so another program can link it |
-| Control module | `settings/` | The module `lambent` of PhosphorControl, for a settings app such as Facet: a draft over the settings files, the data, controllers and QML files of the pages, and their tests. It has the pages Bar, Dock and apps, Notifications, Lock screen and Night light |
+| Control module | `settings/` | The module `lambent` of PhosphorControl, for a settings app such as Facet: a draft over the settings files, the data, controllers and QML files of the pages, and their tests. It has the pages Bar, Dock and apps, Notifications, Lock screen and Night light, and it adds the section When idle and the tab Battery to the page Session and power of Phosphor |
 | Composition root | `lambent/shell/shell.qml` | Every surface, mounted for each screen |
 
 ## Libraries

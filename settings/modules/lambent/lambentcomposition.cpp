@@ -14,6 +14,7 @@
 #include <PhosphorControl/Notice.h>
 #include <PhosphorControl/PageRegistry.h>
 #include <PhosphorPaths/SuiteDirectories.h>
+#include <PhosphorServiceUPower/UPowerHost.h>
 #include <PhosphorShell/SystemStats.h>
 
 #include <QDBusConnection>
@@ -31,6 +32,7 @@ LambentComposition::LambentComposition(PhosphorControl::ModuleContext& context, 
     auto* const settings = new LambentSettings(folder, this);
     auto* const rules = new NotificationRules(folder + QStringLiteral("/notification-rules.json"), this);
 
+    auto* const power = new PhosphorServiceUPower::UPowerHost(this);
     for (const PageData& page : lambentPages()) {
         if (page.qmlFile.isEmpty()) {
             continue;
@@ -47,12 +49,17 @@ LambentComposition::LambentComposition(PhosphorControl::ModuleContext& context, 
             controller = new DockPageController(id, *settings, page.entries, this);
         } else if (page.id == QLatin1String("notifications")) {
             controller = new NotificationsPageController(id, *settings, page.entries, rules, this);
+        } else if (!page.slot.isEmpty()) {
+            controller = new IdlePageController(id, *settings, page.entries, power, this);
         } else {
             controller = new LambentPageController(id, *settings, page.entries, this);
         }
-        context.registerPage(
-            page.id, controller,
-            QUrl(QStringLiteral("qrc:/qt/qml/org/phosphor/lambent/controlmodule/qml/") + page.qmlFile));
+        const QUrl source(QStringLiteral("qrc:/qt/qml/org/phosphor/lambent/controlmodule/qml/") + page.qmlFile);
+        if (!page.slot.isEmpty()) {
+            context.registerExtension(page.id, controller, source);
+            continue;
+        }
+        context.registerPage(page.id, controller, source);
         if (!m_firstPage) {
             m_firstPage = controller;
         }

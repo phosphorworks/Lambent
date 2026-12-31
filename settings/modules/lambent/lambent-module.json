@@ -46,6 +46,27 @@
     "ExtensionPoints": [
         {"Page": "night-light", "Id": "screens", "Version": 1}
     ],
+    "Extensions": [
+        {
+            "Id": "idle",
+            "Target": "phosphor:session",
+            "Slot": "idle-lock",
+            "TargetVersion": 1,
+            "Name": "When idle",
+            "Keywords": ["idle", "lock", "sleep"],
+            "Anchors": ["whenIdle", "pluggedInDim", "pluggedInLock", "pluggedInScreensOff", "pluggedInSuspend", "onBatteryDim", "onBatteryLock", "onBatteryScreensOff", "onBatterySuspend"]
+        },
+        {
+            "Id": "battery",
+            "Target": "phosphor:session",
+            "Slot": "tabs",
+            "TargetVersion": 1,
+            "Name": "Battery",
+            "Order": 1,
+            "Keywords": ["battery", "power"],
+            "Anchors": ["batteryPolicy", "lowBatteryLevel", "criticalBatteryLevel", "criticalAction", "criticalDelay", "overrideSuspendInhibit"]
+        }
+    ],
     "Search": [
         {"Page": "bar", "Anchor": "barLayout", "Title": "Widgets of the bar", "Keywords": ["add", "order"]},
         {"Page": "bar", "Anchor": "edge", "Title": "Screen edge of the bar", "Keywords": ["top", "bottom"]},
@@ -101,6 +122,19 @@
         {"Page": "night-light", "Anchor": "nightLightEvening", "Title": "Start of the night light", "Keywords": ["time"]},
         {"Page": "night-light", "Anchor": "nightLightMorning", "Title": "End of the night light", "Keywords": ["time"]},
         {"Page": "night-light", "Anchor": "nightLightLatitude", "Title": "Latitude", "Keywords": ["location", "sunset"]},
-        {"Page": "night-light", "Anchor": "nightLightLongitude", "Title": "Longitude", "Keywords": ["location", "sunset"]}
+        {"Page": "night-light", "Anchor": "nightLightLongitude", "Title": "Longitude", "Keywords": ["location", "sunset"]},
+        {"Extension": "idle", "Anchor": "pluggedInDim", "Title": "Dim screens when plugged in", "Keywords": ["idle", "brightness"]},
+        {"Extension": "idle", "Anchor": "pluggedInLock", "Title": "Lock screen when plugged in", "Keywords": ["idle"]},
+        {"Extension": "idle", "Anchor": "pluggedInScreensOff", "Title": "Turn off screens when plugged in", "Keywords": ["idle", "dpms"]},
+        {"Extension": "idle", "Anchor": "pluggedInSuspend", "Title": "Suspend when plugged in", "Keywords": ["idle", "sleep"]},
+        {"Extension": "idle", "Anchor": "onBatteryDim", "Title": "Dim screens on battery", "Keywords": ["idle", "brightness"]},
+        {"Extension": "idle", "Anchor": "onBatteryLock", "Title": "Lock screen on battery", "Keywords": ["idle"]},
+        {"Extension": "idle", "Anchor": "onBatteryScreensOff", "Title": "Turn off screens on battery", "Keywords": ["idle", "dpms"]},
+        {"Extension": "idle", "Anchor": "onBatterySuspend", "Title": "Suspend on battery", "Keywords": ["idle", "sleep"]},
+        {"Extension": "battery", "Anchor": "lowBatteryLevel", "Title": "Low battery level", "Keywords": ["percent"]},
+        {"Extension": "battery", "Anchor": "criticalBatteryLevel", "Title": "Critical battery level", "Keywords": ["percent"]},
+        {"Extension": "battery", "Anchor": "criticalAction", "Title": "Critical battery action", "Keywords": ["suspend", "hibernate"]},
+        {"Extension": "battery", "Anchor": "criticalDelay", "Title": "Action delay at the critical battery level", "Keywords": ["seconds"]},
+        {"Extension": "battery", "Anchor": "overrideSuspendInhibit", "Title": "Ignore suspend blocks at critical level", "Keywords": ["inhibit"]}
     ]
 }

@@ -10,9 +10,12 @@
 #include "trayapps.h"
 
 #include <PhosphorControl/ApplicationController.h>
+#include <PhosphorServiceUPower/UPowerHost.h>
 #include <PhosphorShell/SystemStats.h>
 
+#include <QAccessible>
 #include <QDBusConnection>
+#include <QDBusMessage>
 #include <QDBusMetaType>
 #include <QDBusObjectPath>
 #include <QDBusVirtualObject>
@@ -33,6 +36,7 @@
 #include <QQuickWindow>
 #include <QRegularExpression>
 #include <QScopeGuard>
+#include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
 #include <QtQml/QQmlExtensionPlugin>
@@ -58,6 +62,14 @@ Q_IMPORT_QML_PLUGIN(org_phosphor_lambent_controlmodulePlugin)
 
 using namespace Lambent::ControlModule;
 
+namespace {
+
+const QString kService = QStringLiteral("org.phosphor_works.Test.UPower");
+const QString kUPowerPath = QStringLiteral("/org/freedesktop/UPower");
+const QString kDisplayPath = QStringLiteral("/org/freedesktop/UPower/devices/DisplayDevice");
+
+} // namespace
+
 /// The pages use no Kirigami, and a computer can be without it. So the engine finds none here, also when it is
 /// installed.
 class NoKirigami : public QQmlAbstractUrlInterceptor
@@ -66,6 +78,37 @@ public:
     QUrl intercept(const QUrl& url, DataType) override
     {
         return url.path().contains(QLatin1String("/org/kde/kirigami")) ? QUrl() : url;
+    }
+};
+
+/// The display device of UPower. A computer with no battery has one too, which is not present.
+class FakeDisplayDevice : public QObject
+{
+    Q_OBJECT
+    Q_CLASSINFO("D-Bus Interface", "org.freedesktop.UPower.Device")
+    Q_PROPERTY(bool IsPresent MEMBER isPresent)
+
+public:
+    bool isPresent = true;
+};
+
+class FakeUPower : public QObject
+{
+    Q_OBJECT
+    Q_CLASSINFO("D-Bus Interface", "org.freedesktop.UPower")
+    Q_PROPERTY(bool OnBattery MEMBER isOnBattery)
+
+public:
+    bool isOnBattery = false;
+
+public Q_SLOTS:
+    QDBusObjectPath GetDisplayDevice()
+    {
+        return QDBusObjectPath(kDisplayPath);
+    }
+    QList<QDBusObjectPath> EnumerateDevices()
+    {
+        return {};
     }
 };
 
@@ -139,6 +182,8 @@ class TestLambentPages : public QObject
 {
     Q_OBJECT
 
+    FakeUPower m_upower;
+    FakeDisplayDevice m_display;
     FakeTray m_tray;
     FakeTrayApp m_chat{QStringLiteral("chat"), QStringLiteral("Chat")};
     FakeTrayApp m_mail{QStringLiteral("mail"), QStringLiteral("Mail")};
@@ -146,12 +191,16 @@ class TestLambentPages : public QObject
     HungApp m_hung;
     std::unique_ptr<QTemporaryDir> m_dir;
     std::unique_ptr<LambentSettings> m_settings;
+    std::unique_ptr<PhosphorServiceUPower::UPowerHost> m_power;
     std::unique_ptr<NotificationRules> m_rules;
     std::unique_ptr<LambentPageController> m_controller;
+    /// The other one of "idle" and "battery", when the page is one of them
+    std::unique_ptr<LambentPageController> m_other;
     std::unique_ptr<PhosphorControl::ApplicationController> m_app;
     NoKirigami m_noKirigami;
     std::unique_ptr<QQmlEngine> m_engine;
     std::unique_ptr<QQuickWindow> m_window;
+    /// The page, or the page of another module that has the section or the tab
     QQuickItem* m_page = nullptr;
 
     void write(const char* name, const QByteArray& text) const
@@ -170,7 +219,38 @@ class TestLambentPages : public QObject
     {
         const PageData& data = *std::ranges::find(lambentPages(), QString::fromLatin1(id), &PageData::id);
         m_settings = std::make_unique<LambentSettings>(m_dir->path());
-        if (data.id == QLatin1String("bar")) {
+        if (!data.slot.isEmpty()) {
+            m_power = std::make_unique<PhosphorServiceUPower::UPowerHost>(QDBusConnection::sessionBus(), kService);
+            m_controller = std::make_unique<IdlePageController>(data.id, *m_settings, data.entries, m_power.get());
+            const QSignalSpy changes(m_controller.get(), SIGNAL(hasBatteryChanged()));
+            QTRY_VERIFY(m_power->available());
+            // At once: a page never shows for a moment that a battery is not there.
+            QCOMPARE(changes.count(), m_display.isPresent ? 0 : 1);
+            QCOMPARE(m_controller->property("hasBattery").toBool(), m_display.isPresent);
+            const PageData& other = *std::ranges::find_if(lambentPages(), [&data](const PageData& page) {
+                return !page.slot.isEmpty() && page.id != data.id;
+            });
+            m_other = std::make_unique<IdlePageController>(other.id, *m_settings, other.entries, m_power.get());
+            QVERIFY(m_app->setExtensionProvider(m_other.get(), [this](const QString& page, const QString& slot) {
+                QVariantList parts;
+                if (page != QLatin1String("phosphor:session")) {
+                    return parts;
+                }
+                for (const PageData& part : lambentPages()) {
+                    if (!part.slot.isEmpty() && part.slot == slot) {
+                        LambentPageController* const domain =
+                            part.id == m_controller->id() ? m_controller.get() : m_other.get();
+                        parts.append(QVariantMap{{QStringLiteral("id"), QString(QStringLiteral("lambent:") + part.id)},
+                                                 {QStringLiteral("moduleId"), QStringLiteral("lambent")},
+                                                 {QStringLiteral("moduleName"), QStringLiteral("Lambent")},
+                                                 {QStringLiteral("name"), part.id},
+                                                 {QStringLiteral("qmlSource"), sourceOf(part)},
+                                                 {QStringLiteral("domain"), QVariant::fromValue(domain)}});
+                    }
+                }
+                return parts;
+            }));
+        } else if (data.id == QLatin1String("bar")) {
             m_trayApps = std::make_unique<TrayApps>(QDBusConnection::sessionBus());
             m_controller = std::make_unique<BarPageController>(
                 data.id, *m_settings, data.entries, m_trayApps.get(),
@@ -190,9 +270,53 @@ class TestLambentPages : public QObject
             m_controller = std::make_unique<LambentPageController>(data.id, *m_settings, data.entries);
         }
         QQmlComponent component(m_engine.get());
-        component.loadUrl(QUrl(QStringLiteral("qrc:/qt/qml/org/phosphor/lambent/controlmodule/qml/") + data.qmlFile));
-        const QVariantMap properties{{QStringLiteral("settingsApp"), QVariant::fromValue(m_app.get())},
-                                     {QStringLiteral("controller"), QVariant::fromValue(m_controller.get())}};
+        QVariantMap properties{{QStringLiteral("settingsApp"), QVariant::fromValue(m_app.get())}};
+        if (!data.slot.isEmpty()) {
+            // As the page Session and power of Phosphor
+            component.setData(R"(
+                import QtQuick
+                import Phosphor.Settings
+                import org.phosphor.control as PhosphorControl
+                SettingsFlickable {
+                    id: page
+                    required property PhosphorControl.ApplicationController settingsApp
+                    property alias currentTabId: tabs.currentTabId
+                    naturalContentHeight: tabs.implicitHeight
+                    TabExtensionSlot {
+                        id: tabs
+                        width: page.width
+                        settingsApp: page.settingsApp
+                        pageId: "phosphor:session"
+                        builtInTabs: [
+                            {
+                                "tabId": "session",
+                                "title": "Idle and lock",
+                                "order": 0,
+                                "tabComponent": session
+                            }
+                        ]
+                    }
+                    Component {
+                        id: session
+                        Column {
+                            width: parent ? parent.width : 0
+                            ExtensionSlot {
+                                width: parent.width
+                                settingsApp: page.settingsApp
+                                pageId: "phosphor:session"
+                                slot: "idle-lock"
+                            }
+                        }
+                    }
+                })",
+                              QUrl());
+            properties.insert(QStringLiteral("currentTabId"),
+                              data.slot == QLatin1String("tabs") ? QString(QStringLiteral("lambent:") + data.id)
+                                                                 : QStringLiteral("session"));
+        } else {
+            component.loadUrl(sourceOf(data));
+            properties.insert(QStringLiteral("controller"), QVariant::fromValue(m_controller.get()));
+        }
         QObject* const page = component.createWithInitialProperties(properties);
         QVERIFY2(page, qPrintable(component.errorString()));
         m_page = qobject_cast<QQuickItem*>(page);
@@ -203,6 +327,13 @@ class TestLambentPages : public QObject
         m_window->show();
         QVERIFY(QTest::qWaitForWindowActive(m_window.get()));
         QVERIFY(QTest::qWaitForWindowExposed(m_window.get()));
+        if (!data.slot.isEmpty()) {
+            QTRY_VERIFY(row(qPrintable(data.entries.constFirst().anchor)));
+        }
+    }
+    [[nodiscard]] static QUrl sourceOf(const PageData& page)
+    {
+        return QUrl(QStringLiteral("qrc:/qt/qml/org/phosphor/lambent/controlmodule/qml/") + page.qmlFile);
     }
 
     /// The row of a setting.
@@ -317,7 +448,12 @@ class TestLambentPages : public QObject
 private Q_SLOTS:
     void initTestCase()
     {
+        qDBusRegisterMetaType<QList<QDBusObjectPath>>();
         QDBusConnection bus = QDBusConnection::sessionBus();
+        QVERIFY(bus.registerObject(kUPowerPath, &m_upower,
+                                   QDBusConnection::ExportAllSlots | QDBusConnection::ExportAllProperties));
+        QVERIFY(bus.registerObject(kDisplayPath, &m_display, QDBusConnection::ExportAllProperties));
+        QVERIFY(bus.registerService(kService));
         QVERIFY(bus.registerObject(QStringLiteral("/StatusNotifierWatcher"), &m_tray,
                                    QDBusConnection::ExportAllProperties | QDBusConnection::ExportAllSignals));
         QVERIFY(bus.registerObject(QStringLiteral("/chat"), &m_chat, QDBusConnection::ExportAllProperties));
@@ -327,6 +463,7 @@ private Q_SLOTS:
     void init()
     {
         QTest::failOnWarning();
+        m_display.isPresent = true;
         m_tray.items.clear();
         m_dir = std::make_unique<QTemporaryDir>();
         // The installed apps of the test.
@@ -343,8 +480,10 @@ private Q_SLOTS:
         m_page = nullptr;
         m_window.reset();
         m_engine.reset();
+        m_other.reset();
         m_controller.reset();
         m_rules.reset();
+        m_power.reset();
         m_trayApps.reset();
         m_settings.reset();
         m_app.reset();
@@ -363,6 +502,8 @@ private Q_SLOTS:
         QTest::newRow("bar") << QByteArray("bar") << QByteArray() << QByteArray();
         QTest::newRow("dock") << QByteArray("dock") << QByteArray() << QByteArray();
         QTest::newRow("notifications") << QByteArray("notifications") << QByteArray() << QByteArray();
+        QTest::newRow("idle") << QByteArray("idle") << QByteArray() << QByteArray();
+        QTest::newRow("battery") << QByteArray("battery") << QByteArray() << QByteArray();
     }
     void eachSettingHasItsRow()
     {
@@ -373,8 +514,10 @@ private Q_SLOTS:
             write(file.constData(), text);
         }
         OPEN(id.constData());
+        // The search has the name of the module before an anchor on a page of another module.
+        const QString scope = m_other ? QStringLiteral("lambent:") : QString();
         for (const QString& anchor : m_controller->anchors()) {
-            QTRY_VERIFY2(m_page->property("_searchAnchors").toMap().contains(anchor), qPrintable(anchor));
+            QTRY_VERIFY2(m_page->property("_searchAnchors").toMap().contains(scope + anchor), qPrintable(anchor));
         }
         QVERIFY(!m_controller->isDirty());
     }
@@ -1084,7 +1227,7 @@ private Q_SLOTS:
         QCOMPARE(saved.value(QLatin1String("minIntervalMs")), QJsonValue(250));
     }
 
-    // The slider has steps of 100 K. The file can have more.
+    // The slider has steps of 100 K, whole minutes or 5 s. The file can have more.
     void aSliderShowsTheRealValue()
     {
         write("nightlight.json", R"({"enabled": true, "temperature": 4550})");
@@ -1101,6 +1244,185 @@ private Q_SLOTS:
         QCOMPARE(value("nightLightTemperature"), QVariant(4650));
         m_controller->discard();
         QCOMPARE(slider->property("value"), QVariant(4550.0));
+    }
+
+    void anIdleTimeShowsTheRealValue()
+    {
+        write("idle.json", R"({"ac": {"dimTimeoutSec": 90, "lockTimeoutSec": 0, "dpmsTimeoutSec": 86400}})");
+        OPEN("idle");
+        QQuickItem* const dim = control(row("pluggedInDim"), "QQuickSlider");
+        QQuickItem* const lock = control(row("pluggedInLock"), "QQuickSlider");
+        QQuickItem* const screens = control(row("pluggedInScreensOff"), "QQuickSlider");
+        QCOMPARE(readout(dim), QStringLiteral("90"));
+        QCOMPARE(dim->property("suffix"), QVariant(QStringLiteral("s")));
+        QCOMPARE(screens->property("suffix"), QVariant(QStringLiteral("min")));
+        QCOMPARE(readout(lock), QStringLiteral("Never"));
+        QCOMPARE(readout(screens), QLocale().toString(1440));
+        QCOMPARE(readout(control(row("onBatteryDim"), "QQuickSlider")), QStringLiteral("2"));
+
+        lock->forceActiveFocus(Qt::TabFocusReason);
+        QTest::keyClick(m_window.get(), Qt::Key_Right);
+        QCOMPARE(value("pluggedInLock"), QVariant(60));
+        m_controller->apply();
+        QVERIFY(!m_controller->isDirty());
+        const QByteArray saved = bytes("idle.json");
+        QVERIFY(saved.contains("\"lockTimeoutSec\": 60"));
+        QVERIFY(saved.contains("\"dimTimeoutSec\": 90"));
+        QVERIFY(saved.contains("\"dpmsTimeoutSec\": 86400"));
+
+        // The range does not become smaller under the pointer, and it grows for a new version of the file.
+        screens->forceActiveFocus(Qt::TabFocusReason);
+        QTest::keyClick(m_window.get(), Qt::Key_Left);
+        QCOMPARE(value("pluggedInScreensOff"), QVariant(1439 * 60));
+        QCOMPARE(screens->property("to"), QVariant(1440.0));
+        m_controller->discard();
+        QCOMPARE(dim->property("to"), QVariant(240.0));
+        write("idle.json", R"({"ac": {"dimTimeoutSec": 18000}})");
+        QTRY_COMPARE(value("pluggedInDim"), QVariant(18000));
+        QCOMPARE(dim->property("value"), QVariant(300.0));
+        QCOMPARE(dim->property("suffix"), QVariant(QStringLiteral("min")));
+        QCOMPARE(dim->property("to"), QVariant(300.0));
+    }
+
+    void theCriticalLevelStaysBelowTheLowOne()
+    {
+        write("power-policy.json", R"({"criticalGraceSec": 33})");
+        OPEN("battery");
+        QCOMPARE(readout(control(row("criticalDelay"), "QQuickSlider")), QStringLiteral("33"));
+        QQuickItem* const slider = control(row("criticalBatteryLevel"), "QQuickSlider");
+        slider->forceActiveFocus(Qt::TabFocusReason);
+        for (int i = 0; i < 12; ++i) {
+            QTest::keyClick(m_window.get(), Qt::Key_Right);
+        }
+        QCOMPARE(value("criticalBatteryLevel"), QVariant(14));
+        QCOMPARE(slider->property("value"), QVariant(14.0));
+        click(named(row("criticalAction"), "Do nothing"));
+        QCOMPARE(value("criticalAction"), QVariant(QStringLiteral("ignore")));
+        m_controller->apply();
+        QVERIFY(!m_controller->isDirty());
+        const QByteArray saved = bytes("power-policy.json");
+        QVERIFY(saved.contains("\"criticalBatteryThresholdPct\": 14"));
+        QVERIFY(saved.contains("\"criticalAction\": \"ignore\""));
+        QVERIFY(saved.contains("\"criticalGraceSec\": 33"));
+    }
+
+    // One line for each stage, and nothing for the battery.
+    void aComputerWithNoBattery()
+    {
+        m_display.isPresent = false;
+        write("idle.json", R"({"battery": {"dimTimeoutSec": 77}})");
+        OPEN("idle");
+        QCOMPARE(row("pluggedInDim")->property("text"), QVariant(QStringLiteral("Dim screens")));
+        QVERIFY(!row("onBatteryDim"));
+        // The search finds the one time there is.
+        const auto itemOf = [this](const char* anchor) {
+            return m_page->property("_searchAnchors").toMap().value(QLatin1String(anchor)).value<QQuickItem*>();
+        };
+        QTRY_COMPARE(itemOf("lambent:onBatteryDim"), row("pluggedInDim"));
+        QCOMPARE(itemOf("lambent:pluggedInDim"), row("pluggedInDim"));
+
+        QQuickItem* const slider = control(row("pluggedInDim"), "QQuickSlider");
+        slider->forceActiveFocus(Qt::TabFocusReason);
+        QTest::keyClick(m_window.get(), Qt::Key_Right);
+        QCOMPARE(value("pluggedInDim"), QVariant(360));
+        m_controller->apply();
+        QVERIFY(!m_controller->isDirty());
+        QVERIFY(bytes("idle.json").contains("\"dimTimeoutSec\": 360"));
+        QVERIFY(bytes("idle.json").contains("\"dimTimeoutSec\": 77"));
+
+        // The rows stay as they are while UPower starts again.
+        const QSignalSpy changes(m_controller.get(), SIGNAL(hasBatteryChanged()));
+        m_power->refresh();
+        QVERIFY(!m_power->available());
+        QTRY_VERIFY(m_power->available());
+        QCOMPARE(changes.count(), 0);
+        QVERIFY(!row("onBatteryDim"));
+
+        cleanup();
+        init();
+        m_display.isPresent = false;
+        OPEN("battery");
+        QVERIFY(!row("lowBatteryLevel")->isVisible());
+        QVERIFY(named(m_page, "This computer has no battery"));
+    }
+
+    // The rows change while the page is open, and the search finds the new ones.
+    void aBatteryComesAndGoes()
+    {
+        const auto setPresent = [this](bool isPresent) {
+            m_display.isPresent = isPresent;
+            QDBusMessage change = QDBusMessage::createSignal(
+                kDisplayPath, QStringLiteral("org.freedesktop.DBus.Properties"), QStringLiteral("PropertiesChanged"));
+            change << QStringLiteral("org.freedesktop.UPower.Device")
+                   << QVariantMap{{QStringLiteral("IsPresent"), isPresent}} << QStringList();
+            QVERIFY(QDBusConnection::sessionBus().send(change));
+        };
+        const auto itemOf = [this](const char* anchor) {
+            return m_page->property("_searchAnchors").toMap().value(QLatin1String(anchor)).value<QQuickItem*>();
+        };
+        OPEN("idle");
+        QTRY_COMPARE(itemOf("lambent:onBatteryDim"), row("onBatteryDim"));
+        setPresent(false);
+        QTRY_VERIFY(!row("onBatteryDim"));
+        QTRY_COMPARE(itemOf("lambent:onBatteryDim"), row("pluggedInDim"));
+        QVERIFY(!row("lowBatteryLevel")->property("visible").toBool());
+        setPresent(true);
+        QTRY_VERIFY(row("onBatteryDim"));
+        QTRY_COMPARE(itemOf("lambent:onBatteryDim"), row("onBatteryDim"));
+        QTRY_COMPARE(itemOf("lambent:pluggedInDim"), row("pluggedInDim"));
+        QVERIFY(!m_controller->isDirty());
+    }
+
+    void aSearchOpensTheTabOfItsRow()
+    {
+        m_window->resize(800, 200);
+        OPEN("idle");
+        QTRY_VERIFY(m_page->property("_searchAnchors").toMap().contains(QStringLiteral("lambent:criticalDelay")));
+        QVERIFY(!row("criticalDelay")->isVisible());
+        QVERIFY(QMetaObject::invokeMethod(m_page, "revealAnchor",
+                                          Q_ARG(QVariant, QStringLiteral("lambent:criticalDelay"))));
+        QTRY_COMPARE(m_page->property("currentTabId"), QVariant(QStringLiteral("lambent:battery")));
+        const auto isInView = [this] {
+            const QQuickItem* const item = row("criticalDelay");
+            const double top = item->mapToScene(QPointF()).y();
+            return item->isVisible() && item->height() > 0 && top >= 0 && top + item->height() <= m_window->height();
+        };
+        QTRY_VERIFY(isInView());
+        QTest::qWait(400);
+        QVERIFY(isInView());
+    }
+
+    void anApplyLeavesTheFileOfTheOther()
+    {
+        const QByteArray power = R"({"mine": 1,  "criticalGraceSec": 33})";
+        write("power-policy.json", power);
+        OPEN("idle");
+        m_controller->values()->setProperty("pluggedInDim", 120);
+        m_other->values()->setProperty("lowBatteryLevel", 30);
+        QVERIFY(m_controller->isDirty());
+        QVERIFY(m_other->isDirty());
+        m_controller->apply();
+        QVERIFY(!m_controller->isDirty());
+        QVERIFY(bytes("idle.json").contains("\"dimTimeoutSec\": 120"));
+        QCOMPARE(bytes("power-policy.json"), power);
+        QVERIFY(m_other->isDirty());
+    }
+
+    // The word for 0 is wider than a number, and the track stays in its place all the same.
+    void aWordMovesNoTrack()
+    {
+        OPEN("idle");
+        QQuickItem* const slider = control(row("pluggedInLock"), "QQuickSlider");
+        const auto track = [slider] {
+            return slider->mapToScene(QPointF()).x() + slider->property("availableWidth").toDouble();
+        };
+        const double before = track();
+        QVERIFY(QMetaObject::invokeMethod(row("pluggedInLock"), "write", Q_ARG(QVariant, 0)));
+        QCOMPARE(readout(slider), QStringLiteral("Never"));
+        QTest::qWait(50);
+        QCOMPARE(track(), before);
+        QCOMPARE(QAccessible::queryAccessibleInterface(slider)->text(QAccessible::Description),
+                 QStringLiteral("Never"));
     }
 
     void aTimeIsWrittenWhileTheUserTypes()

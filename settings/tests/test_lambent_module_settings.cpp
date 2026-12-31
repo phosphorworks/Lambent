@@ -186,23 +186,32 @@ private Q_SLOTS:
         const QJsonObject metadata = QJsonDocument::fromJson(file.readAll()).object();
         QSet<QString> searchable;
         for (const QJsonValue& entry : metadata.value(QLatin1String("Search")).toArray()) {
-            searchable.insert(entry[QLatin1String("Page")].toString() + QLatin1Char('#')
+            const QJsonValue page = entry[QLatin1String("Page")];
+            searchable.insert((page.isString() ? page : entry[QLatin1String("Extension")]).toString() + QLatin1Char('#')
                               + entry[QLatin1String("Anchor")].toString());
         }
-        const QJsonArray pages = metadata.value(QLatin1String("Pages")).toArray();
-        QList<PageData> shown = lambentPages();
-        shown.removeIf([](const PageData& page) {
-            return page.qmlFile.isEmpty();
-        });
-        QCOMPARE(pages.size(), shown.size());
-        for (qsizetype i = 0; i < pages.size(); ++i) {
-            const PageData& page = shown.at(i);
-            QCOMPARE(pages.at(i)[QLatin1String("Id")].toString(), page.id);
-            const QStringList anchors = pages.at(i)[QLatin1String("Anchors")].toVariant().toStringList();
-            for (const PhosphorControl::ConfigEntry& entry : page.entries) {
-                QVERIFY2(anchors.contains(entry.anchor), qPrintable(entry.anchor));
-                QVERIFY2(anchors.contains(entry.section), qPrintable(entry.section));
-                QVERIFY2(searchable.contains(page.id + QLatin1Char('#') + entry.anchor), qPrintable(entry.anchor));
+        for (const bool isExtension : {false, true}) {
+            const QJsonArray pages = metadata.value(QLatin1String(isExtension ? "Extensions" : "Pages")).toArray();
+            QList<PageData> shown = lambentPages();
+            shown.removeIf([isExtension](const PageData& page) {
+                return page.qmlFile.isEmpty() || page.slot.isEmpty() == isExtension;
+            });
+            QCOMPARE(pages.size(), shown.size());
+            for (qsizetype i = 0; i < pages.size(); ++i) {
+                const PageData& page = shown.at(i);
+                QCOMPARE(pages.at(i)[QLatin1String("Id")].toString(), page.id);
+                if (isExtension) {
+                    // The host says nothing when no page has this place.
+                    QCOMPARE(pages.at(i)[QLatin1String("Target")].toString(), QStringLiteral("phosphor:session"));
+                    QCOMPARE(pages.at(i)[QLatin1String("Slot")].toString(), page.slot);
+                    QCOMPARE(pages.at(i)[QLatin1String("TargetVersion")].toInt(), 1);
+                }
+                const QStringList anchors = pages.at(i)[QLatin1String("Anchors")].toVariant().toStringList();
+                for (const PhosphorControl::ConfigEntry& entry : page.entries) {
+                    QVERIFY2(anchors.contains(entry.anchor), qPrintable(entry.anchor));
+                    QVERIFY2(anchors.contains(entry.section), qPrintable(entry.section));
+                    QVERIFY2(searchable.contains(page.id + QLatin1Char('#') + entry.anchor), qPrintable(entry.anchor));
+                }
             }
         }
     }
