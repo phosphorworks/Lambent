@@ -549,9 +549,8 @@ void NotificationController::undoClear()
     std::stable_sort(m_entries.begin(), m_entries.end(), [](const Entry& a, const Entry& b) {
         return a.id > b.id;
     });
-    while (m_entries.size() > kMaxEntries)
-        m_entries.removeLast();
     endResetModel();
+    trim();
     changed();
 }
 void NotificationController::invokeAction(uint id, const QString& key, const QString& token)
