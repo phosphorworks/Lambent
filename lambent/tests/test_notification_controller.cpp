@@ -132,6 +132,7 @@ private Q_SLOTS:
     void focusRetainsNotificationsWithoutToasting();
     void onlyACriticalArrivalShowsInDoNotDisturb();
     void unreadCountFollowsRetentionAndUndo();
+    void undoTellsTheServerWhatTheListDrops();
     void richContentSurvivesExpiry();
     void groupedPresentationAndSuppression();
     void aCriticalNotificationKeepsItsPlaceInTime();
@@ -1070,6 +1071,21 @@ void TestNotificationController::unreadCountFollowsRetentionAndUndo()
     m_controller->dismiss(latest);
     QCOMPARE(m_controller->unreadCount(), 48);
 }
+// "Undo" can bring back more cards than the list holds. The app of an open notification that goes away must learn it.
+void TestNotificationController::undoTellsTheServerWhatTheListDrops()
+{
+    const uint oldest = notify(QStringLiteral("Oldest"));
+    m_controller->dismiss(notify(QStringLiteral("Dismissed")));
+    for (int i = 0; i < 49; ++i)
+        notify(QString::number(i));
+    QCOMPARE(m_controller->rowCount(), 50);
+    QSignalSpy closed(m_server.get(), &NotificationServer::NotificationClosed);
+    m_controller->undoClear();
+    QCOMPARE(m_controller->rowCount(), 50);
+    QCOMPARE(closed.count(), 1);
+    QCOMPARE(closed.first().first().toUInt(), oldest);
+}
+
 void TestNotificationController::richContentSurvivesExpiry()
 {
     QTemporaryDir dir;

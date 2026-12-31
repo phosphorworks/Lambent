@@ -466,6 +466,7 @@ All notable changes to Lambent are documented in this file. The format is based 
   pages and to the power menu of the lock screen.
 - A tray app that does not answer no longer stops the shell. Its icon shows when the app answers.
 - A new notification no longer takes the keyboard focus from the button that has it in the notification center.
+- "Undo" in a full notification list no longer leaves a notification open for its app when the list drops it.
 - The first Tab in an open panel of the bar goes to the first control of the panel. In the quick settings, the
   notifications, the calendar and the media panel, it went to the bar.
 - The media panel takes the keyboard when it opens, as the other panels of the bar do. Escape closes it, and Tab goes to
