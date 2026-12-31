@@ -32,6 +32,7 @@
 #include <PhosphorControl/LocalizedContext.h>
 #include <PhosphorIpc/IpcEngine.h>
 #include <PhosphorIpc/IpcRouter.h>
+#include <PhosphorShellLauncher/AppStripModel.h>
 #include <PhosphorShellNotifications/NotificationRulesModel.h>
 
 #include <PhosphorServiceBluetooth/QmlRegistration.h>
@@ -72,6 +73,7 @@
 #include <QQmlPropertyMap>
 #include <QQuickItem>
 #include <QQuickWindow>
+#include <QRegularExpression>
 #include <QSet>
 #include <QSignalSpy>
 #include <QStringList>
@@ -369,7 +371,7 @@ private Q_SLOTS:
     void everyShippedFileCompiles();
     void aBadPropertyAssignmentIsCaught();
     void statsPagesHaveWorkingLiveBindings();
-    void quickSettingsForwardsAppearanceFromForeignContext();
+    void quickSettingsForwardsRequestsFromForeignContext();
     void detailPanelsForwardReturnFromForeignContext();
     void filePickerSurfaceCompiles();
     void globalShortcutsSurfaceCompiles();
@@ -652,7 +654,7 @@ void TestShellQmlCompiles::statsPagesHaveWorkingLiveBindings()
     QVERIFY2(messages.isEmpty(), qPrintable(messages.join(QLatin1Char('\n'))));
 }
 
-void TestShellQmlCompiles::quickSettingsForwardsAppearanceFromForeignContext()
+void TestShellQmlCompiles::quickSettingsForwardsRequestsFromForeignContext()
 {
     PhosphorShellApp::ControlCenterController controller;
     TileProbe switches;
@@ -724,6 +726,18 @@ void TestShellQmlCompiles::quickSettingsForwardsAppearanceFromForeignContext()
     picker.insert(QStringLiteral("page"), QString());
     picker.insert(QStringLiteral("selectedScreen"), QString());
     engine.rootContext()->setContextProperty(QStringLiteral("PickerRegistry"), &picker);
+    PhosphorShellLauncher::DesktopEntry facet;
+    facet.id = QStringLiteral("org.phosphor_works.Facet");
+    facet.name = QStringLiteral("Facet");
+    facet.exec = QStringLiteral("facet");
+    PhosphorShellLauncher::AppStripModel apps;
+    apps.setDesktopEntries({facet});
+    QStringList started;
+    apps.setLaunchCallback([&started](const PhosphorShellLauncher::DesktopEntry& entry) {
+        started.append(entry.id + QStringLiteral(": ") + entry.exec);
+        return true;
+    });
+    engine.rootContext()->setContextProperty(QStringLiteral("AppRegistry"), &apps);
     QSignalSpy requests(&controller, &PhosphorShellApp::ControlCenterController::panelRequested);
     QSignalSpy warnings(&engine, &QQmlEngine::warnings);
     const auto source = QFINDTESTDATA("../shell/QuickSettingsSurface.qml");
@@ -756,14 +770,40 @@ void TestShellQmlCompiles::quickSettingsForwardsAppearanceFromForeignContext()
     QVERIFY2(content, qPrintable(popup->errorString()));
     auto* item = qobject_cast<QQuickItem*>(content.get());
     QVERIFY(item);
-    auto* appearance = namedItem(item, QStringLiteral("quickSettingsAppearance"));
-    QVERIFY(appearance);
-    QVERIFY(QMetaObject::invokeMethod(appearance, "clicked"));
+    // "Settings" closes the panel and starts Facet with no page, each time.
+    auto* settings = namedItem(item, QStringLiteral("quickSettingsSettings"));
+    QVERIFY(settings);
+    QSignalSpy closes(content.get(), SIGNAL(closeRequested()));
+    QVERIFY(QMetaObject::invokeMethod(settings, "clicked"));
+    QCOMPARE(started, QStringList{QStringLiteral("org.phosphor_works.Facet: facet")});
+    QCOMPARE(closes.size(), 1);
+    QVERIFY(QMetaObject::invokeMethod(settings, "clicked"));
+    QCOMPARE(started.size(), 2);
+    QCOMPARE(closes.size(), 2);
+    // A window of Facet that is open gets the focus, also on another workspace, and no second Facet starts.
+    apps.setNativeWindows({QVariantMap{{QStringLiteral("windowId"), QStringLiteral("facet-1")},
+                                       {QStringLiteral("appId"), QStringLiteral("org.phosphor_works.Facet")},
+                                       {QStringLiteral("title"), QStringLiteral("Facet")},
+                                       {QStringLiteral("workspace"), 1}}});
+    apps.setActiveWorkspace(0);
+    QSignalSpy activations(&apps, &PhosphorShellLauncher::AppStripModel::nativeWindowActivateRequested);
+    QVERIFY(QMetaObject::invokeMethod(settings, "clicked"));
+    QCOMPARE(activations.size(), 1);
+    QCOMPARE(activations.at(0).at(0).toString(), QStringLiteral("facet-1"));
+    QCOMPARE(started.size(), 2);
+    QCOMPARE(closes.size(), 3);
+    apps.setNativeWindows({});
+    // A computer without its desktop file has no other way: the panel closes, nothing starts, and the log tells it.
+    apps.setDesktopEntries({});
+    QTest::ignoreMessage(QtWarningMsg,
+                         QRegularExpression(QStringLiteral("could not start org\\.phosphor_works\\.Facet")));
+    QVERIFY(QMetaObject::invokeMethod(settings, "clicked"));
+    QCOMPARE(started.size(), 2);
+    QCOMPARE(closes.size(), 4);
+    QCOMPARE(requests.size(), 0);
+    QVERIFY(QMetaObject::invokeMethod(content.get(), "panelRequested", Q_ARG(QString, QStringLiteral("appearance"))));
     QCOMPARE(requests.size(), 1);
-    QCOMPARE(requests.first().first().toString(), QStringLiteral("appearance"));
     QCOMPARE(host->property("requestedPanel").toString(), QStringLiteral("appearance"));
-    QVERIFY(QMetaObject::invokeMethod(appearance, "clicked"));
-    QCOMPARE(requests.size(), 2);
     // Exercise the shipped component factories in the same foreign context,
     // including links that cross service pages and enter Appearance.
     for (const auto& id : {QStringLiteral("microphone"), QStringLiteral("nightlight"), QStringLiteral("power"),

@@ -253,6 +253,8 @@ Item {
             onDarkModeToggled: colorMode.setMode(colorMode.effectiveDark ? "light" : "dark")
             onAirplaneToggled: airplane.setEnabled(!airplane.enabled)
             onPanelRequested: panelId => root.openStatusDetail(panelId)
+            // The shell closes the panel and opens the settings app.
+            onSettingsRequested: root.view = "closed"
             onCloseRequested: root.view = "closed"
         }
     }
