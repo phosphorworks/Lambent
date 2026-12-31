@@ -439,9 +439,10 @@ void SessionEnd::perform(std::vector<Request> requests)
     }
     setStep(Step::Runs);
     tellBusy();
-    auto done = [guard = QPointer(this), requests = std::move(requests)](std::expected<void, Failure> result) mutable {
+    auto done = [guard = QPointer(this),
+                 requests = std::move(requests)](const std::expected<void, Failure>& result) mutable {
         if (guard) {
-            guard->finishRun(std::move(requests), std::move(result));
+            guard->finishRun(std::move(requests), result);
         }
     };
     if (anyway) {
@@ -451,7 +452,7 @@ void SessionEnd::perform(std::vector<Request> requests)
     }
 }
 
-void SessionEnd::finishRun(std::vector<Request> requests, std::expected<void, Failure> done)
+void SessionEnd::finishRun(std::vector<Request> requests, const std::expected<void, Failure>& done)
 {
     setStep(Step::Idle);
     if (done) {
