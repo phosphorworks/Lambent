@@ -803,6 +803,7 @@ if(TARGET PhosphorShellBar::PhosphorShellBarQml AND TARGET PhosphorServiceNetwor
             PhosphorShellNotificationsQmlplugin
             PhosphorShellDashboard::PhosphorShellDashboardQml
             PhosphorShellDashboardQmlplugin
+            PhosphorShellLauncher::PhosphorShellLauncher
             PhosphorShellLauncher::PhosphorShellLauncherQml
             PhosphorShellLauncherQmlplugin
             PhosphorShellPower::PhosphorShellPowerQml

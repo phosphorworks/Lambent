@@ -249,6 +249,8 @@ All notable changes to Lambent are documented in this file. The format is based 
 
 ### Changed
 
+- The button at the bottom right of Quick Settings is "Settings" and opens Facet. Before, it was "Appearance". A computer
+  with no battery has the same button. (phosphorworks/workspace#28)
 - A held Space, Return or Enter is one press on each button of the shell. Before, each repeat of the key pressed most
   buttons again. The buttons for the month before and after of the calendar go on while the user holds the key or the
   pointer.
@@ -468,6 +470,8 @@ All notable changes to Lambent are documented in this file. The format is based 
   This now applies to the other lists of the bar, the launcher and the notifications too, to the lists of the Appearance
   pages and to the power menu of the lock screen.
 - A tray app that does not answer no longer stops the shell. Its icon shows when the app answers.
+- When Lambent takes over the tray from a different shell, an app that waits for a tray, such as Chromium, shows its
+  icon.
 - A new notification no longer takes the keyboard focus from the button that has it in the notification center.
 - "Undo" in a full notification list no longer leaves a notification open for its app when the list drops it.
 - The first Tab in an open panel of the bar goes to the first control of the panel. In the quick settings, the

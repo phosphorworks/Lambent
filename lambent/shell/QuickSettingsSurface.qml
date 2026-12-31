@@ -39,6 +39,13 @@ ControlCenter {
     provider: ControlCenterRegistry
     // Popout content is created in the engine root context, outside shell.qml.
     onPanelRequested: panelId => ControlCenterRegistry.requestPanel(panelId)
+    onSettingsRequested: {
+        root.closeRequested();
+        // A second start only marks a window that is out of sight, so an open window gets the focus instead.
+        const facet = "org.phosphor_works.Facet";
+        if (!AppRegistry.focusApp(facet) && !AppRegistry.launchApp(facet))
+            console.warn("Quick settings: could not start org.phosphor_works.Facet, or its desktop file is missing");
+    }
     tileIds: ControlCenterRegistry.tileIds
     detailPanels: ({
             "network": networkPanel,
