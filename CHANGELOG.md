@@ -458,6 +458,7 @@ All notable changes to Lambent are documented in this file. The format is based 
 
 ### Fixed
 
+- The pages of Lambent in the settings have their icons in the sidebar.
 - A Qt program that Lambent starts, such as from the launcher or the dock, opens. Before, it got
   `QT_WAYLAND_SHELL_INTEGRATION=phosphorwayland` from Lambent, and it stopped at once or used X11.
 - A `polkitd` that does not answer no longer stops the start of Lambent. When Lambent cannot become the agent for the

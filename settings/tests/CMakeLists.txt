@@ -46,6 +46,7 @@ target_link_libraries(test_lambent_pages
         Qt6::Test
 )
 target_compile_definitions(test_lambent_pages PRIVATE
+    LAMBENT_MODULE_METADATA="${CMAKE_CURRENT_SOURCE_DIR}/../modules/lambent/lambent-module.json"
     LAMBENT_BAR_SOURCE="${CMAKE_CURRENT_SOURCE_DIR}/../../lambent/src/barcontroller.cpp"
 )
 add_test(NAME test_lambent_pages COMMAND test_lambent_pages)
