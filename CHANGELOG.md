@@ -459,7 +459,12 @@ All notable changes to Lambent are documented in this file. The format is based 
   Before, the part after 64 KiB could be lost.
 - Return and Enter press each button that has the keyboard focus. Before, only Space pressed some of them.
 - A change in a list no longer takes the keyboard focus from its row. When the row goes away, the next one gets the focus.
-  This now applies to the other lists of the bar, the launcher and the notifications too.
+  This now applies to the other lists of the bar, the launcher and the notifications too, to the lists of the Appearance
+  pages and to the power menu of the lock screen.
+- A tray app that does not answer no longer stops the shell. Its icon shows when the app answers.
+- A new notification no longer takes the keyboard focus from the button that has it in the notification center.
+- The first Tab in an open panel of the bar goes to the first control of the panel. In the quick settings, the
+  notifications, the calendar and the media panel, it went to the bar.
 - The sound of the bell no longer writes a Qt warning to the log each time.
 - The default wallpaper shows after an install. The installed shell had no picture files, so a desktop without a
   wallpaper of the user stayed plain dark.
