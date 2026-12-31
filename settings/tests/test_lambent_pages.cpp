@@ -44,6 +44,7 @@
 #include <algorithm>
 #include <memory>
 #include <tuple>
+#include <utility>
 
 Q_IMPORT_QML_PLUGIN(Phosphor_DesignPlugin)
 Q_IMPORT_QML_PLUGIN(Phosphor_StylePlugin)
@@ -446,6 +447,39 @@ class TestLambentPages : public QObject
     }
 
 private Q_SLOTS:
+    /// The sidebar draws the symbols of Phosphor.Design only. A name that it does not know leaves an
+    /// empty space in front of the page.
+    void moduleMetadataIconsAreInPhosphorDesign()
+    {
+        QQmlEngine engine;
+        QObject* icons = engine.singletonInstance<QObject*>("Phosphor.Design", "Icons");
+        QVERIFY(icons != nullptr);
+        QFile file(QStringLiteral(LAMBENT_MODULE_METADATA));
+        QVERIFY2(file.open(QIODevice::ReadOnly), qPrintable(file.errorString()));
+        const QJsonObject metadata = QJsonDocument::fromJson(file.readAll()).object();
+        QJsonArray entries = metadata.value(QLatin1String("Pages")).toArray();
+        QVERIFY(!entries.isEmpty());
+        entries.append(metadata);
+        for (const QString& list : {QStringLiteral("Categories"), QStringLiteral("Extensions")}) {
+            const QJsonArray optional = metadata.value(list).toArray();
+            for (const QJsonValue& entry : optional) {
+                if (entry.toObject().contains(QLatin1String("Icon"))) {
+                    entries.append(entry);
+                }
+            }
+        }
+        QStringList unknown;
+        for (const QJsonValue& entry : std::as_const(entries)) {
+            const QString icon = entry.toObject().value(QLatin1String("Icon")).toString();
+            bool isKnown = false;
+            QVERIFY(QMetaObject::invokeMethod(icons, "has", Q_RETURN_ARG(bool, isKnown), Q_ARG(QString, icon)));
+            if (!isKnown) {
+                unknown.append(entry.toObject().value(QLatin1String("Id")).toString() + QLatin1String(": ") + icon);
+            }
+        }
+        QCOMPARE(unknown, QStringList());
+    }
+
     void initTestCase()
     {
         qDBusRegisterMetaType<QList<QDBusObjectPath>>();
