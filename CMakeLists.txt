@@ -165,9 +165,7 @@ set(LAMBENT_APP_DIRECTORY_NAME "lambent")
 # ═══════════════════════════════════════════════════════════════════════════════
 
 add_subdirectory(lambent)  # lambent, lambentctl, the bundled shell tree, desktop integration, tests
-if(BUILD_TESTING)
-    add_subdirectory(settings)  # the control module, which is not installed yet, and its tests
-endif()
+add_subdirectory(settings)  # the control module for a settings app, and its tests
 
 # ═══════════════════════════════════════════════════════════════════════════════
 # Finish

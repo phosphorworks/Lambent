@@ -57,18 +57,18 @@ void StagedFile::announce()
     }
 }
 
-void StagedFile::editAndNote(const QString& key, const QVariant& value)
+void StagedFile::editAndNote(const Edit& values)
 {
     const QVariantMap before = draft();
-    if (!m_keys.contains(key) || !edit(key, value) || draft() == before) {
+    if (!edit(values) || draft() == before) {
         return;
     }
-    if (!m_edits.isEmpty() && m_edits.constLast().key == key) {
+    if (!m_edits.isEmpty() && std::ranges::equal(m_edits.constLast(), values, {}, &Value::key, &Value::key)) {
         // A slider gives many values for one edit. What the one before did to other values goes with it.
-        m_edits.last().value = value;
+        m_edits.last() = values;
         rebuildDraft();
     } else {
-        m_edits.append({key, value});
+        m_edits.append(values);
         forgetEditsWhenClean();
     }
 }
@@ -78,7 +78,7 @@ void StagedFile::rebuildDraft()
     resetDraft();
     QList<Edit> refused;
     m_edits.removeIf([this, &refused](const Edit& entry) {
-        if (edit(entry.key, entry.value)) {
+        if (edit(entry)) {
             return false;
         }
         refused.append(entry);
@@ -86,7 +86,7 @@ void StagedFile::rebuildDraft()
     });
     // One can fit after a later one.
     for (const Edit& entry : std::as_const(refused)) {
-        if (edit(entry.key, entry.value)) {
+        if (edit(entry)) {
             m_edits.append(entry);
         }
     }
@@ -103,14 +103,21 @@ void StagedFile::forgetEditsWhenClean()
 
 void StagedFile::setValue(const QString& key, const QVariant& value)
 {
-    editAndNote(key, value);
+    if (m_keys.contains(key)) {
+        editAndNote({{key, value}});
+    }
     announce();
 }
 
 void StagedFile::discard(const QStringList& keys)
 {
-    m_edits.removeIf([&keys](const Edit& entry) {
-        return keys.contains(entry.key);
+    for (Edit& entry : m_edits) {
+        entry.removeIf([&keys](const Value& value) {
+            return keys.contains(value.key);
+        });
+    }
+    m_edits.removeIf([](const Edit& entry) {
+        return entry.isEmpty();
     });
     rebuildDraft();
     announce();
@@ -118,10 +125,21 @@ void StagedFile::discard(const QStringList& keys)
 
 void StagedFile::reset(const QStringList& keys)
 {
+    Edit defaults;
     for (const QString& key : keys) {
         if (const PhosphorConfig::KeyDef* const def = keyDef(key)) {
-            editAndNote(key, def->defaultValue);
+            defaults.append({key, def->defaultValue});
+            editAndNote({defaults.constLast()});
         }
+    }
+    // The file refuses a default that another key still has. Two times can each have the default of the other one, so
+    // the rest goes together.
+    const QVariantMap values = draft();
+    defaults.removeIf([&values](const Value& entry) {
+        return values.value(entry.key) == entry.value;
+    });
+    if (!defaults.isEmpty()) {
+        editAndNote(defaults);
     }
     announce();
 }
@@ -131,7 +149,9 @@ std::expected<void, QString> StagedFile::save()
     if (!m_edits.isEmpty()) {
         QStringList edited;
         for (const Edit& entry : std::as_const(m_edits)) {
-            edited.append(entry.key);
+            for (const Value& value : entry) {
+                edited.append(value.key);
+            }
         }
         if (auto written = write(edited); !written) {
             return written;

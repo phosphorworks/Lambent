@@ -204,7 +204,17 @@ QVariantMap AppearanceFile::draft() const
     return m_draft.values();
 }
 
-bool AppearanceFile::edit(const QString& key, const QVariant& value)
+bool AppearanceFile::edit(const Edit& values)
+{
+    // No setting here depends on a second one, so each value can go alone.
+    bool isTaken = false;
+    for (const auto& [key, value] : values) {
+        isTaken = editOne(key, value) || isTaken;
+    }
+    return isTaken;
+}
+
+bool AppearanceFile::editOne(const QString& key, const QVariant& value)
 {
     if (key != QLatin1String("palette")) {
         // A color mode also ends the one of the system.
