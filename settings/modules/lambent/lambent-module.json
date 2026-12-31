@@ -22,6 +22,13 @@
             "Anchors": ["dock", "dockEnabled", "dockEdge", "dockIconSize", "dockMagnify", "dockAutoHide", "dockDownloads", "dockTrash", "apps", "appsScope", "appsGrouping", "appsNames", "appsIndicators", "appsFocusPill", "appsBadges", "appsCounts", "appsLines", "appsLively", "pinned", "pinnedApps"]
         },
         {
+            "Id": "notifications",
+            "Name": "Notifications",
+            "Icon": "preferences-desktop-notification-bell",
+            "Keywords": ["notifications", "popups", "bell", "sound"],
+            "Anchors": ["notificationList", "notificationGrouping", "notificationPreviews", "notificationRules", "bell", "bellEnabled", "bellAudible", "bellSoundPath", "bellVisual", "bellRespectDoNotDisturb"]
+        },
+        {
             "Id": "lock-screen",
             "Name": "Lock screen",
             "Icon": "system-lock-screen",
@@ -77,6 +84,14 @@
         {"Page": "dock", "Anchor": "appsLines", "Title": "Group separators of the apps", "Keywords": ["lines"]},
         {"Page": "dock", "Anchor": "appsLively", "Title": "Icon animation of the apps", "Keywords": ["motion"]},
         {"Page": "dock", "Anchor": "pinnedApps", "Title": "Pinned apps", "Keywords": ["pin", "unpin", "order", "favorites"]},
+        {"Page": "notifications", "Anchor": "notificationGrouping", "Title": "Order of the notifications", "Keywords": ["sort", "app", "time"]},
+        {"Page": "notifications", "Anchor": "notificationPreviews", "Title": "Message previews", "Keywords": ["privacy", "text"]},
+        {"Page": "notifications", "Anchor": "notificationRules", "Title": "App notifications", "Keywords": ["rule", "hide", "mute", "time", "popup"]},
+        {"Page": "notifications", "Anchor": "bellEnabled", "Title": "Bell", "Keywords": ["beep", "alert"]},
+        {"Page": "notifications", "Anchor": "bellAudible", "Title": "Sound of the bell", "Keywords": ["beep", "mute"]},
+        {"Page": "notifications", "Anchor": "bellSoundPath", "Title": "Sound file of the bell", "Keywords": ["theme"]},
+        {"Page": "notifications", "Anchor": "bellVisual", "Title": "Flash of the bell", "Keywords": ["visual"]},
+        {"Page": "notifications", "Anchor": "bellRespectDoNotDisturb", "Title": "Silence the bell in Do not disturb", "Keywords": ["quiet", "mute"]},
         {"Page": "lock-screen", "Anchor": "lockLayout", "Title": "Lock screen layout", "Keywords": ["split", "centered"]},
         {"Page": "lock-screen", "Anchor": "lockMedia", "Title": "Media controls on the lock screen", "Keywords": ["music"]},
         {"Page": "lock-screen", "Anchor": "lockNotifications", "Title": "Notifications on the lock screen", "Keywords": ["privacy"]},

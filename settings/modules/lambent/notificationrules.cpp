@@ -35,6 +35,30 @@ const QString kRuleTimeout = QStringLiteral("timeout");
     return byApp;
 }
 
+/// The part of each rule that updateRule() does not change.
+[[nodiscard]] QList<QStringList> names(const QVariantList& rules)
+{
+    QList<QStringList> names;
+    for (const QVariant& entry : rules) {
+        const QVariantMap rule = entry.toMap();
+        names.append(
+            {rule.value(kRuleApp).toString(), rule.value(kRuleName).toString(), rule.value(kRuleIcon).toString()});
+    }
+    return names;
+}
+
+/// Adds @p rules above the ones that are there.
+void addAll(NotificationRulesModel& model, const QVariantList& rules)
+{
+    // A new rule goes to the top.
+    for (const QVariant& entry : rules | std::views::reverse) {
+        const QVariantMap rule = entry.toMap();
+        model.addRule(rule.value(kRuleApp).toString(), rule.value(kRuleName).toString(),
+                      rule.value(kRuleSuppress).toBool(), rule.value(kRuleTimeout).toInt(),
+                      rule.value(kRuleIcon).toString());
+    }
+}
+
 } // namespace
 
 NotificationRules::NotificationRules(const QString& path, QObject* parent)
@@ -71,14 +95,17 @@ QList<NotificationRules::Change> NotificationRules::changes() const
 {
     QList<Change> changes;
     const auto before = rulesByApp(m_base);
-    const auto after = rulesByApp(m_draft.rules());
+    const QVariantList draft = m_draft.rules();
+    const auto after = rulesByApp(draft);
     for (const auto& [app, rule] : before.asKeyValueRange()) {
         if (!after.contains(app)) {
             changes.append({.appId = rule.value(kRuleApp).toString(), .removes = true});
         }
     }
-    for (const auto& [app, rule] : after.asKeyValueRange()) {
-        const QVariantMap old = before.value(app);
+    // A new rule goes to the top, so the last one comes first.
+    for (const QVariant& entry : draft | std::views::reverse) {
+        const QVariantMap rule = entry.toMap();
+        const QVariantMap old = before.value(NotificationRulesModel::normalizeKey(rule.value(kRuleApp).toString()));
         if (old.isEmpty() || old.value(kRuleSuppress) != rule.value(kRuleSuppress)
             || old.value(kRuleTimeout) != rule.value(kRuleTimeout)) {
             changes.append({.appId = rule.value(kRuleApp).toString(),
@@ -117,16 +144,31 @@ bool NotificationRules::holds(const NotificationRulesModel& rules, const QList<C
 
 void NotificationRules::rebuildDraft(const QList<Change>& changes)
 {
+    NotificationRulesModel target;
+    addAll(target, m_base);
+    applyTo(target, changes);
+    const QVariantList next = target.rules();
+    const QList<QStringList> nextNames = names(next);
+
     m_isBusy = true;
-    m_draft.clear();
-    // A new rule goes to the top.
-    for (const QVariant& entry : m_base | std::views::reverse) {
-        const QVariantMap rule = entry.toMap();
-        m_draft.addRule(rule.value(kRuleApp).toString(), rule.value(kRuleName).toString(),
-                        rule.value(kRuleSuppress).toBool(), rule.value(kRuleTimeout).toInt(),
-                        rule.value(kRuleIcon).toString());
+    // The rows of the page stay for the rules that stay, with the focus and an open list in them.
+    for (const QStringList& rule : names(m_draft.rules())) {
+        if (!nextNames.contains(rule)) {
+            m_draft.removeRule(rule.constFirst());
+        }
     }
-    applyTo(m_draft, changes);
+    const QList<QStringList> kept = names(m_draft.rules());
+    qsizetype added = nextNames.size() - kept.size();
+    if (nextNames.mid(added) != kept) {
+        m_draft.clear();
+        added = nextNames.size();
+    }
+    for (const QVariant& entry : next.mid(added)) {
+        const QVariantMap rule = entry.toMap();
+        m_draft.updateRule(rule.value(kRuleApp).toString(), rule.value(kRuleSuppress).toBool(),
+                           rule.value(kRuleTimeout).toInt());
+    }
+    addAll(m_draft, next.first(added));
     m_isBusy = false;
 }
 

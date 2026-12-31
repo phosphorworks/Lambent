@@ -5,12 +5,13 @@ import QtQuick
 import Phosphor.Design
 import Phosphor.Style as Style
 
-// A list of `options`, each { value, text }. A value that is none of them shows as it is.
+// A list of `options`, each { value, text }. A value that is none of them shows as `otherText`.
 Style.ComboBox {
     id: root
 
     required property var options
     required property var value
+    property string otherText: String(value)
     readonly property int _index: options.findIndex(option => option.value === value)
 
     signal picked(value: var)
@@ -23,7 +24,7 @@ Style.ComboBox {
     model: options
     textRole: "text"
     currentIndex: _index
-    displayText: _index < 0 ? String(value) : options[_index].text
+    displayText: _index < 0 ? otherText : options[_index].text
     Accessible.description: displayText
     // Each text fits in the open list, which ends at the same edge as the control.
     popup.width: Math.max(width, Math.ceil(_widest(metrics.font)) + 2 * (Metrics.space10 + Metrics.space4))

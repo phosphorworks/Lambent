@@ -30,6 +30,7 @@ qt_add_qml_module(lambent_control_module_qml
     RESOURCE_PREFIX /qt/qml
     OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/qml/org/phosphor/lambent/controlmodule"
     QML_FILES
+        qml/AppRules.qml
         qml/BarPage.qml
         qml/BarPicture.qml
         qml/BarWidgets.qml
@@ -40,15 +41,18 @@ qt_add_qml_module(lambent_control_module_qml
         qml/EditableList.qml
         qml/ExtensionRows.qml
         qml/LambentPage.qml
+        qml/ListMenu.qml
         qml/LocationRow.qml
         qml/LockScreenPage.qml
         qml/NightLightPage.qml
+        qml/NotificationsPage.qml
         qml/PageRow.qml
         qml/PageSection.qml
         qml/PinnedApps.qml
         qml/PolicyRows.qml
         qml/SliderRow.qml
         qml/SortGrip.qml
+        qml/SoundFileRow.qml
         qml/SwitchRow.qml
         qml/TimeRow.qml
         qml/ValueList.qml
@@ -65,12 +69,18 @@ add_library(lambent_control_module_core STATIC
     appearancefile.h
     filenotice.cpp
     filenotice.h
+    installedapps.cpp
+    installedapps.h
     lambentcomposition.cpp
     lambentcomposition.h
     lambentpages.cpp
     lambentpages.h
     lambentsettings.cpp
     lambentsettings.h
+    notificationrules.cpp
+    notificationrules.h
+    notificationspage.cpp
+    notificationspage.h
     rulesfile.cpp
     rulesfile.h
     stagedfile.cpp
@@ -88,6 +98,7 @@ target_link_libraries(lambent_control_module_core
         PhosphorConfig::PhosphorConfig
         PhosphorControl::PhosphorControl
         PhosphorFsLoader::PhosphorFsLoader
+        PhosphorShellNotifications::PhosphorShellNotifications
         PhosphorTheme::PhosphorTheme
         Qt6::Core
     PRIVATE
@@ -96,21 +107,6 @@ target_link_libraries(lambent_control_module_core
         PhosphorShell::PhosphorShell
         PhosphorShellLauncher::PhosphorShellLauncher
         Qt6::DBus
-)
-
-# The page of the notifications has no QML yet, and only the tests build it. The model of its rules is in the library of
-# Phosphor.Notifications, which links the QML modules of the settings app. The module cannot link that library (see the
-# check below), so the model needs a library of its own before the page can come.
-add_library(lambent_control_module_notifications STATIC EXCLUDE_FROM_ALL
-    notificationrules.cpp
-    notificationrules.h
-    notificationspage.cpp
-    notificationspage.h
-)
-target_link_libraries(lambent_control_module_notifications
-    PUBLIC
-        lambent_control_module_core
-        PhosphorShellNotifications::PhosphorShellNotificationsQml
 )
 
 add_library(lambent_control_module MODULE
