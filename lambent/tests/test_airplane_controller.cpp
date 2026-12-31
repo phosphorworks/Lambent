@@ -1220,9 +1220,10 @@ private Q_SLOTS:
     {
         QTest::addColumn<QString>("choice");
         QTest::addColumn<bool>("isShell");
-        for (const char* const choice : {"wifi on", "wifi on and off", "bluetooth off"}) {
-            QTest::addRow("%s in the shell", choice) << QString::fromLatin1(choice) << true;
-            QTest::addRow("%s in another program", choice) << QString::fromLatin1(choice) << false;
+        for (const auto& choice :
+             {QStringLiteral("wifi on"), QStringLiteral("wifi on and off"), QStringLiteral("bluetooth off")}) {
+            QTest::newRow(qPrintable(choice + QStringLiteral(" in the shell"))) << choice << true;
+            QTest::newRow(qPrintable(choice + QStringLiteral(" in another program"))) << choice << false;
         }
     }
     /// Airplane mode fails, and the user then changes a radio. The end of the next airplane mode keeps that choice, and

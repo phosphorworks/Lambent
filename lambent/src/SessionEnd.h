@@ -137,7 +137,7 @@ private:
     void collect();
     void settle(const Holders& programs);
     void perform(std::vector<Request> requests);
-    void finishRun(std::vector<Request> requests, std::expected<void, Failure> done);
+    void finishRun(std::vector<Request> requests, const std::expected<void, Failure>& done);
     /// After a restart or a shutdown of the menu that logind did not do.
     void tellMenu(const Request& request, const Failure& failure);
     /// The user canceled on the lock screen after @p request started.
