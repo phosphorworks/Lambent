@@ -20,6 +20,12 @@ SettingsFlickable {
         contentY = Math.max(contentY, Math.min(y + to - height, y + from, contentHeight - height));
     }
 
+    // Scrolls the shortest way that shows all of `item`.
+    function reveal(item: Item): void {
+        const y = item.mapToItem(contentItem, 0, 0).y;
+        contentY = Math.min(y, Math.max(contentY, y + item.height - height));
+    }
+
     // The host has a margin around the page already.
     pageMargin: 0
     naturalContentHeight: column.height

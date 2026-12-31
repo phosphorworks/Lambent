@@ -15,8 +15,8 @@ The libraries are LGPL and own no policy. The shell process and its composition 
 | --- | --- | --- |
 | Libraries | [phosphor-libs](https://github.com/phosphorworks/phosphor-libs) and [phosphor-shell-libs](https://github.com/phosphorworks/phosphor-shell-libs) | The QML modules of the surfaces, the theme, the popout arbitration and the `phosphor-service-*` services |
 | Shell process | `lambent/src/` | `main.cpp` (the composition: registries, transports, context properties) and the controllers |
-| Settings files | `lambent/settings/` | The static library `lambent_settings`: `ConfigFile` and the tables of `idle.json`, `power-policy.json`, `bell.json` and `nightlight.json`. It does not depend on the shell, so another program can link it |
-| Control module | `settings/` | The module `lambent` of PhosphorControl, for a settings app such as Facet: a draft over the settings files, the data, controllers and QML files of the pages, and their tests. It has the pages Bar, Dock and apps, Lock screen and Night light |
+| Settings files | `lambent/settings/` | The static library `lambent_settings`: `ConfigFile` and the tables of `idle.json`, `power-policy.json`, `bell.json` and `nightlight.json`, and `BellSound`. It does not depend on the shell, so another program can link it |
+| Control module | `settings/` | The module `lambent` of PhosphorControl, for a settings app such as Facet: a draft over the settings files, the data, controllers and QML files of the pages, and their tests. It has the pages Bar, Dock and apps, Notifications, Lock screen and Night light |
 | Composition root | `lambent/shell/shell.qml` | Every surface, mounted for each screen |
 
 ## Libraries
@@ -57,6 +57,7 @@ The libraries are LGPL and own no policy. The shell process and its composition 
 | `ShellIpcTarget` and its subclasses, `ShellScene` (`src/ipc/`) | The IPC targets of `lambentctl`, and their connection to the QML scene. See [IPC targets](#ipc-targets) |
 | `AppearanceTemplateFanout` | Renders external application templates from `~/.config/phosphor-works/templates.json` off the UI thread when the published appearance or that file changes |
 | `ConfigFile`, `SettingsTables.h` (`lambent/settings/`) | One settings file with plain values (`idle.json`, `power-policy.json`, `bell.json` and `nightlight.json`): the values and the saves, and the table of what each setting can be |
+| `BellSound` (`lambent/settings/`) | Finds and plays the sound of the bell, for the shell and for the settings page |
 | `followSettingsFile()` | Makes `AppearanceStore`, `NotificationRulesModel`, `AppearanceTemplateFanout` or a `ConfigFile` take the edits of the user in its file, and sends a notification for a mistake |
 | `PortalDesktopHost` | Owns the bus name and the object of the portal backend, and gives each call to the backend of its interface |
 | `FileChooserPortal`, `InhibitPortal`, `GlobalShortcutsPortal`, `ScreenshotPortal`, `SettingsPortal` | The portal backends: the file picker, idle inhibition, global shortcuts, screenshots and color picking, and `color-scheme` and `accent-color` |

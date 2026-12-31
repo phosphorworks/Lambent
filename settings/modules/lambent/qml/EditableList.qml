@@ -22,37 +22,20 @@ Item {
     // The control above the list that gets the focus when the row with the focus is gone.
     required property Item header
     // A menu with more entries scrolls. With 0 it shows all.
-    property int menuRows: 0
+    property alias menuRows: menu.rows
     property alias listName: list.objectName
     property alias menuName: menu.objectName
-    readonly property int _menuRowHeight: Metrics.controlHeight + Metrics.space6
-    readonly property real _menuBottom: menu.anchorY + _menuHeight(Math.min(menu.items.length, menuRows || menu.items.length))
 
     signal moved(id: string, to: int)
     signal removed(id: string)
     // `x` and `y` are the place for a menu of the button.
     signal moreClicked(button: Item, x: real, y: real, row: var)
 
-    // Opens the menu for `source`. `picked` is a function of the ID of an entry.
     function openMenu(source: Item, x: real, y: real, name: string, entries: var, picked: var): void {
-        menu.opener = source;
-        menu.accessibleName = name;
-        menu.picked = picked;
-        menu.open(x, y, entries);
-        menu.currentIndex = 0;
-        menu.forceActiveFocus();
-        _showMenu();
-    }
-    function _menuHeight(rows: int): real {
-        return rows * _menuRowHeight + 2 * Metrics.space6;
+        menu.openFor(source, x, y, name, entries, picked);
     }
     function closeMenu(): void {
         menu.shown = false;
-    }
-    // The list gets higher for the menu, and that can be below the edge of the window.
-    function _showMenu(): void {
-        if (menu.shown)
-            page.showItem(root, menu.anchorY - Metrics.listRowHeight, _menuBottom);
     }
     // The row that had the focus is gone.
     function _focusRow(index: int): void {
@@ -73,15 +56,7 @@ Item {
     }
 
     // The menu goes over the list, and this is as high as the higher one of the two.
-    implicitHeight: Math.max(list.implicitHeight, empty.visible ? empty.implicitHeight : 0, menu.shown ? _menuBottom : 0)
-
-    Connections {
-        target: root.page
-
-        function onContentHeightChanged(): void {
-            root._showMenu();
-        }
-    }
+    implicitHeight: Math.max(list.implicitHeight, empty.visible ? empty.implicitHeight : 0, menu.menuBottom)
 
     ReorderList {
         id: list
@@ -155,30 +130,11 @@ Item {
         text: root.emptyText
     }
 
-    ContextMenu {
+    ListMenu {
         id: menu
 
-        // The button that opened the menu, while it is still there.
-        property Item opener: null
-        property var picked: null
-
-        anchors.fill: parent
-        z: 1
-        maxHeight: root.menuRows > 0 ? root._menuHeight(root.menuRows) : 0
-        onTriggered: id => {
-            // The change can take the row of the button away.
-            if (opener !== root.header)
-                opener = null;
-            picked(id);
-        }
-        onActiveFocusChanged: if (!activeFocus)
-            shown = false
-        // The change of the row comes after this signal.
-        onClosed: Qt.callLater(() => {
-            if (opener && opener.enabled)
-                opener.forceActiveFocus(Qt.OtherFocusReason);
-            else
-                root._focusHeader();
-        })
+        page: root.page
+        lasting: root.header
+        onFocusLost: root._focusHeader()
     }
 }

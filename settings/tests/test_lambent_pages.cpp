@@ -6,6 +6,7 @@
 
 #include "lambentpages.h"
 #include "lambentsettings.h"
+#include "notificationspage.h"
 #include "trayapps.h"
 
 #include <PhosphorControl/ApplicationController.h>
@@ -31,6 +32,7 @@
 #include <QQuickItem>
 #include <QQuickWindow>
 #include <QRegularExpression>
+#include <QScopeGuard>
 #include <QTemporaryDir>
 #include <QTest>
 #include <QtQml/QQmlExtensionPlugin>
@@ -144,6 +146,7 @@ class TestLambentPages : public QObject
     HungApp m_hung;
     std::unique_ptr<QTemporaryDir> m_dir;
     std::unique_ptr<LambentSettings> m_settings;
+    std::unique_ptr<NotificationRules> m_rules;
     std::unique_ptr<LambentPageController> m_controller;
     std::unique_ptr<PhosphorControl::ApplicationController> m_app;
     NoKirigami m_noKirigami;
@@ -179,6 +182,10 @@ class TestLambentPages : public QObject
         } else if (data.id == QLatin1String("dock")) {
             m_controller = std::make_unique<DockPageController>(data.id, *m_settings, data.entries);
             m_window->resize(800, 1800);
+        } else if (data.id == QLatin1String("notifications")) {
+            m_rules = std::make_unique<NotificationRules>(m_dir->filePath(QStringLiteral("notification-rules.json")));
+            m_controller =
+                std::make_unique<NotificationsPageController>(data.id, *m_settings, data.entries, m_rules.get());
         } else {
             m_controller = std::make_unique<LambentPageController>(data.id, *m_settings, data.entries);
         }
@@ -335,6 +342,7 @@ private Q_SLOTS:
         m_window.reset();
         m_engine.reset();
         m_controller.reset();
+        m_rules.reset();
         m_trayApps.reset();
         m_settings.reset();
         m_app.reset();
@@ -352,6 +360,7 @@ private Q_SLOTS:
             << QByteArray("night-light") << QByteArray("nightlight.json") << QByteArray(R"({"schedule": "automatic"})");
         QTest::newRow("bar") << QByteArray("bar") << QByteArray() << QByteArray();
         QTest::newRow("dock") << QByteArray("dock") << QByteArray() << QByteArray();
+        QTest::newRow("notifications") << QByteArray("notifications") << QByteArray() << QByteArray();
     }
     void eachSettingHasItsRow()
     {
@@ -895,6 +904,175 @@ private Q_SLOTS:
         QTRY_VERIFY(flick->height() > 0);
         QVERIFY(flick->property("contentHeight").toReal() > 3 * flick->height());
         QVERIFY(flick->height() > 200);
+    }
+
+    void aRuleShowsTheRealTime()
+    {
+        write("notification-rules.json", R"({"version": 1, "rules": [
+            {"appId": "org.test.Chat", "appName": "Chat", "icon": "chat", "suppress": false, "timeout": 7500},
+            {"appId": "org.test.Game", "appName": "Game", "icon": "bell", "suppress": true, "timeout": 3000},
+            {"appId": "org.test.Web", "appName": "Web", "icon": "globe", "suppress": false, "timeout": 0}
+        ]})");
+        OPEN("notifications");
+        QQuickItem* const chat = control(object("rule-org.test.Chat"), "QQuickComboBox");
+        QQuickItem* const game = control(object("rule-org.test.Game"), "QQuickComboBox");
+        QCOMPARE(object("rule-org.test.Game")->property("text"), QVariant(QStringLiteral("Game")));
+        QCOMPARE(chat->property("displayText"), QVariant(QStringLiteral("7.5 s")));
+        QCOMPARE(game->property("displayText"), QVariant(QStringLiteral("Hidden")));
+        QCOMPARE(control(object("rule-org.test.Web"), "QQuickComboBox")->property("displayText"),
+                 QVariant(QStringLiteral("Until dismissed")));
+        QVERIFY(!m_rules->isDirty());
+
+        // From "Hidden", the key goes to the option before it.
+        game->forceActiveFocus(Qt::TabFocusReason);
+        QTest::keyClick(m_window.get(), Qt::Key_Up);
+        QCOMPARE(game->property("displayText"), QVariant(QStringLiteral("Until dismissed")));
+        QTest::keyClick(m_window.get(), Qt::Key_Up);
+        QCOMPARE(game->property("displayText"), QVariant(QStringLiteral("10 s")));
+        QVERIFY(m_rules->isDirty());
+        // A hidden app keeps its time.
+        QTest::keyClick(m_window.get(), Qt::Key_End);
+        QCOMPARE(game->property("displayText"), QVariant(QStringLiteral("Hidden")));
+        m_rules->apply();
+        const QJsonArray saved =
+            QJsonDocument::fromJson(bytes("notification-rules.json")).object().value(QLatin1String("rules")).toArray();
+        QCOMPARE(saved.at(0)[QLatin1String("timeout")], QJsonValue(7500));
+        QCOMPARE(saved.at(1)[QLatin1String("suppress")], QJsonValue(true));
+        QCOMPARE(saved.at(1)[QLatin1String("timeout")], QJsonValue(10000));
+    }
+
+    void theUserAddsARule()
+    {
+        addApp("org.test.Web", "Web", "");
+        addApp("org.test.Chat", "Chat", "");
+        // The library cuts an ID with more than 128 characters.
+        addApp(QByteArray(129, 'x').constData(), "Long", "");
+        OPEN("notifications");
+        QVERIFY(named(m_page, "No app rules"));
+        QTRY_VERIFY(object("addFirstRule")->isEnabled());
+        click(object("addFirstRule"));
+        QTRY_VERIFY(object("ruleMenu")->property("shown").toBool());
+        QStringList labels;
+        for (const QVariant& entry : object("ruleMenu")->property("items").toList()) {
+            labels.append(entry.toMap().value(QStringLiteral("label")).toString());
+        }
+        QCOMPARE(labels, ids("Chat Web"));
+        QTest::keyClick(m_window.get(), Qt::Key_Return);
+        QVERIFY(m_rules->model()->hasRule(QStringLiteral("org.test.Chat")));
+        QVERIFY(!named(m_page, "No app rules"));
+        QQuickItem* const chat = control(object("rule-org.test.Chat"), "QQuickComboBox");
+        QCOMPARE(object("rule-org.test.Chat")->property("text"), QVariant(QStringLiteral("Chat")));
+        QCOMPARE(chat->property("displayText"), QVariant(QStringLiteral("App default")));
+        // The button that opened the menu is gone.
+        QTRY_VERIFY(chat->hasActiveFocus());
+
+        // The rows get their places with the next frame.
+        QVERIFY(!m_window->grabWindow().isNull());
+        click(object("addRule"));
+        QTRY_VERIFY(object("ruleMenu")->property("shown").toBool());
+        QTest::keyClick(m_window.get(), Qt::Key_Escape);
+        QTRY_VERIFY(object("addRule")->hasActiveFocus());
+        click(object("addRule"));
+        QTRY_VERIFY(object("ruleMenu")->property("shown").toBool());
+        QTest::keyClick(m_window.get(), Qt::Key_Return);
+        QCOMPARE(m_rules->model()->rowCount(), 2);
+        // Each app has a rule now.
+        QVERIFY(!object("addRule")->isEnabled());
+
+        QVERIFY(!m_window->grabWindow().isNull());
+        click(object("remove-org.test.Web"));
+        QCOMPARE(m_rules->model()->rowCount(), 1);
+        QTRY_VERIFY(object("remove-org.test.Chat")->hasActiveFocus());
+        click(object("remove-org.test.Chat"));
+        QTRY_VERIFY(object("addFirstRule")->hasActiveFocus());
+        QVERIFY(!m_rules->isDirty());
+    }
+
+    void aNewRuleComesIntoView()
+    {
+        QJsonArray rules;
+        for (int i = 0; i < 40; ++i) {
+            rules.append(QJsonObject{{QStringLiteral("appId"), QStringLiteral("app%1").arg(i)}});
+        }
+        write("notification-rules.json",
+              QJsonDocument(QJsonObject{{QStringLiteral("version"), 1}, {QStringLiteral("rules"), rules}}).toJson());
+        // Two apps with the same name have their IDs too.
+        addApp("org.test.Web", "Web", "");
+        addApp("web", "Web", "");
+        OPEN("notifications");
+        QTRY_VERIFY(object("addRule")->isEnabled());
+        QVERIFY(!m_window->grabWindow().isNull());
+        m_page->setProperty("contentY", m_page->property("contentHeight").toReal() - m_page->height());
+        const auto isInView = [this](const char* name) {
+            const QQuickItem* const item = object(name);
+            const qreal top = item->mapToItem(m_page, QPointF()).y();
+            return top >= 0 && top + item->height() <= m_page->height();
+        };
+        QTRY_VERIFY(isInView("addRule"));
+        click(object("addRule"));
+        QTRY_VERIFY(object("ruleMenu")->property("shown").toBool());
+        QTest::keyClick(m_window.get(), Qt::Key_Return);
+        const QVariantMap rule = m_rules->model()->rules().constFirst().toMap();
+        const QString id = rule.value(QStringLiteral("appId")).toString();
+        QCOMPARE(rule.value(QStringLiteral("app")), QVariant(QStringLiteral("Web (%1)").arg(id)));
+        const QByteArray row = "rule-" + id.toUtf8();
+        QTRY_VERIFY(control(object(row.constData()), "QQuickComboBox")->hasActiveFocus());
+        QVERIFY(isInView(row.constData()));
+    }
+
+    void theBellHasAFileOfTheUser()
+    {
+        // The player of the test writes what it gets.
+        QVERIFY(QDir(m_dir->path()).mkpath(QStringLiteral("bin")));
+        const QString player = m_dir->filePath(QStringLiteral("bin/pw-play"));
+        const QString played = m_dir->filePath(QStringLiteral("played"));
+        write("bin/pw-play", "#!/bin/sh\nprintf '%s' \"$2\" > '" + played.toUtf8() + "'\n");
+        QVERIFY(QFile::setPermissions(player, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+        const QByteArray path = qgetenv("PATH");
+        const auto restore = qScopeGuard([&path] {
+            qputenv("PATH", path);
+        });
+        qputenv("PATH", QByteArray(QFile::encodeName(m_dir->filePath(QStringLiteral("bin"))) + ':' + path));
+        write("my bell.wav", "sound");
+        write("bell.json", R"({"minIntervalMs": 250})");
+
+        OPEN("notifications");
+        openTab("bell");
+        QQuickItem* const field = control(row("bellSoundPath"), "QQuickTextField");
+        click(field);
+        type("/none.wav");
+        QCOMPARE(value("bellSoundPath"), QVariant(QStringLiteral("/none.wav")));
+        QCOMPARE(field->property("errorText"), QVariant(QString()));
+        object("playSound")->forceActiveFocus();
+        QCOMPARE(field->property("errorText"), QVariant(QStringLiteral("No sound file at this path")));
+        m_controller->discard();
+        QCOMPARE(field->property("errorText"), QVariant(QString()));
+        QCOMPARE(field->property("text"), QVariant(QString()));
+
+        const QString sound = m_dir->filePath(QStringLiteral("my bell.wav"));
+        click(object("browseSound"));
+        QObject* const dialog = row("bellSoundPath")->findChild<QObject*>(QStringLiteral("soundDialog"));
+        QVERIFY(dialog);
+        QTRY_VERIFY(dialog->property("visible").toBool());
+        QVERIFY(QMetaObject::invokeMethod(dialog, "close"));
+        QTRY_VERIFY(!dialog->property("visible").toBool());
+        // As the dialog tells the file that the user selected in it.
+        dialog->setProperty("selectedFile", QUrl::fromLocalFile(sound));
+        QVERIFY(QMetaObject::invokeMethod(dialog, "accepted"));
+        QCOMPARE(value("bellSoundPath"), QVariant(sound));
+        QCOMPARE(field->property("text"), QVariant(sound));
+        QCOMPARE(field->property("errorText"), QVariant(QString()));
+
+        // The bell cannot play a file of the network.
+        qobject_cast<NotificationsPageController*>(m_controller.get())
+            ->setSoundFile(QUrl(QStringLiteral("sftp://host/bell.wav")));
+        QCOMPARE(value("bellSoundPath"), QVariant(sound));
+        click(object("playSound"));
+        QTRY_COMPARE(bytes("played"), sound.toUtf8());
+        m_controller->apply();
+        const QJsonObject saved = QJsonDocument::fromJson(bytes("bell.json")).object();
+        QCOMPARE(saved.value(QLatin1String("soundPath")), QJsonValue(sound));
+        QCOMPARE(saved.value(QLatin1String("minIntervalMs")), QJsonValue(250));
     }
 
     // The slider has steps of 100 K. The file can have more.

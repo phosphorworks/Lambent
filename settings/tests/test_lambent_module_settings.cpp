@@ -608,6 +608,46 @@ private Q_SLOTS:
         QVERIFY(settings.commit());
     }
 
+    void theRulesKeepTheirOrderAndTheirRows()
+    {
+        const char* const file = "notification-rules.json";
+        NotificationRules rules(path(file));
+        const auto order = [&rules] {
+            QStringList apps;
+            for (const QVariant& rule : rules.model()->rules()) {
+                apps.append(rule.toMap().value(QStringLiteral("appId")).toString());
+            }
+            return apps;
+        };
+        QVERIFY(rules.model()->addRule(QStringLiteral("web")));
+        QVERIFY(rules.model()->addRule(QStringLiteral("chat")));
+        const QStringList both{QStringLiteral("chat"), QStringLiteral("web")};
+        QSignalSpy resets(rules.model(), &QAbstractItemModel::modelReset);
+        QSignalSpy removals(rules.model(), &QAbstractItemModel::rowsRemoved);
+        rules.apply();
+        QCOMPARE(order(), both);
+        {
+            PhosphorShellNotifications::NotificationRulesModel shell;
+            shell.setStateFilePath(path(file));
+            QCOMPARE(shell.rules(), rules.model()->rules());
+            // The shell changes one rule and adds a different one.
+            QVERIFY(shell.updateRule(QStringLiteral("web"), true, 0));
+            QVERIFY(shell.addRule(QStringLiteral("mail")));
+        }
+        QTRY_COMPARE(order(), QStringList(QStringLiteral("mail")) + both);
+        QCOMPARE(rules.model()->ruleFor(QStringLiteral("web")).value(QStringLiteral("suppress")), QVariant(true));
+        QVERIFY(rules.model()->updateRule(QStringLiteral("chat"), false, 5000));
+        rules.discard();
+        QCOMPARE(rules.model()->ruleFor(QStringLiteral("chat")).value(QStringLiteral("timeout")), QVariant(-1));
+        QCOMPARE(resets.count(), 0);
+        QCOMPARE(removals.count(), 0);
+
+        // A removed rule goes back to its place.
+        QVERIFY(rules.model()->removeRule(QStringLiteral("chat")));
+        rules.discard();
+        QCOMPARE(order(), QStringList(QStringLiteral("mail")) + both);
+    }
+
     void theRulesOfTheAppsWaitForApply()
     {
         const char* const file = "notification-rules.json";

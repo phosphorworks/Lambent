@@ -4,7 +4,7 @@
 find_package(Qt6 ${QT_MIN_VERSION} REQUIRED COMPONENTS Test)
 
 add_executable(test_lambent_module_settings test_lambent_module_settings.cpp)
-target_link_libraries(test_lambent_module_settings PRIVATE Qt6::Test lambent_control_module_notifications)
+target_link_libraries(test_lambent_module_settings PRIVATE Qt6::Test lambent_control_module_core)
 target_compile_definitions(test_lambent_module_settings PRIVATE
     LAMBENT_MODULE_METADATA="${CMAKE_CURRENT_SOURCE_DIR}/../modules/lambent/lambent-module.json"
 )

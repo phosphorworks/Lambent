@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include "BellSound.h"
 #include "ConfigFile.h"
 #include "SettingsTables.h"
 
@@ -15,8 +16,6 @@
 #include <QVariantMap>
 
 #include <functional>
-
-class QProcess;
 
 namespace PhosphorShellApp {
 
@@ -154,11 +153,6 @@ public:
     Q_INVOKABLE bool handleBellEvent(const QVariantMap& payload);
     Q_INVOKABLE void clearVisualCue();
 
-    /// Resolve a custom sound path or discover a freedesktop bell sound in @p searchDirs.
-    [[nodiscard]] static QString resolveSoundPath(const QString& configuredPath, const QStringList& searchDirs);
-    /// Default freedesktop sound search directories derived from XDG data paths.
-    [[nodiscard]] static QStringList defaultSoundSearchDirs();
-
 Q_SIGNALS:
     void bellRung(const QString& windowId, const QString& appId, const QString& title, const QString& output,
                   qint64 timestampMs);
@@ -175,8 +169,6 @@ private:
     void readConfig();
     void applyConfig();
     [[nodiscard]] qint64 nowMonotonicMs() const;
-    [[nodiscard]] bool playDefaultSound(const QString& soundFile);
-    void cleanupActivePlayer();
 
     ConfigFile m_config;
     SoundPlayer m_soundPlayer;
@@ -186,7 +178,7 @@ private:
     QTimer m_visualCueTimer;
     QPointer<PhosphorLiveController> m_compositorLive;
     QMetaObject::Connection m_bellConnection;
-    QPointer<QProcess> m_activePlayer;
+    BellSound m_sound;
 
     bool m_enabled = true;
     bool m_audible = true;
