@@ -6,7 +6,7 @@
 #include "appearancefile.h"
 #include "lambentpages.h"
 #include "lambentsettings.h"
-#include "notificationrules.h"
+#include "notificationspage.h"
 
 #include <PhosphorConfig/Schema.h>
 #include <PhosphorControl/Notice.h>
@@ -186,15 +186,19 @@ private Q_SLOTS:
         QFile file(QStringLiteral(LAMBENT_MODULE_METADATA));
         QVERIFY(file.open(QIODevice::ReadOnly));
         const QJsonObject metadata = QJsonDocument::fromJson(file.readAll()).object();
-        const QJsonArray pages = metadata.value(QLatin1String("Pages")).toArray();
         QSet<QString> searchable;
         for (const QJsonValue& entry : metadata.value(QLatin1String("Search")).toArray()) {
             searchable.insert(entry[QLatin1String("Page")].toString() + QLatin1Char('#')
                               + entry[QLatin1String("Anchor")].toString());
         }
-        QCOMPARE(pages.size(), lambentPages().size());
+        const QJsonArray pages = metadata.value(QLatin1String("Pages")).toArray();
+        QList<PageData> shown = lambentPages();
+        shown.removeIf([](const PageData& page) {
+            return page.qmlFile.isEmpty();
+        });
+        QCOMPARE(pages.size(), shown.size());
         for (qsizetype i = 0; i < pages.size(); ++i) {
-            const PageData& page = lambentPages().at(i);
+            const PageData& page = shown.at(i);
             QCOMPARE(pages.at(i)[QLatin1String("Id")].toString(), page.id);
             const QStringList anchors = pages.at(i)[QLatin1String("Anchors")].toVariant().toStringList();
             for (const PhosphorControl::ConfigEntry& entry : page.entries) {

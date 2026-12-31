@@ -115,9 +115,13 @@ QList<ConfigFile::Change> RulesFile::changesOf(const QVariantMap& values) const
     return changes;
 }
 
-bool RulesFile::edit(const QString& key, const QVariant& value)
+bool RulesFile::edit(const Edit& values)
 {
-    return m_draft.save(changesOf({{key, value}})).has_value();
+    QVariantMap entries;
+    for (const auto& [key, value] : values) {
+        entries.insert(key, value);
+    }
+    return m_draft.save(changesOf(entries)).has_value();
 }
 
 void RulesFile::resetDraft()
@@ -153,7 +157,8 @@ std::expected<void, QString> RulesFile::write(const QStringList& edited)
         // A value with no entry in the draft is a default, and the file gives the same one without an entry.
         if (m_draft.isSaved(rule.path)) {
             changes.append({rule.path, value});
-        } else if (m_file.isSaved(rule.path)) {
+        } else if (m_file.isSaved(rule.path) || edited.contains(rule.path)) {
+            // An entry with a wrong value does not count as saved, and a reset takes it out too.
             changes.append({rule.path, QJsonValue(QJsonValue::Undefined)});
         }
     }

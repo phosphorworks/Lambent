@@ -84,9 +84,10 @@ ctest --test-dir build -R <name>         # one test
 ## Other repositories
 
 The Phosphor libraries live outside this repository. Lambent builds phosphor-libs (placement, rendering, layer-shell,
-animation, config, ipc), phosphor-components (`Phosphor.Design`), and phosphor-shell-libs (theme, popout, `Phosphor.*`
-surfaces, `phosphor-service-*`) from pins in `cmake/LambentDependencies.cmake`. The surface decoration packs come from
-the phosphor-shader-packs commit pinned there too.
+animation, config, ipc), phosphor-components (`Phosphor.Design`, `Phosphor.Style`, `Phosphor.Settings`), and
+phosphor-shell-libs (theme, popout, `Phosphor.*` surfaces, `phosphor-service-*`) from pins in
+`cmake/LambentDependencies.cmake`. The surface decoration packs come from the phosphor-shader-packs commit pinned there
+too.
 
 - A change to a library is a pull request in that library's repository. The pins live in
   `cmake/LambentDependencies.cmake` and `packaging/nix/package.nix`. Move `phosphor-libs`, `phosphor-components`, and

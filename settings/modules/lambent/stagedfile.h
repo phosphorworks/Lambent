@@ -56,6 +56,14 @@ Q_SIGNALS:
     void baselineChanged();
 
 protected:
+    struct Value
+    {
+        QString key;
+        QVariant value;
+    };
+    /// The values of one step. The file gets them together, so it can take two times that change places.
+    using Edit = QList<Value>;
+
     /// Call it at the end of the constructor.
     void init(QList<PhosphorConfig::KeyDef> keys);
     /// The file has other values. The changes of the user stay on top of them.
@@ -66,19 +74,13 @@ protected:
     [[nodiscard]] virtual QVariantMap draft() const = 0;
     /// Makes the draft hold what the file has.
     virtual void resetDraft() = 0;
-    /// Changes one value in the draft, and the ones that belong to it. False when the shell refuses the value.
-    virtual bool edit(const QString& key, const QVariant& value) = 0;
+    /// Changes values in the draft, and the ones that belong to them. False when the shell refuses them.
+    virtual bool edit(const Edit& values) = 0;
     /// Writes what the draft has and the file does not. @p edited has the keys that the user changed.
     [[nodiscard]] virtual std::expected<void, QString> write(const QStringList& edited) = 0;
 
 private:
-    struct Edit
-    {
-        QString key;
-        QVariant value;
-    };
-
-    void editAndNote(const QString& key, const QVariant& value);
+    void editAndNote(const Edit& values);
     /// Makes the draft from the file and the edits. An edit that does not fit any more goes.
     void rebuildDraft();
     /// Without a difference to the file, no edit is left.

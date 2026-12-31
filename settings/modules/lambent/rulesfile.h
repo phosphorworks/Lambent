@@ -28,7 +28,7 @@ public:
 protected:
     [[nodiscard]] QVariantMap saved() const override;
     [[nodiscard]] QVariantMap draft() const override;
-    bool edit(const QString& key, const QVariant& value) override;
+    bool edit(const Edit& values) override;
     void resetDraft() override;
     [[nodiscard]] std::expected<void, QString> write(const QStringList& edited) override;
 

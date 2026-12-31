@@ -1,15 +1,16 @@
 # SPDX-FileCopyrightText: 2026 Phosphor Works Team
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
-# The Lambent package: the lambent binary, lambentctl, the bundled shell tree
-# and the desktop integration. It links the Phosphor libraries of the
-# phosphor-libs, phosphor-components and phosphor-shell-libs commits that
-# cmake/LambentDependencies.cmake pins, which phosphor-libs.nix,
-# phosphor-components.nix and phosphor-shell-libs.nix build as derivations of
-# their own (passthru.phosphorLibs, passthru.phosphorComponents and
+# The Lambent package: the lambent binary, lambentctl, the bundled shell
+# tree, the control module for a settings app and the desktop integration.
+# It links the Phosphor libraries of the phosphor-libs, phosphor-components
+# and phosphor-shell-libs commits that cmake/LambentDependencies.cmake pins,
+# which phosphor-libs.nix, phosphor-components.nix and
+# phosphor-shell-libs.nix build as derivations of their own
+# (passthru.phosphorLibs, passthru.phosphorComponents and
 # passthru.phosphorShellLibs). The package builds and runs the test suite in
-# the sandbox, and the flake's `checks.<system>.tests` is the same derivation.
-# `withTests = false` builds it with no tests.
+# the sandbox, and the flake's `checks.<system>.tests` is the same
+# derivation. `withTests = false` builds it with no tests.
 #
 # passthru.dependencies holds every derivation that the package builds from
 # pinned sources and that is not Lambent itself: the Phosphor libraries and
@@ -191,6 +192,8 @@ stdenv.mkDerivation {
     "-DPHOSPHOR_LIBS_INSTALLED=ON"
     "-DPHOSPHOR_COMPONENTS_INSTALLED=ON"
     "-DPHOSPHOR_SHELL_LIBS_INSTALLED=ON"
+    # The control module installs where Qt finds its plugins.
+    "-DKDE_INSTALL_QTPLUGINDIR=${placeholder "out"}/${qt6.qtbase.qtPluginPrefix}"
   ];
 
   doCheck = withTests;

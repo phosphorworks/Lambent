@@ -64,9 +64,11 @@ set(LAMBENT_DEP_phosphor-libs_FILE "phosphor-libs-f773a259ecba8264fe23de597ced41
 set(LAMBENT_DEP_phosphor-libs_SHA256 "3a2fec61c308d11a0cb0461b5f5add93ee25666079e1f4874c7228e8b7c507b7")
 
 # The phosphor-components commit (LGPL-2.1-or-later,
-# phosphorworks/phosphor-components): the Phosphor.Design QML module used by
-# phosphor-shell-libs and the bundled shell. Added after phosphor-libs and
-# before phosphor-shell-libs so the shell libraries reuse this pin.
+# phosphorworks/phosphor-components): the QML modules Phosphor.Design, used by
+# phosphor-shell-libs and the bundled shell, and Phosphor.Style and
+# Phosphor.Settings, used by the pages of the control module. Added after
+# phosphor-libs and before phosphor-shell-libs so the shell libraries reuse
+# this pin.
 set(LAMBENT_DEP_phosphor-components_VERSION "c312a71e647646087cf01d3b3c6b62b142bd8ddd")
 set(LAMBENT_DEP_phosphor-components_URL "${PHOSPHOR_FORGE}/phosphor-components/archive/c312a71e647646087cf01d3b3c6b62b142bd8ddd.tar.gz")
 set(LAMBENT_DEP_phosphor-components_FILE "phosphor-components-c312a71e647646087cf01d3b3c6b62b142bd8ddd.tar.gz")
@@ -308,7 +310,7 @@ set(LAMBENT_PHOSPHOR_PACKAGES
 option(PHOSPHOR_COMPONENTS_INSTALLED
     "Link an installed phosphor-components, built from the pinned commit, instead of building the pinned tree" OFF)
 # The CMake packages of the installed phosphor-components that Lambent links.
-set(LAMBENT_COMPONENTS_PACKAGES PhosphorDesign)
+set(LAMBENT_COMPONENTS_PACKAGES PhosphorDesign PhosphorStyle PhosphorSettings)
 
 # The same for phosphor-shell-libs, built on its own from the commit pinned
 # above against the same installed phosphor-libs and phosphor-components. The
@@ -329,9 +331,10 @@ set(LAMBENT_SHELL_LIBS_PACKAGES
 
 # lambent_add_phosphor_libraries()
 #
-# Adds phosphor-libs, phosphor-components (libs/phosphor-design), and
-# phosphor-shell-libs as subprojects, so every find_package and
-# target_link_libraries call for a Phosphor library resolves to their targets.
+# Adds phosphor-libs, phosphor-components (Phosphor.Design, Phosphor.Style and
+# Phosphor.Settings), and phosphor-shell-libs as subprojects, so every
+# find_package and target_link_libraries call for a Phosphor library resolves
+# to their targets.
 # phosphor-shell-libs finds phosphor-libs and phosphor-components already added
 # and uses them.
 # Leaves phosphor-libs_SOURCE_DIR, phosphor-shell-libs_SOURCE_DIR and
@@ -393,6 +396,13 @@ macro(lambent_add_phosphor_libraries)
         set(PHOSPHOR_COMPONENTS_QML_INSTALL OFF)
         add_subdirectory("${phosphor-components_SOURCE_DIR}/libs/phosphor-design"
                          "${CMAKE_BINARY_DIR}/_deps/phosphor-design-build")
+        # The pages of the control module and their tests use these two. The settings app brings its own copy, so
+        # nothing of them is installed.
+        include("${PHOSPHOR_LIBS_CMAKE_DIR}/PhosphorSuite.cmake")
+        foreach(_lambent_component style settings)
+            add_subdirectory("${phosphor-components_SOURCE_DIR}/libs/phosphor-${_lambent_component}"
+                             "${CMAKE_BINARY_DIR}/_deps/phosphor-${_lambent_component}-build" EXCLUDE_FROM_ALL)
+        endforeach()
         if(NOT TARGET PhosphorDesign::PhosphorDesignQml)
             message(FATAL_ERROR
                 "phosphor-components at ${phosphor-components_SOURCE_DIR} declared no PhosphorDesign::PhosphorDesignQml target")

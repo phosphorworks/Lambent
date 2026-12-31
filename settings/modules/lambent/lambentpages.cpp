@@ -5,7 +5,6 @@
 
 #include "appearancefile.h"
 #include "lambentsettings.h"
-#include "notificationrules.h"
 
 #include <PhosphorConfig/Schema.h>
 
@@ -113,13 +112,13 @@ private:
         .row("overrideSuspendInhibit", PowerPolicy, "overrideSuspendInhibitOnCritical");
 
     return {
-        {QStringLiteral("look"), look, QStringLiteral("LookPage.qml")},
-        {QStringLiteral("bar"), bar, QStringLiteral("BarPage.qml")},
-        {QStringLiteral("dock"), dock, QStringLiteral("DockPage.qml")},
-        {QStringLiteral("notifications"), notifications, QStringLiteral("NotificationsPage.qml")},
+        {QStringLiteral("look"), look, {}},
+        {QStringLiteral("bar"), bar, {}},
+        {QStringLiteral("dock"), dock, {}},
+        {QStringLiteral("notifications"), notifications, {}},
         {QStringLiteral("lock-screen"), lockScreen, QStringLiteral("LockScreenPage.qml")},
         {QStringLiteral("night-light"), nightLight, QStringLiteral("NightLightPage.qml")},
-        {QStringLiteral("idle"), idle, QStringLiteral("IdlePage.qml")},
+        {QStringLiteral("idle"), idle, {}},
     };
 }
 
@@ -175,19 +174,6 @@ bool LookPageController::surfaceTintApplies() const
 bool LookPageController::hasOwnPalette() const
 {
     return m_settings.appearance().hasOwnPalette();
-}
-
-NotificationsPageController::NotificationsPageController(const QString& id, LambentSettings& settings,
-                                                         const QList<ConfigEntry>& entries, NotificationRules* rules,
-                                                         QObject* parent)
-    : LambentPageController(id, settings, entries, parent)
-    , m_rules(rules)
-{
-}
-
-NotificationRules* NotificationsPageController::rules() const
-{
-    return m_rules;
 }
 
 } // namespace Lambent::ControlModule
