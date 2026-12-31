@@ -9,6 +9,8 @@
 #include "trayapps.h"
 
 #include <PhosphorConfig/Schema.h>
+#include <PhosphorServiceUPower/UPowerDevice.h>
+#include <PhosphorServiceUPower/UPowerHost.h>
 #include <PhosphorShell/SystemStats.h>
 
 #include <QSet>
@@ -19,6 +21,8 @@
 namespace Lambent::ControlModule {
 
 using PhosphorControl::ConfigEntry;
+using PhosphorServiceUPower::UPowerDevice;
+using PhosphorServiceUPower::UPowerHost;
 
 namespace {
 
@@ -104,17 +108,17 @@ private:
         .row("nightLightLongitude", NightLight, "longitude");
 
     QList<ConfigEntry> idle;
-    Section(idle, "pluggedIn")
+    Section(idle, "whenIdle")
         .row("pluggedInDim", Idle, "ac.dimTimeoutSec")
         .row("pluggedInLock", Idle, "ac.lockTimeoutSec")
         .row("pluggedInScreensOff", Idle, "ac.dpmsTimeoutSec")
-        .row("pluggedInSuspend", Idle, "ac.suspendTimeoutSec");
-    Section(idle, "onBattery")
+        .row("pluggedInSuspend", Idle, "ac.suspendTimeoutSec")
         .row("onBatteryDim", Idle, "battery.dimTimeoutSec")
         .row("onBatteryLock", Idle, "battery.lockTimeoutSec")
         .row("onBatteryScreensOff", Idle, "battery.dpmsTimeoutSec")
         .row("onBatterySuspend", Idle, "battery.suspendTimeoutSec");
-    Section(idle, "lowBattery")
+    QList<ConfigEntry> battery;
+    Section(battery, "batteryPolicy")
         .row("lowBatteryLevel", PowerPolicy, "lowBatteryThresholdPct")
         .row("criticalBatteryLevel", PowerPolicy, "criticalBatteryThresholdPct")
         .row("criticalAction", PowerPolicy, "criticalAction")
@@ -128,7 +132,8 @@ private:
         {QStringLiteral("notifications"), notifications, QStringLiteral("NotificationsPage.qml")},
         {QStringLiteral("lock-screen"), lockScreen, QStringLiteral("LockScreenPage.qml")},
         {QStringLiteral("night-light"), nightLight, QStringLiteral("NightLightPage.qml")},
-        {QStringLiteral("idle"), idle, {}},
+        {QStringLiteral("idle"), idle, QStringLiteral("IdleSection.qml"), QStringLiteral("idle-lock")},
+        {QStringLiteral("battery"), battery, QStringLiteral("BatteryTab.qml"), QStringLiteral("tabs")},
     };
 }
 
@@ -382,6 +387,38 @@ void DockPageController::refreshApps()
     if (others != m_otherApps) {
         m_otherApps = std::move(others);
         Q_EMIT otherAppsChanged();
+    }
+}
+
+IdlePageController::IdlePageController(const QString& id, LambentSettings& settings, const QList<ConfigEntry>& entries,
+                                       UPowerHost* power, QObject* parent)
+    : LambentPageController(id, settings, entries, parent)
+    , m_power(power)
+{
+    connect(power, &UPowerHost::availabilityChanged, this, &IdlePageController::refreshBattery);
+    connect(power, &UPowerHost::displayDeviceChanged, this, &IdlePageController::refreshBattery);
+    refreshBattery();
+}
+
+bool IdlePageController::hasBattery() const
+{
+    return m_hasBattery;
+}
+
+void IdlePageController::refreshBattery()
+{
+    const UPowerDevice* const device = m_power->displayDevice();
+    if (device) {
+        connect(device, &UPowerDevice::isPresentChanged, this, &IdlePageController::refreshBattery,
+                Qt::UniqueConnection);
+    }
+    // UPower gives every computer a display device. While it stops or starts, there is none, and the last answer stays.
+    if (!m_power->available() || !device) {
+        return;
+    }
+    const bool hasBattery = device->isPresent();
+    if (std::exchange(m_hasBattery, hasBattery) != hasBattery) {
+        Q_EMIT hasBatteryChanged();
     }
 }
 

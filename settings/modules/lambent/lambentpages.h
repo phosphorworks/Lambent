@@ -15,13 +15,18 @@ namespace PhosphorShell {
 class SystemStats;
 }
 
+namespace PhosphorServiceUPower {
+class UPowerHost;
+}
+
 namespace Lambent::ControlModule {
 
 class InstalledApps;
 class LambentSettings;
 class TrayApps;
 
-/// One page of the module. Its ID is the one in lambent-module.json.
+/// One page of the module, or one part that it adds to a page of another module. Its ID is the one in
+/// lambent-module.json.
 struct PageData
 {
     QString id;
@@ -29,6 +34,8 @@ struct PageData
     QList<PhosphorControl::ConfigEntry> entries;
     /// The file of the page in the QML module. It is empty for a page that the module does not have yet.
     QString qmlFile;
+    /// The place on the page of the other module. It is empty for a page of this module.
+    QString slot = {};
 };
 
 /// All pages, in the order of the sidebar.
@@ -153,6 +160,31 @@ private:
     QStringList m_pins;
     QVariantList m_pinnedApps;
     QVariantList m_otherApps;
+};
+
+/// The section "When idle" and the tab "Battery".
+class IdlePageController final : public LambentPageController
+{
+    Q_OBJECT
+    /// False when UPower tells that the computer has no battery. True until its first answer, so that no setting
+    /// hides without a reason.
+    Q_PROPERTY(bool hasBattery READ hasBattery NOTIFY hasBatteryChanged)
+
+public:
+    /// The page uses @p power as long as it lives, but not in its destructor.
+    IdlePageController(const QString& id, LambentSettings& settings, const QList<PhosphorControl::ConfigEntry>& entries,
+                       PhosphorServiceUPower::UPowerHost* power, QObject* parent = nullptr);
+
+    [[nodiscard]] bool hasBattery() const;
+
+Q_SIGNALS:
+    void hasBatteryChanged();
+
+private:
+    void refreshBattery();
+
+    PhosphorServiceUPower::UPowerHost* m_power;
+    bool m_hasBattery = true;
 };
 
 } // namespace Lambent::ControlModule

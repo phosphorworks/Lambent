@@ -9,7 +9,8 @@ import Phosphor.Design
 SettingRow {
     id: root
 
-    required property LambentPage page
+    // A LambentPage or a LambentExtension
+    required property Item page
     required property string anchor
     // The setting that the row is a part of, for a screen reader.
     property string group

@@ -8,7 +8,8 @@ import Phosphor.Design
 SettingSection {
     id: root
 
-    required property LambentPage page
+    // A LambentPage or a LambentExtension
+    required property Item page
     required property list<string> anchorIds
 
     Component.onCompleted: anchorIds.forEach(anchorId => page.registerSearchAnchor(anchorId, root))

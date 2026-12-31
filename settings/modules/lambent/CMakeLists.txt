@@ -34,12 +34,16 @@ qt_add_qml_module(lambent_control_module_qml
         qml/BarPage.qml
         qml/BarPicture.qml
         qml/BarWidgets.qml
+        qml/BatteryTab.qml
         qml/ChoiceRow.qml
         qml/CountRow.qml
         qml/DegreesBox.qml
         qml/DockPage.qml
         qml/EditableList.qml
         qml/ExtensionRows.qml
+        qml/IdleSection.qml
+        qml/IdleTimeRow.qml
+        qml/LambentExtension.qml
         qml/LambentPage.qml
         qml/ListMenu.qml
         qml/LocationRow.qml
@@ -104,6 +108,7 @@ target_link_libraries(lambent_control_module_core
     PRIVATE
         PhosphorPaths::PhosphorPaths
         PhosphorServiceSni::PhosphorServiceSni
+        PhosphorServiceUPower::PhosphorServiceUPower
         PhosphorShell::PhosphorShell
         PhosphorShellLauncher::PhosphorShellLauncher
         Qt6::DBus

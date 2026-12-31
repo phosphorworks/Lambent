@@ -34,6 +34,7 @@ target_link_libraries(test_lambent_pages
         PhosphorControlQmlplugin
         PhosphorDesign::PhosphorDesignQml
         PhosphorDesignQmlplugin
+        PhosphorServiceUPower::PhosphorServiceUPower
         PhosphorSettings::PhosphorSettingsQml
         PhosphorSettingsQmlplugin
         PhosphorShell::PhosphorShell
