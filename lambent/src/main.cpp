@@ -477,8 +477,8 @@ int main(int argc, char* argv[])
     //
     // Registering makes this process the session's authentication agent
     // (another desktop authentication agent must not be running for that
-    // to succeed). A refusal logs a warning and leaves the prompt inert
-    // rather than failing the shell.
+    // to succeed). It does not wait for the answer. A failure logs a warning
+    // and leaves the prompt inert until a later try works.
     PhosphorShellApp::PolkitController polkitController(screenProvider.get());
     polkitController.registerAgent();
     PhosphorShellApp::PickerController pickerController(screenProvider.get());

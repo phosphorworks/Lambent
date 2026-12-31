@@ -1199,6 +1199,7 @@ target_link_libraries(test_polkit_output_targeting
     PRIVATE
         Qt6::Test
         Qt6::Core
+        Qt6::DBus
         Qt6::Gui
         Qt6::Qml
         PhosphorLayer::PhosphorLayer
@@ -1206,6 +1207,28 @@ target_link_libraries(test_polkit_output_targeting
         PhosphorWayland::PhosphorWayland
 )
 add_test(NAME test_polkit_output_targeting COMMAND test_polkit_output_targeting)
+
+# The registration of the polkit agent, with a fake polkitd on a private bus.
+add_executable(test_polkit_registration
+    test_polkit_registration.cpp
+    ${LAMBENT_SOURCE_DIR}/src/PolkitController.h
+    ${LAMBENT_SOURCE_DIR}/src/polkitcontroller.cpp
+)
+target_include_directories(test_polkit_registration PRIVATE ${LAMBENT_SOURCE_DIR}/src)
+target_link_libraries(test_polkit_registration
+    PRIVATE
+        Qt6::Test
+        Qt6::Core
+        Qt6::DBus
+        Qt6::Gui
+        Qt6::Qml
+        PhosphorLayer::PhosphorLayer
+        PhosphorServicePolkit::PhosphorServicePolkit
+        PhosphorWayland::PhosphorWayland
+)
+target_compile_definitions(test_polkit_registration PRIVATE
+    LAMBENT_DBUS_DAEMON="${LAMBENT_DBUS_DAEMON}" LAMBENT_TEST_BUS_CONFIG="${LAMBENT_TEST_BUS_CONFIG}")
+add_test(NAME test_polkit_registration COMMAND test_polkit_registration)
 
 # The focused monitor: the provider of the screens, and the lists that tell it.
 add_executable(test_focused_screen

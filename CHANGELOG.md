@@ -458,6 +458,9 @@ All notable changes to Lambent are documented in this file. The format is based 
 
 - A Qt program that Lambent starts, such as from the launcher or the dock, opens. Before, it got
   `QT_WAYLAND_SHELL_INTEGRATION=phosphorwayland` from Lambent, and it stopped at once or used X11.
+- A `polkitd` that does not answer no longer stops the start of Lambent. When Lambent cannot become the agent for the
+  password dialog, it tries again at once when a new `polkitd` starts. Without one, it tries again after 5 s and then
+  less often, at least every 5 minutes.
 - Lambent no longer stops for some seconds when it reads a large text that it copied itself, and the text is complete.
   Before, the part after 64 KiB could be lost.
 - Return and Enter press each button that has the keyboard focus. Before, only Space pressed some of them.

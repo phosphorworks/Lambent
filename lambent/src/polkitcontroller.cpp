@@ -7,11 +7,15 @@
 
 #include <PhosphorLayer/IScreenProvider.h>
 
+#include <QDBusConnection>
 #include <QFile>
 #include <QFileInfo>
 #include <QLoggingCategory>
 #include <QQmlEngine>
 #include <QSet>
+
+#include <algorithm>
+#include <utility>
 
 Q_LOGGING_CATEGORY(lcPolkitController, "phosphorshell.polkit")
 
@@ -21,6 +25,8 @@ using PhosphorServicePolkit::AuthRequest;
 using PhosphorServicePolkit::PolkitAgent;
 
 namespace {
+
+constexpr std::chrono::milliseconds kLongestRetry = std::chrono::minutes(5);
 
 [[nodiscard]] bool isGenericWrapperProcess(const QString& name)
 {
@@ -115,10 +121,29 @@ namespace {
 } // namespace
 
 PolkitController::PolkitController(PhosphorLayer::IScreenProvider* screens, QObject* parent)
+    : PolkitController(screens, Registration{}, parent)
+{
+}
+
+PolkitController::PolkitController(PhosphorLayer::IScreenProvider* screens, const Registration& registration,
+                                   QObject* parent)
     : QObject(parent)
+    , m_agent(registration.sessionId, PolkitAgent::defaultObjectPath())
+    , m_firstRetry(registration.firstRetry)
+    , m_nextRetry(m_firstRetry)
+    , m_polkitd(QStringLiteral("org.freedesktop.PolicyKit1"), QDBusConnection::systemBus(),
+                QDBusServiceWatcher::WatchForRegistration)
     , m_screens(screens)
 {
-    connect(&m_agent, &PolkitAgent::registeredChanged, this, &PolkitController::registeredChanged);
+    m_retryTimer.setSingleShot(true);
+    connect(&m_retryTimer, &QTimer::timeout, this, &PolkitController::registerAgent);
+    connect(&m_polkitd, &QDBusServiceWatcher::serviceRegistered, this, &PolkitController::onPolkitdStarted);
+    connect(&m_agent, &PolkitAgent::registrationFailed, this, &PolkitController::onRegistrationFailed);
+    connect(&m_agent, &PolkitAgent::registeredChanged, this, [this] {
+        m_registering = false;
+        qCInfo(lcPolkitController) << "registered as the session's PolicyKit agent";
+        Q_EMIT registeredChanged();
+    });
     connect(&m_agent, &PolkitAgent::stateChanged, this, &PolkitController::stateChanged);
     connect(&m_agent, &PolkitAgent::promptRequested, this, &PolkitController::promptRequested);
     connect(&m_agent, &PolkitAgent::authenticationInfo, this, &PolkitController::setInfo);
@@ -159,15 +184,37 @@ PolkitController::PolkitController(PhosphorLayer::IScreenProvider* screens, QObj
 
 PolkitController::~PolkitController() = default;
 
-bool PolkitController::registerAgent()
+void PolkitController::registerAgent()
 {
-    if (m_agent.registerAgent()) {
-        qCInfo(lcPolkitController) << "registered as the session's PolicyKit agent";
-        return true;
+    if (m_agent.registered() || m_registering)
+        return;
+    m_retryTimer.stop();
+    m_registering = true;
+    m_agent.registerAgent();
+}
+
+void PolkitController::onRegistrationFailed()
+{
+    m_registering = false;
+    // The tries go on, and one warning is enough. polkit-qt writes a line of its own for each one.
+    if (!std::exchange(m_failureLogged, true)) {
+        qCWarning(lcPolkitController) << "not the session's PolicyKit agent (polkitd gives no answer, or another agent "
+                                         "holds the session); the polkit prompt stays inert until a later try works";
     }
-    qCWarning(lcPolkitController) << "not the session's PolicyKit agent (another agent holds the session); "
-                                     "the polkit prompt stays inert";
-    return false;
+    if (std::exchange(m_retryAtOnce, false)) {
+        registerAgent();
+        return;
+    }
+    m_retryTimer.start(m_nextRetry);
+    m_nextRetry = std::min(m_nextRetry * 2, std::max(kLongestRetry, m_firstRetry));
+}
+
+void PolkitController::onPolkitdStarted()
+{
+    m_nextRetry = m_firstRetry;
+    m_retryAtOnce = m_registering;
+    if (m_retryTimer.isActive())
+        registerAgent();
 }
 
 bool PolkitController::isRegistered() const

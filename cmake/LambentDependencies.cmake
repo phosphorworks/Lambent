@@ -78,10 +78,10 @@ set(LAMBENT_DEP_phosphor-components_SHA256 "6e47b1bbab107361f0f996f4ced831ed7878
 # phosphorworks/phosphor-shell-libs): the theme, popout and Phosphor.* surface
 # libraries and the system service libraries the shell is built from. Added
 # after phosphor-libs, so the phosphor-libs pin above is the one it uses.
-set(LAMBENT_DEP_phosphor-shell-libs_VERSION "6202974c816ae1e38b5bfe929fc77b86d8afbb8f")
-set(LAMBENT_DEP_phosphor-shell-libs_URL "${PHOSPHOR_FORGE}/phosphor-shell-libs/archive/6202974c816ae1e38b5bfe929fc77b86d8afbb8f.tar.gz")
-set(LAMBENT_DEP_phosphor-shell-libs_FILE "phosphor-shell-libs-6202974c816ae1e38b5bfe929fc77b86d8afbb8f.tar.gz")
-set(LAMBENT_DEP_phosphor-shell-libs_SHA256 "dd4c187fef74d5be23f63749979fbb30cd28a893279227d5a6abaaadab7d911b")
+set(LAMBENT_DEP_phosphor-shell-libs_VERSION "5b39bd525b1b76e3d8b34c46cdca7eebfedde5fd")
+set(LAMBENT_DEP_phosphor-shell-libs_URL "${PHOSPHOR_FORGE}/phosphor-shell-libs/archive/5b39bd525b1b76e3d8b34c46cdca7eebfedde5fd.tar.gz")
+set(LAMBENT_DEP_phosphor-shell-libs_FILE "phosphor-shell-libs-5b39bd525b1b76e3d8b34c46cdca7eebfedde5fd.tar.gz")
+set(LAMBENT_DEP_phosphor-shell-libs_SHA256 "2c33bd3b91abe952e6f9900f423513fc36879317b7eb4877b30f3efbaa6d32d2")
 
 # The phosphor-shader-packs commit (LGPL-2.1-or-later with some GPL-3.0-or-later
 # shaders, phosphorworks/phosphor-shader-packs): the surface decoration packs
