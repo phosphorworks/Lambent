@@ -5,7 +5,6 @@
 
 #include "lambentpages.h"
 #include "lambentsettings.h"
-#include "notificationrules.h"
 
 #include <PhosphorControl/ApplicationController.h>
 #include <PhosphorControl/ModuleContext.h>
@@ -23,17 +22,15 @@ LambentComposition::LambentComposition(PhosphorControl::ModuleContext& context, 
 {
     const QString folder = PhosphorPaths::appConfigDirFor(QStringLiteral(LAMBENT_APP_DIRECTORY_NAME));
     auto* const settings = new LambentSettings(folder, this);
-    auto* const rules = new NotificationRules(folder + QStringLiteral("/notification-rules.json"), this);
-    const QString notificationsPage = QStringLiteral("notifications");
 
-    context.registerDomain(rules);
     for (const PageData& page : lambentPages()) {
+        if (page.qmlFile.isEmpty()) {
+            continue;
+        }
         const QString id = context.pageId(page.id);
         LambentPageController* controller = nullptr;
         if (page.id == QLatin1String("look")) {
             controller = new LookPageController(id, *settings, page.entries, this);
-        } else if (page.id == notificationsPage) {
-            controller = new NotificationsPageController(id, *settings, page.entries, rules, this);
         } else {
             controller = new LambentPageController(id, *settings, page.entries, this);
         }
@@ -44,11 +41,9 @@ LambentComposition::LambentComposition(PhosphorControl::ModuleContext& context, 
             m_firstPage = controller;
         }
     }
-    context.attachDomainToPage(rules, notificationsPage);
     for (PhosphorControl::Notice* const notice : settings->notices()) {
         context.registerNotice(notice);
     }
-    context.registerNotice(rules->notice());
 }
 
 LambentComposition::~LambentComposition() = default;
