@@ -31,6 +31,8 @@ libpipewire
 polkit-qt6
 pam
 ddcutil
+# phosphor-service-files writes zip archives with libarchive.
+libarchive
 # The offscreen and Wayland tests' runtime.
 mesa
 # test_audio_control starts a PipeWire server of its own.

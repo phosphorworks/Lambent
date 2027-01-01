@@ -34,6 +34,8 @@ polkit-qt6-1-devel
 polkit-devel
 pam-devel
 libddcutil-devel
+# phosphor-service-files writes zip archives with libarchive.
+libarchive-devel
 # dbus-run-session, which PhosphorTestIsolation runs each test under.
 dbus-daemon
 # The offscreen and Wayland tests' runtime.

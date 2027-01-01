@@ -32,6 +32,7 @@
   polkit,
   pam,
   ddcutil,
+  libarchive,
   phosphorLibs,
   phosphorComponents,
   src,
@@ -72,6 +73,8 @@ stdenv.mkDerivation {
     polkit
     pam
     ddcutil
+    # phosphor-service-files writes zip archives with libarchive.
+    libarchive
   ];
 
   # The CMake packages of the shell libraries find those of phosphor-libs and
