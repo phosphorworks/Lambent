@@ -245,7 +245,8 @@ All notable changes to Lambent are documented in this file. The format is based 
   state of these targets. They have no name of an app and no text of the user. (phosphorworks/workspace#199)
 - Facet has the first pages of Lambent: Bar, Dock and apps, Notifications, Lock screen and Night light, and the
   section When idle and the tab Battery on the page Session and power of Phosphor. They change the settings files of
-  the shell, and the shell follows them. (phosphorworks/workspace#28)
+  the shell, and the shell follows them. The five pages are below the heading Desktop. (phosphorworks/workspace#28,
+  phosphorworks/workspace#57)
 
 ### Changed
 
