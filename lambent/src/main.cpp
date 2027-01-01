@@ -166,8 +166,9 @@ int main(int argc, char* argv[])
     app.setQuitOnLastWindowClosed(false);
     // Before any QML: the shell never follows its own appearance socket.
     PhosphorShellApp::turnDesktopFollowOff(app);
-    // A session stop sends SIGTERM. Leave through the event loop, so that the
-    // popouts, the engine and the services go down in order.
+    // A session stop sends SIGTERM, and a terminal that closes sends SIGHUP.
+    // Leave through the event loop, so that the popouts, the engine and the
+    // services go down in order.
     Lambent::installQuitSignals(&app);
 
     // Phosphor paints its own controls. Use a consistent base for Qt's

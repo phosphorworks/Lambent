@@ -44,7 +44,8 @@ bool installQuitSignals(QCoreApplication* app)
     }
     std::array<int, 2> fds{-1, -1};
     if (::pipe2(fds.data(), O_CLOEXEC | O_NONBLOCK) != 0) {
-        qCWarning(lcQuitSignals) << "could not create the signal pipe; SIGTERM and SIGINT keep their default action";
+        qCWarning(lcQuitSignals)
+            << "could not create the signal pipe; SIGTERM, SIGINT and SIGHUP keep their present action";
         return false;
     }
     g_wakeFd = fds[1];
@@ -61,12 +62,17 @@ bool installQuitSignals(QCoreApplication* app)
     struct sigaction action{};
     action.sa_handler = onQuitSignal;
     sigemptyset(&action.sa_mask);
-    // SA_RESETHAND: the first signal asks for an ordered exit, and it puts the
-    // default action back. A second one then ends a shell that hangs on its
-    // way out, as it would end any other program.
-    action.sa_flags = SA_RESTART | SA_RESETHAND;
     bool ok = true;
-    for (const int sig : {SIGTERM, SIGINT}) {
+    for (const int sig : {SIGTERM, SIGINT, SIGHUP}) {
+        // A program that starts with SIGHUP ignored, as under nohup, goes on after the terminal closes.
+        struct sigaction current{};
+        if (sig == SIGHUP && ::sigaction(sig, nullptr, &current) == 0 && current.sa_handler == SIG_IGN) {
+            continue;
+        }
+        // SA_RESETHAND: the first signal asks for an ordered exit, and it puts the default action back. A second one
+        // then ends a shell that hangs on its way out, as it would end any other program. A terminal that closes can
+        // send SIGHUP two times, from its shell and from the kernel, so a second SIGHUP must not end the exit.
+        action.sa_flags = sig == SIGHUP ? SA_RESTART : SA_RESTART | SA_RESETHAND;
         if (::sigaction(sig, &action, nullptr) != 0) {
             qCWarning(lcQuitSignals) << "could not install the handler for signal" << sig;
             ok = false;
