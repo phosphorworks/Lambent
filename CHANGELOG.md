@@ -382,6 +382,10 @@ All notable changes to Lambent are documented in this file. The format is based 
   in-process in the scheme type of the Scheme setting (auto by default). It does not require an external `matugen`
   binary. The Surface tint setting tints the grounds. The focus choice follows the theme by default, and glass keeps
   text contrast over a light or a dark wallpaper. (phosphorworks/workspace#190)
+- An app that starts from the launcher, the dock or the bar gets an activation token of the compositor. With it, the
+  window of the app can take the focus. When no token comes within 1.5 seconds, the app starts without one. Lambent looks
+  for the program in another thread, so a disk that does not answer does not hold the shell. The launcher closes when the
+  program is found, and it stays open when the program is missing. (phosphorworks/workspace#287)
 - Notification actions ask the compositor for an xdg-activation token through phosphor-wayland, so the app that an
   action opens can take focus. When no token comes within 1.5 seconds, the action runs without one. A second click
   while the token is pending does nothing. The request names the app by the `desktop-entry` hint only when the hint

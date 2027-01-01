@@ -1236,6 +1236,12 @@ Item {
         }
     }
 
+    LauncherStart {
+        drawerSpec: root.drawerSpec
+        catalog: LauncherCatalog
+        onCloseRequested: root.closeDrawer()
+    }
+
     function openLauncherWith(props: var, source = null, screenName = ""): bool {
         const merged = {
             "initialQuery": props && props.initialQuery !== undefined ? props.initialQuery : "",

@@ -1,0 +1,145 @@
+// SPDX-FileCopyrightText: 2026 Phosphor Works Team
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#include "AppStarter.h"
+
+#include <PhosphorShellLauncher/DesktopEntry.h>
+
+#include <QLoggingCategory>
+#include <QTimer>
+
+#include <algorithm>
+#include <utility>
+
+namespace {
+Q_LOGGING_CATEGORY(lcStarter, "phosphorshell.launcher")
+} // namespace
+
+namespace PhosphorShellApp {
+
+using PhosphorShellLauncher::AppsProvider;
+using PhosphorShellLauncher::DesktopEntry;
+using PhosphorShellLauncher::LaunchOptions;
+
+AppStarter::AppStarter(TokenSource tokens, LaunchOptions options, QObject* parent)
+    : QObject(parent)
+    , m_tokens(std::move(tokens))
+    , m_options{.activationToken = {},
+                .terminalCommand = std::move(options.terminalCommand),
+                .removedVariables = std::move(options.removedVariables)}
+{
+}
+
+AppStarter::~AppStarter()
+{
+    for (Waiting& waiting : m_waiting) {
+        waiting.request.cancel();
+    }
+}
+
+const LaunchOptions& AppStarter::options() const
+{
+    return m_options;
+}
+
+void AppStarter::setTokenTimeout(std::chrono::milliseconds timeout)
+{
+    m_timeout = timeout;
+}
+
+quint64 AppStarter::start(const DesktopEntry& entry)
+{
+    const auto same = std::ranges::find_if(m_waiting, [&entry](const Waiting& waiting) {
+        return waiting.appId == entry.id && !waiting.app;
+    });
+    if (same != m_waiting.end()) {
+        return same->number;
+    }
+    const quint64 number = ++m_lastNumber;
+    Waiting& waiting = m_waiting.emplace_back();
+    waiting.number = number;
+    waiting.appId = entry.id;
+    waiting.request = m_tokens ? m_tokens(entry.id) : QFuture<QString>();
+    // The answers can come inside this call or the dispatch of a Wayland event. They count from the event loop.
+    if (waiting.request.isFinished()) {
+        // No compositor gives tokens here.
+        waiting.token = waiting.request.resultCount() > 0 ? waiting.request.result() : QString();
+    } else {
+        waiting.request.then(this, [this, number](const QString& token) {
+            QMetaObject::invokeMethod(
+                this,
+                [this, number, token] {
+                    setToken(number, token);
+                },
+                Qt::QueuedConnection);
+        });
+        QTimer::singleShot(m_timeout, this, [this, number] {
+            setToken(number, {});
+        });
+    }
+    AppsProvider::prepare(entry, m_options).then(this, [this, number](const LookUp& result) {
+        QMetaObject::invokeMethod(
+            this,
+            [this, number, result] {
+                setLookUp(number, result);
+            },
+            Qt::QueuedConnection);
+    });
+    return number;
+}
+
+void AppStarter::cancel(quint64 number)
+{
+    const auto it = std::ranges::find(m_waiting, number, &Waiting::number);
+    if (it != m_waiting.end() && !it->app) {
+        it->request.cancel();
+        m_waiting.erase(it);
+    }
+}
+
+void AppStarter::setToken(quint64 number, const QString& token)
+{
+    const auto it = std::ranges::find(m_waiting, number, &Waiting::number);
+    if (it == m_waiting.end() || it->token) {
+        return;
+    }
+    it->token = token;
+    // After the time limit, the request ends here, and a late answer goes nowhere.
+    it->request.cancel();
+    if (it->app) {
+        finish(it);
+    }
+}
+
+void AppStarter::setLookUp(quint64 number, const LookUp& result)
+{
+    const auto it = std::ranges::find(m_waiting, number, &Waiting::number);
+    if (it == m_waiting.end()) {
+        return;
+    }
+    bool canStart = result.has_value();
+    if (!canStart) {
+        qCWarning(lcStarter) << "cannot start" << it->appId << ":" << result.error();
+        it->request.cancel();
+        m_waiting.erase(it);
+    } else {
+        it->app = *result;
+        if (it->token) {
+            canStart = finish(it);
+        }
+    }
+    Q_EMIT lookedUp(number, canStart);
+}
+
+bool AppStarter::finish(std::list<Waiting>::iterator it)
+{
+    const Waiting waiting = std::move(*it);
+    m_waiting.erase(it);
+    const auto started = waiting.app->start(*waiting.token);
+    if (!started) {
+        qCWarning(lcStarter) << "cannot start" << waiting.appId << ":" << started.error();
+    }
+    return started.has_value();
+}
+
+} // namespace PhosphorShellApp

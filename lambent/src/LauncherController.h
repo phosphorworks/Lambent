@@ -29,6 +29,8 @@ namespace PhosphorShellLauncher {
 class AppStripModel;
 class LauncherModel;
 class AppsProvider;
+class CommandProvider;
+struct DesktopEntry;
 class EmojiProvider;
 class WindowsProvider;
 }
@@ -39,6 +41,7 @@ class AppearanceStore;
 
 namespace PhosphorShellApp {
 
+class AppStarter;
 class PhosphorLiveController;
 
 // ILauncherProviderFactory over a construction function, for the shell's
@@ -101,13 +104,23 @@ public:
     [[nodiscard]] QString appName(const QString& id) const;
     void attachAppearanceStore(PhosphorTheme::AppearanceStore* store);
     void attachCompositorLive(PhosphorLiveController* compositorLive);
+    /// Each app, from the results and from the dock, then starts through @p starter. A typed command gets the same
+    /// terminal and variables, but no token. @p starter outlives this object.
+    ///
+    /// An app of the launcher starts later, so the activation of its row returns false, and the launcher stays open.
+    /// appStarted() then closes it.
+    void attachAppStarter(AppStarter* starter);
     [[nodiscard]] QVariantList pinnedApplications() const;
     Q_INVOKABLE bool launchPinned(const QString& id);
+    /// The launcher closed, or opened again. An app of it whose program is not found yet does not start.
+    Q_INVOKABLE void cancelStart();
     Q_INVOKABLE bool isPinned(const QString& id) const;
     Q_INVOKABLE void togglePinned(const QString& id);
 
 Q_SIGNALS:
     void pinnedApplicationsChanged();
+    /// The program of the last app of the launcher is found, and the app starts.
+    void appStarted();
     // The user ran a shell action from the launcher ("lock", for example).
     // shell.qml owns the surfaces that the actions open.
     void actionTriggered(const QString& id);
@@ -119,6 +132,12 @@ private:
     PhosphorShellLauncher::LauncherModel* m_model = nullptr;
     PhosphorShellLauncher::AppStripModel* m_appStrip = nullptr;
     PhosphorShellLauncher::AppsProvider* m_apps = nullptr;
+    PhosphorShellLauncher::CommandProvider* m_commands = nullptr;
+    AppStarter* m_starter = nullptr;
+    /// The start of the launcher whose look-up still runs, or 0.
+    quint64 m_start = 0;
+    /// The strip starts an app for the launcher now, and not for the dock.
+    bool m_isForLauncher = false;
     QPointer<PhosphorShellLauncher::EmojiProvider> m_emoji;
     PhosphorShellLauncher::WindowsProvider* m_windows = nullptr;
     PhosphorShell::PlacementMap* m_placement = nullptr;
@@ -133,6 +152,7 @@ private:
     QHash<QString, QPointer<QObject>> m_toplevelFallbackObjects;
     QSet<QObject*> m_watchedFallbackToplevels;
     QStringList m_pinnedIds;
+    void startForLauncher(const PhosphorShellLauncher::DesktopEntry& entry);
     void syncFromAppearance();
     void persistPinnedIds();
     void syncStartPage();

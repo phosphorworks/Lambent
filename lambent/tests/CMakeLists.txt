@@ -753,6 +753,19 @@ target_link_libraries(test_transient_drawer
 )
 add_test(NAME test_transient_drawer COMMAND test_transient_drawer)
 
+# When the launcher closes for an app that it starts, and when it drops the start (LauncherStart.qml).
+add_executable(test_launcher_start test_launcher_start.cpp)
+target_link_libraries(test_launcher_start
+    PRIVATE
+        Qt6::Test
+        Qt6::Core
+        Qt6::Gui
+        Qt6::Qml
+        lambent_shell
+        lambent_shellplugin
+)
+add_test(NAME test_launcher_start COMMAND test_launcher_start)
+
 # Ties BarController's registered type names to the QML the Phosphor.Bar
 # module actually ships. Gated on the bar module target, since it links that
 # module and its plugin registrar to resolve the types.
@@ -1096,6 +1109,8 @@ if(TARGET PhosphorShellLauncher::PhosphorShellLauncher AND TARGET PhosphorServic
     add_executable(test_launcher_controller
         test_launcher_controller.cpp
         ${LAMBENT_SOURCE_DIR}/src/LauncherController.h
+        ${LAMBENT_SOURCE_DIR}/src/AppStarter.h
+        ${LAMBENT_SOURCE_DIR}/src/appstarter.cpp
         ${LAMBENT_SOURCE_DIR}/src/launchercontroller.cpp
         ${LAMBENT_SOURCE_DIR}/src/PhosphorLiveController.h
         ${LAMBENT_SOURCE_DIR}/src/phosphorlivecontroller.cpp
@@ -1116,6 +1131,21 @@ if(TARGET PhosphorShellLauncher::PhosphorShellLauncher AND TARGET PhosphorServic
             PhosphorTheme::PhosphorTheme
     )
     add_test(NAME test_launcher_controller COMMAND test_launcher_controller)
+
+    # The start of an app waits for its activation token, and not for ever.
+    add_executable(test_app_starter
+        test_app_starter.cpp
+        ${LAMBENT_SOURCE_DIR}/src/AppStarter.h
+        ${LAMBENT_SOURCE_DIR}/src/appstarter.cpp
+    )
+    target_include_directories(test_app_starter PRIVATE ${LAMBENT_SOURCE_DIR}/src)
+    target_link_libraries(test_app_starter
+        PRIVATE
+            Qt6::Test
+            Qt6::Core
+            PhosphorShellLauncher::PhosphorShellLauncher
+    )
+    add_test(NAME test_app_starter COMMAND test_app_starter)
 endif()
 
 # The blur of the compositor behind a surface.
@@ -1518,6 +1548,8 @@ add_executable(test_shell_ipc
     ${LAMBENT_SOURCE_DIR}/src/colormodecontroller.cpp
     ${LAMBENT_SOURCE_DIR}/src/filechooserportal.cpp
     ${LAMBENT_SOURCE_DIR}/src/globalshortcutsportal.cpp
+    ${LAMBENT_SOURCE_DIR}/src/AppStarter.h
+    ${LAMBENT_SOURCE_DIR}/src/appstarter.cpp
     ${LAMBENT_SOURCE_DIR}/src/launchercontroller.cpp
     ${LAMBENT_SOURCE_DIR}/src/notificationcontroller.cpp
     ${LAMBENT_SOURCE_DIR}/src/osdcontroller.cpp

@@ -3,6 +3,7 @@
 
 #include "LauncherController.h"
 
+#include "AppStarter.h"
 #include "PhosphorLiveController.h"
 #include "PhosphorShellI18n.h"
 
@@ -28,6 +29,7 @@
 #include <QGuiApplication>
 #include <QMetaMethod>
 #include <QMetaObject>
+#include <QScopedValueRollback>
 #include <QScreen>
 #include <QTimer>
 #include <QLoggingCategory>
@@ -184,8 +186,9 @@ LauncherController::LauncherController(QObject* parent)
             return m_emoji.data();
         });
     reg(QStringLiteral("command"), QCoreApplication::translate("PhosphorShellLauncher", "Run Command"),
-        QStringLiteral("process.spawn"), [](QObject* p) {
-            return new PhosphorShellLauncher::CommandProvider(p);
+        QStringLiteral("process.spawn"), [this](QObject* p) {
+            m_commands = new PhosphorShellLauncher::CommandProvider(p);
+            return m_commands;
         });
 
     for (const QString& id : m_registry.ids()) {
@@ -477,11 +480,57 @@ void LauncherController::togglePinned(const QString& id)
     m_appStrip->togglePinned(it->id);
 }
 
+void LauncherController::attachAppStarter(AppStarter* starter)
+{
+    m_starter = starter;
+    connect(starter, &AppStarter::lookedUp, this, [this](quint64 number, bool canStart) {
+        if (number != m_start) {
+            return;
+        }
+        m_start = 0;
+        if (canStart) {
+            Q_EMIT appStarted();
+        }
+    });
+    m_apps->setLaunchCallback([this](const PhosphorShellLauncher::DesktopEntry& entry) {
+        startForLauncher(entry);
+        return false;
+    });
+    m_appStrip->setLaunchCallback([this](const PhosphorShellLauncher::DesktopEntry& entry) {
+        if (m_isForLauncher) {
+            startForLauncher(entry);
+            return false;
+        }
+        m_starter->start(entry);
+        return true;
+    });
+    m_commands->setTerminalCommand(starter->options().terminalCommand);
+    m_commands->setRemovedVariables(starter->options().removedVariables);
+}
+
+void LauncherController::startForLauncher(const PhosphorShellLauncher::DesktopEntry& entry)
+{
+    const quint64 number = m_starter->start(entry);
+    // The launcher starts one app. Another choice takes the place of one that still waits.
+    if (number != m_start) {
+        cancelStart();
+    }
+    m_start = number;
+}
+
+void LauncherController::cancelStart()
+{
+    if (m_start != 0) {
+        m_starter->cancel(std::exchange(m_start, 0));
+    }
+}
+
 bool LauncherController::launchPinned(const QString& id)
 {
     if (!isPinned(id)) {
         return false;
     }
+    const QScopedValueRollback isForLauncher(m_isForLauncher, true);
     return m_appStrip->launchApp(id);
 }
 
