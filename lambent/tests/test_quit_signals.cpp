@@ -15,7 +15,9 @@
 #include <QTest>
 #include <QTimer>
 
+#include <array>
 #include <csignal>
+#include <cstddef>
 
 #include <unistd.h>
 
@@ -31,6 +33,16 @@ private Q_SLOTS:
         QVERIFY(Lambent::installQuitSignals(QCoreApplication::instance()));
         // One install for each process: the second call changes nothing.
         QVERIFY(!Lambent::installQuitSignals(QCoreApplication::instance()));
+        for (std::size_t i = 0; i < kSignals.size(); ++i) {
+            QCOMPARE(::sigaction(kSignals[i], nullptr, &m_handlers[i]), 0);
+        }
+    }
+    // Each row needs the state before the first signal.
+    void init()
+    {
+        for (std::size_t i = 0; i < kSignals.size(); ++i) {
+            QCOMPARE(::sigaction(kSignals[i], &m_handlers[i], nullptr), 0);
+        }
     }
     void aSignalQuitsTheEventLoop_data()
     {
@@ -62,18 +74,21 @@ private Q_SLOTS:
         QCOMPARE(QCoreApplication::exec(), 0);
         QVERIFY(!timedOut);
 
-        QCOMPARE(::sigaction(sig, nullptr, &current), 0);
-        if (sig == SIGHUP) {
-            // The shell in a terminal sends it, and then the kernel. The second one does not end the exit.
-            QVERIFY(current.sa_handler != SIG_DFL);
-            QCOMPARE(::kill(::getpid(), sig), 0);
-            QCoreApplication::processEvents();
-            return;
+        // One SIGTERM or SIGINT then ends a shell that hangs on its way out, whatever the first signal was.
+        for (const int next : {SIGTERM, SIGINT}) {
+            QCOMPARE(::sigaction(next, nullptr, &current), 0);
+            QVERIFY(current.sa_handler == SIG_DFL);
         }
-        // The signal is served once. The default action is back, so a second
-        // signal ends a shell that hangs on its way out.
-        QVERIFY(current.sa_handler == SIG_DFL);
+        // The shell in a terminal sends SIGHUP, and then the kernel. Another one does not end the exit.
+        QCOMPARE(::sigaction(SIGHUP, nullptr, &current), 0);
+        QVERIFY(current.sa_handler != SIG_DFL);
+        QCOMPARE(::kill(::getpid(), SIGHUP), 0);
+        QCoreApplication::processEvents();
     }
+
+private:
+    static constexpr std::array<int, 3> kSignals{SIGTERM, SIGINT, SIGHUP};
+    std::array<struct sigaction, 3> m_handlers{};
 };
 
 QTEST_GUILESS_MAIN(TestQuitSignals)

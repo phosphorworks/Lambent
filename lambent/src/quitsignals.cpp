@@ -29,6 +29,12 @@ extern "C" void onQuitSignal(int)
     // Only async-signal-safe calls here. A full pipe already holds a wake-up,
     // so a failed write loses nothing.
     const int saved = errno;
+    // The next SIGTERM or SIGINT takes the default action, also after a SIGHUP.
+    // It then ends a shell that hangs on its way out.
+    struct sigaction action{};
+    action.sa_handler = SIG_DFL;
+    ::sigaction(SIGTERM, &action, nullptr);
+    ::sigaction(SIGINT, &action, nullptr);
     const char byte = 1;
     const ssize_t written = ::write(static_cast<int>(g_wakeFd), &byte, 1);
     static_cast<void>(written);
@@ -62,6 +68,9 @@ bool installQuitSignals(QCoreApplication* app)
     struct sigaction action{};
     action.sa_handler = onQuitSignal;
     sigemptyset(&action.sa_mask);
+    // No SA_RESETHAND: the handler itself resets SIGTERM and SIGINT, and SIGHUP keeps its handler. A terminal that
+    // closes can send SIGHUP two times, from its shell and from the kernel, so a second SIGHUP must not end the exit.
+    action.sa_flags = SA_RESTART;
     bool ok = true;
     for (const int sig : {SIGTERM, SIGINT, SIGHUP}) {
         // A program that starts with SIGHUP ignored, as under nohup, goes on after the terminal closes.
@@ -69,10 +78,6 @@ bool installQuitSignals(QCoreApplication* app)
         if (sig == SIGHUP && ::sigaction(sig, nullptr, &current) == 0 && current.sa_handler == SIG_IGN) {
             continue;
         }
-        // SA_RESETHAND: the first signal asks for an ordered exit, and it puts the default action back. A second one
-        // then ends a shell that hangs on its way out, as it would end any other program. A terminal that closes can
-        // send SIGHUP two times, from its shell and from the kernel, so a second SIGHUP must not end the exit.
-        action.sa_flags = sig == SIGHUP ? SA_RESTART : SA_RESTART | SA_RESETHAND;
         if (::sigaction(sig, &action, nullptr) != 0) {
             qCWarning(lcQuitSignals) << "could not install the handler for signal" << sig;
             ok = false;
