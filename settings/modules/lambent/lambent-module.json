@@ -6,6 +6,8 @@
     "AppDirectory": "lambent",
     "ReleaseNotes": "phosphor-works/lambent/whatsnew.json",
     "IssuesUrl": "https://github.com/phosphorworks/Lambent/issues",
+    "License": "GPL-3.0-or-later",
+    "SourceUrl": "https://github.com/phosphorworks/Lambent",
     "Pages": [
         {
             "Id": "bar",

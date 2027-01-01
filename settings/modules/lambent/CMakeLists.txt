@@ -127,6 +127,7 @@ target_link_libraries(lambent_control_module
 set_target_properties(lambent_control_module PROPERTIES PREFIX "" OUTPUT_NAME lambent)
 phosphor_add_control_module_metadata(lambent_control_module
     METADATA "${CMAKE_CURRENT_SOURCE_DIR}/lambent-module.json"
+    VERSION ${PROJECT_VERSION}
 )
 phosphor_install_seam_plugin(lambent_control_module SEAM control)
 if(PROJECT_IS_TOP_LEVEL)
