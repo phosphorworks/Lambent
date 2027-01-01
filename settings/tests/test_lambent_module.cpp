@@ -6,6 +6,7 @@
 
 #include <PhosphorControl/ApplicationController.h>
 #include <PhosphorControl/ModuleHost.h>
+#include <PhosphorControl/ModuleMetadata.h>
 #include <PhosphorControl/ModuleTestHost.h>
 #include <PhosphorControl/PageRegistry.h>
 
@@ -69,6 +70,14 @@ private Q_SLOTS:
             below.append(page.id);
         }
         QCOMPARE(below, m_pages);
+        // The place of each page among the pages that other modules have below Desktop.
+        const auto metadata = host.metadata(QStringLiteral("lambent"));
+        QVERIFY(metadata.has_value());
+        QList<std::optional<int>> places;
+        for (const auto& page : metadata->pages) {
+            places.append(page.order);
+        }
+        QCOMPARE(places, (QList<std::optional<int>>{10, 20, 30, 40, 50}));
         // The heading Apps has nothing of Lambent to show.
         QCOMPARE(app.registry()->firstVisibleLeafId(ModuleHost::categoryNodeId(QStringLiteral("apps"))), QString());
         // Each address opens its page, and the module gives all of them.

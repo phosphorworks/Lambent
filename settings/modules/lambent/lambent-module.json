@@ -12,6 +12,7 @@
             "Name": "Bar",
             "Icon": "bar",
             "Category": "desktop",
+            "Order": 10,
             "Keywords": ["bar", "panel", "tray", "widgets"],
             "Anchors": ["barWidgets", "barLayout", "barPlace", "edge", "barInset", "drawerFused", "appIcons", "trayIcons", "trayLimit", "trayAttention", "trayOrder", "trayVisibility", "statusIcons", "statusOrder", "statusVisibility", "statusLimit", "statusBatteryPercent", "systemUsage", "statsStyle", "statsMetrics", "statsGpuId", "statsMemoryUnit", "statsInterval", "mediaPlayer", "media", "visualizer"]
         },
@@ -20,6 +21,7 @@
             "Name": "Dock and apps",
             "Icon": "more",
             "Category": "desktop",
+            "Order": 20,
             "Keywords": ["dock", "apps", "taskbar", "icons"],
             "Anchors": ["dock", "dockEnabled", "dockEdge", "dockIconSize", "dockMagnify", "dockAutoHide", "dockDownloads", "dockTrash", "apps", "appsScope", "appsGrouping", "appsNames", "appsIndicators", "appsFocusPill", "appsBadges", "appsCounts", "appsLines", "appsLively", "pinned", "pinnedApps"]
         },
@@ -28,6 +30,7 @@
             "Name": "Notifications",
             "Icon": "bell",
             "Category": "desktop",
+            "Order": 30,
             "Keywords": ["notifications", "popups", "bell", "sound"],
             "Anchors": ["notificationList", "notificationGrouping", "notificationPreviews", "notificationRules", "bell", "bellEnabled", "bellAudible", "bellSoundPath", "bellVisual", "bellRespectDoNotDisturb"]
         },
@@ -36,6 +39,7 @@
             "Name": "Lock screen",
             "Icon": "lock",
             "Category": "desktop",
+            "Order": 40,
             "Keywords": ["lock", "screen", "login"],
             "Anchors": ["lockScreen", "lockLayout", "lockMedia", "lockNotifications"]
         },
@@ -44,6 +48,7 @@
             "Name": "Night light",
             "Icon": "moon",
             "Category": "desktop",
+            "Order": 50,
             "Keywords": ["night", "light", "blue", "warm"],
             "Anchors": ["nightLight", "nightLightEnabled", "nightLightTemperature", "nightLightSchedule", "nightLightEvening", "nightLightMorning", "nightLightLatitude", "nightLightLongitude"]
         }
