@@ -19,6 +19,7 @@
 #include <PhosphorDesign/Fonts.h>
 #include <PhosphorPaths/QmlRuntime.h>
 #include <PhosphorPaths/SuiteDirectories.h>
+#include "AppStarter.h"
 #include "LauncherController.h"
 #include "IdleHeapTrim.h"
 #include "LayerPopoutTransport.h"
@@ -98,6 +99,7 @@
 #include <PhosphorShell/ShellLoader.h>
 #include <PhosphorShell/Workspaces.h>
 #include <PhosphorWayland/LayerShellPluginLoader.h>
+#include <PhosphorWayland/XdgActivation.h>
 
 #include <PhosphorLayer/SurfaceFactory.h>
 #include <PhosphorLayer/defaults/DefaultScreenProvider.h>
@@ -405,12 +407,21 @@ int main(int argc, char* argv[])
     barController.setFallbackScreen(focusedScreen);
     controlCenterController.setFallbackScreen(focusedScreen);
 
+    // What starts the apps, with the token of the last click or key. The
+    // variables that Lambent sets for itself never stay in its environment, so
+    // no start must remove one.
+    PhosphorWayland::XdgActivation activation;
+    PhosphorShellApp::AppStarter appStarter([&activation](const QString& appId) {
+        return activation.requestToken(QGuiApplication::focusWindow(), appId);
+    });
+
     // The launcher's registry owner, process-global for the same reason
     // as the two controllers above: the apps scan, clipboard history and
     // window list it holds must survive every hot-reload engine rebuild.
     // Declared before the engine so reverse destruction tears the engine
     // (and every QML binding to LauncherResults) down first.
     PhosphorShellApp::LauncherController launcherController;
+    launcherController.attachAppStarter(&appStarter);
 
     // The OSD broker and the toast broker, process-global like the
     // controllers above and declared before the engine for the same
@@ -907,6 +918,9 @@ int main(int argc, char* argv[])
                      [&globalShortcutsPortal] {
                          globalShortcutsPortal.cancelConfigure();
                      });
+    // The launcher goes away with its scene, so it starts no app later.
+    QObject::connect(&engine, &PhosphorShell::ShellEngine::aboutToReload, &launcherController,
+                     &PhosphorShellApp::LauncherController::cancelStart);
     // A reload with a popout open drains to zero and starts the trim delay
     // while the new scene still builds. Start the delay again when it is up.
     QObject::connect(&engine, &PhosphorShell::ShellEngine::reloaded, &idleHeapTrim,

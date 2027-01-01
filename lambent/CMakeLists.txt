@@ -82,6 +82,10 @@ add_executable(lambent
     src/ShellChrome.h
     src/shellchrome.cpp
     src/ShellDecorationSurfaces.h
+    # What each start of an app needs: the terminal, the variables that no app
+    # gets, and the activation token.
+    src/AppStarter.h
+    src/appstarter.cpp
     # The launcher's registry owner: built-in providers, the model the
     # launcher popout binds, and the clipboard + Toplevels services the
     # providers read that nothing else in the shell owns yet.
