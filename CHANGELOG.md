@@ -458,6 +458,8 @@ All notable changes to Lambent are documented in this file. The format is based 
 
 ### Fixed
 
+- Lambent quits in order when the terminal that started it closes. Before, SIGHUP ended it at once. Under `nohup` it
+  still goes on. (phosphorworks/workspace#287)
 - The pages of Lambent in the settings have their icons in the sidebar.
 - A Qt program that Lambent starts, such as from the launcher or the dock, opens. Before, it got
   `QT_WAYLAND_SHELL_INTEGRATION=phosphorwayland` from Lambent, and it stopped at once or used X11.

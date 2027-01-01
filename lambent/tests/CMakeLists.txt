@@ -543,7 +543,7 @@ target_link_libraries(test_command_line
 target_include_directories(test_command_line PRIVATE ${LAMBENT_SOURCE_DIR}/src)
 add_test(NAME test_command_line COMMAND test_command_line)
 
-# SIGTERM and SIGINT quit the event loop. The test sends both to itself.
+# SIGTERM, SIGINT and SIGHUP quit the event loop. The test sends each one to itself.
 add_executable(test_quit_signals
     test_quit_signals.cpp
     ${LAMBENT_SOURCE_DIR}/src/QuitSignals.h
@@ -556,6 +556,20 @@ target_link_libraries(test_quit_signals
 )
 target_include_directories(test_quit_signals PRIVATE ${LAMBENT_SOURCE_DIR}/src)
 add_test(NAME test_quit_signals COMMAND test_quit_signals)
+
+# A SIGHUP that the process ignores at its start, as under nohup, stays ignored.
+add_executable(test_quit_signals_ignored
+    test_quit_signals_ignored.cpp
+    ${LAMBENT_SOURCE_DIR}/src/QuitSignals.h
+    ${LAMBENT_SOURCE_DIR}/src/quitsignals.cpp
+)
+target_link_libraries(test_quit_signals_ignored
+    PRIVATE
+        Qt6::Test
+        Qt6::Core
+)
+target_include_directories(test_quit_signals_ignored PRIVATE ${LAMBENT_SOURCE_DIR}/src)
+add_test(NAME test_quit_signals_ignored COMMAND test_quit_signals_ignored)
 
 # One heap trim after the last popout surface is gone. A counter stands in for malloc_trim.
 add_executable(test_idle_heap_trim
