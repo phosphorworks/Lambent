@@ -837,6 +837,9 @@ if(TARGET PhosphorShellBar::PhosphorShellBarQml AND TARGET PhosphorServiceNetwor
             PhosphorShellPowerQmlplugin
             PhosphorShellPicker::PhosphorShellPickerQml
             PhosphorShellPickerQmlplugin
+            PhosphorShellDesktop::PhosphorShellDesktopQml
+            PhosphorShellDesktopQmlplugin
+            PhosphorServiceFiles::PhosphorServiceFiles
             PhosphorShellPolkit::PhosphorShellPolkitQml
             PhosphorShellPolkitQmlplugin
             PhosphorShellFilePicker::PhosphorShellFilePicker

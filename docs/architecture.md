@@ -33,13 +33,14 @@ The libraries are LGPL and own no policy. The shell process and its composition 
 | `phosphor-shell-power` | `Phosphor.Power`: `PowerMenu`, the word column |
 | `phosphor-shell-lock` | `Phosphor.Lock`: `LockScreen`, `LockController`, `LockCard`, `LockBackdrop`, `LockClock`, `LockAuthField`, `LockMedia`, `LockPowerMenu` |
 | `phosphor-shell-dashboard` | `Phosphor.Dashboard`: `Cheatsheet` |
+| `phosphor-shell-desktop` | `Phosphor.Desktop`: `DesktopIcons`, `DesktopPlaces`, `IconSelection`, `DesktopMenu`, `IconMenu`, `FileTasks` and the dialogs of the desktop |
 | `phosphor-shell-picker` | `Phosphor.Picker`: `AppearanceWorkspace`, `AppearanceLibrary`, `WallpaperSurface`, `WallpaperCandidates`, `RetintController`, `ThemePresets` |
 | `phosphor-shell-polkit` | `Phosphor.Polkit`: `PolkitSurface`, `PolkitPrompt`, `PolkitPasswordField`, `PolkitDim` |
 | `phosphor-popout` | `PopoutController` and the `IPopoutTransport` interface, and `Phosphor.Popout`: `PopoutHost` |
 | `phosphor-shell-patterns` | The layer roles: `Wallpaper`, `Hud`, `Modal`, `Floating`, `Panel(edge)` and `Toast(corner)` |
 | `phosphor-layer`, `phosphor-surfaces`, `phosphor-wayland` | The layer-shell and session-lock surfaces, and the QPA plugin |
 | `phosphor-ipc`, `phosphor-registry` | The IPC targets and `lambentctl`, and the typed factory registries |
-| `phosphor-service-*` | `sni`, `upower`, `mpris`, `pipewire`, `network`, `bluetooth`, `brightness`, `notifications`, `polkit`, `idle`, `clipboard`, `lock`, `session`, `icontheme`, `nightlight` |
+| `phosphor-service-*` | `sni`, `upower`, `mpris`, `pipewire`, `network`, `bluetooth`, `brightness`, `notifications`, `polkit`, `idle`, `clipboard`, `files`, `lock`, `session`, `icontheme`, `nightlight` |
 
 ## Shell process
 

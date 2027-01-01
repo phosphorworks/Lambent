@@ -34,6 +34,7 @@
   vulkan-headers,
   dbus,
   makeFontsConf,
+  shared-mime-info,
   dejavu_fonts,
   src,
   version,
@@ -194,6 +195,12 @@ stdenv.mkDerivation {
     "-DPHOSPHOR_SHELL_LIBS_INSTALLED=ON"
     # The control module installs where Qt finds its plugins.
     "-DKDE_INSTALL_QTPLUGINDIR=${placeholder "out"}/${qt6.qtbase.qtPluginPrefix}"
+  ];
+
+  # The desktop reads the type of each file from the MIME database, and a
+  # profile does not always have one.
+  qtWrapperArgs = [
+    "--suffix XDG_DATA_DIRS : ${shared-mime-info}/share"
   ];
 
   doCheck = withTests;

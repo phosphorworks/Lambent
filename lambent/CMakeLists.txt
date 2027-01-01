@@ -288,6 +288,11 @@ target_link_libraries(lambent
         # chords through.
         PhosphorShellDashboard::PhosphorShellDashboardQml
         PhosphorShellDashboardQmlplugin
+        # Phosphor.Desktop + its registrar: the icons of the desktop, their
+        # menus and their dialogs. The files and the actions behind them come
+        # from Phosphor.Service.Files, which src/main.cpp registers.
+        PhosphorShellDesktop::PhosphorShellDesktopQml
+        PhosphorShellDesktopQmlplugin
         # Phosphor.Lock + its registrar, for the per-screen lock
         # surfaces shell.qml mounts (LockSurface windows + LockScreen).
         PhosphorShellLock::PhosphorShellLockQml
@@ -345,6 +350,7 @@ target_link_libraries(lambent
         # The quick settings' night light (wlr-gamma-control).
         PhosphorServiceNightLight::PhosphorServiceNightLight
         PhosphorServiceClipboard::PhosphorServiceClipboard
+        PhosphorServiceFiles::PhosphorServiceFiles
         PhosphorServiceLock::PhosphorServiceLock
         PhosphorServiceSession::PhosphorServiceSession
         PhosphorLayer::PhosphorLayer
