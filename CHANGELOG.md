@@ -461,6 +461,9 @@ All notable changes to Lambent are documented in this file. The format is based 
 
 - Lambent quits in order when the terminal that started it closes. Before, SIGHUP ended it at once. Under `nohup` it
   still goes on. (phosphorworks/workspace#287)
+- The inner edge of a round border that a decoration pack draws is smooth. Before, the background showed through it.
+  (phosphorworks/workspace#363)
+- The grain of the decoration pack Glass looks the same on each graphics driver. (phosphorworks/workspace#365)
 - The calendar names the months and the days in the language of the user. Before, they were always in English. The year
   comes first in the languages that write it so, such as Japanese. (phosphorworks/workspace#358,
   phosphorworks/workspace#373)
