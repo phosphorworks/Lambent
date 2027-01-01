@@ -81,6 +81,7 @@
 #include <PhosphorServiceBrightness/BrightnessHost.h>
 #include <PhosphorServiceBrightness/QmlRegistration.h>
 #include <PhosphorServiceClipboard/QmlRegistration.h>
+#include <PhosphorServiceFiles/QmlRegistration.h>
 #include <PhosphorServiceIconTheme/QmlRegistration.h>
 #include <PhosphorServiceIdle/QmlRegistration.h>
 #include <PhosphorServiceLock/QmlRegistration.h>
@@ -288,6 +289,7 @@ int main(int argc, char* argv[])
     PhosphorServicePolkit::registerQmlTypes();
     PhosphorServiceIdle::registerQmlTypes();
     PhosphorServiceClipboard::registerQmlTypes();
+    PhosphorServiceFiles::registerQmlTypes();
     PhosphorServiceLock::registerQmlTypes();
     PhosphorServiceSession::registerQmlTypes();
     PhosphorShellFilePicker::registerQmlTypes();

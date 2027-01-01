@@ -322,12 +322,13 @@ option(PHOSPHOR_SHELL_LIBS_INSTALLED
     "Link an installed phosphor-shell-libs, built from the pinned commit, instead of building the pinned tree" OFF)
 # The CMake packages of the installed phosphor-shell-libs that Lambent links.
 set(LAMBENT_SHELL_LIBS_PACKAGES
-    PhosphorPopout PhosphorServiceBluetooth PhosphorServiceBrightness PhosphorServiceClipboard
+    PhosphorPopout PhosphorServiceBluetooth PhosphorServiceBrightness PhosphorServiceClipboard PhosphorServiceFiles
     PhosphorServiceIconTheme PhosphorServiceLock PhosphorServiceMpris PhosphorServiceNetwork PhosphorServiceNightLight
     PhosphorServiceNotifications PhosphorServicePipeWire PhosphorServicePolkit PhosphorServiceSession
     PhosphorServiceSni PhosphorServiceUPower PhosphorShell PhosphorShellBar PhosphorShellControlCenter
-    PhosphorShellDashboard PhosphorShellFilePicker PhosphorShellLauncher PhosphorShellLock PhosphorShellNotifications
-    PhosphorShellPicker PhosphorShellPolkit PhosphorShellPower PhosphorShellWidgets PhosphorTheme)
+    PhosphorShellDashboard PhosphorShellDesktop PhosphorShellFilePicker PhosphorShellLauncher PhosphorShellLock
+    PhosphorShellNotifications PhosphorShellPicker PhosphorShellPolkit PhosphorShellPower PhosphorShellWidgets
+    PhosphorTheme)
 
 # lambent_add_phosphor_libraries()
 #

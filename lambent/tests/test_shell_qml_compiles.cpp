@@ -37,6 +37,7 @@
 
 #include <PhosphorServiceBluetooth/QmlRegistration.h>
 #include <PhosphorServiceBrightness/QmlRegistration.h>
+#include <PhosphorServiceFiles/QmlRegistration.h>
 #include <PhosphorServiceIconTheme/QmlRegistration.h>
 #include <PhosphorServiceMpris/QmlRegistration.h>
 #include <PhosphorServiceNetwork/QmlRegistration.h>
@@ -369,6 +370,7 @@ private Q_SLOTS:
     void initTestCase();
     void everyShippedFileCompiles_data();
     void everyShippedFileCompiles();
+    void theDesktopModulesLoad();
     void aBadPropertyAssignmentIsCaught();
     void statsPagesHaveWorkingLiveBindings();
     void quickSettingsForwardsRequestsFromForeignContext();
@@ -525,6 +527,7 @@ void TestShellQmlCompiles::initTestCase()
     PhosphorServiceNotifications::registerQmlTypes();
     PhosphorServicePolkit::registerQmlTypes();
     PhosphorShellFilePicker::registerQmlTypes();
+    PhosphorServiceFiles::registerQmlTypes();
 
     m_engine = std::make_unique<QQmlEngine>();
 
@@ -535,6 +538,25 @@ void TestShellQmlCompiles::initTestCase()
                                            "modules and this test is vacuous")
                                 .arg(sentinel)));
     }
+}
+
+// The icons and the files behind them. Nothing makes the model, which reads the desktop folder.
+void TestShellQmlCompiles::theDesktopModulesLoad()
+{
+    QQmlComponent component(m_engine.get());
+    component.setData(R"(
+import QtQml
+import Phosphor.Desktop
+import Phosphor.Service.Files
+QtObject {
+    property Component files: Component { DesktopFolderModel {} }
+    property DesktopPlaces places: DesktopPlaces {}
+    property Component icons: Component { DesktopIcons {} }
+}
+)",
+                      QUrl());
+    const std::unique_ptr<QObject> root(component.create());
+    QVERIFY2(root, qPrintable(component.errorString()));
 }
 
 void TestShellQmlCompiles::everyShippedFileCompiles_data()
