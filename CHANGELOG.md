@@ -460,7 +460,8 @@ All notable changes to Lambent are documented in this file. The format is based 
 ### Fixed
 
 - Lambent quits in order when the terminal that started it closes. Before, SIGHUP ended it at once. Under `nohup` it
-  still goes on. (phosphorworks/workspace#287)
+  still goes on. One SIGTERM or SIGINT then ends an exit that hangs, whatever signal asked for the exit.
+  (phosphorworks/workspace#287)
 - The inner edge of a round border that a decoration pack draws is smooth. Before, the background showed through it.
   (phosphorworks/workspace#363)
 - The grain of the decoration pack Glass looks the same on each graphics driver. (phosphorworks/workspace#365)

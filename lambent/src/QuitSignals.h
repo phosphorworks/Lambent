@@ -15,10 +15,10 @@ namespace Lambent {
 /// send SIGTERM. A terminal that closes sends SIGHUP to the programs in it.
 /// A SIGHUP that the process ignores at its start, as under `nohup`, stays ignored.
 ///
-/// The handler only writes one byte to a pipe, and a notifier of @p app reads
-/// it and calls quit(). No signal is blocked, so a program that the shell
-/// starts inherits nothing from this. The handler serves SIGTERM and SIGINT
-/// once: a second one takes the default action and ends a shell that hangs
+/// The handler writes one byte to a pipe, and a notifier of @p app reads it
+/// and calls quit(). No signal is blocked, so a program that the shell starts
+/// inherits nothing from this. After the first signal of any kind, SIGTERM and
+/// SIGINT take the default action. So one of them ends a shell that hangs
 /// during its exit. A terminal that closes can send SIGHUP two times, so
 /// another SIGHUP does not stop the exit.
 ///
