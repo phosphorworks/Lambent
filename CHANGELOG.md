@@ -11,6 +11,8 @@ All notable changes to Lambent are documented in this file. The format is based 
 
 ### Added
 
+- `desktop.json` has the settings of the desktop icons: their size, their order, the previews, and what the desktop
+  shows. `lambentctl call config.set desktop.iconSize large` changes one of them. (phosphorworks/workspace#287)
 - Quick Settings has a tile for keep awake. While it is on, the session does not lock, turn the screen off or sleep by
   itself. The button of the tile opens a page with the times: 30 minutes, 1 hour, 2 hours, or until the user turns it
   off. The bar shows a cup while it is on. (phosphorworks/workspace#210)

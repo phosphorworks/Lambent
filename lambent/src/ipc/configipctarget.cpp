@@ -5,6 +5,7 @@
 
 #include "AppearanceTemplateFanout.h"
 #include "ConfigFile.h"
+#include "DesktopSettings.h"
 #include "IdleController.h"
 #include "PowerPolicyController.h"
 #include "QuickSettingsController.h"
@@ -67,7 +68,8 @@ std::vector<ConfigIpcTarget::Section> ConfigIpcTarget::sectionsOf(const ShellIpc
 {
     return {{.name = kIdle, .file = &context.idle->config()},
             {.name = QStringLiteral("power"), .file = &context.power->config()},
-            {.name = QStringLiteral("bell"), .file = &context.bell->config()}};
+            {.name = QStringLiteral("bell"), .file = &context.bell->config()},
+            {.name = QStringLiteral("desktop"), .file = &context.desktop->config()}};
 }
 
 QStringList ConfigIpcTarget::pathsOf(const std::vector<Section>& sections)
@@ -110,7 +112,7 @@ QList<IpcFunctionInfo> ConfigIpcTarget::functionTable(const std::vector<Section>
     return {
         {.name = QStringLiteral("list"),
          .lockClass = IpcLockClass::Refused,
-         .description = QStringLiteral("Lists the settings of the idle times, the battery and the bell."),
+         .description = QStringLiteral("Lists the settings of the idle times, the battery, the bell and the desktop."),
          .result = {.description = QStringLiteral("One object for each section, with the value of each setting.")}},
         {.name = QStringLiteral("get"),
          .lockClass = IpcLockClass::Refused,

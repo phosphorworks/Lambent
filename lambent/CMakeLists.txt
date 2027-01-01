@@ -234,6 +234,9 @@ add_executable(lambent
     # System bell controller (xdg_system_bell_v1 forwarded over Phosphor IPC).
     src/SystemBellController.h
     src/systembellcontroller.cpp
+    # The settings of the desktop icons.
+    src/DesktopSettings.h
+    src/desktopsettings.cpp
     # Release notes and unseen-update state for WhatsNewPanel and startup toast.
     src/WhatsNewController.h
     src/whatsnewcontroller.cpp

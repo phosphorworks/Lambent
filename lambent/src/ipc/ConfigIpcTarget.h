@@ -17,7 +17,8 @@ namespace PhosphorShellApp {
 class ConfigFile;
 struct ConfigRule;
 
-/// `config`: the settings of the idle times, the battery and the bell, and the mistakes in the settings files.
+/// `config`: the settings of the idle times, the battery, the bell and the desktop, and the mistakes in the settings
+/// files.
 ///
 /// The path of a setting starts with its section: "idle.battery.lockTimeoutSec". `appearance.set` has the settings of
 /// the appearance, and `notifications.setRule` has the rules of the apps.

@@ -15,7 +15,7 @@ The libraries are LGPL and own no policy. The shell process and its composition 
 | --- | --- | --- |
 | Libraries | [phosphor-libs](https://github.com/phosphorworks/phosphor-libs) and [phosphor-shell-libs](https://github.com/phosphorworks/phosphor-shell-libs) | The QML modules of the surfaces, the theme, the popout arbitration and the `phosphor-service-*` services |
 | Shell process | `lambent/src/` | `main.cpp` (the composition: registries, transports, context properties) and the controllers |
-| Settings files | `lambent/settings/` | The static library `lambent_settings`: `ConfigFile` and the tables of `idle.json`, `power-policy.json`, `bell.json` and `nightlight.json`, and `BellSound`. It does not depend on the shell, so another program can link it |
+| Settings files | `lambent/settings/` | The static library `lambent_settings`: `ConfigFile` and the tables of `idle.json`, `power-policy.json`, `bell.json`, `nightlight.json` and `desktop.json`, and `BellSound`. It does not depend on the shell, so another program can link it |
 | Control module | `settings/` | The module `lambent` of PhosphorControl, for a settings app such as Facet: a draft over the settings files, the data, controllers and QML files of the pages, and their tests. It has the pages Bar, Dock and apps, Notifications, Lock screen and Night light below the heading Desktop. It adds the section When idle and the tab Battery to the page Session and power of Phosphor |
 | Composition root | `lambent/shell/shell.qml` | Every surface, mounted for each screen |
 
@@ -57,7 +57,7 @@ The libraries are LGPL and own no policy. The shell process and its composition 
 | `AppearanceIpcTarget` | The IPC target `appearance` on the appearance socket |
 | `ShellIpcTarget` and its subclasses, `ShellScene` (`src/ipc/`) | The IPC targets of `lambentctl`, and their connection to the QML scene. See [IPC targets](#ipc-targets) |
 | `AppearanceTemplateFanout` | Renders external application templates from `~/.config/phosphor-works/templates.json` off the UI thread when the published appearance or that file changes |
-| `ConfigFile`, `SettingsTables.h` (`lambent/settings/`) | One settings file with plain values (`idle.json`, `power-policy.json`, `bell.json` and `nightlight.json`): the values and the saves, and the table of what each setting can be |
+| `ConfigFile`, `SettingsTables.h` (`lambent/settings/`) | One settings file with plain values (`idle.json`, `power-policy.json`, `bell.json`, `nightlight.json` and `desktop.json`): the values and the saves, and the table of what each setting can be |
 | `BellSound` (`lambent/settings/`) | Finds and plays the sound of the bell, for the shell and for the settings page |
 | `followSettingsFile()` | Makes `AppearanceStore`, `NotificationRulesModel`, `AppearanceTemplateFanout` or a `ConfigFile` take the edits of the user in its file, and sends a notification for a mistake |
 | `PortalDesktopHost` | Owns the bus name and the object of the portal backend, and gives each call to the backend of its interface |
@@ -227,9 +227,9 @@ The store follows `appearance.json` from the time when the scene is there (`foll
 while the session is locked, while the scene uses its lock, and during a preview. It reads the file after that. A
 mistake in the file keeps the values that it concerns, and one notification tells the reason.
 
-`idle.json`, `power-policy.json`, `bell.json`, `nightlight.json`, `notification-rules.json` and `templates.json` work in
-the same way, without a preview. A save through `ConfigFile` keeps the other entries of the file, also a mistake that
-the user wrote. The notification rules refuse a save while their file has a mistake.
+`idle.json`, `power-policy.json`, `bell.json`, `nightlight.json`, `desktop.json`, `notification-rules.json` and
+`templates.json` work in the same way, without a preview. A save through `ConfigFile` keeps the other entries of the
+file, also a mistake that the user wrote. The notification rules refuse a save while their file has a mistake.
 
 `PaletteStore`, `RetintController`, `PaletteGenerator`, `TemplateEngine` and `TemplateFanout` stay as library services.
 

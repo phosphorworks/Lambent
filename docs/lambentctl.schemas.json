@@ -2623,7 +2623,7 @@
         {
             "functions": [
                 {
-                    "description": "Lists the settings of the idle times, the battery and the bell.",
+                    "description": "Lists the settings of the idle times, the battery, the bell and the desktop.",
                     "lockClass": "refused",
                     "name": "list",
                     "params": [
@@ -2659,7 +2659,17 @@
                                 "bell.visual",
                                 "bell.respectDoNotDisturb",
                                 "bell.soundPath",
-                                "bell.minIntervalMs"
+                                "bell.minIntervalMs",
+                                "desktop.iconSize",
+                                "desktop.sortBy",
+                                "desktop.reverseOrder",
+                                "desktop.foldersFirst",
+                                "desktop.arrangeAutomatically",
+                                "desktop.alignToGrid",
+                                "desktop.lockPlaces",
+                                "desktop.previews",
+                                "desktop.showTrash",
+                                "desktop.showIcons"
                             ],
                             "name": "path",
                             "type": "string"
@@ -2726,7 +2736,17 @@
                                 "bell.visual",
                                 "bell.respectDoNotDisturb",
                                 "bell.soundPath",
-                                "bell.minIntervalMs"
+                                "bell.minIntervalMs",
+                                "desktop.iconSize",
+                                "desktop.sortBy",
+                                "desktop.reverseOrder",
+                                "desktop.foldersFirst",
+                                "desktop.arrangeAutomatically",
+                                "desktop.alignToGrid",
+                                "desktop.lockPlaces",
+                                "desktop.previews",
+                                "desktop.showTrash",
+                                "desktop.showIcons"
                             ],
                             "name": "path",
                             "type": "string"
@@ -2770,7 +2790,17 @@
                                 "bell.visual",
                                 "bell.respectDoNotDisturb",
                                 "bell.soundPath",
-                                "bell.minIntervalMs"
+                                "bell.minIntervalMs",
+                                "desktop.iconSize",
+                                "desktop.sortBy",
+                                "desktop.reverseOrder",
+                                "desktop.foldersFirst",
+                                "desktop.arrangeAutomatically",
+                                "desktop.alignToGrid",
+                                "desktop.lockPlaces",
+                                "desktop.previews",
+                                "desktop.showTrash",
+                                "desktop.showIcons"
                             ],
                             "name": "path",
                             "type": "string"
@@ -2789,7 +2819,8 @@
                                 "",
                                 "idle",
                                 "power",
-                                "bell"
+                                "bell",
+                                "desktop"
                             ],
                             "name": "section",
                             "optional": true,

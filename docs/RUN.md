@@ -248,7 +248,7 @@ what it does while the session is locked.
 
 ### Settings files and the shell
 
-`config` changes the idle times, the battery policy and the bell. A path has the section and the setting:
+`config` changes the idle times, the battery policy, the bell and the desktop. A path has the section and the setting:
 
 ```sh
 lambentctl call config.list
@@ -286,11 +286,12 @@ The shell takes your edits of these files in `~/.config/phosphor-works/lambent/`
 | `bell.json` | The bell |
 | `notification-rules.json` | The notification rules of the apps |
 | `nightlight.json` | The night light |
+| `desktop.json` | The icons of the desktop |
 
 A mistake keeps the value from before, and a notification tells it. At the start of the shell, there is no such value,
 so the default counts. While the session is locked, the shell waits with the change and the notification.
-`config.validate` checks the sections `idle`, `power` and `bell`, and changes nothing. `config.diagnostics` prints the
-mistakes in every file. An entry for `appearance.json` stays until you apply a change in Appearance.
+`config.validate` checks the sections `idle`, `power`, `bell` and `desktop`, and changes nothing. `config.diagnostics`
+prints the mistakes in every file. An entry for `appearance.json` stays until you apply a change in Appearance.
 `lambentctl subscribe config.diagnosticsChanged` prints their number at each change.
 
 The shell follows `~/.config/phosphor-works/templates.json` in the same way. It renders the templates again after an

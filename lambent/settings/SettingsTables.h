@@ -168,4 +168,40 @@ inline constexpr std::array Rules{
 
 } // namespace NightLightSettings
 
+/// desktop.json: how the desktop shows its icons.
+namespace DesktopSettingsTable {
+
+inline constexpr QLatin1StringView IconSizeKey("iconSize");
+inline constexpr QLatin1StringView SortBy("sortBy");
+inline constexpr QLatin1StringView ReverseOrder("reverseOrder");
+inline constexpr QLatin1StringView FoldersFirst("foldersFirst");
+inline constexpr QLatin1StringView ArrangeAutomatically("arrangeAutomatically");
+inline constexpr QLatin1StringView AlignToGrid("alignToGrid");
+inline constexpr QLatin1StringView LockPlaces("lockPlaces");
+inline constexpr QLatin1StringView Previews("previews");
+inline constexpr QLatin1StringView ShowTrash("showTrash");
+inline constexpr QLatin1StringView ShowIcons("showIcons");
+
+/// In the order of DesktopSettings::IconSize.
+inline constexpr std::array IconSizes{QLatin1StringView("small"), QLatin1StringView("medium"),
+                                      QLatin1StringView("large")};
+/// In the order of DesktopSettings::SortKey.
+inline constexpr std::array SortKeys{QLatin1StringView("name"), QLatin1StringView("type"), QLatin1StringView("size"),
+                                     QLatin1StringView("date")};
+
+inline constexpr std::array Rules{
+    ConfigRule{.path = IconSizeKey, .kind = ConfigRule::Kind::Choice, .fallback = 1, .choices = IconSizes},
+    ConfigRule{.path = SortBy, .kind = ConfigRule::Kind::Choice, .choices = SortKeys},
+    ConfigRule{.path = ReverseOrder},
+    ConfigRule{.path = FoldersFirst, .fallback = 1},
+    ConfigRule{.path = ArrangeAutomatically},
+    ConfigRule{.path = AlignToGrid, .fallback = 1},
+    ConfigRule{.path = LockPlaces},
+    ConfigRule{.path = Previews, .fallback = 1},
+    ConfigRule{.path = ShowTrash, .fallback = 1},
+    ConfigRule{.path = ShowIcons, .fallback = 1},
+};
+
+} // namespace DesktopSettingsTable
+
 } // namespace PhosphorShellApp
