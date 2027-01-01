@@ -44,6 +44,8 @@ jobs:
       nix-verify: |
         test -x result/bin/lambent || { echo "::error::the package installed no lambent binary"; exit 1; }
         test -e result/share/applications/org.phosphor_works.Lambent.desktop || { echo "::error::the package installed no .desktop file"; exit 1; }
+        # The recipes of the packages read from it which Facet the settings pages need.
+        test -s result/share/phosphor-works/lambent/facet-abi.txt || { echo "::error::the package installed no facet-abi.txt"; exit 1; }
         # The Phosphor libraries are a derivation of their own: the wrapper
         # points Qt at their layer-shell plugin, and lambent loads them.
         plugins=$(grep -a -o -E '/nix/store/[a-z0-9]{32}-phosphor-libs-[0-9a-f]{40}/lib/qt-6/plugins' result/bin/lambent | head -n 1)

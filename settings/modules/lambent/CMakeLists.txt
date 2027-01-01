@@ -129,6 +129,17 @@ phosphor_add_control_module_metadata(lambent_control_module
     METADATA "${CMAKE_CURRENT_SOURCE_DIR}/lambent-module.json"
 )
 phosphor_install_seam_plugin(lambent_control_module SEAM control)
+if(PROJECT_IS_TOP_LEVEL)
+    # Facet loads the module only when both have the same ABI of the Phosphor
+    # libraries. The package recipes read the required ABI from this file.
+    # Facet has no phosphor-shell-libs, so the module uses its own copy.
+    phosphor_install_abi_manifest(
+        DESTINATION "${KDE_INSTALL_DATADIR}/${PHOSPHOR_SUITE_DIRECTORY_NAME}/${LAMBENT_APP_DIRECTORY_NAME}"
+        FOR lambent_control_module
+        REPOSITORIES PhosphorLibs
+        FILENAME facet-abi.txt
+    )
+endif()
 
 include("${PHOSPHOR_LIBS_CMAKE_DIR}/PhosphorLinkFirewall.cmake")
 phosphor_link_firewall(lambent_control_module
