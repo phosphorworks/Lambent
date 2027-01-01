@@ -37,11 +37,13 @@ Item {
             delegate: ExtensionFrame {
                 id: frame
 
+                required property var model
                 // The message in place of rows that cannot show. It is a card with an edge of its own.
                 readonly property bool _message: frame.failed || frame.domain === null
 
                 width: rows.width
                 settingsApp: root._app
+                modulePageAction: model.modulePageAction ?? ""
                 showCaption: false
 
                 // A row has no line of its own as the first item of its parent, and the first row of a section is one.
