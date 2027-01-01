@@ -460,6 +460,11 @@ All notable changes to Lambent are documented in this file. The format is based 
 
 - Lambent quits in order when the terminal that started it closes. Before, SIGHUP ended it at once. Under `nohup` it
   still goes on. (phosphorworks/workspace#287)
+- The calendar names the months and the days in the language of the user. Before, they were always in English. The year
+  comes first in the languages that write it so, such as Japanese. (phosphorworks/workspace#358,
+  phosphorworks/workspace#373)
+- The tooltip of the clock has the right date west of UTC. Before, it showed the day before.
+  (phosphorworks/workspace#357)
 - The pages of Lambent in the settings have their icons in the sidebar.
 - A Qt program that Lambent starts, such as from the launcher or the dock, opens. Before, it got
   `QT_WAYLAND_SHELL_INTEGRATION=phosphorwayland` from Lambent, and it stopped at once or used X11.
