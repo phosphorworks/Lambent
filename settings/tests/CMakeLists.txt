@@ -10,6 +10,20 @@ target_compile_definitions(test_lambent_module_settings PRIVATE
 )
 add_test(NAME test_lambent_module_settings COMMAND test_lambent_module_settings)
 
+# A module with the page of Phosphor that Lambent adds rows and a tab to.
+add_library(lambent_test_session_module MODULE sessionmodule.cpp)
+target_link_libraries(lambent_test_session_module PRIVATE PhosphorControl::PhosphorControl Qt6::Core)
+file(CONFIGURE OUTPUT session-module.json CONTENT [=[{
+    "Id": "phosphor", "ApiVersion": 1, "Name": "Phosphor",
+    "Pages": [ { "Id": "session", "Name": "Session and power" } ],
+    "ExtensionPoints": [ { "Page": "session", "Id": "idle-lock", "Version": 1 },
+                         { "Page": "session", "Id": "tabs", "Version": 1 } ] }
+]=] @ONLY)
+phosphor_add_control_module_metadata(lambent_test_session_module
+    METADATA "${CMAKE_CURRENT_BINARY_DIR}/session-module.json"
+)
+phosphor_stamp_seam_plugin(lambent_test_session_module)
+
 # Loads the built plugin as a settings app does.
 add_executable(test_lambent_module test_lambent_module.cpp)
 target_link_libraries(test_lambent_module
@@ -19,9 +33,15 @@ target_link_libraries(test_lambent_module
 )
 target_compile_definitions(test_lambent_module PRIVATE
     LAMBENT_CONTROL_MODULE="$<TARGET_FILE:lambent_control_module>"
+    LAMBENT_SESSION_MODULE="$<TARGET_FILE:lambent_test_session_module>"
 )
-add_dependencies(test_lambent_module lambent_control_module)
-add_test(NAME test_lambent_module COMMAND test_lambent_module)
+add_dependencies(test_lambent_module lambent_control_module lambent_test_session_module)
+# Each test loads a copy of the plugin, and a process can take only one.
+set(lambent_module_tests "")
+foreach(test IN ITEMS theHostTakesTheModule thePagesAreBelowDesktop thePageOfPhosphorHasItsParts)
+    add_test(NAME test_lambent_module.${test} COMMAND test_lambent_module ${test})
+    list(APPEND lambent_module_tests test_lambent_module.${test})
+endforeach()
 
 # The QML pages, with the QML modules that the settings app gives them.
 add_executable(test_lambent_pages test_lambent_pages.cpp)
@@ -52,7 +72,10 @@ target_compile_definitions(test_lambent_pages PRIVATE
 add_test(NAME test_lambent_pages COMMAND test_lambent_pages)
 
 phosphor_apply_directory_test_isolation()
-set_tests_properties(test_lambent_module_settings test_lambent_module test_lambent_pages PROPERTIES TIMEOUT 60)
 phosphor_append_test_environment(test_lambent_module_settings "QT_QPA_PLATFORM=offscreen")
-phosphor_append_test_environment(test_lambent_module "QT_QPA_PLATFORM=offscreen")
+foreach(test IN LISTS lambent_module_tests)
+    phosphor_apply_test_isolation(test_lambent_module ${test})
+    phosphor_append_test_environment(${test} "QT_QPA_PLATFORM=offscreen")
+endforeach()
 phosphor_append_test_environment(test_lambent_pages "QT_QPA_PLATFORM=offscreen")
+set_tests_properties(test_lambent_module_settings ${lambent_module_tests} test_lambent_pages PROPERTIES TIMEOUT 60)
