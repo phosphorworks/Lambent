@@ -1196,6 +1196,141 @@ private Q_SLOTS:
         QTRY_COMPARE_WITH_TIMEOUT(size().toInt(), 5, 60000);
     }
 
+    void theDropsOnTheDesktop()
+    {
+        QVERIFY(QDir(m_home->path()).mkpath(u"far"_s));
+        write(m_home->filePath(u"far/new.txt"_s), "new");
+        write(m_home->filePath(u"far/a.txt"_s), "far");
+        write(desktop(u"a.txt"_s), "here");
+        makeParts();
+        QObject layer;
+        m_parts->monitors.setGrid(&layer, {}, u"DP-1"_s, 10, 5, true);
+        QTRY_VERIFY(m_parts->items.isComplete());
+        QTRY_VERIFY(cellOf("a.txt") != QPointF(-1, -1));
+        auto& drops = m_parts->drops;
+        const QByteArray far = QFile::encodeName(m_home->filePath(u"far/"_s));
+
+        drops.takeFiles({far + "new.txt"}, false, u"DP-1"_s, 6, 3);
+        QTRY_COMPARE(cellOf("new.txt"), QPointF(6, 3));
+        QVERIFY(QFile::exists(m_home->filePath(u"far/new.txt"_s)));
+
+        // A copy of an icon gets a number, and the icon stays at its place.
+        const QPointF place = cellOf("a.txt");
+        drops.copyHere({"a.txt"}, u"DP-1"_s, 7, 2);
+        QTRY_COMPARE(cellOf("a 2.txt"), QPointF(7, 2));
+        QCOMPARE(cellOf("a.txt"), place);
+
+        // The name is taken, so the answer decides where the file goes. The question is on the monitor of the drop.
+        drops.takeFiles({far + "a.txt"}, true, u"DP-1"_s, 8, 1);
+        QTRY_VERIFY(!m_parts->tasks.conflict().value<PhosphorServiceFiles::FileConflict>().fileName.isEmpty());
+        QCOMPARE(m_parts->tasks.conflictMonitor(), u"DP-1"_s);
+        QVERIFY(m_parts->tasks.conflictIsOnDesktop());
+        const auto conflict = m_parts->tasks.conflict().value<PhosphorServiceFiles::FileConflict>();
+        m_parts->tasks.answer(conflict.question, PhosphorServiceFiles::FileConflictAnswer::KeepBoth, false);
+        QTRY_COMPARE(cellOf("a 3.txt"), QPointF(8, 1));
+        QCOMPARE(cellOf("a.txt"), place);
+        QTRY_VERIFY(!QFile::exists(m_home->filePath(u"far/a.txt"_s)));
+    }
+    void theDropsOnAFolder()
+    {
+        QVERIFY(QDir(m_home->path()).mkpath(u"far"_s) && QDir().mkpath(desktop(u"Work"_s)));
+        write(m_home->filePath(u"far/b.txt"_s), "far");
+        for (const QString& name : {u"a.txt"_s, u"b.txt"_s, u"c.txt"_s}) {
+            write(desktop(name), "here");
+        }
+        makeParts();
+        QTRY_VERIFY(m_parts->items.isComplete());
+        auto& drops = m_parts->drops;
+        QSignalSpy finished(&m_parts->actions, &PhosphorServiceFiles::FileActions::finished);
+        // The view moves the icons into the folders on the same disk.
+        QTRY_COMPARE(drops.sameDisk()->names(), QByteArrayList{"Work"});
+        const auto idOf = [this](const QByteArray& name) {
+            const auto& files = m_parts->items.files();
+            return PhosphorServiceFiles::toText(files.entries()[size_t(files.rowOf(name))].id);
+        };
+        const QString work = idOf("Work");
+
+        drops.copyInto({"a.txt"}, "Work", work, u"DP-1"_s);
+        QTRY_COMPARE(finished.size(), 1);
+        QVERIFY(QFile::exists(desktop(u"Work/a.txt"_s)) && QFile::exists(desktop(u"a.txt"_s)));
+        drops.moveInto({"b.txt", "c.txt"}, {idOf("b.txt"), idOf("c.txt")}, "Work", work, u"DP-1"_s);
+        QTRY_COMPARE(finished.size(), 2);
+        QVERIFY(QFile::exists(desktop(u"Work/c.txt"_s)) && !QFile::exists(desktop(u"c.txt"_s)));
+
+        // The name is taken in the folder, and not on the desktop.
+        drops.takeFilesInto({QFile::encodeName(m_home->filePath(u"far/b.txt"_s))}, true, "Work", work, u"DP-2"_s);
+        QTRY_VERIFY(!m_parts->tasks.conflict().value<PhosphorServiceFiles::FileConflict>().fileName.isEmpty());
+        QVERIFY(!m_parts->tasks.conflictIsOnDesktop());
+        QCOMPARE(m_parts->tasks.conflictMonitor(), u"DP-2"_s);
+        const auto conflict = m_parts->tasks.conflict().value<PhosphorServiceFiles::FileConflict>();
+        QCOMPARE(conflict.existing.place, u"Work"_s);
+        m_parts->tasks.answer(conflict.question, PhosphorServiceFiles::FileConflictAnswer::KeepBoth, false);
+        QTRY_COMPARE(finished.size(), 3);
+        QVERIFY(QFile::exists(desktop(u"Work/b 2.txt"_s)));
+        QVERIFY(!QFile::exists(m_home->filePath(u"far/b.txt"_s)));
+
+        // Another folder has the name now, so nothing is copied, and the card names the folder.
+        drops.copyInto({"a.txt"}, "Work", idOf("a.txt"), u"DP-1"_s);
+        QTRY_COMPARE(m_parts->tasks.tasks().size(), 1);
+        QCOMPARE(m_parts->tasks.tasks().constFirst().toMap().value(u"place"_s).toString(), u"Work"_s);
+        QVERIFY(!QFile::exists(desktop(u"Work/a 2.txt"_s)));
+    }
+    void theListOfADrag()
+    {
+        QVERIFY(QDir().mkpath(desktop(u"Work"_s)) && QDir().mkpath(desktop(u"Worker"_s)));
+        write(desktop(u"a b.txt"_s), "1");
+        makeParts();
+        QTRY_VERIFY(m_parts->items.isComplete());
+        auto& drops = m_parts->drops;
+        const QByteArray list = drops.fileListOf({"a b.txt", "Work"});
+        QVERIFY2(list.contains("a%20b.txt\r\n"), list.constData());
+        QVariantMap read = drops.readList(list);
+        QVERIFY(!read.contains(u"reason"_s));
+        QCOMPARE(read.value(u"paths"_s).toList().size(), 2);
+        QCOMPARE(read.value(u"label"_s).toString(), QString());
+        // The folder itself takes nothing, and one whose name only starts in the same way does.
+        QCOMPARE(read.value(u"refusedFolders"_s).toList(), QVariantList{QByteArray("Work")});
+        read = drops.readList(drops.fileListOf({"a b.txt"}));
+        QCOMPARE(read.value(u"label"_s).toString(), u"a b.txt"_s);
+        QVERIFY(read.value(u"refusedFolders"_s).toList().isEmpty());
+        // A folder above the desktop has all of them.
+        read = drops.readList("file://" + QFile::encodeName(m_home->path()) + "\r\n");
+        QCOMPARE(read.value(u"refusedFolders"_s).toList().size(), 2);
+        QVERIFY(!drops.readList("file://another.computer/a\r\n").value(u"reason"_s).toString().isEmpty());
+        QVERIFY(!drops.readList({}).value(u"reason"_s).toString().isEmpty());
+    }
+    void intoANewFolder()
+    {
+        for (const QString& name : {u"a.txt"_s, u"b.txt"_s, u"c.txt"_s}) {
+            write(desktop(name), "1");
+        }
+        makeParts();
+        QTRY_VERIFY(m_parts->items.isComplete());
+        QSignalSpy made(&m_parts->newFiles, &PhosphorShellApp::DesktopNewFiles::made);
+        QSignalSpy finished(&m_parts->actions, &PhosphorServiceFiles::FileActions::finished);
+        const auto& files = m_parts->items.files();
+        const auto idOf = [&files](const QByteArray& name) {
+            return PhosphorServiceFiles::toText(files.entries()[size_t(files.rowOf(name))].id);
+        };
+        m_parts->drops.moveToNewFolder({}, {}, u"DP-1"_s);
+        m_parts->drops.moveToNewFolder({"a.txt", "b.txt"}, {idOf("a.txt"), idOf("b.txt")}, u"DP-1"_s);
+        // The name field comes when the icons are in the folder.
+        QTRY_COMPARE(made.size(), 1);
+        QCOMPARE(made.at(0).at(0).toByteArray(), QByteArray("New folder"));
+        QCOMPARE(made.at(0).at(1).toString(), u"DP-1"_s);
+        QCOMPARE(finished.size(), 2);
+        QCOMPARE(QDir(desktop(u"New folder"_s)).entryList(QDir::Files), (QStringList{u"a.txt"_s, u"b.txt"_s}));
+        QTRY_VERIFY(files.rowOf("a.txt") < 0);
+
+        // The desktop has another folder before the new one is there, so the icon stays.
+        m_parts->drops.moveToNewFolder({"c.txt"}, {idOf("c.txt")}, u"DP-1"_s);
+        Q_EMIT const_cast<DesktopFolderModel&>(files).folderChanged();
+        QTRY_COMPARE(finished.size(), 3);
+        QTRY_VERIFY(files.rowOf("New folder 2") >= 0);
+        QTest::qWait(50);
+        QCOMPARE(finished.size(), 3);
+        QVERIFY(QFile::exists(desktop(u"c.txt"_s)));
+    }
     void newLinks()
     {
         QVERIFY(QDir(m_home->path()).mkpath(u"apps"_s));

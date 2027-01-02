@@ -32,6 +32,13 @@ struct Transfer
         Duplicate,
         /// As `Duplicate`, with `fileIds` and `archive`.
         Pack,
+        /// `entries` are names of the desktop folder, and they go into the folder icon `folder`. `MoveInto` has
+        /// `fileIds`.
+        CopyInto,
+        MoveInto,
+        /// The same for paths of any place.
+        CopyPathsInto,
+        MovePathsInto,
     };
     Kind kind = Kind::CopyHere;
     QByteArrayList entries;
@@ -40,6 +47,9 @@ struct Transfer
     QString archive = {};
     /// The monitor on which the user started it, for the questions.
     QString monitor = {};
+    /// The name of the folder icon and its role `fileId`. Empty for the desktop.
+    QByteArray folder = {};
+    QString folderId = {};
 
     [[nodiscard]] bool operator==(const Transfer&) const = default;
 };

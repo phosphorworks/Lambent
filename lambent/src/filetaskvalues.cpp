@@ -305,10 +305,13 @@ QString undoOf(FileAction action)
 
 QVariantMap ofTransfer(const Transfer& transfer)
 {
-    QVariantMap values{{QStringLiteral("isMove"), transfer.kind == Transfer::Kind::MoveHere},
+    using Kind = Transfer::Kind;
+    const bool isMove =
+        transfer.kind == Kind::MoveHere || transfer.kind == Kind::MoveInto || transfer.kind == Kind::MovePathsInto;
+    QVariantMap values{{QStringLiteral("isMove"), isMove},
                        {QStringLiteral("count"), transfer.entries.size()},
                        {QStringLiteral("label"), labelOf(transfer.entries.value(0))},
-                       {QStringLiteral("place"), QString()},
+                       {QStringLiteral("place"), labelOf(transfer.folder)},
                        {QStringLiteral("value"), -1.0}};
     if (transfer.kind == Transfer::Kind::Pack) {
         values.insert(QStringLiteral("archive"), displayText(transfer.archive));

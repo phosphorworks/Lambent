@@ -287,6 +287,7 @@ Item {
                 y: Math.round((surface.height - height) / 2)
                 visible: surface.asks && root._shown.what === "name"
                 conflict: visible ? DesktopFileTasks.conflict : null
+                onDesktop: DesktopFileTasks.conflictIsOnDesktop
                 canReplace: conflict?.canReplace ?? false
                 onSkipRequested: (number, forAll) => surface._answer(number, Files.Skip, forAll)
                 onKeepBothRequested: (number, forAll) => surface._answer(number, Files.KeepBoth, forAll)

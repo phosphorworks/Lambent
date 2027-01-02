@@ -416,6 +416,21 @@ private Q_SLOTS:
         QCOMPARE(Values::withNoTrash(names, result), QByteArrayList());
     }
 
+    void theFolderOfATransfer()
+    {
+        using Kind = Values::Transfer::Kind;
+        const auto values = [](Kind kind) {
+            return Values::ofTransfer({.kind = kind, .entries = {"/a/b.txt"}, .folder = "Work"});
+        };
+        for (const Kind kind : {Kind::CopyInto, Kind::CopyPathsInto}) {
+            QCOMPARE(values(kind).value(u"isMove"_s), QVariant(false));
+            QCOMPARE(values(kind).value(u"place"_s).toString(), u"Work"_s);
+        }
+        for (const Kind kind : {Kind::MoveInto, Kind::MovePathsInto}) {
+            QCOMPARE(values(kind).value(u"isMove"_s), QVariant(true));
+            QCOMPARE(values(kind).value(u"label"_s).toString(), u"b.txt"_s);
+        }
+    }
     void aNewLinkOfTheMenu_data()
     {
         QTest::addColumn<AppLinks::Error>("error");

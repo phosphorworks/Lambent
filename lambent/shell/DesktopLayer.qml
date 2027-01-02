@@ -95,6 +95,23 @@ DesktopIcons {
     onIsPrimaryChanged: _tellGrid()
     Component.onCompleted: _tellGrid()
 
+    acceptsFiles: true
+    sameDiskFolders: DesktopDrops.sameDisk.names
+    fileListOf: names => DesktopDrops.fileListOf(names)
+    fileShare: DesktopDrops.share
+    onCopyHereRequested: (names, column, row) => DesktopDrops.copyHere(names, monitor, column, row)
+    onCopyIntoRequested: (names, folder, folderId) => DesktopDrops.copyInto(names, folder, folderId, monitor)
+    onMoveIntoRequested: (names, fileIds, folder, folderId) => DesktopDrops.moveInto(names, fileIds, folder, folderId, monitor)
+    onFilesDropped: (paths, isMove, column, row) => DesktopDrops.takeFiles(paths, isMove, monitor, column, row)
+    onFilesDroppedInto: (paths, isMove, folder, folderId) => DesktopDrops.takeFilesInto(paths, isMove, folder, folderId, monitor)
+    onDragListRead: (id, list) => {
+        const files = DesktopDrops.readList(list);
+        if (files.reason !== undefined)
+            refuseDragList(id, files.reason);
+        else
+            setDragList(id, files.paths, files.label, files.refusedFolders);
+    }
+
     onFolderRequested: DesktopFiles.makeFolder()
     onOpenRequested: names => DesktopFileOpener.open(names, "", monitor)
     onRenameRequested: (name, newName) => {

@@ -1183,6 +1183,8 @@ if(TARGET PhosphorShellDesktop::PhosphorShellDesktopQml AND TARGET PhosphorServi
         ${LAMBENT_SOURCE_DIR}/src/desktopclipboard.cpp
         ${LAMBENT_SOURCE_DIR}/src/DesktopDialogs.h
         ${LAMBENT_SOURCE_DIR}/src/desktopdialogs.cpp
+        ${LAMBENT_SOURCE_DIR}/src/DesktopDrops.h
+        ${LAMBENT_SOURCE_DIR}/src/desktopdrops.cpp
         ${LAMBENT_SOURCE_DIR}/src/DesktopEntryApps.h
         ${LAMBENT_SOURCE_DIR}/src/desktopentryapps.cpp
         ${LAMBENT_SOURCE_DIR}/src/DesktopItems.h
@@ -1246,6 +1248,8 @@ if(TARGET PhosphorShellDesktop::PhosphorShellDesktopQml AND TARGET PhosphorServi
         ${LAMBENT_SOURCE_DIR}/src/desktopclipboard.cpp
         ${LAMBENT_SOURCE_DIR}/src/DesktopDialogs.h
         ${LAMBENT_SOURCE_DIR}/src/desktopdialogs.cpp
+        ${LAMBENT_SOURCE_DIR}/src/DesktopDrops.h
+        ${LAMBENT_SOURCE_DIR}/src/desktopdrops.cpp
         ${LAMBENT_SOURCE_DIR}/src/DesktopEntryApps.h
         ${LAMBENT_SOURCE_DIR}/src/desktopentryapps.cpp
         ${LAMBENT_SOURCE_DIR}/src/DesktopItems.h

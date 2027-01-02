@@ -82,4 +82,32 @@ void DesktopClipboard::paste(const QString& monitor)
                     .monitor = monitor});
 }
 
+void DesktopClipboard::pasteInto(const QByteArray& folder, const QString& folderId, const QString& monitor)
+{
+    // The paste ends the cut, and a second try needs the ids.
+    const QByteArrayList cutNames = m_files.cutNames();
+    const QStringList cutIds = m_files.cutIds();
+    const FilePaste paste = m_files.pasteInto(folder, folderId);
+    if (paste.error != FilePasteError::NoError) {
+        qCDebug(lcDesktopClipboard) << "nothing to paste:" << paste.error;
+    }
+    if (paste.id == 0) {
+        return;
+    }
+    // A name of the desktop has no slash, and files of another place come with their paths.
+    const bool isPaths = paste.entries.value(0).startsWith('/');
+    Transfer transfer{.kind = isPaths ? Transfer::Kind::CopyPathsInto : Transfer::Kind::CopyInto,
+                      .entries = paste.entries,
+                      .monitor = monitor,
+                      .folder = folder,
+                      .folderId = folderId};
+    if (paste.isMove) {
+        transfer.kind = isPaths ? Transfer::Kind::MovePathsInto : Transfer::Kind::MoveInto;
+        for (const QByteArray& name : isPaths ? QByteArrayList() : paste.entries) {
+            transfer.fileIds.append(cutIds.value(cutNames.indexOf(name)));
+        }
+    }
+    m_tasks.follow(paste.id, transfer);
+}
+
 } // namespace PhosphorShellApp
