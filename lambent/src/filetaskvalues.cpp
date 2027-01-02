@@ -4,6 +4,7 @@
 #include "FileTaskValues.h"
 
 #include <PhosphorServiceFiles/FileName.h>
+#include <PhosphorShellPicker/AppearanceLibrary.h>
 
 #include <QCoreApplication>
 #include <QDir>
@@ -535,6 +536,15 @@ std::optional<QVariantMap> ofOpen(const QList<FileOpenFailure>& failures, qsizet
                        {QStringLiteral("cause"), openCauseOf(first->error, entry.isInFolder)}};
 }
 
+QVariantMap ofApp(const QString& appName, FileOpener::Error error)
+{
+    return {{QStringLiteral("open"), QStringLiteral("app")},
+            {QStringLiteral("count"), 1},
+            {QStringLiteral("failed"), 1},
+            {QStringLiteral("label"), displayText(appName)},
+            {QStringLiteral("cause"), openCauseOf(error, true)}};
+}
+
 QVariantMap ofFolder(const FileOpenFailure& failure)
 {
     return {{QStringLiteral("open"), QStringLiteral("file")},
@@ -545,9 +555,36 @@ QVariantMap ofFolder(const FileOpenFailure& failure)
             {QStringLiteral("cause"), openCauseOf(failure.error, true)}};
 }
 
-QVariantMap ofTerminal(const FileOpenFailure& failure)
+QVariantMap ofWallpaper(const QString& label, const PhosphorShellPicker::WallpaperError& error)
+{
+    using PhosphorShellPicker::WallpaperProblem;
+    using SaveProblem = PhosphorTheme::AppearanceStore::SaveProblem;
+    const auto cause = [&] {
+        if (error.problem == WallpaperProblem::NotAnImage) {
+            return error.isMissing ? QStringLiteral("missing") : QStringLiteral("notShown");
+        }
+        switch (error.saveProblem) {
+        case SaveProblem::DiskFull:
+            return QStringLiteral("diskFull");
+        case SaveProblem::ReadOnlyDisk:
+            return QStringLiteral("readOnlyDisk");
+        case SaveProblem::NoPermission:
+            return QStringLiteral("noPermission");
+        case SaveProblem::NoProblem:
+        case SaveProblem::OtherProblem:
+            break;
+        }
+        return QStringLiteral("other");
+    };
+    return {{QStringLiteral("isWallpaper"), true},
+            {QStringLiteral("label"), label},
+            {QStringLiteral("cause"), cause()}};
+}
+
+QVariantMap ofTerminal(const FileOpenFailure& failure, const QString& folder)
 {
     return {{QStringLiteral("open"), QStringLiteral("terminal")},
+            {QStringLiteral("label"), folder},
             {QStringLiteral("appName"), failure.appName},
             {QStringLiteral("cause"), openCauseOf(failure.error, true)}};
 }

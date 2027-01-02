@@ -8,6 +8,11 @@
 #include "DesktopSettings.h"
 #include "FileTypesOnly.h"
 
+#include <PhosphorShellPicker/AppearanceLibrary.h>
+#include <PhosphorTheme/AppearanceStore.h>
+#include <QPromise>
+#include <QDBusConnection>
+#include <QImage>
 #include <PhosphorShellDesktop/IconKind.h>
 #include <PhosphorShellDesktop/MonitorIconsModel.h>
 #include <PhosphorShellLauncher/AppsProvider.h>
@@ -27,6 +32,8 @@
 #include <chrono>
 #include <memory>
 #include <optional>
+#include <algorithm>
+#include <cstdio>
 
 using namespace Qt::StringLiterals;
 using PhosphorServiceFiles::AppLinkResult;
@@ -322,10 +329,20 @@ private Q_SLOTS:
         QTest::ignoreMessage(QtWarningMsg, QRegularExpression(u"cannot open \"gone.txt\""_s));
         QTest::ignoreMessage(QtWarningMsg, QRegularExpression(u"cannot open the trash: "_s));
         m_parts->opener.open({DesktopItems::kTrashName, "gone.txt"});
-        QTRY_COMPARE(failed.size(), 1);
-        const auto failures = failed.at(0).at(0).value<QList<FileOpenFailure>>();
-        QCOMPARE(failures.size(), 1);
-        QCOMPARE(failures.first().fileName, "gone.txt");
+        QTRY_COMPARE(failed.size(), 2);
+        QByteArrayList names;
+        for (const QVariantList& arguments : std::as_const(failed)) {
+            names.append(arguments.at(0).value<QList<FileOpenFailure>>().value(0).fileName);
+        }
+        std::ranges::sort(names);
+        QCOMPARE(names, (QByteArrayList{DesktopItems::kTrashName, "gone.txt"}));
+        QStringList labels;
+        const QVariantList tasks = m_parts->tasks.tasks();
+        for (const QVariant& task : tasks) {
+            labels.append(task.toMap().value(u"label"_s).toString());
+        }
+        labels.sort();
+        QCOMPARE(labels, (QStringList{u"Trash"_s, u"gone.txt"_s}));
 
         const QString out = m_home->filePath(u"out"_s);
         const QString app = m_home->filePath(u"files"_s);
@@ -342,7 +359,7 @@ private Q_SLOTS:
         };
         // The first call took two tokens, one for each start.
         QTRY_COMPARE(content(), "trash:/// token3.");
-        QCOMPARE(failed.size(), 1);
+        QCOMPARE(failed.size(), 2);
     }
 
     void newFiles_data()
@@ -391,15 +408,16 @@ private Q_SLOTS:
         QVERIFY(m_parts->tasks.tasks().isEmpty());
 
         // A folder that did not come from the menu gets no field for its name.
+        QSignalSpy finished(&m_parts->actions, &FileActions::finished);
         m_parts->actions.makeFolder(u"Other"_s);
+        QTRY_COMPARE(finished.size(), 1);
         QTRY_VERIFY(cellOf("Other") != QPointF(-1, -1));
         QCOMPARE(made.size(), 2);
 
         // The user types a name now, so this one must not open another field.
-        QSignalSpy finished(&m_parts->actions, &FileActions::finished);
         run({0, 0});
         Q_EMIT m_parts->selection.renameStarted(nullptr);
-        QTRY_COMPARE(finished.size(), 1);
+        QTRY_COMPARE(finished.size(), 2);
         QCOMPARE(made.size(), 2);
 
         m_parts->newFiles.makeFromTemplate(2, u"DP-1"_s, {});
@@ -420,7 +438,7 @@ private Q_SLOTS:
         const auto restore = hideTheComputer();
         makeParts();
         QTRY_VERIFY(m_parts->items.isComplete());
-        QTest::ignoreMessage(QtWarningMsg, QRegularExpression(u"cannot open the desktop folder: "_s));
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression(u"cannot open the folder: "_s));
         m_parts->opener.openFolder();
         QTRY_COMPARE(m_parts->tasks.tasks().size(), 1);
         const QVariantMap task = m_parts->tasks.tasks().constFirst().toMap();
@@ -512,6 +530,242 @@ private Q_SLOTS:
         QCOMPARE(task.value(u"cause"_s).toString(), cause);
         QCOMPARE(task.value(u"appName"_s).toString(), installed.isEmpty() ? u"sh"_s : u"My org.a"_s);
         QCOMPARE(takeOut(), QByteArray());
+    }
+
+    void aTerminalInAFolderIcon()
+    {
+        const auto restore = hideTheComputer();
+        QVERIFY(QDir(m_home->path()).mkdir(u"bin"_s));
+        QVERIFY(QDir(m_home->path()).mkdir(u"apps"_s));
+        QVERIFY(QDir(desktop()).mkdir(u"My work"_s));
+        installProgram(m_home->filePath(u"org.a"_s));
+        write(m_home->filePath(u"apps/org.a.desktop"_s),
+              "[Desktop Entry]\nType=Application\nName=A\nCategories=TerminalEmulator;\nExec="
+                  + QFile::encodeName(m_home->filePath(u"org.a"_s)) + "\n");
+        makeParts();
+        QTRY_VERIFY(m_parts->items.isComplete());
+        // No terminal is set up, so the installed one starts in the same folder.
+        m_parts->opener.openTerminal("My work");
+        const QByteArray out = nextOut();
+        QCOMPARE(out, "org.a|" + QFile::encodeName(QDir::cleanPath(desktop(u"My work"_s))) + "|.");
+
+        installProgram(m_home->filePath(u"bin/xdg-terminal-exec"_s));
+        m_parts->opener.openTerminal("gone");
+        QTRY_COMPARE(m_parts->tasks.tasks().size(), 1);
+        const QVariantMap task = m_parts->tasks.tasks().constFirst().toMap();
+        QCOMPARE(task.value(u"cause"_s).toString(), u"folderUnusable"_s);
+        QCOMPARE(task.value(u"label"_s).toString(), u"gone"_s);
+
+        // The launcher cannot take this name, and a folder with a similar one must not open.
+        m_parts->opener.openTerminal("caf\xE9");
+        QCOMPARE(m_parts->tasks.tasks().size(), 2);
+        const QVariantMap other = m_parts->tasks.tasks().constLast().toMap();
+        QCOMPARE(other.value(u"cause"_s).toString(), u"other"_s);
+        QCOMPARE(other.value(u"label"_s).toString(), u"caf\uFFFD"_s);
+    }
+
+    /// The token can come after the user changed the folder, and the same name there is another file.
+    void anotherFolderBeforeTheToken()
+    {
+        const auto restore = hideTheComputer();
+        QVERIFY(QDir(m_home->path()).mkdir(u"Second"_s));
+        write(desktop(u"a.txt"_s), "1");
+        write(m_home->filePath(u"Second/a.txt"_s), "2");
+        QPromise<QString> token;
+        token.start();
+        m_settings = std::make_unique<DesktopSettings>(m_home->filePath(u"desktop.json"_s));
+        m_starter = std::make_unique<AppStarter>([&token](const QString&) {
+            return token.future();
+        });
+        m_apps = std::make_unique<AppsProvider>(QStringList{m_home->filePath(u"apps"_s)}, QString(), QStringList());
+        m_parts = std::make_unique<DesktopParts>(*m_settings, *m_starter, *m_apps, m_home->filePath(u"state"_s));
+        QTRY_VERIFY(m_parts->items.isComplete());
+        QSignalSpy failed(&m_parts->opener, &DesktopOpener::failed);
+        m_parts->opener.open({"a.txt"});
+        write(m_home->filePath(u"config/user-dirs.dirs"_s), "XDG_DESKTOP_DIR=\"$HOME/Second\"\n");
+        QTRY_VERIFY(m_parts->items.files().folder().endsWith(u"/Second"_s));
+        QCOMPARE(failed.size(), 0);
+        token.addResult(u"token"_s);
+        token.finish();
+        QTRY_COMPARE(failed.size(), 1);
+        const auto failures = failed.at(0).at(0).value<QList<FileOpenFailure>>();
+        QCOMPARE(failures.value(0).fileName, "a.txt");
+        QCOMPARE(failures.value(0).error, PhosphorServiceFiles::FileOpener::Error::FileMissing);
+    }
+
+    /// The bus is not there, so the folder itself opens.
+    void anEntryInItsFolder()
+    {
+        const auto restore = hideTheComputer();
+        QVERIFY(QDir(m_home->path()).mkdir(u"other"_s));
+        write(desktop(u"a.txt"_s), "x");
+        write(m_home->filePath(u"other/b.txt"_s), "x");
+        QVERIFY(QFile::link(m_home->filePath(u"other/b.txt"_s), desktop(u"link"_s)));
+        QVERIFY(QDir(m_home->path()).mkpath(u"data/applications"_s));
+        installProgram(m_home->filePath(u"files"_s));
+        write(m_home->filePath(u"data/applications/files.desktop"_s),
+              "[Desktop Entry]\nType=Application\nName=Files\nMimeType=inode/directory;\nExec="
+                  + QFile::encodeName(m_home->filePath(u"files"_s)) + " %u\n");
+        makeParts();
+        QTRY_VERIFY(m_parts->items.isComplete());
+        QVERIFY(!QDBusConnection::sessionBus().isConnected());
+        m_parts->opener.showInFolder("a.txt");
+        QByteArray out = nextOut();
+        QVERIFY2(out.endsWith("/Desktop."), out.constData());
+        m_parts->opener.showOriginal("link");
+        out = nextOut();
+        QVERIFY2(out.endsWith("/other."), out.constData());
+
+        m_parts->opener.showInFolder("gone.txt");
+        QTRY_COMPARE(m_parts->tasks.tasks().size(), 1);
+        QVariantMap task = m_parts->tasks.tasks().constFirst().toMap();
+        QCOMPARE(task.value(u"label"_s).toString(), u"gone.txt"_s);
+        QCOMPARE(task.value(u"cause"_s).toString(), u"missing"_s);
+        QVERIFY(QFile::remove(m_home->filePath(u"files"_s)));
+        m_parts->opener.showInFolder("a.txt");
+        QTRY_COMPARE(m_parts->tasks.tasks().size(), 2);
+        task = m_parts->tasks.tasks().constLast().toMap();
+        QCOMPARE(task.value(u"label"_s).toString(), u"Desktop"_s);
+        QCOMPARE(task.value(u"cause"_s).toString(), u"noProgram"_s);
+    }
+
+    /// The apps for a file, and the actions of an app link with its app in the launcher.
+    void theAppsOfAnIcon()
+    {
+        const auto restore = hideTheComputer();
+        for (const QString& folder : {u"apps"_s, u"data/applications"_s, u"Desktop/folder"_s}) {
+            QVERIFY(QDir(m_home->path()).mkpath(folder));
+        }
+        installProgram(m_home->filePath(u"edit"_s));
+        const QByteArray program = QFile::encodeName(m_home->filePath(u"edit"_s));
+        // With no MIME database, each file has the second type.
+        const QByteArray app =
+            "[Desktop Entry]\nType=Application\nName=Edit\nMimeType=text/plain;application/"
+            "octet-stream;\nActions=new;bad;\nExec="
+            + program + " %F\n[Desktop Action new]\nName=New window\nExec=" + program
+            + " --new\n[Desktop Action bad]\nName=Bad\nExec=A=b " + program + "\n";
+        for (const QString& path : {u"apps/org.edit.desktop"_s, u"data/applications/org.edit.desktop"_s}) {
+            write(m_home->filePath(path), app);
+        }
+        write(desktop(u"Edit.desktop"_s), app);
+        write(desktop(u"Other.desktop"_s), "[Desktop Entry]\nType=Application\nName=Other\nExec=" + program + "\n");
+        write(desktop(u"a.txt"_s), "text");
+        makeParts();
+        QTRY_VERIFY(m_parts->items.isComplete());
+        PhosphorShellApp::DesktopEntryApps& apps = m_parts->entryApps;
+        QSignalSpy ready(&apps, &PhosphorShellApp::DesktopEntryApps::ready);
+
+        QVERIFY(apps.look("a.txt"));
+        QTRY_COMPARE(ready.size(), 1);
+        QCOMPARE(apps.apps().size(), 1);
+        const auto first = apps.apps().constFirst().value<PhosphorServiceFiles::FileOpenApp>();
+        QCOMPARE(first.name, u"Edit"_s);
+        QCOMPARE(apps.appId(), QString());
+        m_parts->opener.open({"a.txt"}, first.id);
+        QByteArray out = nextOut();
+        QVERIFY2(out.endsWith("/Desktop/a.txt."), out.constData());
+
+        // The old answer does not come for the new icon.
+        QVERIFY(apps.look("a.txt"));
+        QVERIFY(apps.look("Edit.desktop"));
+        QVERIFY(apps.apps().isEmpty());
+        QTRY_COMPARE(ready.size(), 2);
+        QVERIFY(apps.apps().isEmpty());
+        QCOMPARE(apps.appId(), u"org.edit"_s);
+        QCOMPARE(apps.actions().size(), 1);
+        QCOMPARE(apps.actions().constFirst().value<PhosphorServiceFiles::AppLinkAction>().id, u"new"_s);
+        QVERIFY(apps.look("Other.desktop"));
+        QTRY_COMPARE(ready.size(), 3);
+        QCOMPARE(apps.appId(), QString());
+        QVERIFY(!apps.look("folder"));
+        QVERIFY(!apps.look(DesktopItems::kTrashName));
+        QVERIFY(!apps.look());
+
+        // An action asks as the app itself does, and the look at an app asks nothing.
+        QSignalSpy asked(&m_parts->opener, &DesktopOpener::approvalNeeded);
+        m_parts->opener.startAction("Edit.desktop", u"new"_s);
+        QTRY_COMPARE(asked.size(), 1);
+        QCOMPARE(takeOut(), QByteArray());
+        PhosphorServiceFiles::AppLinks links;
+        links.setFolder(m_parts->items.files().folder());
+        links.setApprovalStore(m_parts->items.files().approvalStore());
+        QSignalSpy allowed(&links, &PhosphorServiceFiles::AppLinks::finished);
+        links.allow("Edit.desktop", asked.at(0).at(0).value<AppLinkResult>().info.token);
+        QTRY_COMPARE(allowed.size(), 1);
+        m_parts->opener.startAction("Edit.desktop", u"new"_s);
+        out = nextOut();
+        QVERIFY2(out.endsWith("|--new."), out.constData());
+        QVERIFY(QFile::remove(m_home->filePath(u"edit"_s)));
+        m_parts->opener.startAction("Edit.desktop", u"new"_s);
+        QTRY_COMPARE(m_parts->tasks.tasks().size(), 1);
+        const QVariantMap task = m_parts->tasks.tasks().constFirst().toMap();
+        QCOMPARE(task.value(u"open"_s).toString(), u"app"_s);
+        QCOMPARE(task.value(u"cause"_s).toString(), u"noProgram"_s);
+        QCOMPARE(asked.size(), 1);
+    }
+
+    void copiedPaths()
+    {
+        makeParts();
+        QSignalSpy offered(&m_parts->clipboard, &PhosphorShellApp::DesktopClipboard::textOffered);
+        m_parts->clipboard.copyPaths({});
+        QCOMPARE(offered.size(), 0);
+        m_parts->clipboard.copyPaths({"a b.txt", "caf\xE9"});
+        QCOMPARE(offered.size(), 1);
+        const QByteArray folder = QFile::encodeName(m_parts->items.files().folder());
+        const QVariantMap contents = offered.constFirst().constFirst().toMap();
+        QCOMPARE(contents.value(u"text/plain"_s).toByteArray(), folder + "/a b.txt\n" + folder + "/caf\xE9");
+    }
+
+    void aPictureAsWallpaper()
+    {
+        QImage image(64, 64, QImage::Format_RGB32);
+        image.fill(Qt::darkGreen);
+        QVERIFY(image.save(desktop(u"a.png"_s)));
+        write(desktop(u"broken.png"_s), "no picture");
+        write(desktop(u"gone.png"_s), "x");
+        makeParts();
+        QTRY_VERIFY(m_parts->items.isComplete());
+        PhosphorTheme::AppearanceStore store{QString()};
+        PhosphorShellPicker::AppearanceLibrary library(&store, QString());
+        m_parts->wallpaper.connectTo(library, store);
+        const auto wallpapers = [&store] {
+            return store.values().value(u"wallpapers"_s).toMap();
+        };
+        const QString path = m_parts->items.files().folder() + u"/a.png"_s;
+        const auto with = [&path](const QString& fit) {
+            return QVariantMap{{u"path"_s, path}, {u"fit"_s, fit}};
+        };
+        // All the monitors have the same one, and then each one has its own.
+        m_parts->wallpaper.set("a.png", u"DP-1"_s);
+        QTRY_COMPARE(wallpapers(), (QVariantMap{{QString(), with(u"fill"_s)}}));
+        const QVariantMap other{{u"path"_s, u"/b.png"_s}, {u"fit"_s, u"fit"_s}};
+        QVERIFY(store.setValue(u"wallpapers"_s, QVariantMap{{u"DP-1"_s, other}, {u"DP-2"_s, other}}));
+        m_parts->wallpaper.set("a.png", u"DP-1"_s);
+        QTRY_COMPARE(wallpapers(), (QVariantMap{{u"DP-1"_s, with(u"fit"_s)}, {u"DP-2"_s, other}}));
+
+        QVERIFY(QFile::remove(desktop(u"gone.png"_s)));
+        m_parts->wallpaper.set("gone.png", u"DP-1"_s); // its icon is still there
+        QTRY_COMPARE(m_parts->tasks.tasks().size(), 1);
+        m_parts->wallpaper.set("broken.png", u"DP-1"_s);
+        QTRY_COMPARE(m_parts->tasks.tasks().size(), 2);
+        QVariantMap task = m_parts->tasks.tasks().constFirst().toMap();
+        QCOMPARE(task.value(u"isWallpaper"_s).toBool(), true);
+        QCOMPARE(task.value(u"label"_s).toString(), u"gone.png"_s);
+        QCOMPARE(task.value(u"cause"_s).toString(), u"missing"_s);
+        task = m_parts->tasks.tasks().constLast().toMap();
+        QCOMPARE(task.value(u"cause"_s).toString(), u"notShown"_s);
+        QCOMPARE(wallpapers().value(u"DP-1"_s).toMap(), with(u"fit"_s));
+
+        // It is there, and no settings file can hold its name.
+        write(desktop(u"x.png"_s), "x");
+        QCOMPARE(::rename(QFile::encodeName(desktop(u"x.png"_s)).constData(),
+                          QByteArray(QFile::encodeName(desktop()) + "caf\xE9.png").constData()),
+                 0);
+        QTRY_VERIFY(m_parts->items.files().rowOf("caf\xE9.png") >= 0);
+        m_parts->wallpaper.set("caf\xE9.png", u"DP-1"_s);
+        QCOMPARE(m_parts->tasks.tasks().size(), 3);
+        QCOMPARE(m_parts->tasks.tasks().constLast().toMap().value(u"cause"_s).toString(), u"notShown"_s);
     }
 
     /// A shell program with special characters in its path, and one that is no path.
@@ -659,6 +913,15 @@ private Q_SLOTS:
     }
 };
 
-QTEST_MAIN(TestDesktopParts)
+int main(int argc, char** argv)
+{
+    // No test may reach the session of the user. Qt keeps the first connection, and a platform theme can make it.
+    qputenv("DBUS_SESSION_BUS_ADDRESS", "unix:path=/nonexistent");
+    qputenv("QT_QPA_PLATFORMTHEME", "");
+    QGuiApplication application(argc, argv);
+    QTEST_SET_MAIN_SOURCE_PATH
+    TestDesktopParts test;
+    return QTest::qExec(&test, argc, argv);
+}
 
 #include "test_desktop_parts.moc"

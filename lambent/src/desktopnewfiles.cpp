@@ -56,6 +56,7 @@ void DesktopNewFiles::dropNameWishes()
     for (NewEntry& entry : m_entries) {
         entry.wantsName = false;
     }
+    Q_EMIT nameWishesDropped();
 }
 
 void DesktopNewFiles::takeResult(const FileActionResult& result)

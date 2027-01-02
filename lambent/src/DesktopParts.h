@@ -3,11 +3,13 @@
 #pragma once
 
 #include "DesktopClipboard.h"
+#include "DesktopEntryApps.h"
 #include "DesktopItems.h"
 #include "DesktopMonitors.h"
 #include "DesktopNewFiles.h"
 #include "DesktopOpener.h"
 #include "DesktopTasks.h"
+#include "DesktopWallpaper.h"
 
 #include <PhosphorServiceFiles/FileActions.h>
 #include <PhosphorShellDesktop/DesktopPlaces.h>
@@ -37,9 +39,15 @@ struct DesktopParts
     PhosphorShellDesktop::IconSelection selection;
     PhosphorServiceFiles::FileActions actions;
     DesktopOpener opener;
+    DesktopEntryApps entryApps;
     DesktopTasks tasks;
     DesktopClipboard clipboard;
     DesktopNewFiles newFiles;
+    DesktopWallpaper wallpaper;
+
+private:
+    /// As DesktopTasks::placedBeside() tells it.
+    void placeBeside(const QByteArrayList& names, const QByteArrayList& originals);
 };
 
 } // namespace PhosphorShellApp

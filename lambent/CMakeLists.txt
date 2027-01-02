@@ -246,6 +246,10 @@ add_executable(lambent
     src/desktopmonitors.cpp
     src/DesktopOpener.h
     src/desktopopener.cpp
+    src/DesktopEntryApps.h
+    src/desktopentryapps.cpp
+    src/DesktopWallpaper.h
+    src/desktopwallpaper.cpp
     # The copies and moves that run, and what failed.
     src/FileTaskValues.h
     src/filetaskvalues.cpp

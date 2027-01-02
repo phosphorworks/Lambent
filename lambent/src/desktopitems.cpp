@@ -17,6 +17,11 @@ using PhosphorServiceFiles::SortKey;
 
 const QByteArray DesktopItems::kTrashName = QByteArrayLiteral(".");
 
+QString DesktopItems::trashLabel()
+{
+    return tr("Trash");
+}
+
 /// One row for the trash, or none. It has the roles of the folder model that an icon reads.
 class DesktopItems::TrashRow : public QAbstractListModel
 {
@@ -52,7 +57,7 @@ public:
             return kTrashName;
         case DesktopFolderModel::NameRole:
         case DesktopFolderModel::LabelRole:
-            return DesktopItems::tr("Trash");
+            return trashLabel();
         case DesktopFolderModel::KindRole:
             return int(PhosphorShellDesktop::IconKind::Trash);
         case DesktopFolderModel::PathRole:

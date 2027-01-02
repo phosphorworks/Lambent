@@ -459,6 +459,7 @@ Item {
                     screen: wallpaper.screen
                     isPrimary: wallpaper.isPrimary
                     isCovered: root.sessionLocked || (root.nativeOverviewAvailable && CompositorLive.overviewActive)
+                    isNaming: root._desktopLayers.some(layer => layer.isRenaming)
                     onWallpaperRequested: {
                         root.closeDrawer();
                         PickerRegistry.page = "wallpaper";

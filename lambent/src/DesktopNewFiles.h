@@ -41,13 +41,14 @@ public:
     Q_INVOKABLE void makeFromTemplate(int index, const QString& monitor, QPoint cell);
 
     /// The user types a name somewhere. An entry that is not made yet must not take that field away, so made() does
-    /// not come for it.
-    void dropNameWishes();
+    /// not come for it. nameWishesDropped() tells it to the layer that still waits for an icon.
+    Q_INVOKABLE void dropNameWishes();
 
 Q_SIGNALS:
     void templatesChanged();
     /// The new entry is there, and the user can give it a name. Its icon can come later.
     void made(const QByteArray& name, const QString& monitor);
+    void nameWishesDropped();
 
 private:
     struct NewEntry

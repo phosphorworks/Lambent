@@ -5,6 +5,8 @@
 
 #include "DesktopSettings.h"
 
+#include <PhosphorShellDesktop/MonitorIconsModel.h>
+
 #include <QLoggingCategory>
 #include <QQmlContext>
 
@@ -20,16 +22,20 @@ using PhosphorServiceFiles::DesktopFolderModel;
 using PhosphorServiceFiles::FileActionError;
 using PhosphorServiceFiles::FileActionResult;
 using PhosphorServiceFiles::FileActions;
+using PhosphorShellDesktop::DesktopMonitor;
 using PhosphorShellDesktop::DesktopPlaces;
 using PhosphorShellDesktop::IconSelection;
+using PhosphorShellDesktop::MonitorIconsModel;
 
 DesktopParts::DesktopParts(DesktopSettings& settings, AppStarter& starter,
                            const PhosphorShellLauncher::AppsProvider& apps, const QString& stateFolder)
     : items(settings, stateFolder + QStringLiteral("/allowed-apps.json"))
     , opener(starter, items, apps)
+    , entryApps(opener, items, apps)
     , tasks(actions, items)
     , clipboard(actions, tasks)
     , newFiles(actions, places, tasks)
+    , wallpaper(items, tasks)
 {
     const DesktopFolderModel& files = items.files();
     actions.setFolder(files.folder());
@@ -59,6 +65,10 @@ DesktopParts::DesktopParts(DesktopSettings& settings, AppStarter& starter,
     QObject::connect(&opener, &DesktopOpener::folderFailed, &tasks, &DesktopTasks::showFolder);
     QObject::connect(&opener, &DesktopOpener::terminalFailed, &tasks, &DesktopTasks::showTerminal);
 
+    QObject::connect(&tasks, &DesktopTasks::placedBeside, &places,
+                     [this](const QByteArrayList& names, const QByteArrayList& originals) {
+                         placeBeside(names, originals);
+                     });
     QObject::connect(&selection, &IconSelection::renameStarted, &newFiles, &DesktopNewFiles::dropNameWishes);
 
     // Each renamed file keeps its place, also after an undo, and also when its scene is gone.
@@ -76,6 +86,23 @@ DesktopParts::DesktopParts(DesktopSettings& settings, AppStarter& starter,
     });
 }
 
+void DesktopParts::placeBeside(const QByteArrayList& names, const QByteArrayList& originals)
+{
+    const QList<DesktopMonitor> shown = monitors.list();
+    for (qsizetype i = 0; i < names.size(); ++i) {
+        const QByteArray& original = originals[std::min(i, originals.size() - 1)];
+        for (const DesktopMonitor& monitor : shown) {
+            const MonitorIconsModel* const icons = places.iconsOn(monitor.name);
+            const QModelIndex index = icons->index(icons->rowOf(original));
+            if (index.isValid()) {
+                places.expect(names[i], monitor.name, index.data(MonitorIconsModel::ColumnRole).toDouble(),
+                              index.data(MonitorIconsModel::RowRole).toDouble());
+                break;
+            }
+        }
+    }
+}
+
 void DesktopParts::attach(QQmlContext& context)
 {
     context.setContextProperty(QStringLiteral("DesktopFiles"), &items);
@@ -87,6 +114,8 @@ void DesktopParts::attach(QQmlContext& context)
     context.setContextProperty(QStringLiteral("DesktopFileTasks"), &tasks);
     context.setContextProperty(QStringLiteral("DesktopClipboard"), &clipboard);
     context.setContextProperty(QStringLiteral("DesktopNewFiles"), &newFiles);
+    context.setContextProperty(QStringLiteral("DesktopEntryApps"), &entryApps);
+    context.setContextProperty(QStringLiteral("DesktopWallpaper"), &wallpaper);
 }
 
 } // namespace PhosphorShellApp

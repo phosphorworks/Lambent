@@ -108,6 +108,21 @@ private Q_SLOTS:
         QTRY_COMPARE(starts(), "[--new][--module][phosphor][--page][outputs]\n");
     }
 
+    void facetDoesNotStart()
+    {
+        installFacet();
+        const AppsProvider apps({m_folder->path()}, QString(), {});
+        AppStarter starter({});
+        SettingsPages pages(starter, apps);
+        QSignalSpy failed(&pages, &SettingsPages::startFailed);
+        QVERIFY(QFile::remove(m_folder->filePath(u"facet"_s)));
+        pages.openDisplays();
+        QTRY_COMPARE(failed.size(), 1);
+        QCOMPARE(failed.at(0).at(0).toString(), u"Facet"_s);
+        QCOMPARE(failed.at(0).at(1).value<PhosphorShellLauncher::StartError>(),
+                 PhosphorShellLauncher::StartError::ProgramMissing);
+    }
+
     void facetComesAndGoes()
     {
         AppsProvider apps({m_folder->path()}, QString(), {});

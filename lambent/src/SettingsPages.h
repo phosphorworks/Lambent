@@ -2,8 +2,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <PhosphorShellLauncher/PreparedStart.h>
 #include <PhosphorShellLauncher/DesktopEntry.h>
 
+#include <QHash>
 #include <QObject>
 #include <QString>
 
@@ -37,15 +39,19 @@ public:
 
 Q_SIGNALS:
     void availableChanged();
+    void startFailed(const QString& appName, PhosphorShellLauncher::StartError error);
 
 private:
     [[nodiscard]] std::optional<PhosphorShellLauncher::DesktopEntry> facet() const;
     void updateAvailable();
     void open(const QString& page);
+    void takeEnd(quint64 number, std::optional<PhosphorShellLauncher::StartError> error);
 
     AppStarter& m_starter;
     const PhosphorShellLauncher::AppsProvider& m_apps;
     bool m_isAvailable = false;
+    /// The starts that are not over, with the name of the app.
+    QHash<quint64, QString> m_starts;
 };
 
 } // namespace PhosphorShellApp

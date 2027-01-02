@@ -14,9 +14,11 @@
 #include <QLoggingCategory>
 
 #include <algorithm>
+#include <functional>
 #include <utility>
 
 namespace {
+using PhosphorServiceFiles::AppLinks;
 using PhosphorServiceFiles::FileOpener;
 using PhosphorShellLauncher::StartError;
 
@@ -37,19 +39,22 @@ QString execWord(const QString& path)
     return u'"' + word + u'"';
 }
 
-FileOpener::Error errorOf(StartError error)
+FileOpener::Error linkErrorOf(AppLinks::Error error)
 {
     switch (error) {
-    case StartError::ProgramMissing:
+    case AppLinks::Error::FileMissing:
+        return FileOpener::Error::FileMissing;
+    case AppLinks::Error::ProgramMissing:
         return FileOpener::Error::ProgramMissing;
-    case StartError::NoTerminal:
+    case AppLinks::Error::NoTerminal:
         return FileOpener::Error::NoTerminal;
-    case StartError::WorkingFolderMissing:
+    case AppLinks::Error::NoPermission:
+        return FileOpener::Error::NoPermission;
+    case AppLinks::Error::FolderUnusable:
         return FileOpener::Error::FolderUnusable;
-    case StartError::OtherError:
-        break;
+    default:
+        return FileOpener::Error::OtherError;
     }
-    return FileOpener::Error::OtherError;
 }
 } // namespace
 
@@ -64,6 +69,22 @@ using PhosphorServiceFiles::FileOpenFailure;
 using PhosphorServiceFiles::FileOpenResult;
 using PhosphorShellLauncher::AppsProvider;
 using PhosphorShellLauncher::DesktopEntry;
+using PhosphorShellLauncher::StartError;
+
+FileOpener::Error DesktopOpener::errorOf(StartError error)
+{
+    switch (error) {
+    case StartError::ProgramMissing:
+        return FileOpener::Error::ProgramMissing;
+    case StartError::NoTerminal:
+        return FileOpener::Error::NoTerminal;
+    case StartError::WorkingFolderMissing:
+        return FileOpener::Error::FolderUnusable;
+    case StartError::OtherError:
+        break;
+    }
+    return FileOpener::Error::OtherError;
+}
 
 DesktopOpener::DesktopOpener(AppStarter& starter, const DesktopItems& items, const AppsProvider& apps, QObject* parent)
     : QObject(parent)
@@ -84,11 +105,29 @@ DesktopOpener::DesktopOpener(AppStarter& starter, const DesktopItems& items, con
         m_opener.setFolder(files.folder());
     });
     connect(&m_opener, &FileOpener::finished, this, &DesktopOpener::takeOpened);
-    connect(&m_links, &AppLinks::finished, this, &DesktopOpener::takeInspected);
+    connect(&m_links, &AppLinks::finished, this, &DesktopOpener::takeLinkResult);
     connect(&starter, &AppStarter::ended, this, &DesktopOpener::takeTerminal);
 }
 
-void DesktopOpener::open(const QByteArrayList& fileNames)
+void DesktopOpener::withToken(const QByteArrayList& fileNames, std::function<void(const QString& token)> start)
+{
+    m_starter.requestToken({}).then(
+        this, [this, fileNames, folder = m_opener.folder(), start = std::move(start)](const QString& token) {
+            if (m_opener.folder() == folder) {
+                start(token);
+                return;
+            }
+            // The same names in another folder are other files.
+            QList<FileOpenFailure> failures;
+            for (const QByteArray& name : fileNames) {
+                failures.append(
+                    FileOpenFailure{name, FileOpener::Error::FileMissing, QStringLiteral("another desktop folder")});
+            }
+            Q_EMIT failed(failures, failures.size());
+        });
+}
+
+void DesktopOpener::open(const QByteArrayList& fileNames, const QString& appId)
 {
     QByteArrayList files = fileNames;
     if (files.removeAll(DesktopItems::kTrashName) > 0) {
@@ -99,9 +138,45 @@ void DesktopOpener::open(const QByteArrayList& fileNames)
     if (files.isEmpty()) {
         return;
     }
-    m_starter.requestToken({}).then(this, [this, files](const QString& token) {
-        m_opens.insert(m_opener.open(files, {}, token), files);
+    withToken(files, [this, files, appId](const QString& token) {
+        m_opens.insert(m_opener.open(files, appId, token), files);
     });
+}
+
+void DesktopOpener::startAction(const QByteArray& fileName, const QString& action)
+{
+    withToken({fileName}, [this, fileName, action](const QString& token) {
+        m_links.launch(fileName, action, token);
+    });
+}
+
+void DesktopOpener::showInFolder(const QByteArray& fileName)
+{
+    withToken({fileName}, [this, fileName](const QString& token) {
+        m_opener.showInFolder(fileName, token);
+    });
+}
+
+void DesktopOpener::showOriginal(const QByteArray& fileName)
+{
+    withToken({fileName}, [this, fileName](const QString& token) {
+        m_opener.showOriginal(fileName, token);
+    });
+}
+
+quint64 DesktopOpener::listApps(const QByteArray& fileName)
+{
+    return m_opener.listApps({fileName});
+}
+
+quint64 DesktopOpener::readLink(const QByteArray& fileName)
+{
+    return m_links.inspect(fileName);
+}
+
+void DesktopOpener::ask(const QByteArray& fileName)
+{
+    m_questions.insert(m_links.inspect(fileName));
 }
 
 void DesktopOpener::openFolder()
@@ -111,8 +186,15 @@ void DesktopOpener::openFolder()
     });
 }
 
-void DesktopOpener::openTerminal()
+void DesktopOpener::openTerminal(const QByteArray& folderName)
 {
+    const QString folder = QFile::decodeName(folderName);
+    if (QFile::encodeName(folder) != folderName) {
+        // The launcher takes only text, and this name is none.
+        Q_EMIT terminalFailed(FileOpenFailure{folderName, FileOpener::Error::OtherError, {}},
+                              displayText(QString::fromUtf8(folderName)));
+        return;
+    }
     QString program = qEnvironmentVariable("SHELL");
     if (!program.startsWith(u'/')) {
         program = QStringLiteral("/bin/sh");
@@ -121,11 +203,14 @@ void DesktopOpener::openTerminal()
     entry.name = QFileInfo(program).fileName();
     entry.exec = execWord(program);
     entry.path = m_opener.folder();
+    if (!folderName.isEmpty()) {
+        entry.path += u'/' + folder;
+    }
     entry.terminal = true;
-    m_terminals[m_starter.start(entry)] = {.program = entry.name};
+    m_terminals[m_starter.start(entry)] = {.program = entry.name, .path = entry.path, .folder = displayText(folder)};
 }
 
-bool DesktopOpener::startInstalledTerminal()
+bool DesktopOpener::startInstalledTerminal(const TerminalStart& last)
 {
     const QList<DesktopEntry> terminals = m_apps.entriesOf(QStringLiteral("TerminalEmulator"));
     // One that runs in a terminal itself cannot start, and one that starts over D-Bus gets no folder.
@@ -136,8 +221,11 @@ bool DesktopOpener::startInstalledTerminal()
         return false;
     }
     DesktopEntry entry = *usable;
-    entry.path = m_opener.folder();
-    m_terminals[m_starter.start(entry)] = {.program = entry.name, .isInstalledOne = true};
+    entry.path = last.path;
+    m_terminals[m_starter.start(entry)] = {.program = entry.name,
+                                           .path = last.path,
+                                           .folder = last.folder,
+                                           .isInstalledOne = true};
     return true;
 }
 
@@ -149,12 +237,12 @@ void DesktopOpener::takeTerminal(quint64 number, std::optional<StartError> error
     }
     const TerminalStart start = *found;
     m_terminals.erase(found);
-    if (!error || (*error == StartError::NoTerminal && !start.isInstalledOne && startInstalledTerminal())) {
+    if (!error || (*error == StartError::NoTerminal && !start.isInstalledOne && startInstalledTerminal(start))) {
         return;
     }
     // AppStarter wrote the reason to the log.
     Q_EMIT terminalFailed(
-        FileOpenFailure{QFile::encodeName(m_opener.folder()), errorOf(*error), {}, displayText(start.program)});
+        FileOpenFailure{QFile::encodeName(start.path), errorOf(*error), {}, displayText(start.program)}, start.folder);
 }
 
 void DesktopOpener::takeFolder(const FileOpenResult& result)
@@ -162,20 +250,44 @@ void DesktopOpener::takeFolder(const FileOpenResult& result)
     if (result.error == FileOpener::Error::NoError) {
         return;
     }
-    qCWarning(lcDesktopOpen) << "cannot open the desktop folder:" << result.reason;
+    qCWarning(lcDesktopOpen) << "cannot open the folder:" << result.reason;
     Q_EMIT folderFailed(result.failures.isEmpty()
                             ? FileOpenFailure{QFile::encodeName(m_opener.folder()), result.error, result.reason}
                             : result.failures.first());
 }
 
+void DesktopOpener::takeShown(const FileOpenResult& result)
+{
+    // The failure of a folder has a path, and the one of the entry has its name.
+    if (result.failures.isEmpty() || result.failures.constFirst().fileName.startsWith('/')) {
+        takeFolder(result);
+        return;
+    }
+    qCWarning(lcDesktopOpen) << "cannot show" << result.failures.constFirst().fileName << ":" << result.reason;
+    Q_EMIT failed(result.failures, 1);
+}
+
 void DesktopOpener::takeOpened(const FileOpenResult& result)
 {
+    if (result.operation == FileOpener::Operation::ListApps) {
+        Q_EMIT appsListed(result);
+        return;
+    }
+    if (result.operation == FileOpener::Operation::ShowInFolder) {
+        takeShown(result);
+        return;
+    }
     if (result.operation == FileOpener::Operation::OpenFolder) {
         takeFolder(result);
         return;
     }
     if (result.operation == FileOpener::Operation::OpenAddress && result.error != FileOpener::Error::NoError) {
         qCWarning(lcDesktopOpen) << "cannot open the trash:" << result.reason;
+        FileOpenFailure failure = result.failures.value(0);
+        failure.fileName = DesktopItems::kTrashName;
+        // With no file manager, there is no other app to ask for.
+        failure.error = result.error == FileOpener::Error::NoApp ? FileOpener::Error::OtherError : result.error;
+        Q_EMIT failed({failure}, 1);
     }
     if (result.operation != FileOpener::Operation::Open) {
         return;
@@ -191,7 +303,7 @@ void DesktopOpener::takeOpened(const FileOpenResult& result)
     QList<FileOpenFailure> shown;
     for (const FileOpenFailure& failure : std::as_const(failures)) {
         if (failure.error == FileOpener::Error::NotAllowed) {
-            m_links.inspect(failure.fileName);
+            ask(failure.fileName);
             continue;
         }
         qCWarning(lcDesktopOpen) << "cannot open" << failure.fileName << ":" << failure.reason;
@@ -202,11 +314,29 @@ void DesktopOpener::takeOpened(const FileOpenResult& result)
     }
 }
 
-void DesktopOpener::takeInspected(const AppLinkResult& result)
+void DesktopOpener::takeLinkResult(const AppLinkResult& result)
 {
+    if (result.operation == AppLinks::Operation::Launch && result.error != AppLinks::Error::NoError) {
+        if (result.error == AppLinks::Error::NotAllowed) {
+            ask(result.fileName);
+            return;
+        }
+        qCWarning(lcDesktopOpen) << "cannot start an action of" << result.fileName << ":" << result.reason;
+        Q_EMIT failed({FileOpenFailure{result.fileName, linkErrorOf(result.error), result.reason}}, 1);
+        return;
+    }
     if (result.operation != AppLinks::Operation::Inspect) {
         return;
     }
+    if (m_questions.remove(result.id)) {
+        takeInspected(result);
+    } else {
+        Q_EMIT linkRead(result);
+    }
+}
+
+void DesktopOpener::takeInspected(const AppLinkResult& result)
+{
     if (result.error != AppLinks::Error::NoError) {
         qCWarning(lcDesktopOpen) << "cannot read the app link" << result.fileName << ":" << result.reason;
         // The file changed between the two looks, or it cannot be read any more.
