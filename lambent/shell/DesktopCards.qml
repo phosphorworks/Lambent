@@ -51,7 +51,8 @@ Item {
             next.stop();
             _waitsOn = "";
         }
-        const what = _picksFor !== 0 ? "" : isQuestion ? "dialog" : asksName ? "name" : hasDialog && _waitsOn === "" ? "dialog" : "";
+        // The file picker is a surface of its own with the keyboard, so each question waits for its end.
+        const what = FileChooserRegistry.active ? "" : isQuestion ? "dialog" : asksName ? "name" : hasDialog && _waitsOn === "" ? "dialog" : "";
         const had = _shown.what !== "" || _shown.monitor !== "";
         // Also when an older question shows with no keyboard: the user started the new one on the desktop.
         if (what !== "" && layers.some(layer => layer.hasKeyboard))
@@ -67,28 +68,29 @@ Item {
             _takesKeyboard = false;
     }
 
-    // The dialog whose folder the user selects, and the folder. The file picker is a surface of its own, so the cards
-    // go away until it ends.
+    // The dialog whose folder the user selects.
     property real _picksFor: 0
-    property string _picked: ""
+    // A question had the keyboard when the file picker came.
+    property bool _gaveKeyboard: false
 
     function _pickFolder(): void {
         if (FileChooserRegistry.active)
             return;
-        _picked = "";
         _picksFor = DesktopDialogs.number;
-        if (!FileChooserRegistry.openInteractive("folder", "", qsTr("Select a folder")))
+        _gaveKeyboard = true;
+        if (!FileChooserRegistry.openInteractive("folder", "", qsTr("Select a folder"))) {
             _picksFor = 0;
-        _follow();
+            _gaveKeyboard = false;
+        }
     }
 
-    function _endPick(): void {
-        const number = _picksFor;
-        _picksFor = 0;
-        if (_picked !== "" && DesktopDialogs.number === number)
-            DesktopNewLinks.keepTexts(number, DesktopDialogs.values.name ?? "", _picked);
-        // The user comes back from the picker, which had the keyboard.
-        answered.restart();
+    // Another app can take the picker at once, so this looks at it after the signals.
+    function _followPicker(): void {
+        if (!FileChooserRegistry.active) {
+            if (_gaveKeyboard)
+                answered.restart();
+            _gaveKeyboard = false;
+        }
         _follow();
     }
 
@@ -130,12 +132,19 @@ Item {
         target: FileChooserRegistry
 
         function onOutcomeChanged(): void {
-            if (root._picksFor !== 0 && FileChooserRegistry.lastOutcome === "accepted")
-                root._picked = FileChooserRegistry.lastResultPaths[0] ?? "";
+            const number = root._picksFor;
+            root._picksFor = 0;
+            if (number !== 0 && DesktopDialogs.number === number && FileChooserRegistry.lastOutcome === "accepted")
+                DesktopNewLinks.keepTexts(number, DesktopDialogs.values.name ?? "", FileChooserRegistry.lastResultPaths[0] ?? "");
         }
         function onActiveChanged(): void {
-            if (root._picksFor !== 0 && !FileChooserRegistry.active)
-                root._endPick();
+            if (FileChooserRegistry.active) {
+                root._gaveKeyboard = root._gaveKeyboard || root._takesKeyboard;
+                root._follow();
+            } else {
+                root._picksFor = 0;
+                Qt.callLater(root._followPicker);
+            }
         }
     }
 
@@ -224,7 +233,12 @@ Item {
             panelLayer: PanelWindow.LayerOverlay
             exclusiveZoneEnabled: false
             keyboardFocus: !_holdsQuestion ? PanelWindow.None : root._takesKeyboard ? PanelWindow.Exclusive : PanelWindow.OnDemand
-            inputRegion: [_tasksRect, _questionRect].filter(area => area.width > 0)
+            // The menu of a text field can be larger than its card, and a click beside it closes it.
+            readonly property bool _hasFieldMenu: {
+                const menu = Design.TextMenus.current as Design.FieldMenu;
+                return asks && menu !== null && menu.Window.window === Window.window && menu.isOpen();
+            }
+            inputRegion: _hasFieldMenu ? [Qt.rect(0, 0, width, height)] : [_tasksRect, _questionRect].filter(area => area.width > 0)
 
             on_TasksRectChanged: Qt.callLater(_applyBlur)
             on_QuestionRectChanged: Qt.callLater(_applyBlur)

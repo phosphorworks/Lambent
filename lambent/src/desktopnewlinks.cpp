@@ -101,10 +101,13 @@ void DesktopNewLinks::addApp(quint64 number, const QString& appId)
         Q_EMIT refused(number, {});
         return;
     }
-    // The name of the file. The link still shows the name of the app.
+    // The name of the file, where a dot at the start would hide it. The link still shows the name of the app.
     QString name = entry->name;
     name.replace(u'/', u'-');
-    run(m_opener.links().makeAppLink(entry->filePath, name), number, entry->name);
+    while (name.startsWith(u'.')) {
+        name.removeFirst();
+    }
+    run(m_opener.links().makeAppLink(entry->filePath, name.isEmpty() ? entry->id : name), number, entry->name);
 }
 
 void DesktopNewLinks::addLocation(quint64 number, const QString& name, const QString& address)

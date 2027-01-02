@@ -37,6 +37,8 @@
 #include <algorithm>
 #include <cstdio>
 
+#include <unistd.h>
+
 using namespace Qt::StringLiterals;
 using PhosphorServiceFiles::DesktopFolderModel;
 using PhosphorServiceFiles::FileAction;
@@ -1151,6 +1153,13 @@ private Q_SLOTS:
         QVERIFY(QFile::remove(desktop(u"a.txt"_s)));
         QTRY_COMPARE(dialogs.number(), 0);
 
+        // A write into the same file makes another kind of link of it.
+        show({"App.desktop"});
+        QTRY_VERIFY(fact(u"commandText"_s).isValid());
+        write(desktop(u"App.desktop"_s), "[Desktop Entry]\nType=Link\nName=App\nURL=https://example.org/\n");
+        QTRY_COMPARE(fact(u"url"_s).toString(), u"https://example.org/"_s);
+        QVERIFY(!fact(u"commandText"_s).isValid() && !fact(u"mayLaunch"_s).isValid());
+
         show({PhosphorShellApp::DesktopItems::kTrashName});
         QCOMPARE(fact(u"kind"_s).toInt(), int(PhosphorShellDesktop::IconKind::Trash));
         QCOMPARE(fact(u"items"_s).toInt(), 0);
@@ -1158,6 +1167,32 @@ private Q_SLOTS:
         write(m_home->filePath(u"data/Trash/files/x"_s), "1");
         QTRY_COMPARE(fact(u"items"_s).toInt(), 1);
     }
+    /// A part that nobody can read takes the size away, and the dialog counts again.
+    void aFolderThatLosesItsSize()
+    {
+        if (::geteuid() == 0) {
+            QSKIP("root reads each folder");
+        }
+        const QString closed = desktop(u"Work/closed"_s);
+        QVERIFY(QDir(m_home->path()).mkpath(closed));
+        write(desktop(u"Work/a"_s), "12345");
+        makeParts();
+        QTRY_VERIFY(m_parts->items.isComplete());
+        const auto size = [this] {
+            return m_parts->dialogs.values().value(u"facts"_s).toMap().value(u"size"_s);
+        };
+        m_parts->properties.show({"Work"}, {});
+        QTRY_COMPARE(size().toInt(), 5);
+        const QFileDevice::Permissions all = QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner;
+        const auto open = qScopeGuard([&] {
+            QFile::setPermissions(closed, all);
+        });
+        QVERIFY(QFile::setPermissions(closed, {}));
+        QTRY_VERIFY_WITH_TIMEOUT(!size().isValid(), 15000);
+        QVERIFY(QFile::setPermissions(closed, all));
+        QTRY_COMPARE_WITH_TIMEOUT(size().toInt(), 5, 20000);
+    }
+
     void newLinks()
     {
         QVERIFY(QDir(m_home->path()).mkpath(u"apps"_s));
@@ -1216,6 +1251,25 @@ private Q_SLOTS:
         QCOMPARE(card.value(u"link"_s).toString(), u"location"_s);
         QCOMPARE(card.value(u"label"_s).toString(), u"Bad"_s);
         QCOMPARE(refused.size(), 2);
+        QCOMPARE(made.size(), 4);
+
+        // The folder does not show a file whose name starts with a dot.
+        links.askForLocation(u"DP-1"_s, {8, 1});
+        links.addLocation(dialogs.number(), u".config"_s, u"/tmp"_s);
+        QTRY_COMPARE(cellOf("config.desktop"), QPointF(8, 1));
+
+        // The results wait while the desktop gets another folder, so they get no place on it. Only the signal counts.
+        QSignalSpy newFile(&m_parts->newFiles, &PhosphorShellApp::DesktopNewFiles::made);
+        links.askForLocation(u"DP-1"_s, {7, 4});
+        links.addLocation(dialogs.number(), u"Late"_s, u"/tmp"_s);
+        m_parts->newFiles.makeFolder(u"DP-1"_s, {5, 4});
+        Q_EMIT const_cast<DesktopFolderModel&>(m_parts->items.files()).folderChanged();
+        QCOMPARE(dialogs.number(), 0);
+        QTRY_VERIFY(cellOf("Late.desktop") != QPointF(-1, -1) && cellOf("New folder") != QPointF(-1, -1));
+        QCOMPARE(made.size(), 6);
+        QVERIFY(cellOf("Late.desktop") != QPointF(7, 4));
+        QVERIFY(cellOf("New folder") != QPointF(5, 4));
+        QVERIFY(newFile.isEmpty());
     }
     void theOrderOfTheDialogs()
     {

@@ -49,6 +49,7 @@ DesktopParts::DesktopParts(DesktopSettings& settings, AppStarter& starter,
         // The same names in another folder are other files.
         approvals.forget();
         appChoice.forget();
+        newFiles.forget();
         newLinks.forget();
         dialogs.closeAll();
     });

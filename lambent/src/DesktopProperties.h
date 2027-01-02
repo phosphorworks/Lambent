@@ -6,10 +6,14 @@
 #include <PhosphorShellDesktop/PictureSize.h>
 
 #include <QByteArrayList>
+#include <QElapsedTimer>
 #include <QObject>
 #include <QString>
 #include <QTimer>
 #include <QVariantMap>
+
+#include <chrono>
+#include <optional>
 
 namespace PhosphorServiceFiles {
 struct AppLinkResult;
@@ -50,7 +54,8 @@ private:
     void read();
     void readAgain();
     void takeProperties(const PhosphorServiceFiles::FilePropertiesResult& result);
-    void takeSize(quint64 size);
+    /// The count ended. Nothing when a part has no size, also because it went away during the count.
+    void endCount(std::optional<quint64> size);
     void stop();
 
     const DesktopItems& m_items;
@@ -78,8 +83,12 @@ private:
     quint64 m_fileRead = 0;
     quint64 m_pictureRead = 0;
     quint64 m_linkRead = 0;
-    /// The size did not come yet. It never comes when a part has none.
     bool m_isCounting = false;
+    /// A file changed during the count, so the size is old at its end.
+    bool m_hasChange = false;
+    QElapsedTimer m_countTime;
+    /// The last pause before a new count of a folder that did not change. It gets longer with each such count.
+    std::chrono::milliseconds m_pause{};
 };
 
 } // namespace PhosphorShellApp
