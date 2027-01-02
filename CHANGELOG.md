@@ -492,6 +492,9 @@ All notable changes to Lambent are documented in this file. The format is based 
 
 - The panel "What is new" scrolls with Up, Down, Page Up and Page Down as soon as it opens.
   (phosphorworks/workspace#448)
+- The dock, the "Sign in" button of a network and the release notes open an address with no wait, and the new window gets
+  the focus. Before, the shell could stop for up to 25 s while the desktop portal started. A card tells when nothing opens.
+  (phosphorworks/workspace#424)
 - A translation can give each count and each spoken percent of the bar, the lock screen and the dashboard the plural form
   of its language. (phosphorworks/workspace#388)
 - Lambent quits in order when the terminal that started it closes. Before, SIGHUP ended it at once. Under `nohup` it

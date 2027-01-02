@@ -643,6 +643,25 @@ QVariantMap ofFolder(const FileOpenFailure& failure)
             {QStringLiteral("cause"), openCauseOf(failure.error, true)}};
 }
 
+QVariantMap ofAddress(const QUrl& address, const FileOpenFailure& failure, const QString& trashLabel)
+{
+    using Error = FileOpener::Error;
+    const bool isTrash = address.scheme() == QLatin1String("trash");
+    if (!isTrash && !address.isLocalFile()) {
+        return {{QStringLiteral("open"), QStringLiteral("webPage")},
+                {QStringLiteral("cause"),
+                 failure.error == Error::NoApp ? QStringLiteral("noApp") : QStringLiteral("other")}};
+    }
+    // The texts of "missing" and "folderUnusable" are about the desktop folder.
+    const bool isForAnyFolder = failure.error == Error::ProgramMissing || failure.error == Error::NoTerminal;
+    return {{QStringLiteral("open"), QStringLiteral("file")},
+            {QStringLiteral("count"), 1},
+            {QStringLiteral("failed"), 1},
+            {QStringLiteral("label"), isTrash ? trashLabel : labelOf(QDir::cleanPath(address.toLocalFile()).toUtf8())},
+            {QStringLiteral("appName"), failure.appName},
+            {QStringLiteral("cause"), openCauseOf(isForAnyFolder ? failure.error : Error::OtherError, true)}};
+}
+
 QVariantMap ofDefaultApp(const QString& appName, FileOpener::Error error)
 {
     const auto cause = [error] {
