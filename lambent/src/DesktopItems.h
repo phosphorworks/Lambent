@@ -38,6 +38,8 @@ public:
     /// The text of this icon. When it is gone, it is the name, safe to show.
     [[nodiscard]] QString labelOf(const QByteArray& fileName) const;
 
+    /// Reads the folder again. It is for a change that the folder does not tell, such as a new app.
+    void refresh();
     /// Makes the desktop folder when it does not exist. The files follow by themselves.
     Q_INVOKABLE void makeFolder();
 

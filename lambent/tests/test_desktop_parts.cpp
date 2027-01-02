@@ -1502,6 +1502,60 @@ private Q_SLOTS:
         QVERIFY(cellOf("New folder") != QPointF(5, 4));
         QVERIFY(newFile.isEmpty());
     }
+    void theAppsOfTheLauncher()
+    {
+        // The launcher reads the first folder, and the links count for the apps in the second one.
+        const QByteArray one = "[Desktop Entry]\nType=Application\nName=One\nExec=/bin/sh one\n";
+        const QByteArray two = "[Desktop Entry]\nType=Application\nName=Two\nExec=/bin/sh two\n";
+        for (const QString& folder : {u"apps/"_s, u"data/applications/"_s}) {
+            QVERIFY(QDir(m_home->path()).mkpath(folder));
+            write(m_home->filePath(folder + u"org.one.desktop"_s), one);
+        }
+        makeParts();
+        auto& apps = m_parts->launcherApps;
+        QVERIFY(!apps.hasDesktop());
+        QTRY_VERIFY(apps.hasDesktop());
+        QCOMPARE(apps.apps(), QStringList());
+        m_settings->setIconsShown(false);
+        QVERIFY(!apps.hasDesktop());
+        m_settings->setIconsShown(true);
+        QVERIFY(apps.hasDesktop());
+
+        QSignalSpy made(&m_parts->opener.links(), &PhosphorServiceFiles::AppLinks::finished);
+        apps.add(u"gone"_s);
+        apps.add(u"org.one"_s);
+        // A second press makes no second link.
+        apps.add(u"org.one"_s);
+        QTRY_COMPARE(apps.apps(), QStringList{u"org.one"_s});
+        QTRY_COMPARE(made.size(), 1);
+        QCOMPARE(m_parts->dialogs.number(), 0);
+        QVERIFY(QFile::exists(desktop(u"One.desktop"_s)));
+
+        // The user can have more than one link to an app, with any name.
+        QVERIFY(QFile::copy(desktop(u"One.desktop"_s), desktop(u"Other.desktop"_s)));
+        QTRY_COMPARE(m_parts->items.files().fileNamesOfApp(u"org.one.desktop"_s).size(), 2);
+        QSignalSpy finished(&m_parts->actions, &FileActions::finished);
+        apps.remove(u"gone"_s, u"DP-1"_s);
+        apps.remove(u"org.one"_s, u"DP-1"_s);
+        QTRY_COMPARE(finished.size(), 1);
+        QCOMPARE(finished.at(0).at(0).value<FileActionResult>().error, FileActionError::NoError);
+        QTRY_COMPARE(apps.apps(), QStringList());
+        QVERIFY(!QFile::exists(desktop(u"One.desktop"_s)) && !QFile::exists(desktop(u"Other.desktop"_s)));
+        m_parts->actions.undo();
+        QTRY_COMPARE(finished.size(), 2);
+        QTRY_COMPARE(apps.apps(), QStringList{u"org.one"_s});
+        QVERIFY(QFile::exists(desktop(u"Other.desktop"_s)));
+
+        // The folder does not change when an app comes, so the list of the apps tells it.
+        write(desktop(u"Two.desktop"_s), two);
+        QTRY_VERIFY(m_parts->items.files().rowOf("Two.desktop") >= 0);
+        QCOMPARE(apps.apps(), QStringList{u"org.one"_s});
+        write(m_home->filePath(u"data/applications/org.two.desktop"_s), two);
+        write(m_home->filePath(u"apps/org.two.desktop"_s), two);
+        m_apps->rescan();
+        QTRY_COMPARE(apps.apps(), QStringList({u"org.one"_s, u"org.two"_s}));
+        QVERIFY(m_parts->tasks.tasks().isEmpty());
+    }
     void theOrderOfTheDialogs()
     {
         using Dialogs = PhosphorShellApp::DesktopDialogs;

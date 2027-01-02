@@ -79,7 +79,9 @@ public:
 
     /// The card tells which entries are not in the trash. trashMissing() tells those whose disk has no trash.
     Q_INVOKABLE void moveToTrash(const QByteArrayList& names, const QStringList& fileIds, const QString& monitor);
-    /// A new link of the menu is not made, as in FileTaskValues::ofLink().
+    /// As moveToTrash(), for each link to this app. `appId` is as in FileEntry::appIds.
+    void moveAppLinksToTrash(const QString& appId, const QString& monitor);
+    /// A new link is not made, as in FileTaskValues::ofLink().
     void showLink(const QString& link, const QString& label, PhosphorServiceFiles::AppLinks::Error error);
     /// The user wanted to delete `count` items of the trash. The card tells which ones stay.
     void showEmptyTrash(quint64 count, const PhosphorServiceFiles::FileActionResult& result);
@@ -154,6 +156,8 @@ private:
     /// Changes the questions, and tells it only when the oldest one is another one after it.
     void changeConflicts(const std::function<void()>& change);
     void takeResult(const PhosphorServiceFiles::FileActionResult& result);
+    /// What the desktop shows for these entries now.
+    [[nodiscard]] TrashMove trashMoveOf(const QByteArrayList& names, const QString& monitor) const;
     void endTrashMove(const TrashMove& move, const PhosphorServiceFiles::FileActionResult& result);
     void endLink(const Link& link, const PhosphorServiceFiles::FileActionResult& result);
     void endTransfer(std::vector<Task>::iterator task, const PhosphorServiceFiles::FileActionResult& result);

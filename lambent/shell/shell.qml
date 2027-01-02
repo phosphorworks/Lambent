@@ -1230,9 +1230,13 @@ Item {
             catalog: LauncherCatalog
             decoration: ShellChrome.decorationComponent
             map: Screen.name ? PlacementMap.forScreen(Screen.name) : null
+            hasDesktop: DesktopLauncherApps.hasDesktop
+            desktopApps: DesktopLauncherApps.apps
             Component.onCompleted: reset()
             onActivated: root.closeDrawer()
             onDismissed: root.closeDrawer()
+            onAddToDesktopRequested: appId => DesktopLauncherApps.add(appId)
+            onRemoveFromDesktopRequested: appId => DesktopLauncherApps.remove(appId, Screen.name)
         }
     }
 

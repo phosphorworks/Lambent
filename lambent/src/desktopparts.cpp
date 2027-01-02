@@ -6,6 +6,7 @@
 #include "DesktopSettings.h"
 
 #include <PhosphorShellDesktop/MonitorIconsModel.h>
+#include <PhosphorShellLauncher/AppsProvider.h>
 
 #include <QLoggingCategory>
 #include <QQmlContext>
@@ -42,6 +43,7 @@ DesktopParts::DesktopParts(DesktopSettings& settings, AppStarter& starter,
     , properties(items, opener, dialogs, trash)
     , newLinks(opener, apps, dialogs, places, tasks)
     , drops(actions, items, places, tasks)
+    , launcherApps(items, settings, newLinks, tasks)
 {
     const DesktopFolderModel& files = items.files();
     actions.setFolder(files.folder());
@@ -55,6 +57,9 @@ DesktopParts::DesktopParts(DesktopSettings& settings, AppStarter& starter,
         drops.forget();
         dialogs.closeAll();
     });
+
+    // A link counts for an app only while the app is installed.
+    QObject::connect(&apps, &PhosphorShellLauncher::AppsProvider::entriesChanged, &items, &DesktopItems::refresh);
 
     const auto applySettings = [this, &settings] {
         places.setArrangeAutomatically(settings.arrangeAutomatically());
@@ -150,6 +155,7 @@ void DesktopParts::attach(QQmlContext& context)
     context.setContextProperty(QStringLiteral("DesktopProperties"), &properties);
     context.setContextProperty(QStringLiteral("DesktopNewLinks"), &newLinks);
     context.setContextProperty(QStringLiteral("DesktopDrops"), &drops);
+    context.setContextProperty(QStringLiteral("DesktopLauncherApps"), &launcherApps);
 }
 
 } // namespace PhosphorShellApp

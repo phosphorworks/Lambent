@@ -9,6 +9,7 @@
 #include "DesktopDrops.h"
 #include "DesktopEntryApps.h"
 #include "DesktopItems.h"
+#include "DesktopLauncherApps.h"
 #include "DesktopMonitors.h"
 #include "DesktopNewFiles.h"
 #include "DesktopNewLinks.h"
@@ -58,6 +59,7 @@ struct DesktopParts
     DesktopProperties properties;
     DesktopNewLinks newLinks;
     DesktopDrops drops;
+    DesktopLauncherApps launcherApps;
 
 private:
     /// As DesktopTasks::placedBeside() tells it.

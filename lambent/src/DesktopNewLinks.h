@@ -16,6 +16,7 @@ class DesktopPlaces;
 }
 namespace PhosphorShellLauncher {
 class AppsProvider;
+struct DesktopEntry;
 }
 
 namespace PhosphorShellApp {
@@ -24,8 +25,8 @@ class DesktopDialogs;
 class DesktopOpener;
 class DesktopTasks;
 
-/// The new links of the menu, to an app and to a location. It asks with a dialog, and the dialog stays until the link
-/// is there. Each link gets its place where the user opened the menu.
+/// The new links to an app and to a location. For the menu of the desktop, it asks with a dialog, and the dialog stays
+/// until the link is there. Each of these links gets its place where the user opened the menu.
 class DesktopNewLinks : public QObject
 {
     Q_OBJECT
@@ -43,6 +44,9 @@ public:
     /// The answers of the dialog with this number. While its link is made, another answer does nothing.
     Q_INVOKABLE void addApp(quint64 number, const QString& appId);
     Q_INVOKABLE void addLocation(quint64 number, const QString& name, const QString& address);
+    /// Makes a link to the app with no dialog, in the next free place. While the link is made, another call for the app
+    /// does nothing.
+    void addAppNow(const QString& appId);
     /// What the user typed until now. The card of the dialog can go away and come back, for example with the lock.
     Q_INVOKABLE void keepTexts(quint64 number, const QString& name, const QString& address);
     /// The desktop has another folder now, so a link that is not made yet gets no place on it.
@@ -56,16 +60,20 @@ private:
     struct Request
     {
         bool isApp = false;
-        /// Empty after forget().
-        QString monitor;
-        QPoint cell;
-        /// The dialog, and the name for the link.
+        /// Empty after forget(), and for a link with no dialog.
+        QString monitor = {};
+        QPoint cell = {};
+        /// The dialog, or 0.
         quint64 number = 0;
         QString label = {};
+        /// Only for a link with no dialog.
+        QString appId = {};
     };
 
     [[nodiscard]] QVariantMap appValues() const;
     [[nodiscard]] bool canAdd(quint64 number, bool isApp) const;
+    /// Starts to make the link. The result is the id of the call.
+    quint64 makeAppLink(const PhosphorShellLauncher::DesktopEntry& entry);
     void run(quint64 id, quint64 number, const QString& label);
     void takeResult(const PhosphorServiceFiles::AppLinkResult& result);
 

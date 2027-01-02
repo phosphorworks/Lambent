@@ -89,6 +89,17 @@ void DesktopNewLinks::run(quint64 id, quint64 number, const QString& label)
     m_running.insert(id, request);
 }
 
+quint64 DesktopNewLinks::makeAppLink(const DesktopEntry& entry)
+{
+    // The name of the file, where a dot at the start would hide it. The link still shows the name of the app.
+    QString name = entry.name;
+    name.replace(u'/', u'-');
+    while (name.startsWith(u'.')) {
+        name.removeFirst();
+    }
+    return m_opener.links().makeAppLink(entry.filePath, name.isEmpty() ? entry.id : name);
+}
+
 void DesktopNewLinks::addApp(quint64 number, const QString& appId)
 {
     if (!canAdd(number, true)) {
@@ -101,13 +112,22 @@ void DesktopNewLinks::addApp(quint64 number, const QString& appId)
         Q_EMIT refused(number, {});
         return;
     }
-    // The name of the file, where a dot at the start would hide it. The link still shows the name of the app.
-    QString name = entry->name;
-    name.replace(u'/', u'-');
-    while (name.startsWith(u'.')) {
-        name.removeFirst();
+    run(makeAppLink(*entry), number, entry->name);
+}
+
+void DesktopNewLinks::addAppNow(const QString& appId)
+{
+    if (std::ranges::contains(m_running, appId, &Request::appId)) {
+        return;
     }
-    run(m_opener.links().makeAppLink(entry->filePath, name.isEmpty() ? entry->id : name), number, entry->name);
+    const QList<DesktopEntry> entries = m_apps.entries();
+    const auto entry = std::ranges::find(entries, appId, &DesktopEntry::id);
+    if (entry == entries.cend()) {
+        // The launcher shows the same list, so the app went away at this moment.
+        qCWarning(lcDesktopNewLinks) << "no app for the link:" << appId;
+        return;
+    }
+    m_running.insert(makeAppLink(*entry), {.isApp = true, .label = displayText(entry->name), .appId = appId});
 }
 
 void DesktopNewLinks::addLocation(quint64 number, const QString& name, const QString& address)
