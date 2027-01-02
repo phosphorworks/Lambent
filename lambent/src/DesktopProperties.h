@@ -42,6 +42,9 @@ public:
     /// Shows the properties of these icons. A dialog of other ones goes away.
     Q_INVOKABLE void show(const QByteArrayList& names, const QString& monitor);
 
+    /// How long a new count waits at least: after a change during the last one, and for a folder. For tests.
+    void setPauses(std::chrono::milliseconds afterChange, std::chrono::milliseconds shortest);
+
 private:
     [[nodiscard]] const PhosphorServiceFiles::FileEntry* entryOf(const QByteArray& name) const;
     [[nodiscard]] QByteArrayList presentOf(const QByteArrayList& names) const;
@@ -56,6 +59,8 @@ private:
     void takeProperties(const PhosphorServiceFiles::FilePropertiesResult& result);
     /// The count ended. Nothing when a part has no size, also because it went away during the count.
     void endCount(std::optional<quint64> size);
+    /// Starts the next count after a pause, when a file changed or a folder is there.
+    void countLater(bool isSame);
     void stop();
 
     const DesktopItems& m_items;
@@ -89,6 +94,10 @@ private:
     QElapsedTimer m_countTime;
     /// The last pause before a new count of a folder that did not change. It gets longer with each such count.
     std::chrono::milliseconds m_pause{};
+    std::chrono::milliseconds m_pauseAfterChange{1000};
+    std::chrono::milliseconds m_shortestPause{5000};
+    /// The last read failed, so the log has its reason.
+    bool m_hasFailed = false;
 };
 
 } // namespace PhosphorShellApp

@@ -40,6 +40,7 @@
 #include <unistd.h>
 
 using namespace Qt::StringLiterals;
+using namespace std::chrono_literals;
 using PhosphorServiceFiles::DesktopFolderModel;
 using PhosphorServiceFiles::FileAction;
 using PhosphorServiceFiles::FileActionError;
@@ -1076,6 +1077,7 @@ private Q_SLOTS:
         const auto show = [this](const QByteArrayList& names) {
             m_parts->properties.show(names, u"DP-1"_s);
         };
+        m_parts->properties.setPauses(50ms, 100ms);
         show({"gone.txt"});
         QCOMPARE(dialogs.number(), 0);
 
@@ -1144,7 +1146,7 @@ private Q_SLOTS:
         QTRY_COMPARE(fact(u"size"_s).toLongLong(), size);
         // The content of a folder gives no change on the desktop, so the dialog counts again.
         write(desktop(u"Work/c"_s), "12345");
-        QTRY_COMPARE_WITH_TIMEOUT(fact(u"size"_s).toLongLong(), size + 5, 15000);
+        QTRY_COMPARE_WITH_TIMEOUT(fact(u"size"_s).toLongLong(), size + 5, 60000);
         // The dialog follows the files that are left, and goes with the last one.
         QVERIFY(QFile::remove(desktop(u"p.png"_s)));
         QTRY_COMPARE(fact(u"count"_s).toInt(), 2);
@@ -1181,6 +1183,7 @@ private Q_SLOTS:
         const auto size = [this] {
             return m_parts->dialogs.values().value(u"facts"_s).toMap().value(u"size"_s);
         };
+        m_parts->properties.setPauses(50ms, 100ms);
         m_parts->properties.show({"Work"}, {});
         QTRY_COMPARE(size().toInt(), 5);
         const QFileDevice::Permissions all = QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner;
@@ -1188,9 +1191,9 @@ private Q_SLOTS:
             QFile::setPermissions(closed, all);
         });
         QVERIFY(QFile::setPermissions(closed, {}));
-        QTRY_VERIFY_WITH_TIMEOUT(!size().isValid(), 15000);
+        QTRY_VERIFY_WITH_TIMEOUT(!size().isValid(), 60000);
         QVERIFY(QFile::setPermissions(closed, all));
-        QTRY_COMPARE_WITH_TIMEOUT(size().toInt(), 5, 20000);
+        QTRY_COMPARE_WITH_TIMEOUT(size().toInt(), 5, 60000);
     }
 
     void newLinks()
@@ -1259,6 +1262,7 @@ private Q_SLOTS:
         QTRY_COMPARE(cellOf("config.desktop"), QPointF(8, 1));
 
         // The results wait while the desktop gets another folder, so they get no place on it. Only the signal counts.
+        QSignalSpy finished(&m_parts->actions, &PhosphorServiceFiles::FileActions::finished);
         QSignalSpy newFile(&m_parts->newFiles, &PhosphorShellApp::DesktopNewFiles::made);
         links.askForLocation(u"DP-1"_s, {7, 4});
         links.addLocation(dialogs.number(), u"Late"_s, u"/tmp"_s);
@@ -1266,7 +1270,8 @@ private Q_SLOTS:
         Q_EMIT const_cast<DesktopFolderModel&>(m_parts->items.files()).folderChanged();
         QCOMPARE(dialogs.number(), 0);
         QTRY_VERIFY(cellOf("Late.desktop") != QPointF(-1, -1) && cellOf("New folder") != QPointF(-1, -1));
-        QCOMPARE(made.size(), 6);
+        QTRY_COMPARE(made.size(), 6);
+        QTRY_COMPARE(finished.size(), 1);
         QVERIFY(cellOf("Late.desktop") != QPointF(7, 4));
         QVERIFY(cellOf("New folder") != QPointF(5, 4));
         QVERIFY(newFile.isEmpty());

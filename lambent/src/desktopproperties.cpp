@@ -15,6 +15,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <utility>
 
 namespace {
 Q_LOGGING_CATEGORY(lcDesktopProperties, "phosphorshell.desktop.properties")
@@ -39,9 +40,7 @@ namespace {
 
 using namespace std::chrono_literals;
 
-/// Before a new count of the size.
-constexpr std::chrono::milliseconds kPauseAfterChange = 1s;
-constexpr std::chrono::milliseconds kShortestPause = 5s;
+/// Before a new count of a folder that does not change.
 constexpr std::chrono::milliseconds kLongestPause = 5min;
 
 /// A link to an app or to a location. Its dialog tells what it starts, and not the facts of the small file itself.
@@ -233,6 +232,7 @@ void DesktopProperties::read()
     m_pictureRead = 0;
     m_linkRead = 0;
     m_isCounting = false;
+    m_hasChange = false;
     m_recount.stop();
     m_files.stop();
     m_picture.stop();
@@ -250,7 +250,6 @@ void DesktopProperties::read()
     }
     m_fileRead = m_files.read(m_names, m_ids);
     m_isCounting = true;
-    m_hasChange = false;
     m_countTime.start();
 }
 
@@ -261,13 +260,14 @@ void DesktopProperties::takeProperties(const FilePropertiesResult& result)
         m_facts.remove(fact);
     }
     if (result.error != FileActionError::NoError) {
-        qCWarning(lcDesktopProperties) << "no properties:" << result.reason;
-        m_isCounting = false;
-        m_facts.remove(QStringLiteral("size"));
-        if (m_hasChange) {
-            m_recount.start(kPauseAfterChange);
+        if (!std::exchange(m_hasFailed, true)) {
+            qCWarning(lcDesktopProperties) << "no properties:" << result.reason;
         }
+        m_isCounting = false;
+        // The error can go away with no change of the row.
+        countLater(m_facts.remove(QStringLiteral("size")) == 0);
     } else {
+        m_hasFailed = false;
         m_facts.insert(QStringLiteral("typeText"), result.typeText);
         if (result.isAccessKnown) {
             m_facts.insert(QStringLiteral("canRead"), result.canRead);
@@ -288,10 +288,21 @@ void DesktopProperties::endCount(std::optional<quint64> size)
     } else {
         m_facts.remove(fact);
     }
+    countLater(isSame);
     m_dialogs.setValues(m_number, values());
+}
+
+void DesktopProperties::setPauses(std::chrono::milliseconds afterChange, std::chrono::milliseconds shortest)
+{
+    m_pauseAfterChange = afterChange;
+    m_shortestPause = shortest;
+}
+
+void DesktopProperties::countLater(bool isSame)
+{
     if (m_hasChange) {
         // The pause keeps the disk free while a file grows.
-        m_recount.start(kPauseAfterChange);
+        m_recount.start(m_pauseAfterChange);
         return;
     }
     const bool hasFolder = std::ranges::any_of(m_names, [this](const QByteArray& name) {
@@ -301,7 +312,7 @@ void DesktopProperties::endCount(std::optional<quint64> size)
     if (hasFolder) {
         // The dialog can be open for hours, also behind the lock. So a large folder does not keep the disk busy.
         const auto longer = isSame ? std::min(2 * m_pause, kLongestPause) : 0ms;
-        m_pause = std::max({kShortestPause, longer, 10 * std::chrono::milliseconds(m_countTime.elapsed())});
+        m_pause = std::max({m_shortestPause, longer, 10 * std::chrono::milliseconds(m_countTime.elapsed())});
         m_recount.start(m_pause);
     }
 }
@@ -331,8 +342,9 @@ void DesktopProperties::readAgain()
     // The old size of the same file stays until the new one comes, so its row does not go away for a moment.
     m_facts.insert(facts);
     m_dialogs.setValues(m_number, values());
-    if (m_isCounting && !isOther) {
-        // A new read would start the count at zero, and a file that grows would never get a size.
+    if (!isOther && (m_isCounting || m_hasChange)) {
+        // A new read would start the count at zero, and a file that grows would never get a size. After the count, its
+        // pause runs.
         m_hasChange = true;
         return;
     }
@@ -348,6 +360,7 @@ void DesktopProperties::stop()
     m_isCounting = false;
     m_hasChange = false;
     m_pause = {};
+    m_hasFailed = false;
     m_fileRead = 0;
     m_pictureRead = 0;
     m_linkRead = 0;

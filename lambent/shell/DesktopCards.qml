@@ -58,7 +58,7 @@ Item {
         if (what !== "" && layers.some(layer => layer.hasKeyboard))
             _takesKeyboard = true;
         else if (!had)
-            _takesKeyboard = what !== "" && answered.running;
+            _takesKeyboard = what !== "" && (answered.running || _gaveKeyboard);
         _shown = {
             "what": what,
             "number": what === "dialog" ? DesktopDialogs.number : 0,
@@ -72,6 +72,8 @@ Item {
     property real _picksFor: 0
     // A question had the keyboard when the file picker came.
     property bool _gaveKeyboard: false
+    // The surface of the question has the keyboard, also after a click.
+    property bool _questionIsActive: false
 
     function _pickFolder(): void {
         if (FileChooserRegistry.active)
@@ -139,7 +141,7 @@ Item {
         }
         function onActiveChanged(): void {
             if (FileChooserRegistry.active) {
-                root._gaveKeyboard = root._gaveKeyboard || root._takesKeyboard;
+                root._gaveKeyboard = root._gaveKeyboard || root._takesKeyboard || root._questionIsActive;
                 root._follow();
             } else {
                 root._picksFor = 0;
@@ -180,6 +182,8 @@ Item {
             readonly property bool isPrimary: Boolean(modelData && modelData.isPrimary)
             readonly property bool showsTasks: !root.locked && isPrimary && DesktopFileTasks.tasks.length > 0
             readonly property bool asks: _holdsQuestion && root._shown.what !== ""
+            readonly property bool _isActive: asks && Window.active
+            on_IsActiveChanged: root._questionIsActive = _isActive
             readonly property bool _holdsQuestion: {
                 if (root.locked)
                     return false;
