@@ -11,6 +11,8 @@ All notable changes to Lambent are documented in this file. The format is based 
 
 ### Added
 
+- The desktop shows the files of the desktop folder and the trash as icons on the wallpaper of each monitor. Each icon
+  keeps its place, also after a rename. (phosphorworks/workspace#287)
 - `desktop.json` has the settings of the desktop icons: their size, their order, the previews, and what the desktop
   shows. `lambentctl call config.set desktop.iconSize large` changes one of them. (phosphorworks/workspace#287)
 - Quick Settings has a tile for keep awake. While it is on, the session does not lock, turn the screen off or sleep by

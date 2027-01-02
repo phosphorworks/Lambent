@@ -237,6 +237,15 @@ add_executable(lambent
     # The settings of the desktop icons.
     src/DesktopSettings.h
     src/desktopsettings.cpp
+    # The desktop icons: what they show, where they stand, and how they open.
+    src/DesktopItems.h
+    src/desktopitems.cpp
+    src/DesktopMonitors.h
+    src/desktopmonitors.cpp
+    src/DesktopOpener.h
+    src/desktopopener.cpp
+    src/DesktopParts.h
+    src/desktopparts.cpp
     # Release notes and unseen-update state for WhatsNewPanel and startup toast.
     src/WhatsNewController.h
     src/whatsnewcontroller.cpp

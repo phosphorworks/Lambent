@@ -443,15 +443,29 @@ Item {
         model: PhosphorShell.screens
 
         delegate: WallpaperSurface {
+            id: wallpaper
+
+            readonly property bool isPrimary: Boolean(modelData && modelData.isPrimary)
+
             fallbackWallpaper: Component {
                 DefaultWallpaper {}
             }
             service: PhosphorShell.wallpaper
+            content: Component {
+                DesktopLayer {
+                    focus: true
+                    screen: wallpaper.screen
+                    isPrimary: wallpaper.isPrimary
+                    panels: root._barHosts.concat(root._dockHosts).filter(panel => panel.screen === wallpaper.screen)
+                }
+            }
         }
     }
 
     // The bars, for the surfaces of their transient panels.
     property var _barHosts: []
+    // The docks, for the space that they take from the desktop icons.
+    property var _dockHosts: []
 
     // The outputs where a fullscreen window covers the bar now. The overview
     // shows the bar over each window. Phosphor knows which windows are visible,
@@ -570,8 +584,15 @@ Item {
                 model: PhosphorShell.screens
 
                 delegate: DockHost {
+                    id: dock
+
+                    // A dock that hides only behind windows covers the free desktop.
+                    readonly property bool takesDesktopSpace: Appearance.dockAutoHide === "dodge"
+
                     appsModel: AppRegistry
                     locked: root.sessionLocked
+                    Component.onCompleted: root._dockHosts = root._dockHosts.concat([dock])
+                    Component.onDestruction: root._dockHosts = root._dockHosts.filter(host => host !== dock)
                 }
             }
         }

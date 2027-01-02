@@ -4,6 +4,7 @@
 #include "AudioControl.h"
 #include "BarController.h"
 #include "ControlCenterController.h"
+#include "DesktopParts.h"
 #include "DesktopSettings.h"
 #include "QuickSettingsController.h"
 #include "AirplaneController.h"
@@ -113,6 +114,7 @@
 #include <QCoreApplication>
 #include <QDBusConnection>
 #include <QDBusMessage>
+#include <QDesktopServices>
 #include <QElapsedTimer>
 #include <QEventLoop>
 #include <QFileInfo>
@@ -759,6 +761,10 @@ int main(int argc, char* argv[])
                      });
     // How the desktop shows its icons. Before the engine, as the bell.
     PhosphorShellApp::DesktopSettings desktopSettings;
+    PhosphorShellApp::DesktopParts desktopParts(desktopSettings, appStarter, PhosphorPaths::appStateDir(),
+                                                [](const QUrl& location) {
+                                                    return QDesktopServices::openUrl(location);
+                                                });
     bool appearanceMotionEnabled = true;
     auto syncBellReducedMotion = [&shellMotion, &appearanceMotionEnabled, &systemBellController] {
         systemBellController.setReducedMotion(shellMotion.reducedMotion() || !appearanceMotionEnabled);
@@ -973,8 +979,9 @@ int main(int argc, char* argv[])
     engine.addEngineHook([&systemBellController](QQmlEngine* qmlEngine) {
         qmlEngine->rootContext()->setContextProperty(QStringLiteral("SystemBellRegistry"), &systemBellController);
     });
-    engine.addEngineHook([&desktopSettings](QQmlEngine* qmlEngine) {
+    engine.addEngineHook([&desktopSettings, &desktopParts](QQmlEngine* qmlEngine) {
         qmlEngine->rootContext()->setContextProperty(QStringLiteral("DesktopSettings"), &desktopSettings);
+        desktopParts.attach(*qmlEngine->rootContext());
     });
     engine.addEngineHook([&shellChrome](QQmlEngine* qmlEngine) {
         // A fresh engine (startup, every hot reload): the decoration

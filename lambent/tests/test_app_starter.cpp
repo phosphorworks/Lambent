@@ -134,6 +134,27 @@ private Q_SLOTS:
         QTRY_COMPARE(starts(), u"..."_s);
     }
 
+    /// A start of another class: its answer, and its end with no answer.
+    void aTokenForAnotherStart()
+    {
+        AppStarter starter(slowTokens());
+        starter.setTokenTimeout(std::chrono::milliseconds(300));
+        const QFuture<QString> first = starter.requestToken({});
+        const QFuture<QString> second = starter.requestToken({});
+        answer(0, u"abc"_s);
+        QTRY_VERIFY(first.isFinished());
+        QCOMPARE(first.result(), u"abc"_s);
+        QVERIFY(!second.isFinished());
+        QTRY_VERIFY(second.isFinished());
+        QCOMPARE(second.result(), QString());
+        QVERIFY(m_requests[1]->isCanceled());
+
+        AppStarter without({});
+        const QFuture<QString> none = without.requestToken({});
+        QTRY_VERIFY(none.isFinished());
+        QCOMPARE(none.result(), QString());
+    }
+
     void cancelInTheLookUp()
     {
         AppStarter starter(slowTokens());

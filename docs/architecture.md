@@ -68,7 +68,11 @@ The libraries are LGPL and own no policy. The shell process and its composition 
 | `NotificationController` | The notification history: retained, bounded snapshots with read state, groups, replies, actions and Do not disturb, whose state and end time stay over a restart |
 | `StatusIconsController` | The configurable status-icon group of the bar. It reads the services through a `StatusIconsSource`, which tests replace with a fake. |
 | `LauncherController` | Owns the provider registry and the result model |
-| `AppStarter` | Starts the apps of the launcher, the dock and the bar. Holds the terminal, the variables that no app gets and the source of the activation tokens |
+| `AppStarter` | Starts the apps of the launcher, the dock and the bar, and gives the desktop its tokens. Holds the terminal, the variables that no app gets and the source of the activation tokens |
+| `DesktopParts` | The desktop icons: makes the parts below, connects them, and gives them to `DesktopLayer.qml`. They stay when the scene loads again |
+| `DesktopItems` | What the desktop shows: the files of its folder and the trash, in the order of the settings |
+| `DesktopMonitors` | The grid of each monitor, as its layer tells it |
+| `DesktopOpener` | Opens the icons, with the values and the token of `AppStarter`. Asks before an app link that the user did not allow |
 | `OsdController`, `ToastController` | Send the show request of an IPC call or a notification to the drawer of the bar. `OsdController` refuses an unknown kind of OSD. |
 | `PolkitController`, `PickerController` | The authentication prompt, and the Appearance workspace with its navigation state |
 | `LayerPopoutTransport` | Gives each popout a layer-shell surface of its own |

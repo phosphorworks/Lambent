@@ -1,0 +1,80 @@
+// SPDX-FileCopyrightText: 2026 Phosphor Works Team
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#include "DesktopParts.h"
+
+#include "DesktopSettings.h"
+
+#include <QLoggingCategory>
+#include <QQmlContext>
+
+#include <algorithm>
+#include <utility>
+
+namespace {
+Q_LOGGING_CATEGORY(lcDesktopParts, "phosphorshell.desktop")
+} // namespace
+
+namespace PhosphorShellApp {
+
+using PhosphorServiceFiles::DesktopFolderModel;
+using PhosphorServiceFiles::FileActionError;
+using PhosphorServiceFiles::FileActionResult;
+using PhosphorServiceFiles::FileActions;
+using PhosphorShellDesktop::DesktopPlaces;
+
+DesktopParts::DesktopParts(DesktopSettings& settings, AppStarter& starter, const QString& stateFolder,
+                           DesktopOpener::LocationOpener openLocation)
+    : items(settings, stateFolder + QStringLiteral("/allowed-apps.json"))
+    , opener(starter, items, std::move(openLocation))
+{
+    const DesktopFolderModel& files = items.files();
+    actions.setFolder(files.folder());
+    QObject::connect(&files, &DesktopFolderModel::folderChanged, &actions, [this, &files] {
+        actions.setFolder(files.folder());
+    });
+
+    const auto applySettings = [this, &settings] {
+        places.setArrangeAutomatically(settings.arrangeAutomatically());
+        places.setAlignToGrid(settings.alignToGrid());
+        places.setLocked(settings.lockPlaces());
+    };
+    applySettings();
+    QObject::connect(&settings, &DesktopSettings::changed, &places, applySettings);
+    QObject::connect(&monitors, &DesktopMonitors::changed, &places, [this] {
+        places.setMonitors(monitors.list());
+    });
+    QObject::connect(&items, &DesktopItems::stateChanged, &places, [this] {
+        places.setEntriesComplete(items.isComplete());
+    });
+    places.setEntriesComplete(items.isComplete());
+    places.setStateFile(stateFolder + QStringLiteral("/desktop-places.json"));
+    places.setSource(&items);
+    selection.setPlaces(&places);
+
+    // Each renamed file keeps its place, also after an undo, and also when its scene is gone.
+    QObject::connect(&actions, &FileActions::finished, &places, [this](const FileActionResult& result) {
+        if (result.error != FileActionError::NoError && result.error != FileActionError::Canceled) {
+            qCWarning(lcDesktopParts) << result.action << "failed:" << result.reason;
+        }
+        const QByteArrayList names = result.fileNames.isEmpty() ? QByteArrayList{result.fileName} : result.fileNames;
+        const qsizetype count = std::min({names.size(), result.oldNames.size(), result.fileIds.size()});
+        for (qsizetype i = 0; i < count; ++i) {
+            if (!names[i].isEmpty() && names[i] != result.oldNames[i]) {
+                places.rename(result.oldNames[i], names[i], result.fileIds[i]);
+            }
+        }
+    });
+}
+
+void DesktopParts::attach(QQmlContext& context)
+{
+    context.setContextProperty(QStringLiteral("DesktopFiles"), &items);
+    context.setContextProperty(QStringLiteral("DesktopGrids"), &monitors);
+    context.setContextProperty(QStringLiteral("DesktopIconPlaces"), &places);
+    context.setContextProperty(QStringLiteral("DesktopSelection"), &selection);
+    context.setContextProperty(QStringLiteral("DesktopFileActions"), &actions);
+    context.setContextProperty(QStringLiteral("DesktopFileOpener"), &opener);
+}
+
+} // namespace PhosphorShellApp
