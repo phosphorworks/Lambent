@@ -22,6 +22,11 @@ All notable changes to Lambent are documented in this file. The format is based 
   and it moves them to the trash. It opens a file with another app, shows it in the file manager, opens a terminal in a
   folder, makes a picture the wallpaper, and starts the actions of an app or pins it. Ctrl+D duplicates, Delete moves to
   the trash, and Ctrl+Shift+C copies the path. (phosphorworks/workspace#287)
+- The desktop asks before an app link starts for the first time, and it shows the whole command. It asks for an app when
+  none opens the type of a file, and tells when a disk has no trash. "Make a link" makes a link beside the icon.
+  (phosphorworks/workspace#287)
+- "Empty the trash" in the menu of the trash shows how many items it deletes, and their size, before it deletes them. A
+  card names what stays. (phosphorworks/workspace#287)
 - `desktop.json` has the settings of the desktop icons: their size, their order, the previews, and what the desktop
   shows. `lambentctl call config.set desktop.iconSize large` changes one of them. (phosphorworks/workspace#287)
 - Quick Settings has a tile for keep awake. While it is on, the session does not lock, turn the screen off or sleep by

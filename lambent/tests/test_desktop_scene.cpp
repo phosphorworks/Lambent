@@ -23,6 +23,7 @@
 #include <QDir>
 #include <QFile>
 #include <QGuiApplication>
+#include <QHash>
 #include <QLocale>
 #include <QMetaEnum>
 #include <QQmlComponent>
@@ -39,6 +40,7 @@
 #include <chrono>
 #include <cstdio>
 #include <memory>
+#include <optional>
 #include <unistd.h>
 
 using namespace Qt::StringLiterals;
@@ -367,6 +369,9 @@ private Q_SLOTS:
         qputenv("XDG_DATA_HOME", pathOf(u"data"_s));
         qputenv("XDG_CACHE_HOME", pathOf(u"cache"_s));
         qputenv("XDG_STATE_HOME", pathOf(u"state"_s));
+        // The library looks for no trash on the real disks, and stops the test at a path outside of this folder.
+        write(u"mountinfo"_s, "");
+        qputenv("PHOSPHOR_SERVICE_FILES_TEST_ROOT", QFile::encodeName(m_home->path()));
     }
     void cleanup()
     {
@@ -585,6 +590,155 @@ private Q_SLOTS:
         QTRY_VERIFY(!panel->mapped());
         QCOMPARE(panel->keyboardFocus(), PanelWindow::None);
         QTRY_COMPARE(contentOf(u"Desktop/b.txt"_s), "new");
+    }
+
+    /// The questions of the desktop, one after the other on the monitor of each, and before the one about a name.
+    void theDialogs()
+    {
+        write(u"other/a.txt"_s, "new");
+        write(u"Desktop/a.txt"_s, "old");
+        write(u"Desktop/App.desktop"_s, "[Desktop Entry]\nType=Application\nName=App\nExec=true\n");
+        // A file in the place of the trash.
+        write(u"data/Trash"_s, "x");
+        makeCards();
+        if (QTest::currentTestFailed()) {
+            return;
+        }
+        QTRY_VERIFY(m_parts->items.isComplete());
+        m_layer.hasKeyboard = true;
+        PanelWindow* const primary = panelOn(u"TEST-0"_s);
+        PanelWindow* const panel = panelOn(u"TEST-1"_s);
+        m_parts->opener.open({"App.desktop"}, {}, u"TEST-1"_s);
+        QTRY_VERIFY(panel->mapped());
+        QVERIFY(!primary->mapped());
+        QCOMPARE(panel->keyboardFocus(), PanelWindow::Exclusive);
+        auto* const place = panel->findChild<QQuickItem*>(u"desktopDialog"_s);
+        QVERIFY(place);
+        auto* const allow = itemWith(place, "objectName", u"allowLaunch"_s);
+        QVERIFY(allow);
+        QVERIFY(allow->isVisible());
+        QCOMPARE(regionOf(panel), QList<QRectF>{rectOf(place)});
+        QVERIFY(place->height() > 100);
+        QVERIFY(qAbs(rectOf(place).center().x() - panel->width() / 2) <= 1);
+        QVERIFY(allow->property("title").toString().contains(u"App"_s));
+        QCOMPARE(allow->property("storeUsable").toBool(), true);
+
+        // The next ones wait.
+        const auto& files = m_parts->items.files();
+        const QString id =
+            files.index(files.rowOf("a.txt")).data(PhosphorServiceFiles::DesktopFolderModel::FileIdRole).toString();
+        QSignalSpy asked(&m_parts->actions, &FileActions::conflict);
+        m_parts->tasks.moveToTrash({"a.txt"}, {id}, u"TEST-0"_s);
+        m_parts->tasks.start(
+            {.kind = Transfer::Kind::CopyHere, .entries = {pathOf(u"other/a.txt"_s)}, .monitor = u"TEST-1"_s});
+        QTRY_COMPARE(asked.size(), 1);
+        QVERIFY(!primary->mapped());
+        auto* const conflict = panel->findChild<QQuickItem*>(u"nameConflict"_s);
+        QVERIFY(conflict && !conflict->isVisible());
+        QVERIFY(QMetaObject::invokeMethod(allow, "rejected"));
+        QVERIFY(primary->mapped());
+        QVERIFY(!panel->mapped());
+        auto* const noTrash = itemWith(primary->findChild<QQuickItem*>(u"desktopDialog"_s), "objectName", u"noTrash"_s);
+        QVERIFY(noTrash);
+        QCOMPARE(noTrash->property("title").toString(), u"a.txt cannot go to the trash"_s);
+        QVERIFY(QMetaObject::invokeMethod(noTrash, "accepted"));
+        QVERIFY(!primary->mapped());
+        QVERIFY(panel->mapped());
+        QVERIFY(conflict->isVisible());
+        QCOMPARE(regionOf(panel), QList<QRectF>{rectOf(conflict)});
+        QCOMPARE(contentOf(u"Desktop/a.txt"_s), "old");
+
+        // No app has this id, so the card tells it.
+        m_parts->appChoice.ask("a.txt", u"TEST-1"_s);
+        QTRY_COMPARE(m_parts->dialogs.kind(), u"OpenWith"_s);
+        QVERIFY(!conflict->isVisible());
+        auto* const openWith = itemWith(place, "objectName", u"openWith"_s);
+        QVERIFY(openWith);
+        QCOMPARE(openWith->property("title").toString(), u"Open a.txt with"_s);
+        QVERIFY(QMetaObject::invokeMethod(openWith, "picked", Q_ARG(QString, u"none.desktop"_s), Q_ARG(bool, false)));
+        QCOMPARE(m_parts->dialogs.number(), 0);
+        QTRY_COMPARE(m_parts->tasks.tasks().size(), 1);
+
+        // The file in the place of the trash goes away, and the trash gets an item.
+        QVERIFY(QFile::remove(m_home->filePath(u"data/Trash"_s)));
+        QVERIFY(QDir(m_home->path()).mkpath(u"data/Trash/files"_s));
+        write(u"data/Trash/files/b.txt"_s, "123");
+        QTRY_VERIFY(!m_parts->trash.isEmpty());
+        m_parts->trash.askToEmpty(u"TEST-1"_s);
+        QTRY_COMPARE(m_parts->dialogs.kind(), u"EmptyTrash"_s);
+        auto* const emptyTrash = itemWith(place, "objectName", u"emptyTrash"_s);
+        QVERIFY(emptyTrash);
+        QVERIFY(emptyTrash->property("text").toString().contains(u"1 item (3 "_s));
+        QTRY_VERIFY(emptyTrash->property("_isCalm").toBool());
+        QVERIFY(QMetaObject::invokeMethod(emptyTrash, "accepted"));
+        QCOMPARE(m_parts->dialogs.number(), 0);
+        QTRY_VERIFY(!QFile::exists(m_home->filePath(u"data/Trash/files/b.txt"_s)));
+        QTRY_VERIFY(m_parts->trash.isEmpty());
+
+        // The token of the question comes back as it is.
+        m_parts->approvals.ask("App.desktop", {}, u"TEST-1"_s);
+        QTRY_COMPARE(m_parts->dialogs.kind(), u"AllowLaunch"_s);
+        auto* const second = itemWith(place, "objectName", u"allowLaunch"_s);
+        QVERIFY(second);
+        QSignalSpy allowed(&m_parts->opener.links(), &PhosphorServiceFiles::AppLinks::finished);
+        // The button waits for the time of a double click.
+        QTRY_VERIFY(second->property("_isCalm").toBool());
+        QVERIFY(QMetaObject::invokeMethod(second, "accepted"));
+        QTRY_VERIFY(!allowed.isEmpty());
+        QVERIFY(allowed.at(0).at(0).value<PhosphorServiceFiles::AppLinkResult>().isAllowed);
+    }
+
+    /// A dialog that the user starts on the desktop gets the keyboard, and so does the next question of its answer.
+    void theKeyboardOfTheDialogs()
+    {
+        using Kind = PhosphorShellApp::DesktopDialogs::Kind;
+        write(u"other/a.txt"_s, "new");
+        write(u"Desktop/a.txt"_s, "old");
+        makeCards();
+        if (QTest::currentTestFailed()) {
+            return;
+        }
+        auto& dialogs = m_parts->dialogs;
+        const QVariantMap values{{u"label"_s, u"a.txt"_s}, {u"count"_s, 1}};
+        PanelWindow* const primary = panelOn(u"TEST-0"_s);
+        PanelWindow* const panel = panelOn(u"TEST-1"_s);
+        // The user works in a window while this question comes.
+        m_parts->tasks.start(
+            {.kind = Transfer::Kind::CopyHere, .entries = {pathOf(u"other/a.txt"_s)}, .monitor = u"TEST-1"_s});
+        QTRY_VERIFY(panel->mapped());
+        QCOMPARE(panel->keyboardFocus(), PanelWindow::OnDemand);
+        m_layer.hasKeyboard = true;
+        const quint64 first = dialogs.show(Kind::NoTrash, u"TEST-1"_s, values);
+        QCOMPARE(panel->keyboardFocus(), PanelWindow::Exclusive);
+        auto* const place = panel->findChild<QQuickItem*>(u"desktopDialog"_s);
+        QVERIFY(place);
+        auto* const card = itemWith(place, "objectName", u"noTrash"_s);
+        QVERIFY(card);
+        QTRY_VERIFY(card->hasFocus());
+        m_layer.hasKeyboard = false;
+        dialogs.close(first);
+        const auto question = m_parts->tasks.conflict().value<PhosphorServiceFiles::FileConflict>();
+        m_parts->tasks.answer(question.question, PhosphorServiceFiles::FileConflictAnswer::Skip, false);
+        QVERIFY(!panel->mapped());
+
+        // The answer gives another question a moment later, and a window has the keyboard by then.
+        const quint64 second = dialogs.show(Kind::NoTrash, {}, values);
+        QVERIFY(primary->mapped() && !panel->mapped());
+        QCOMPARE(primary->keyboardFocus(), PanelWindow::Exclusive);
+        QVERIFY(m_root->setProperty("locked", true));
+        QVERIFY(!primary->mapped());
+        QVERIFY(m_root->setProperty("locked", false));
+        QVERIFY(primary->mapped());
+        auto* const other = itemWith(primary->findChild<QQuickItem*>(u"desktopDialog"_s), "objectName", u"noTrash"_s);
+        QVERIFY(other);
+        QTRY_VERIFY(other->hasFocus());
+        dialogs.close(second);
+
+        // A question that comes much later does not take the keyboard. Its monitor is gone.
+        QTest::qWait(1200);
+        dialogs.show(Kind::NoTrash, u"DP-9"_s, values);
+        QVERIFY(primary->mapped());
+        QCOMPARE(primary->keyboardFocus(), PanelWindow::OnDemand);
     }
 
     void stopOfACopy()
@@ -914,12 +1068,14 @@ private Q_SLOTS:
     /// Nothing of the computer can start, so each entry gives a card with the name of what it was for.
     void theEntriesWithNoApp()
     {
-        const auto restore = qScopeGuard([data = qgetenv("XDG_DATA_DIRS"), config = qgetenv("XDG_CONFIG_DIRS"),
-                                          path = qgetenv("PATH"), terminal = qgetenv("TERMINAL")] {
-            qputenv("XDG_DATA_DIRS", data);
-            qputenv("XDG_CONFIG_DIRS", config);
-            qputenv("PATH", path);
-            qputenv("TERMINAL", terminal);
+        QHash<QByteArray, std::optional<QByteArray>> environment;
+        for (const char* const name : {"XDG_DATA_DIRS", "XDG_CONFIG_DIRS", "PATH", "TERMINAL"}) {
+            environment[name] = qEnvironmentVariableIsSet(name) ? std::optional(qgetenv(name)) : std::nullopt;
+        }
+        const auto restore = qScopeGuard([environment] {
+            for (const auto& [name, value] : environment.asKeyValueRange()) {
+                value ? qputenv(name.constData(), *value) : qunsetenv(name.constData());
+            }
         });
         qputenv("XDG_DATA_DIRS", fileTypesOnly(m_home->filePath(u"none"_s)));
         for (const char* const name : {"XDG_CONFIG_DIRS", "PATH"}) {
@@ -1000,6 +1156,33 @@ private Q_SLOTS:
         QVERIFY(QMetaObject::invokeMethod(menu, "copyPathRequested"));
         QCOMPARE(offered.size(), 1);
         QVERIFY(offered.at(0).at(0).toMap().value(u"text/plain"_s).toByteArray().endsWith("/Desktop/a.txt"));
+
+        // The entries with a dialog ask on the monitor of the menu.
+        auto& dialogs = m_parts->dialogs;
+        QVERIFY(QMetaObject::invokeMethod(menu, "otherAppRequested"));
+        QTRY_COMPARE(dialogs.kind(), u"OpenWith"_s);
+        QCOMPARE(dialogs.monitor(), u"TEST-1"_s);
+        dialogs.close(dialogs.number());
+        QVERIFY(QMetaObject::invokeMethod(menu, "linkRequested"));
+        QTRY_COMPARE(contentOf(u"Desktop/Link to a.txt"_s), "1");
+        m_parts->selection.select({QByteArray("Edit.desktop")});
+        QVERIFY(QMetaObject::invokeMethod(menu, "launchingRequested", Q_ARG(bool, true)));
+        QTRY_COMPARE(dialogs.kind(), u"AllowLaunch"_s);
+        QCOMPARE(dialogs.monitor(), u"TEST-1"_s);
+        // Without the dialog, so nothing starts.
+        const auto info = dialogs.values().value(u"info"_s).value<PhosphorServiceFiles::AppLinkInfo>();
+        dialogs.close(dialogs.number());
+        m_parts->opener.links().allow("Edit.desktop", info.token);
+        const auto mayLaunch = [this] {
+            const auto& files = m_parts->items.files();
+            return files.index(files.rowOf("Edit.desktop"))
+                .data(PhosphorServiceFiles::DesktopFolderModel::MayLaunchRole)
+                .toBool();
+        };
+        QTRY_VERIFY(mayLaunch());
+        QVERIFY(QMetaObject::invokeMethod(menu, "launchingRequested", Q_ARG(bool, false)));
+        QTRY_VERIFY(!mayLaunch());
+        QCOMPARE(dialogs.number(), 0);
 
         // It does not wait without an end.
         QVERIFY(menu->parent()->setProperty("waitLimit", 0));

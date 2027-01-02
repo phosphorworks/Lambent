@@ -103,6 +103,9 @@ private Q_SLOTS:
         qputenv("XDG_DATA_HOME", pathOf(u"data"_s));
         qputenv("XDG_CACHE_HOME", pathOf(u"cache"_s));
         qputenv("XDG_STATE_HOME", pathOf(u"state"_s));
+        // The library looks for no trash on the real disks, and stops the test at a path outside of this folder.
+        write(u"mountinfo"_s, "");
+        qputenv("PHOSPHOR_SERVICE_FILES_TEST_ROOT", QFile::encodeName(m_home->path()));
         m_settings = std::make_unique<DesktopSettings>(m_home->filePath(u"desktop.json"_s));
         m_items = std::make_unique<DesktopItems>(*m_settings, m_home->filePath(u"state/allowed.json"_s));
         QVERIFY(m_items->files().folder().startsWith(m_home->path() + u'/'));
@@ -395,6 +398,76 @@ private Q_SLOTS:
         QVERIFY(!Values::ofTrash({"b.desktop"}, {u"My b"_s}, result));
     }
 
+    void whatHasNoTrash()
+    {
+        const QByteArrayList names{"a", "b", "c"};
+        FileActionResult result;
+        result.action = FileAction::MoveToTrash;
+        QCOMPARE(Values::withNoTrash(names, result), QByteArrayList());
+        result.error = FileActionError::NoTrash;
+        QCOMPARE(Values::withNoTrash(names, result), names);
+        // Nobody knows where that one is, so the card tells it.
+        FileActionFailure unsure = failureOf("b", FileActionError::NoTrash);
+        unsure.canBeInTrash = true;
+        result.failures = {failureOf("a", FileActionError::NoPermission), unsure,
+                           failureOf("c", FileActionError::NoTrash)};
+        QCOMPARE(Values::withNoTrash(names, result), QByteArrayList{"c"});
+        result.isUndo = true;
+        QCOMPARE(Values::withNoTrash(names, result), QByteArrayList());
+    }
+
+    void whatStaysInTheTrash()
+    {
+        FileActionResult result;
+        result.action = FileAction::EmptyTrash;
+        QVERIFY(!Values::ofEmptyTrash(3, result));
+        FileActionFailure seen = failureOf("a\nb.txt", FileActionError::NoPermission);
+        seen.isInTrash = true;
+        FileActionFailure unsure = failureOf("c.txt", FileActionError::UsedByUndo);
+        unsure.isUnsure = true;
+        result.error = seen.error;
+        result.failures = {seen, unsure};
+        const std::optional<QVariantMap> values = Values::ofEmptyTrash(3, result);
+        QVERIFY(values);
+        QCOMPARE(values->value(u"isEmptyTrash"_s).toBool(), true);
+        QCOMPARE(values->value(u"count"_s).toInt(), 3);
+        const QVariantList failures = values->value(u"failures"_s).toList();
+        QCOMPARE(failures.size(), 2);
+        const QVariantMap first = failures.at(0).toMap();
+        QVERIFY(!first.value(u"label"_s).toString().contains(u'\n'));
+        QCOMPARE(first.value(u"cause"_s).toString(), u"noPermission"_s);
+        QCOMPARE(first.value(u"isInTrash"_s).toBool(), true);
+        QCOMPARE(first.value(u"isUnsure"_s).toBool(), false);
+        const QVariantMap second = failures.at(1).toMap();
+        QCOMPARE(second.value(u"cause"_s).toString(), u"usedByUndo"_s);
+        QCOMPARE(second.value(u"isInTrash"_s).toBool(), false);
+        QCOMPARE(second.value(u"isUnsure"_s).toBool(), true);
+        // After a stop, nobody knows how many items stay.
+        result.failures.append(failureOf("d.txt", FileActionError::Canceled));
+        QVERIFY(!Values::ofEmptyTrash(3, result));
+    }
+    void aLinkToAnIcon()
+    {
+        write(u"Desktop/notes.txt"_s);
+        QTRY_VERIFY(m_items->files().rowOf("notes.txt") >= 0);
+        QSignalSpy placed(m_tasks.get(), &DesktopTasks::placedBeside);
+        m_tasks->makeLink("notes.txt");
+        QTRY_COMPARE(placed.size(), 1);
+        QCOMPARE(placed.at(0).at(0).value<QByteArrayList>(), QByteArrayList{"Link to notes.txt"});
+        QCOMPARE(placed.at(0).at(1).value<QByteArrayList>(), QByteArrayList{"notes.txt"});
+        QCOMPARE(QFile::symLinkTarget(m_home->filePath(u"Desktop/Link to notes.txt"_s)),
+                 m_items->files().folder() + u"/notes.txt"_s);
+        // The name is taken now.
+        m_tasks->makeLink("notes.txt");
+        QTRY_COMPARE(placed.size(), 2);
+        QVERIFY(m_tasks->tasks().isEmpty());
+        m_tasks->makeLink("gone.txt");
+        QTRY_COMPARE(m_tasks->tasks().size(), 1);
+        QCOMPARE(first().value(u"link"_s).toString(), u"file"_s);
+        QCOMPARE(first().value(u"label"_s).toString(), u"gone.txt"_s);
+        QCOMPARE(first().value(u"cause"_s).toString(), u"missing"_s);
+    }
+
     void whatIsNotMade()
     {
         FileActionResult result;
@@ -427,7 +500,7 @@ private Q_SLOTS:
         const auto& files = m_items->files();
         const QString id =
             files.index(files.rowOf("a.txt")).data(PhosphorServiceFiles::DesktopFolderModel::FileIdRole).toString();
-        m_tasks->moveToTrash({"a.txt", "gone.txt"}, {id, u"1:1"_s});
+        m_tasks->moveToTrash({"a.txt", "gone.txt"}, {id, u"1:1"_s}, {});
         QTRY_COMPARE(m_tasks->tasks().size(), 1);
         QCOMPARE(first().value(u"isTrash"_s).toBool(), true);
         QCOMPARE(first().value(u"count"_s).toInt(), 2);

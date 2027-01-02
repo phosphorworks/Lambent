@@ -248,8 +248,17 @@ add_executable(lambent
     src/desktopopener.cpp
     src/DesktopEntryApps.h
     src/desktopentryapps.cpp
+    src/DesktopTrash.h
+    src/desktoptrash.cpp
     src/DesktopWallpaper.h
     src/desktopwallpaper.cpp
+    # The questions of the desktop, and who asks them.
+    src/DesktopDialogs.h
+    src/desktopdialogs.cpp
+    src/DesktopApprovals.h
+    src/desktopapprovals.cpp
+    src/DesktopAppChoice.h
+    src/desktopappchoice.cpp
     # The copies and moves that run, and what failed.
     src/FileTaskValues.h
     src/filetaskvalues.cpp

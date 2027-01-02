@@ -36,7 +36,6 @@
 #include <cstdio>
 
 using namespace Qt::StringLiterals;
-using PhosphorServiceFiles::AppLinkResult;
 using PhosphorServiceFiles::DesktopFolderModel;
 using PhosphorServiceFiles::FileActions;
 using PhosphorServiceFiles::FileOpenFailure;
@@ -146,6 +145,10 @@ class TestDesktopParts : public QObject
         });
         return text;
     }
+    [[nodiscard]] static PhosphorServiceFiles::AppLinkInfo infoOf(const PhosphorShellApp::DesktopDialogs& dialogs)
+    {
+        return dialogs.values().value(u"info"_s).value<PhosphorServiceFiles::AppLinkInfo>();
+    }
     /// The cell of an icon, or (-1, -1).
     [[nodiscard]] QPointF cellOf(const QByteArray& name)
     {
@@ -170,6 +173,9 @@ private Q_SLOTS:
         qputenv("XDG_DATA_HOME", QFile::encodeName(m_home->filePath(u"data"_s)));
         qputenv("XDG_CACHE_HOME", QFile::encodeName(m_home->filePath(u"cache"_s)));
         qputenv("XDG_STATE_HOME", QFile::encodeName(m_home->filePath(u"state"_s)));
+        // The library looks for no trash on the real disks, and stops the test at a path outside of this folder.
+        write(m_home->filePath(u"mountinfo"_s), "");
+        qputenv("PHOSPHOR_SERVICE_FILES_TEST_ROOT", QFile::encodeName(m_home->path()));
     }
     void cleanup()
     {
@@ -683,16 +689,15 @@ private Q_SLOTS:
 
         // An action asks as the app itself does, and the look at an app asks nothing.
         QSignalSpy asked(&m_parts->opener, &DesktopOpener::approvalNeeded);
-        m_parts->opener.startAction("Edit.desktop", u"new"_s);
-        QTRY_COMPARE(asked.size(), 1);
+        PhosphorShellApp::DesktopDialogs& dialogs = m_parts->dialogs;
+        m_parts->opener.startAction("Edit.desktop", u"new"_s, u"DP-2"_s);
+        QTRY_COMPARE(dialogs.kind(), u"AllowLaunch"_s);
+        QCOMPARE(dialogs.monitor(), u"DP-2"_s);
+        QCOMPARE(asked.size(), 1);
         QCOMPARE(takeOut(), QByteArray());
-        PhosphorServiceFiles::AppLinks links;
-        links.setFolder(m_parts->items.files().folder());
-        links.setApprovalStore(m_parts->items.files().approvalStore());
-        QSignalSpy allowed(&links, &PhosphorServiceFiles::AppLinks::finished);
-        links.allow("Edit.desktop", asked.at(0).at(0).value<AppLinkResult>().info.token);
-        QTRY_COMPARE(allowed.size(), 1);
-        m_parts->opener.startAction("Edit.desktop", u"new"_s);
+        // The start is that of the action.
+        m_parts->approvals.allow(dialogs.number(), infoOf(dialogs).token);
+        QCOMPARE(dialogs.number(), 0);
         out = nextOut();
         QVERIFY2(out.endsWith("|--new."), out.constData());
         QVERIFY(QFile::remove(m_home->filePath(u"edit"_s)));
@@ -803,17 +808,13 @@ private Q_SLOTS:
         QSignalSpy asked(&m_parts->opener, &DesktopOpener::approvalNeeded);
         QSignalSpy failed(&m_parts->opener, &DesktopOpener::failed);
         m_parts->opener.open({"App.desktop"});
-        QTRY_COMPARE(asked.size(), 1);
-        QCOMPARE(asked.at(0).at(0).value<AppLinkResult>().fileName, "App.desktop");
-
-        PhosphorServiceFiles::AppLinks links;
-        links.setFolder(m_parts->items.files().folder());
-        links.setApprovalStore(m_parts->items.files().approvalStore());
-        QSignalSpy allowed(&links, &PhosphorServiceFiles::AppLinks::finished);
-        links.allow("App.desktop", asked.at(0).at(0).value<AppLinkResult>().info.token);
-        QTRY_COMPARE(allowed.size(), 1);
-        QVERIFY(allowed.at(0).at(0).value<AppLinkResult>().isAllowed);
-        m_parts->opener.open({"App.desktop"});
+        PhosphorShellApp::DesktopDialogs& dialogs = m_parts->dialogs;
+        QTRY_COMPARE(dialogs.kind(), u"AllowLaunch"_s);
+        QCOMPARE(infoOf(dialogs).displayName, u"App"_s);
+        // An answer to another question does nothing.
+        m_parts->approvals.allow(dialogs.number() + 1, infoOf(dialogs).token);
+        QVERIFY(dialogs.number() != 0);
+        m_parts->approvals.allow(dialogs.number(), infoOf(dialogs).token);
         const auto content = [&out] {
             QFile file(out);
             return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
@@ -824,6 +825,264 @@ private Q_SLOTS:
         QCOMPARE(content(), "token2.");
         QCOMPARE(asked.size(), 1);
         QCOMPARE(failed.size(), 0);
+        QCOMPARE(dialogs.number(), 0);
+    }
+
+    /// The user must see what starts, so a file that changes under the question gives a new one.
+    void anAppLinkThatChanges()
+    {
+        const auto restore = hideTheComputer();
+        installProgram(m_home->filePath(u"app"_s));
+        const QByteArray start =
+            "[Desktop Entry]\nType=Application\nName=App\nExec=" + QFile::encodeName(m_home->filePath(u"app"_s));
+        write(desktop(u"App.desktop"_s), start + " one\n");
+        makeParts();
+        QTRY_VERIFY(m_parts->items.isComplete());
+        PhosphorShellApp::DesktopDialogs& dialogs = m_parts->dialogs;
+        m_parts->approvals.ask("App.desktop", {}, u"DP-1"_s);
+        QTRY_VERIFY(dialogs.number() != 0);
+        const quint64 first = dialogs.number();
+        const QByteArray token = infoOf(dialogs).token;
+        write(desktop(u"App.desktop"_s), start + " two\n");
+        m_parts->approvals.allow(first, token);
+        QTRY_VERIFY(dialogs.number() > first);
+        QCOMPARE(infoOf(dialogs).command.constLast(), u"two"_s);
+        QCOMPARE(dialogs.monitor(), u"DP-1"_s);
+        QCOMPARE(takeOut(), QByteArray());
+        m_parts->approvals.allow(dialogs.number(), infoOf(dialogs).token);
+        const QByteArray out = nextOut();
+        QVERIFY2(out.endsWith("|two."), out.constData());
+
+        // Without the approval, it asks again. The same link has only one question.
+        const auto mayLaunch = [this] {
+            const DesktopFolderModel& files = m_parts->items.files();
+            return files.index(files.rowOf("App.desktop")).data(DesktopFolderModel::MayLaunchRole).toBool();
+        };
+        QTRY_VERIFY(mayLaunch());
+        m_parts->approvals.disallow("App.desktop");
+        QTRY_VERIFY(!mayLaunch());
+        m_parts->opener.open({"App.desktop"});
+        QTRY_COMPARE(dialogs.kind(), u"AllowLaunch"_s);
+        const quint64 before = dialogs.number();
+        m_parts->opener.open({"App.desktop"});
+        QTRY_VERIFY(dialogs.number() > before);
+        dialogs.close(dialogs.number());
+        QCOMPARE(dialogs.number(), 0);
+    }
+
+    void aListOfAllowedAppsThatCannotBeUsed()
+    {
+        const auto restore = hideTheComputer();
+        installProgram(m_home->filePath(u"app"_s));
+        write(desktop(u"App.desktop"_s),
+              "[Desktop Entry]\nType=Application\nName=App\nExec=" + QFile::encodeName(m_home->filePath(u"app"_s))
+                  + "\n");
+        makeParts();
+        // A folder in the place of the file.
+        QVERIFY(QDir().mkpath(m_parts->items.files().approvalStore()));
+        QTRY_VERIFY(m_parts->items.isComplete());
+        PhosphorShellApp::DesktopDialogs& dialogs = m_parts->dialogs;
+        m_parts->approvals.ask("App.desktop", {}, {});
+        QTRY_COMPARE(dialogs.kind(), u"AllowLaunch"_s);
+        const quint64 first = dialogs.number();
+        m_parts->approvals.allow(first, infoOf(dialogs).token);
+        QTRY_VERIFY(dialogs.number() > first);
+        QCOMPARE(dialogs.values().value(u"storeUsable"_s).toBool(), false);
+        QCOMPARE(infoOf(dialogs).displayName, u"App"_s);
+        QCOMPARE(takeOut(), QByteArray());
+        QVERIFY(m_parts->tasks.tasks().isEmpty());
+    }
+
+    /// The same name in another folder is another file, so no question of the old folder stays or comes late.
+    void anotherFolderUnderAQuestion()
+    {
+        const auto restore = hideTheComputer();
+        write(desktop(u"App.desktop"_s), "[Desktop Entry]\nType=Application\nName=App\nExec=/bin/sh\n");
+        write(desktop(u"a.unknown"_s), "1");
+        makeParts();
+        QTRY_VERIFY(m_parts->items.isComplete());
+        PhosphorShellApp::DesktopDialogs& dialogs = m_parts->dialogs;
+        QSignalSpy listed(&m_parts->opener, &DesktopOpener::appsListed);
+        QSignalSpy read(&m_parts->opener.links(), &PhosphorServiceFiles::AppLinks::finished);
+        const auto ask = [this] {
+            m_parts->approvals.ask("App.desktop", {}, {});
+            m_parts->appChoice.ask("a.unknown", {});
+        };
+        // Only the signal counts here. A real change comes at a time that no test knows.
+        const auto changeFolder = [this] {
+            Q_EMIT const_cast<DesktopFolderModel&>(m_parts->items.files()).folderChanged();
+        };
+        ask();
+        QTRY_VERIFY(listed.size() == 1 && read.size() == 1);
+        QVERIFY(dialogs.number() != 0);
+        changeFolder();
+        QCOMPARE(dialogs.number(), 0);
+        const qsizetype tasks = m_parts->tasks.tasks().size();
+        // The results wait in the event loop while the folder changes.
+        ask();
+        changeFolder();
+        QTRY_VERIFY(listed.size() == 2 && read.size() == 2);
+        QCOMPARE(dialogs.number(), 0);
+        QCOMPARE(m_parts->tasks.tasks().size(), tasks);
+        // A new question comes as before.
+        ask();
+        QTRY_VERIFY(dialogs.number() != 0);
+    }
+
+    /// No installed app opens the type, so the user selects one.
+    void theAppForAFile()
+    {
+        const auto restore = hideTheComputer();
+        installProgram(m_home->filePath(u"view"_s));
+        QVERIFY(QDir(m_home->path()).mkpath(u"data/applications"_s));
+        write(m_home->filePath(u"data/applications/view.desktop"_s),
+              "[Desktop Entry]\nType=Application\nName=View\nMimeType=image/png;\nExec="
+                  + QFile::encodeName(m_home->filePath(u"view"_s)) + " %F\n");
+        for (const QString& name : {u"a.txt"_s, u"b.txt"_s, u"c.txt"_s}) {
+            write(desktop(name), "text");
+        }
+        makeParts();
+        QTRY_VERIFY(m_parts->items.isComplete());
+        PhosphorShellApp::DesktopDialogs& dialogs = m_parts->dialogs;
+        m_parts->opener.open({"a.txt", "b.txt", "gone.txt"}, {}, u"DP-1"_s);
+        QTRY_COMPARE(dialogs.kind(), u"OpenWith"_s);
+        QCOMPARE(dialogs.monitor(), u"DP-1"_s);
+        QCOMPARE(dialogs.values().value(u"label"_s).toString(), u"a.txt"_s);
+        const QVariantList apps = dialogs.values().value(u"apps"_s).toList();
+        QCOMPARE(apps.size(), 1);
+        const auto app = apps.constFirst().value<PhosphorServiceFiles::FileOpenApp>();
+        QCOMPARE(app.name, u"View"_s);
+        // The card tells only the file that is gone.
+        QCOMPARE(m_parts->tasks.tasks().size(), 1);
+        QCOMPARE(m_parts->tasks.tasks().constFirst().toMap().value(u"failed"_s).toInt(), 1);
+
+        m_parts->appChoice.pick(dialogs.number(), app.id, false);
+        QByteArray out = nextOut();
+        QVERIFY2(out.endsWith("/Desktop/a.txt."), out.constData());
+        QTRY_COMPARE(dialogs.values().value(u"label"_s).toString(), u"b.txt"_s);
+
+        // "Always" counts for the files of this type that wait too, and for the next one.
+        QSignalSpy listed(&m_parts->opener, &DesktopOpener::appsListed);
+        m_parts->appChoice.ask("a.txt", u"DP-2"_s);
+        QTRY_COMPARE(listed.size(), 1);
+        QCOMPARE(dialogs.values().value(u"label"_s).toString(), u"b.txt"_s);
+        if (dialogs.values().value(u"mimeType"_s).toString() == u"application/octet-stream"_s) {
+            QSKIP("this computer has no MIME database");
+        }
+        m_parts->appChoice.pick(dialogs.number(), app.id, true);
+        QCOMPARE(dialogs.number(), 0);
+        out = nextOut();
+        QVERIFY2(out.contains("/Desktop/b.txt") && out.contains("/Desktop/a.txt"), out.constData());
+        m_parts->opener.open({"c.txt"});
+        out = nextOut();
+        QVERIFY2(out.endsWith("/Desktop/c.txt."), out.constData());
+        QCOMPARE(dialogs.number(), 0);
+    }
+
+    void theTrashGetsEmpty()
+    {
+        QVERIFY(QDir(m_home->path()).mkpath(u"data/Trash/files"_s));
+        QVERIFY(QDir(m_home->path()).mkpath(u"data/Trash/info"_s));
+        const auto put = [this](const QString& name) {
+            write(m_home->filePath(u"data/Trash/info/"_s + name + u".trashinfo"_s),
+                  "[Trash Info]\nPath=/none/a\nDeletionDate=2026-01-01T00:00:00\n");
+            write(m_home->filePath(u"data/Trash/files/"_s + name), "12345");
+        };
+        const auto left = [this] {
+            return QDir(m_home->filePath(u"data/Trash/files"_s)).entryList(QDir::Files, QDir::Name);
+        };
+        put(u"a"_s);
+        put(u"b"_s);
+        makeParts();
+        auto& trash = m_parts->trash;
+        auto& dialogs = m_parts->dialogs;
+        const auto list = [&dialogs] {
+            return dialogs.values().value(u"list"_s).toMap();
+        };
+        QTRY_VERIFY(!trash.isEmpty());
+        trash.askToEmpty(u"DP-1"_s);
+        QTRY_COMPARE(dialogs.kind(), u"EmptyTrash"_s);
+        QCOMPARE(dialogs.monitor(), u"DP-1"_s);
+        QCOMPARE(list().value(u"count"_s).toInt(), 2);
+        QCOMPARE(list().value(u"size"_s).toInt(), 10);
+        QCOMPARE(list().value(u"isSizeKnown"_s).toBool(), true);
+
+        // "Cancel" deletes nothing, and the old question has no answer any more.
+        const quint64 canceled = dialogs.number();
+        const quint64 oldList = list().value(u"id"_s).toULongLong();
+        dialogs.close(canceled);
+        trash.empty(canceled, oldList);
+
+        // A question that is asked again has the new count. An answer to the one before does nothing.
+        trash.askToEmpty(u"DP-1"_s);
+        QTRY_COMPARE(dialogs.kind(), u"EmptyTrash"_s);
+        const quint64 before = dialogs.number();
+        put(u"c"_s);
+        trash.askToEmpty(u"DP-2"_s);
+        QTRY_COMPARE(list().value(u"count"_s).toInt(), 3);
+        QCOMPARE(dialogs.monitor(), u"DP-2"_s);
+        QVERIFY(dialogs.number() != before);
+        trash.empty(before, list().value(u"id"_s).toULongLong());
+        QVERIFY(dialogs.number() != 0);
+
+        // Another list came, so the yes does not count, and the question comes again.
+        put(u"d"_s);
+        QSignalSpy finished(&m_parts->actions, &FileActions::finished);
+        m_parts->actions.listTrash();
+        QTRY_COMPARE(finished.size(), 1);
+        trash.empty(dialogs.number(), list().value(u"id"_s).toULongLong());
+        QCOMPARE(dialogs.number(), 0);
+        QTRY_COMPARE(list().value(u"count"_s).toInt(), 4);
+        QCOMPARE(dialogs.monitor(), u"DP-2"_s);
+        QCOMPARE(left().size(), 4);
+
+        // What came after the question stays.
+        put(u"e"_s);
+        trash.empty(dialogs.number(), list().value(u"id"_s).toULongLong());
+        QTRY_COMPARE(left(), QStringList{u"e"_s});
+        QCOMPARE(dialogs.number(), 0);
+        QCOMPARE(m_parts->tasks.tasks().size(), 0);
+        QVERIFY(!trash.isEmpty());
+    }
+    void theOrderOfTheDialogs()
+    {
+        using Dialogs = PhosphorShellApp::DesktopDialogs;
+        Dialogs dialogs;
+        QSignalSpy changed(&dialogs, &Dialogs::numberChanged);
+        QSignalSpy closed(&dialogs, &Dialogs::closed);
+        const QString name = u"fileName"_s;
+        const quint64 a = dialogs.show(Dialogs::Kind::AllowLaunch, u"DP-1"_s, {{name, u"a"_s}});
+        const quint64 b = dialogs.show(Dialogs::Kind::AllowLaunch, u"DP-2"_s, {{name, u"b"_s}});
+        const quint64 other = dialogs.show(Dialogs::Kind::OpenWith, u"DP-1"_s, {{name, u"b"_s}});
+        QCOMPARE(dialogs.number(), a);
+        QCOMPARE(dialogs.kind(), u"AllowLaunch"_s);
+        QCOMPARE(changed.size(), 1);
+        // The question about b comes again at its place, and the one that shows stays.
+        const quint64 again = dialogs.show(Dialogs::Kind::AllowLaunch, u"DP-2"_s, {{name, u"b"_s}});
+        QCOMPARE(changed.size(), 1);
+        QCOMPARE(closed.size(), 1);
+        QCOMPARE(closed.at(0).at(0).toULongLong(), b);
+        // With no file, each one counts.
+        dialogs.show(Dialogs::Kind::NoTrash, {}, {});
+        dialogs.show(Dialogs::Kind::NoTrash, {}, {});
+        dialogs.close(a);
+        QCOMPARE(dialogs.number(), again);
+        QCOMPARE(dialogs.monitor(), u"DP-2"_s);
+        // Also when it shows.
+        const quint64 third = dialogs.show(Dialogs::Kind::AllowLaunch, u"DP-1"_s, {{name, u"b"_s}});
+        QCOMPARE(dialogs.number(), third);
+        QCOMPARE(dialogs.monitor(), u"DP-1"_s);
+        QCOMPARE(closed.size(), 3);
+        dialogs.close(third);
+        QCOMPARE(dialogs.number(), other);
+        QCOMPARE(dialogs.kind(), u"OpenWith"_s);
+        dialogs.close(other);
+        dialogs.close(a);
+        QCOMPARE(closed.size(), 5);
+        dialogs.closeAll();
+        QCOMPARE(dialogs.number(), 0);
+        QCOMPARE(dialogs.kind(), QString());
+        QCOMPARE(closed.size(), 7);
     }
 
     /// The clipboard of the session has no part in it: the contents come back at once, as the session gives them.

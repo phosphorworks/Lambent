@@ -36,11 +36,18 @@ DesktopParts::DesktopParts(DesktopSettings& settings, AppStarter& starter,
     , clipboard(actions, tasks)
     , newFiles(actions, places, tasks)
     , wallpaper(items, tasks)
+    , approvals(opener, dialogs)
+    , appChoice(opener, items, dialogs)
+    , trash(actions, dialogs, tasks)
 {
     const DesktopFolderModel& files = items.files();
     actions.setFolder(files.folder());
     QObject::connect(&files, &DesktopFolderModel::folderChanged, &actions, [this, &files] {
         actions.setFolder(files.folder());
+        // The same names in another folder are other files.
+        approvals.forget();
+        appChoice.forget();
+        dialogs.closeAll();
     });
 
     const auto applySettings = [this, &settings] {
@@ -65,6 +72,13 @@ DesktopParts::DesktopParts(DesktopSettings& settings, AppStarter& starter,
     QObject::connect(&opener, &DesktopOpener::folderFailed, &tasks, &DesktopTasks::showFolder);
     QObject::connect(&opener, &DesktopOpener::terminalFailed, &tasks, &DesktopTasks::showTerminal);
 
+    QObject::connect(&tasks, &DesktopTasks::trashMissing, &dialogs,
+                     [this](const QStringList& labels, bool isFolder, const QString& monitor) {
+                         dialogs.show(DesktopDialogs::Kind::NoTrash, monitor,
+                                      {{QStringLiteral("label"), labels.constFirst()},
+                                       {QStringLiteral("isFolder"), isFolder},
+                                       {QStringLiteral("count"), labels.size()}});
+                     });
     QObject::connect(&tasks, &DesktopTasks::placedBeside, &places,
                      [this](const QByteArrayList& names, const QByteArrayList& originals) {
                          placeBeside(names, originals);
@@ -116,6 +130,10 @@ void DesktopParts::attach(QQmlContext& context)
     context.setContextProperty(QStringLiteral("DesktopNewFiles"), &newFiles);
     context.setContextProperty(QStringLiteral("DesktopEntryApps"), &entryApps);
     context.setContextProperty(QStringLiteral("DesktopWallpaper"), &wallpaper);
+    context.setContextProperty(QStringLiteral("DesktopDialogs"), &dialogs);
+    context.setContextProperty(QStringLiteral("DesktopApprovals"), &approvals);
+    context.setContextProperty(QStringLiteral("DesktopAppChoice"), &appChoice);
+    context.setContextProperty(QStringLiteral("DesktopTrash"), &trash);
 }
 
 } // namespace PhosphorShellApp

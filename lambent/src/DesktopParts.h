@@ -2,13 +2,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include "DesktopAppChoice.h"
+#include "DesktopApprovals.h"
 #include "DesktopClipboard.h"
+#include "DesktopDialogs.h"
 #include "DesktopEntryApps.h"
 #include "DesktopItems.h"
 #include "DesktopMonitors.h"
 #include "DesktopNewFiles.h"
 #include "DesktopOpener.h"
 #include "DesktopTasks.h"
+#include "DesktopTrash.h"
 #include "DesktopWallpaper.h"
 
 #include <PhosphorServiceFiles/FileActions.h>
@@ -44,6 +48,10 @@ struct DesktopParts
     DesktopClipboard clipboard;
     DesktopNewFiles newFiles;
     DesktopWallpaper wallpaper;
+    DesktopDialogs dialogs;
+    DesktopApprovals approvals;
+    DesktopAppChoice appChoice;
+    DesktopTrash trash;
 
 private:
     /// As DesktopTasks::placedBeside() tells it.

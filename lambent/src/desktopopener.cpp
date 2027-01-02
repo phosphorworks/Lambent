@@ -127,7 +127,7 @@ void DesktopOpener::withToken(const QByteArrayList& fileNames, std::function<voi
         });
 }
 
-void DesktopOpener::open(const QByteArrayList& fileNames, const QString& appId)
+void DesktopOpener::open(const QByteArrayList& fileNames, const QString& appId, const QString& monitor)
 {
     QByteArrayList files = fileNames;
     if (files.removeAll(DesktopItems::kTrashName) > 0) {
@@ -138,15 +138,15 @@ void DesktopOpener::open(const QByteArrayList& fileNames, const QString& appId)
     if (files.isEmpty()) {
         return;
     }
-    withToken(files, [this, files, appId](const QString& token) {
-        m_opens.insert(m_opener.open(files, appId, token), files);
+    withToken(files, [this, files, appId, monitor](const QString& token) {
+        m_opens.insert(m_opener.open(files, appId, token), {files, monitor, {}, m_opener.folder()});
     });
 }
 
-void DesktopOpener::startAction(const QByteArray& fileName, const QString& action)
+void DesktopOpener::startAction(const QByteArray& fileName, const QString& action, const QString& monitor)
 {
-    withToken({fileName}, [this, fileName, action](const QString& token) {
-        m_links.launch(fileName, action, token);
+    withToken({fileName}, [this, fileName, action, monitor](const QString& token) {
+        m_launches.insert(m_links.launch(fileName, action, token), {{fileName}, monitor, action, m_links.folder()});
     });
 }
 
@@ -174,9 +174,26 @@ quint64 DesktopOpener::readLink(const QByteArray& fileName)
     return m_links.inspect(fileName);
 }
 
-void DesktopOpener::ask(const QByteArray& fileName)
+void DesktopOpener::setDefaultApp(const QString& mimeType, const QString& appId)
 {
-    m_questions.insert(m_links.inspect(fileName));
+    m_opener.setDefaultApp(mimeType, appId);
+}
+
+AppLinks& DesktopOpener::links()
+{
+    return m_links;
+}
+
+void DesktopOpener::tellFailure(const QByteArray& fileName, const FileOpenResult& result)
+{
+    qCWarning(lcDesktopOpen) << "cannot list the apps for" << fileName << ":" << result.reason;
+    Q_EMIT failed({FileOpenFailure{fileName, result.error, result.reason}}, 1);
+}
+
+void DesktopOpener::tellLinkFailure(const AppLinkResult& result)
+{
+    qCWarning(lcDesktopOpen) << "cannot start the app link" << result.fileName << ":" << result.reason;
+    Q_EMIT failed({FileOpenFailure{result.fileName, linkErrorOf(result.error), result.reason}}, 1);
 }
 
 void DesktopOpener::openFolder()
@@ -289,10 +306,13 @@ void DesktopOpener::takeOpened(const FileOpenResult& result)
         failure.error = result.error == FileOpener::Error::NoApp ? FileOpener::Error::OtherError : result.error;
         Q_EMIT failed({failure}, 1);
     }
+    if (result.operation == FileOpener::Operation::SetDefaultApp && result.error != FileOpener::Error::NoError) {
+        qCWarning(lcDesktopOpen) << "cannot change the default app of" << result.mimeType << ":" << result.reason;
+    }
     if (result.operation != FileOpener::Operation::Open) {
         return;
     }
-    const QByteArrayList files = m_opens.take(result.id);
+    const auto [files, monitor, action, folder] = m_opens.take(result.id);
     QList<FileOpenFailure> failures = result.failures;
     if (failures.isEmpty() && result.error != FileOpener::Error::NoError) {
         // No entry had its turn, for example because the folder is away.
@@ -301,9 +321,18 @@ void DesktopOpener::takeOpened(const FileOpenResult& result)
         }
     }
     QList<FileOpenFailure> shown;
-    for (const FileOpenFailure& failure : std::as_const(failures)) {
-        if (failure.error == FileOpener::Error::NotAllowed) {
-            ask(failure.fileName);
+    for (FileOpenFailure failure : std::as_const(failures)) {
+        const bool isQuestion = failure.error == FileOpener::Error::NotAllowed
+            || failure.error == FileOpener::Error::StoreUnusable || failure.error == FileOpener::Error::NoApp;
+        if (isQuestion && folder != m_opener.folder()) {
+            failure.error = FileOpener::Error::FileMissing;
+        }
+        if (failure.error == FileOpener::Error::NotAllowed || failure.error == FileOpener::Error::StoreUnusable) {
+            Q_EMIT approvalNeeded(failure.fileName, {}, monitor, failure.error == FileOpener::Error::NotAllowed);
+            continue;
+        }
+        if (failure.error == FileOpener::Error::NoApp) {
+            Q_EMIT appNeeded(failure.fileName, monitor);
             continue;
         }
         qCWarning(lcDesktopOpen) << "cannot open" << failure.fileName << ":" << failure.reason;
@@ -316,34 +345,29 @@ void DesktopOpener::takeOpened(const FileOpenResult& result)
 
 void DesktopOpener::takeLinkResult(const AppLinkResult& result)
 {
-    if (result.operation == AppLinks::Operation::Launch && result.error != AppLinks::Error::NoError) {
-        if (result.error == AppLinks::Error::NotAllowed) {
-            ask(result.fileName);
+    if (result.operation == AppLinks::Operation::Inspect) {
+        Q_EMIT linkRead(result);
+        return;
+    }
+    if (result.operation != AppLinks::Operation::Launch) {
+        return;
+    }
+    const Open start = m_launches.take(result.id);
+    switch (result.error) {
+    case AppLinks::Error::NoError:
+        return;
+    case AppLinks::Error::NotAllowed:
+    case AppLinks::Error::StoreUnusable:
+        if (start.folder != m_links.folder()) {
+            Q_EMIT failed({FileOpenFailure{result.fileName, FileOpener::Error::FileMissing, result.reason}}, 1);
             return;
         }
-        qCWarning(lcDesktopOpen) << "cannot start an action of" << result.fileName << ":" << result.reason;
-        Q_EMIT failed({FileOpenFailure{result.fileName, linkErrorOf(result.error), result.reason}}, 1);
+        Q_EMIT approvalNeeded(result.fileName, start.action, start.monitor,
+                              result.error == AppLinks::Error::NotAllowed);
         return;
+    default:
+        tellLinkFailure(result);
     }
-    if (result.operation != AppLinks::Operation::Inspect) {
-        return;
-    }
-    if (m_questions.remove(result.id)) {
-        takeInspected(result);
-    } else {
-        Q_EMIT linkRead(result);
-    }
-}
-
-void DesktopOpener::takeInspected(const AppLinkResult& result)
-{
-    if (result.error != AppLinks::Error::NoError) {
-        qCWarning(lcDesktopOpen) << "cannot read the app link" << result.fileName << ":" << result.reason;
-        // The file changed between the two looks, or it cannot be read any more.
-        Q_EMIT failed({FileOpenFailure{result.fileName, FileOpener::Error::OtherError, result.reason}}, 1);
-        return;
-    }
-    Q_EMIT approvalNeeded(result);
 }
 
 } // namespace PhosphorShellApp

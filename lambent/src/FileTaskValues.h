@@ -61,6 +61,17 @@ struct Transfer
 /// order. An entry on a disk with no trash is not in it, because NoTrashDialog tells that.
 [[nodiscard]] std::optional<QVariantMap> ofTrash(const QByteArrayList& names, const QStringList& labels,
                                                  const PhosphorServiceFiles::FileActionResult& result);
+/// Those of `names` that stay because their disk has no trash.
+[[nodiscard]] QByteArrayList withNoTrash(const QByteArrayList& names,
+                                         const PhosphorServiceFiles::FileActionResult& result);
+/// A trash that still has items after the user emptied it. `count` is how many items the question had. A stop has none,
+/// because nobody knows how many items stay.
+[[nodiscard]] std::optional<QVariantMap> ofEmptyTrash(quint64 count,
+                                                      const PhosphorServiceFiles::FileActionResult& result);
+/// A new link that is not made. `link` is the value of the card, and `label` is what the card names, safe to show. A
+/// stop has none.
+[[nodiscard]] std::optional<QVariantMap> ofLink(const QString& link, const QString& label,
+                                                const PhosphorServiceFiles::FileActionResult& result);
 /// A new folder or file that is not made. `make` is the value of the card, and `fileName` is the name for a file from
 /// a template. A stop that left nothing behind has none.
 [[nodiscard]] std::optional<QVariantMap> ofNew(const QString& make, const QByteArray& fileName,

@@ -35,6 +35,8 @@ public:
     [[nodiscard]] const PhosphorServiceFiles::DesktopFolderModel& files() const;
     [[nodiscard]] bool isComplete() const;
     [[nodiscard]] PhosphorServiceFiles::FolderState state() const;
+    /// The text of this icon. When it is gone, it is the name, safe to show.
+    [[nodiscard]] QString labelOf(const QByteArray& fileName) const;
 
     /// Makes the desktop folder when it does not exist. The files follow by themselves.
     Q_INVOKABLE void makeFolder();

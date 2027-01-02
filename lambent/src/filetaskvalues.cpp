@@ -440,6 +440,29 @@ std::optional<QVariantMap> ofRename(const QByteArrayList& names, const FileActio
          isOne && result.error == FileActionError::Exists ? QStringLiteral("nameTaken") : causeOf(result.error)}};
 }
 
+/// The dialog tells it, and not the card.
+static bool staysForNoTrash(const FileActionFailure& failure)
+{
+    return failure.error == FileActionError::NoTrash && !failure.canBeInTrash;
+}
+
+QByteArrayList withNoTrash(const QByteArrayList& names, const FileActionResult& result)
+{
+    if (result.isUndo || result.error == FileActionError::NoError) {
+        return {};
+    }
+    if (result.failures.isEmpty()) {
+        return result.error == FileActionError::NoTrash ? names : QByteArrayList();
+    }
+    QByteArrayList missed;
+    for (const FileActionFailure& failure : result.failures) {
+        if (staysForNoTrash(failure)) {
+            missed.append(failure.fileName);
+        }
+    }
+    return missed;
+}
+
 std::optional<QVariantMap> ofTrash(const QByteArrayList& names, const QStringList& labels,
                                    const FileActionResult& result)
 {
@@ -454,12 +477,11 @@ std::optional<QVariantMap> ofTrash(const QByteArrayList& names, const QStringLis
     QStringList unsure;
     qsizetype failed = 0;
     for (const FileActionFailure& failure : result.failures) {
-        const bool hasNoTrash = failure.error == FileActionError::NoTrash;
-        if (hasNoTrash && !failure.canBeInTrash) {
+        if (staysForNoTrash(failure)) {
             continue;
         }
         if (failed++ == 0) {
-            cause = hasNoTrash ? QStringLiteral("other") : causeOf(failure.error);
+            cause = failure.error == FileActionError::NoTrash ? QStringLiteral("other") : causeOf(failure.error);
         }
         if (failure.canBeInTrash) {
             unsure.append(labelAt(failure.fileName));
@@ -479,6 +501,34 @@ std::optional<QVariantMap> ofTrash(const QByteArrayList& names, const QStringLis
                        {QStringLiteral("label"), names.size() == 1 ? labelAt(names.constFirst()) : QString()},
                        {QStringLiteral("cause"), cause},
                        {QStringLiteral("unsure"), unsure}};
+}
+
+std::optional<QVariantMap> ofEmptyTrash(quint64 count, const FileActionResult& result)
+{
+    if (result.failures.isEmpty()
+        || std::ranges::contains(result.failures, FileActionError::Canceled, &FileActionFailure::error)) {
+        return {};
+    }
+    QVariantList failures;
+    for (const FileActionFailure& failure : result.failures) {
+        failures.append(QVariantMap{{QStringLiteral("label"), labelOf(failure.fileName)},
+                                    {QStringLiteral("cause"), causeOf(failure.error)},
+                                    {QStringLiteral("isInTrash"), failure.isInTrash},
+                                    {QStringLiteral("isUnsure"), failure.isUnsure}});
+    }
+    return QVariantMap{{QStringLiteral("isEmptyTrash"), true},
+                       {QStringLiteral("count"), count},
+                       {QStringLiteral("failures"), failures}};
+}
+
+std::optional<QVariantMap> ofLink(const QString& link, const QString& label, const FileActionResult& result)
+{
+    if (result.error == FileActionError::NoError || result.error == FileActionError::Canceled) {
+        return {};
+    }
+    return QVariantMap{{QStringLiteral("link"), link},
+                       {QStringLiteral("label"), label},
+                       {QStringLiteral("cause"), causeOf(result.error)}};
 }
 
 std::optional<QVariantMap> ofNew(const QString& make, const QByteArray& fileName, const FileActionResult& result)

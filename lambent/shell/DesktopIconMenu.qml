@@ -90,10 +90,12 @@ Item {
         anchors.fill: parent
         apps: DesktopEntryApps.apps
         canPin: DesktopEntryApps.appId !== ""
+        trashIsEmpty: DesktopTrash.isEmpty
 
         onOpenRequested: root.view.openRequested(DesktopSelection.names)
-        onOpenWithRequested: appId => DesktopFileOpener.open(DesktopSelection.names, appId)
-        onAppActionRequested: actionId => DesktopFileOpener.startAction(DesktopSelection.names[0], actionId)
+        onOpenWithRequested: appId => DesktopFileOpener.open(DesktopSelection.names, appId, root.view.monitor)
+        onOtherAppRequested: DesktopAppChoice.ask(DesktopSelection.names[0], root.view.monitor)
+        onAppActionRequested: actionId => DesktopFileOpener.startAction(DesktopSelection.names[0], actionId, root.view.monitor)
         onTerminalRequested: DesktopFileOpener.openTerminal(DesktopSelection.names[0])
         onShowInFilesRequested: DesktopFileOpener.showInFolder(DesktopSelection.names[0])
         onShowOriginalRequested: DesktopFileOpener.showOriginal(DesktopSelection.names[0])
@@ -105,11 +107,19 @@ Item {
         onCopyPathRequested: DesktopClipboard.copyPaths(root._files())
         onCutRequested: root.view.cutRequested(DesktopSelection.names, root._fileIds())
         onCopyRequested: root.view.copyRequested(DesktopSelection.names)
+        onLaunchingRequested: on => {
+            if (on)
+                DesktopApprovals.ask(DesktopSelection.names[0], "", root.view.monitor);
+            else
+                DesktopApprovals.disallow(DesktopSelection.names[0]);
+        }
         onDuplicateRequested: root._duplicate()
+        onLinkRequested: DesktopFileTasks.makeLink(DesktopSelection.names[0])
         onArchiveRequested: DesktopFileTasks.pack(root._files(), root._fileIds(), root.view.monitor)
         onRenameRequested: root.view.renameSelected()
         onTrashRequested: root._remove()
         onRemoveRequested: root._remove()
+        onEmptyTrashRequested: DesktopTrash.askToEmpty(root.view.monitor)
     }
 
     // Each entry works on the selection, so the menu is only for the icons that it opened for. They can go away, and
