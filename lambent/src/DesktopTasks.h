@@ -94,6 +94,8 @@ public:
     Q_INVOKABLE void answer(quint64 question, PhosphorServiceFiles::FileConflictAnswer answer, bool forAll);
 
 Q_SIGNALS:
+    /// Each start(), also that of a second try. finished() of the actions comes later.
+    void started(quint64 id, const PhosphorShellApp::FileTaskValues::Transfer& transfer);
     void tasksChanged();
     void conflictChanged();
     void undoKindChanged();

@@ -238,7 +238,7 @@ private Q_SLOTS:
         FileActionResult result;
         result.action = FileAction::MoveToTrash;
         result.isUndo = true;
-        QVERIFY(!Values::ofUndo(result));
+        QVERIFY(!Values::ofUndo(result, "/desk"));
         result.error = FileActionError::PartlyRemoved;
         result.undoNames = {"a", "b"};
         // The library gives an entry that came back in part in both lists.
@@ -247,7 +247,7 @@ private Q_SLOTS:
         FileActionFailure rest = failureOf("b", FileActionError::NoPermission);
         rest.isInTrash = true;
         result.failures = {part, rest};
-        const std::optional<QVariantMap> values = Values::ofUndo(result);
+        const std::optional<QVariantMap> values = Values::ofUndo(result, "/desk");
         QVERIFY(values);
         QCOMPARE(values->value(u"undo"_s).toString(), u"trash"_s);
         QCOMPARE(values->value(u"partial"_s).toStringList(), QStringList{u"a"_s});
@@ -269,7 +269,7 @@ private Q_SLOTS:
         result.undoNames = {"a.txt"};
         result.count = 1;
         const auto first = [&] {
-            return Values::ofUndo(result)->value(u"failures"_s).toList().value(0).toMap();
+            return Values::ofUndo(result, "/desk")->value(u"failures"_s).toList().value(0).toMap();
         };
         QCOMPARE(first().value(u"isBack"_s).toBool(), false);
         QCOMPARE(first().value(u"original"_s).toString(), u"gone"_s);
@@ -277,6 +277,29 @@ private Q_SLOTS:
         QVERIFY(!first().contains(u"isIncomplete"_s));
         result.failures[0].canOriginalBeThere = true;
         QCOMPARE(first().value(u"originalCanBeThere"_s).toBool(), true);
+    }
+
+    /// The card names each folder but the desktop, so the user looks at the right place for the file that stays.
+    void thePlacesOfAnUndo()
+    {
+        FileActionFailure failure = failureOf("a.txt", FileActionError::SourceKept);
+        failure.outcome = FileOutcome::BothStay;
+        failure.newName = "a.txt";
+        failure.oldName = "a.txt";
+        failure.oldFolder = "/desk";
+        FileActionResult result = failed(failure);
+        result.isUndo = true;
+        result.undoNames = {"a.txt"};
+        result.count = 1;
+        result.undoFolder = "/desk/USB";
+        QVariantMap values = *Values::ofUndo(result, "/desk");
+        QCOMPARE(values.value(u"place"_s).toString(), u"USB"_s);
+        QCOMPARE(values.value(u"failures"_s).toList().value(0).toMap().value(u"oldPlace"_s).toString(), QString());
+        result.undoFolder = "/desk";
+        result.failures[0].oldFolder = "/other";
+        values = *Values::ofUndo(result, "/desk");
+        QCOMPARE(values.value(u"place"_s).toString(), QString());
+        QCOMPARE(values.value(u"failures"_s).toList().value(0).toMap().value(u"oldPlace"_s).toString(), u"other"_s);
     }
 
     /// The disk reported an error for an entry that has its name again.
@@ -291,10 +314,10 @@ private Q_SLOTS:
         result.oldNames = {"new 1", "new 2"};
         result.failures = {failureOf("new 2", FileActionError::OtherError)};
         // The card has no text for it, so there is no row that stays for ever.
-        QVERIFY(!Values::ofUndo(result));
+        QVERIFY(!Values::ofUndo(result, "/desk"));
         result.fileNames.removeLast();
         result.oldNames.removeLast();
-        const std::optional<QVariantMap> values = Values::ofUndo(result);
+        const std::optional<QVariantMap> values = Values::ofUndo(result, "/desk");
         QVERIFY(values);
         QCOMPARE(values->value(u"count"_s).toInt(), 2);
         QCOMPARE(values->value(u"done"_s).toInt(), 1);

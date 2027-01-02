@@ -233,7 +233,13 @@ QVariantMap ofPackEnd(const FileActionResult& result)
     return values;
 }
 
-QVariantMap ofMovedBack(const FileActionFailure& failure)
+/// The name of the folder, or nothing for the desktop.
+QString placeOf(const QByteArray& folder, const QByteArray& desktop)
+{
+    return folder == desktop ? QString() : labelOf(folder);
+}
+
+QVariantMap ofMovedBack(const FileActionFailure& failure, const QByteArray& desktop)
 {
     const bool isBack = !failure.newName.isEmpty();
     QVariantMap values = outcomeOf(failure, failure.oldName.isEmpty() ? nameOf(failure.fileName) : failure.oldName);
@@ -246,7 +252,7 @@ QVariantMap ofMovedBack(const FileActionFailure& failure)
         values.insert(QStringLiteral("original"), QStringLiteral("gone"));
         values.insert(QStringLiteral("originalCanBeThere"), failure.canOriginalBeThere);
     }
-    values.insert(QStringLiteral("oldPlace"), labelOf(failure.oldFolder));
+    values.insert(QStringLiteral("oldPlace"), placeOf(failure.oldFolder, desktop));
     values.insert(QStringLiteral("oldFolder"), failure.oldFolder);
     values.insert(QStringLiteral("hasHiddenCopy"), failure.hasHiddenCopy);
     if (!isBack && !failure.hasHiddenCopy && !failure.isOriginalHidden) {
@@ -367,7 +373,7 @@ std::optional<QVariantMap> ofEnd(const Transfer& transfer, const FileActionResul
                        {QStringLiteral("failures"), failures}};
 }
 
-std::optional<QVariantMap> ofUndo(const FileActionResult& result)
+std::optional<QVariantMap> ofUndo(const FileActionResult& result, const QByteArray& desktop)
 {
     const QString undo = undoOf(result.action);
     if (!result.isUndo || result.error == FileActionError::NoError || undo.isEmpty() || isPlainStop(result)) {
@@ -392,7 +398,7 @@ std::optional<QVariantMap> ofUndo(const FileActionResult& result)
             partial.append(labelOf(failure.fileName));
         }
         if (isMove) {
-            failures.append(ofMovedBack(failure));
+            failures.append(ofMovedBack(failure, desktop));
         } else if (failure.replacedState != ReplacedState::NotTold) {
             failures.append(QVariantMap{{QStringLiteral("label"), labelOf(failure.fileName)},
                                         {QStringLiteral("oldInTrash"), textOf(failure.replacedState)}});
@@ -422,6 +428,7 @@ std::optional<QVariantMap> ofUndo(const FileActionResult& result)
                        {QStringLiteral("cause"), cause},
                        {QStringLiteral("inTrash"), inTrash},
                        {QStringLiteral("partial"), partial},
+                       {QStringLiteral("place"), isMove ? placeOf(result.undoFolder, desktop) : QString()},
                        {QStringLiteral("failures"), failures}};
 }
 

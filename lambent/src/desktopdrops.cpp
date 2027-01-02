@@ -17,7 +17,6 @@
 #include <QLoggingCategory>
 #include <QSet>
 
-#include <chrono>
 #include <utility>
 
 namespace {
@@ -33,6 +32,7 @@ using PhosphorServiceFiles::EntryKind;
 using PhosphorServiceFiles::FileActionError;
 using PhosphorServiceFiles::FileActionResult;
 using PhosphorServiceFiles::FileActions;
+using PhosphorServiceFiles::FileConflict;
 using PhosphorServiceFiles::FileEntry;
 using PhosphorServiceFiles::FileShare;
 using PhosphorServiceFiles::FileTransferProgress;
@@ -46,9 +46,6 @@ QString uriList()
 {
     return QStringLiteral("text/uri-list");
 }
-
-/// A folder that the desktop made shows in this time. A later one with its name is another folder.
-constexpr std::chrono::seconds kRowLimit{5};
 
 QByteArray nameOf(const QByteArray& path)
 {
@@ -111,10 +108,12 @@ DesktopDrops::DesktopDrops(FileActions& actions, const DesktopItems& items, Desk
     connect(&m_share, &FileShare::failed, this, [](quint64, const QString& reason) {
         qCDebug(lcDesktopDrops) << "programs in a sandbox cannot read the drag:" << reason;
     });
-    connect(&actions, &FileActions::transferProgress, this, [this](const FileTransferProgress& progress) {
-        // The places wait only a few seconds for a file, and a large one takes longer.
-        if (const auto spot = m_spots.constFind(progress.id); spot != m_spots.cend() && !m_places.hasFile(spot->name)) {
-            expect(*spot, spot->name);
+    connect(&tasks, &DesktopTasks::started, this, &DesktopDrops::takeStart);
+    connect(&actions, &FileActions::transferProgress, this, &DesktopDrops::takeProgress);
+    connect(&actions, &FileActions::conflict, this, [this](const FileConflict& conflict) {
+        // Another program took the name after the start.
+        if (const auto spot = m_spots.find(conflict.id); spot != m_spots.end() && spot->name == conflict.fileName) {
+            spot->name.clear();
         }
     });
     connect(&actions, &FileActions::finished, this, &DesktopDrops::takeResult);
@@ -158,7 +157,10 @@ QVariantMap DesktopDrops::readList(const QByteArray& list) const
 
 void DesktopDrops::copyHere(const QByteArrayList& names, const QString& monitor, double column, double row)
 {
-    startAt({.kind = Transfer::Kind::CopyHere, .entries = pathsOf(m_actions, names), .monitor = monitor}, column, row);
+    m_tasks.start({.kind = Transfer::Kind::CopyHere,
+                   .entries = pathsOf(m_actions, names),
+                   .monitor = monitor,
+                   .cell = QPointF(column, row)});
 }
 
 void DesktopDrops::copyInto(const QByteArrayList& names, const QByteArray& folder, const QString& folderId,
@@ -185,9 +187,10 @@ void DesktopDrops::moveInto(const QByteArrayList& names, const QStringList& file
 void DesktopDrops::takeFiles(const QByteArrayList& paths, bool isMove, const QString& monitor, double column,
                              double row)
 {
-    startAt(
-        {.kind = isMove ? Transfer::Kind::MoveHere : Transfer::Kind::CopyHere, .entries = paths, .monitor = monitor},
-        column, row);
+    m_tasks.start({.kind = isMove ? Transfer::Kind::MoveHere : Transfer::Kind::CopyHere,
+                   .entries = paths,
+                   .monitor = monitor,
+                   .cell = QPointF(column, row)});
 }
 
 void DesktopDrops::takeFilesInto(const QByteArrayList& paths, bool isMove, const QByteArray& folder,
@@ -200,16 +203,33 @@ void DesktopDrops::takeFilesInto(const QByteArrayList& paths, bool isMove, const
                    .folderId = folderId});
 }
 
-void DesktopDrops::startAt(const Transfer& transfer, double column, double row)
+void DesktopDrops::takeStart(quint64 id, const Transfer& transfer)
 {
-    const quint64 id = m_tasks.start(transfer);
-    if (id == 0) {
+    if (id == 0 || !transfer.cell) {
         return;
     }
-    const Spot spot{nameOf(transfer.entries.value(0)), transfer.monitor, {column, row}};
+    const QByteArray name = nameOf(transfer.entries.value(0));
+    const Spot spot{m_places.hasFile(name) ? QByteArray() : name, transfer.monitor, *transfer.cell};
     m_spots.insert(id, spot);
-    if (!m_places.hasFile(spot.name)) {
+    if (!spot.name.isEmpty()) {
         expect(spot, spot.name);
+    }
+}
+
+void DesktopDrops::takeProgress(const FileTransferProgress& progress)
+{
+    const auto found = m_spots.constFind(progress.id);
+    if (found == m_spots.cend()) {
+        return;
+    }
+    if (!progress.firstNewName.isEmpty()) {
+        // It can have a number, and the other files can still take long.
+        const Spot spot = *found;
+        m_spots.erase(found);
+        expect(spot, progress.firstNewName);
+    } else if (!found->name.isEmpty() && !m_places.hasFile(found->name)) {
+        // The places wait only a few seconds for a file, and a large one takes longer.
+        expect(*found, found->name);
     }
 }
 
@@ -225,30 +245,49 @@ void DesktopDrops::moveToNewFolder(const QByteArrayList& names, const QStringLis
     }
 }
 
+void DesktopDrops::dropNameWishes()
+{
+    for (Gathering& gathering : m_gatherings) {
+        gathering.wantsName = false;
+    }
+    for (Gathering& filling : m_fillings) {
+        filling.wantsName = false;
+    }
+}
+
 void DesktopDrops::takeResult(const FileActionResult& result)
 {
-    if (m_spots.contains(result.id)) {
-        // The name can have a number now.
-        const Spot spot = m_spots.take(result.id);
-        if (!result.fileNames.isEmpty()) {
-            expect(spot, result.fileNames.constFirst());
-        }
-    } else if (m_gatherings.contains(result.id)) {
-        Gathering gathering = m_gatherings.take(result.id);
-        if (result.error != FileActionError::NoError) {
-            m_tasks.showNew(QStringLiteral("folder"), {}, result);
-            return;
-        }
-        gathering.limit.setRemainingTime(kRowLimit);
-        m_newFolders.insert(result.fileName, gathering);
-        Q_EMIT placedBeside({result.fileName}, {gathering.names.constFirst()});
-        fillNewFolder();
+    // The last progress told the first new name, when there is one.
+    m_spots.remove(result.id);
+    if (m_gatherings.contains(result.id)) {
+        fillNewFolder(m_gatherings.take(result.id), result);
     } else if (m_fillings.contains(result.id)) {
-        const Transfer filling = m_fillings.take(result.id);
-        if (!result.fileNames.isEmpty()) {
+        const Gathering filling = m_fillings.take(result.id);
+        if (!result.fileNames.isEmpty() && filling.wantsName) {
             Q_EMIT filled(filling.folder, filling.monitor);
         }
     }
+}
+
+void DesktopDrops::fillNewFolder(Gathering gathering, const FileActionResult& made)
+{
+    if (made.error != FileActionError::NoError) {
+        m_tasks.showNew(QStringLiteral("folder"), {}, made);
+        return;
+    }
+    gathering.folder = made.fileName;
+    // The selection can have icons of other monitors too, and the name field opens on this one.
+    const QVariantList icons =
+        m_places.inDesktopOrder(QVariantList(gathering.names.cbegin(), gathering.names.cend()), gathering.monitor);
+    Q_EMIT placedBeside({made.fileName},
+                        {icons.isEmpty() ? gathering.names.constFirst() : icons.constFirst().toByteArray()});
+    const quint64 id = m_tasks.start({.kind = Transfer::Kind::MoveInto,
+                                      .entries = gathering.names,
+                                      .fileIds = gathering.fileIds,
+                                      .monitor = gathering.monitor,
+                                      .folder = made.fileName,
+                                      .folderId = made.fileIds.value(0)});
+    m_fillings.insert(id, gathering);
 }
 
 void DesktopDrops::lookAtFolders()
@@ -266,36 +305,12 @@ void DesktopDrops::lookAtFolders()
         m_folderIds = ids;
         m_sameDisk.look(names, ids);
     }
-    fillNewFolder();
-}
-
-void DesktopDrops::fillNewFolder()
-{
-    const DesktopFolderModel& files = m_items.files();
-    m_newFolders.removeIf([](const auto& waiting) {
-        return waiting.value().limit.hasExpired();
-    });
-    for (const QByteArray& folder : m_newFolders.keys()) {
-        const int row = files.rowOf(folder);
-        if (row < 0) {
-            continue;
-        }
-        const Gathering gathering = m_newFolders.take(folder);
-        const Transfer transfer{.kind = Transfer::Kind::MoveInto,
-                                .entries = gathering.names,
-                                .fileIds = gathering.fileIds,
-                                .monitor = gathering.monitor,
-                                .folder = folder,
-                                .folderId = toText(files.entries()[size_t(row)].id)};
-        m_fillings.insert(m_tasks.start(transfer), transfer);
-    }
 }
 
 void DesktopDrops::forget()
 {
     m_spots.clear();
     m_gatherings.clear();
-    m_newFolders.clear();
     m_fillings.clear();
 }
 

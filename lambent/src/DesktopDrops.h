@@ -8,15 +8,12 @@
 #include <PhosphorServiceFiles/SameDiskFolders.h>
 
 #include <QByteArrayList>
-#include <QDeadlineTimer>
 #include <QHash>
 #include <QObject>
 #include <QPointF>
 #include <QStringList>
 #include <QTimer>
 #include <QVariantMap>
-
-#include <optional>
 
 namespace PhosphorShellDesktop {
 class DesktopPlaces;
@@ -63,41 +60,45 @@ public:
                                double row);
     Q_INVOKABLE void takeFilesInto(const QByteArrayList& paths, bool isMove, const QByteArray& folder,
                                    const QString& folderId, const QString& monitor);
-    /// Makes a folder beside the first icon and moves the icons into it. filled() comes at the end.
+    /// Makes a folder beside the first icon on this monitor and moves the icons into it. filled() comes at the end.
     Q_INVOKABLE void moveToNewFolder(const QByteArrayList& names, const QStringList& fileIds, const QString& monitor);
 
+    /// The user types a name somewhere, so filled() does not come for a folder that is not ready yet.
+    void dropNameWishes();
     /// The desktop has another folder now, so nothing that still runs gets a place on it.
     void forget();
 
 Q_SIGNALS:
     /// The new folder belongs near this icon.
     void placedBeside(const QByteArrayList& names, const QByteArrayList& originals);
-    /// At least one icon is in the new folder.
+    /// At least one icon is in the new folder, and the user can give it a name.
     void filled(const QByteArray& folder, const QString& monitor);
 
 private:
     struct Spot
     {
-        /// The name that the first file should get.
+        /// The name that the first file should get. Empty when it is taken, because that icon stays at its place.
         QByteArray name;
         QString monitor;
         QPointF cell;
     };
-    /// Icons that wait for their new folder.
+    /// Icons that wait for their new folder, or that move into it.
     struct Gathering
     {
         QByteArrayList names;
         QStringList fileIds;
         QString monitor;
-        QDeadlineTimer limit = {};
+        QByteArray folder = {};
+        bool wantsName = true;
     };
 
-    void startAt(const FileTaskValues::Transfer& transfer, double column, double row);
+    void takeStart(quint64 id, const FileTaskValues::Transfer& transfer);
+    void takeProgress(const PhosphorServiceFiles::FileTransferProgress& progress);
     void expect(const Spot& spot, const QByteArray& name);
     void takeResult(const PhosphorServiceFiles::FileActionResult& result);
+    /// The new folder is made or not, and the icons move into it.
+    void fillNewFolder(Gathering gathering, const PhosphorServiceFiles::FileActionResult& made);
     void lookAtFolders();
-    /// Starts the move when the new folder has its row, which tells its id.
-    void fillNewFolder();
 
     PhosphorServiceFiles::FileActions& m_actions;
     const DesktopItems& m_items;
@@ -110,13 +111,11 @@ private:
     QByteArrayList m_folderNames;
     QStringList m_folderIds;
 
-    /// By the id of the action.
+    /// The drops whose first new file has no place yet, by the id of the action.
     QHash<quint64, Spot> m_spots;
+    /// By the id of the new folder, and by the id of the move into it.
     QHash<quint64, Gathering> m_gatherings;
-    /// The new folders with no row yet, by their names.
-    QHash<QByteArray, Gathering> m_newFolders;
-    /// The moves into a new folder.
-    QHash<quint64, FileTaskValues::Transfer> m_fillings;
+    QHash<quint64, Gathering> m_fillings;
 };
 
 } // namespace PhosphorShellApp

@@ -5,6 +5,7 @@
 
 #include "DesktopItems.h"
 
+#include <QFile>
 #include <QTimer>
 
 #include <algorithm>
@@ -142,6 +143,7 @@ quint64 DesktopTasks::start(const Transfer& transfer)
         break;
     }
     follow(id, transfer);
+    Q_EMIT started(id, transfer);
     return id;
 }
 
@@ -323,7 +325,7 @@ void DesktopTasks::takeResult(const FileActionResult& result)
         endLink(m_links.take(result.id), result);
         return;
     }
-    add(FileTaskValues::ofUndo(result));
+    add(FileTaskValues::ofUndo(result, QFile::encodeName(m_actions.folder())));
 }
 
 void DesktopTasks::endTrashMove(const TrashMove& move, const FileActionResult& result)

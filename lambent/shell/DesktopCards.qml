@@ -184,6 +184,9 @@ Item {
             readonly property bool asks: _holdsQuestion && root._shown.what !== ""
             readonly property bool _isActive: asks && Window.active
             on_IsActiveChanged: root._questionIsActive = _isActive
+            // A monitor can go away while its question has the keyboard.
+            Component.onDestruction: if (_isActive)
+                root._questionIsActive = false
             readonly property bool _holdsQuestion: {
                 if (root.locked)
                     return false;

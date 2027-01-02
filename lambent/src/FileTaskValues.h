@@ -7,6 +7,7 @@
 #include <PhosphorServiceFiles/FileOpener.h>
 
 #include <QByteArrayList>
+#include <QPointF>
 #include <QString>
 #include <QVariantMap>
 
@@ -50,6 +51,8 @@ struct Transfer
     /// The name of the folder icon and its role `fileId`. Empty for the desktop.
     QByteArray folder = {};
     QString folderId = {};
+    /// The cell of the drop on `monitor`, for the first new file.
+    std::optional<QPointF> cell = {};
 
     [[nodiscard]] bool operator==(const Transfer&) const = default;
 };
@@ -63,7 +66,9 @@ struct Transfer
 [[nodiscard]] std::optional<QVariantMap> ofEnd(const Transfer& transfer,
                                                const PhosphorServiceFiles::FileActionResult& result);
 
-[[nodiscard]] std::optional<QVariantMap> ofUndo(const PhosphorServiceFiles::FileActionResult& result);
+/// `desktop` is the path of the desktop folder, which the card does not name.
+[[nodiscard]] std::optional<QVariantMap> ofUndo(const PhosphorServiceFiles::FileActionResult& result,
+                                                const QByteArray& desktop);
 /// A rename that has an entry with no new name. `names` are the ones of the request.
 [[nodiscard]] std::optional<QVariantMap> ofRename(const QByteArrayList& names,
                                                   const PhosphorServiceFiles::FileActionResult& result);

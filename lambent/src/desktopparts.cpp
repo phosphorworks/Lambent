@@ -95,6 +95,7 @@ DesktopParts::DesktopParts(DesktopSettings& settings, AppStarter& starter,
                      });
     // As each new folder, it gets the field for its name.
     QObject::connect(&drops, &DesktopDrops::filled, &newFiles, &DesktopNewFiles::made);
+    QObject::connect(&newFiles, &DesktopNewFiles::nameWishesDropped, &drops, &DesktopDrops::dropNameWishes);
     QObject::connect(&selection, &IconSelection::renameStarted, &newFiles, &DesktopNewFiles::dropNameWishes);
 
     // Each renamed file keeps its place, also after an undo, and also when its scene is gone.
