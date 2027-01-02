@@ -7,6 +7,7 @@
 
 #include <PhosphorServiceClipboard/ClipboardFormats.h>
 
+#include <QFile>
 #include <QLoggingCategory>
 
 namespace {
@@ -23,6 +24,7 @@ using PhosphorServiceFiles::FilePasteError;
 
 DesktopClipboard::DesktopClipboard(PhosphorServiceFiles::FileActions& actions, DesktopTasks& tasks, QObject* parent)
     : QObject(parent)
+    , m_actions(actions)
     , m_tasks(tasks)
 {
     m_files.setActions(&actions);
@@ -38,12 +40,31 @@ void DesktopClipboard::connectTo(ClipboardFormats& session)
             qCWarning(lcDesktopClipboard, "the clipboard did not take the files");
         }
     });
+    connect(this, &DesktopClipboard::textOffered, &session, [&session](const QVariantMap& contents) {
+        if (!session.write(contents)) {
+            qCWarning(lcDesktopClipboard, "the clipboard did not take the paths");
+        }
+    });
     session.setFormats(FileClipboard::formats());
 }
 
 FileClipboard* DesktopClipboard::files()
 {
     return &m_files;
+}
+
+void DesktopClipboard::copyPaths(const QByteArrayList& names)
+{
+    if (names.isEmpty()) {
+        return;
+    }
+    const QByteArray folder = QFile::encodeName(m_actions.folder()) + '/';
+    QByteArrayList paths;
+    for (const QByteArray& name : names) {
+        paths.append(folder + name);
+    }
+    const QByteArray text = paths.join('\n');
+    Q_EMIT textOffered({{QStringLiteral("text/plain;charset=utf-8"), text}, {QStringLiteral("text/plain"), text}});
 }
 
 void DesktopClipboard::paste(const QString& monitor)

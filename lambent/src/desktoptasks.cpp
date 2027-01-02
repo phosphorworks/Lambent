@@ -355,9 +355,14 @@ void DesktopTasks::showFolder(const FileOpenFailure& failure)
     add(FileTaskValues::ofFolder(failure));
 }
 
-void DesktopTasks::showTerminal(const FileOpenFailure& failure)
+void DesktopTasks::showTerminal(const FileOpenFailure& failure, const QString& folder)
 {
-    add(FileTaskValues::ofTerminal(failure));
+    add(FileTaskValues::ofTerminal(failure, folder));
+}
+
+void DesktopTasks::showWallpaper(const QString& label, const PhosphorShellPicker::WallpaperError& error)
+{
+    add(FileTaskValues::ofWallpaper(label, error));
 }
 
 void DesktopTasks::stop(quint64 id)

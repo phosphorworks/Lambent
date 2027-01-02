@@ -109,6 +109,25 @@ public:
     }
 };
 
+/// The launcher of the menu of an app link.
+class TestCatalog final : public QObject
+{
+    Q_OBJECT
+
+public:
+    QStringList pinned;
+    Q_INVOKABLE bool isPinned(const QString& id) const
+    {
+        return pinned.contains(id);
+    }
+    Q_INVOKABLE void togglePinned(const QString& id)
+    {
+        if (!pinned.removeOne(id)) {
+            pinned.append(id);
+        }
+    }
+};
+
 /// What the cards read of a bar.
 class TestBar final : public QObject
 {
@@ -136,6 +155,7 @@ class TestDesktopScene : public QObject
     std::unique_ptr<AppsProvider> m_apps;
     std::unique_ptr<DesktopParts> m_parts;
     std::unique_ptr<SettingsPages> m_pages;
+    TestCatalog m_catalog;
     TestScreens m_screens;
     std::unique_ptr<PhosphorShell::ScreenModel> m_screenModel;
     TestShell m_shell;
@@ -187,6 +207,7 @@ class TestDesktopScene : public QObject
         QQmlContext& context = *m_engine->rootContext();
         context.setContextProperty(u"PhosphorShell"_s, &m_shell);
         context.setContextProperty(u"ShellEffects"_s, &m_effects);
+        context.setContextProperty(u"LauncherCatalog"_s, &m_catalog);
         context.setContextProperty(u"DesktopSettings"_s, m_settings.get());
         context.setContextProperty(u"SettingsPages"_s, m_pages.get());
         m_parts->attach(context);
@@ -322,6 +343,8 @@ class TestDesktopScene : public QObject
 private Q_SLOTS:
     void initTestCase()
     {
+        // No test may reach the file manager of the user. Nothing used the bus before this.
+        qputenv("DBUS_SESSION_BUS_ADDRESS", "unix:path=/nonexistent");
         QLocale::setDefault(QLocale(QLocale::English, QLocale::UnitedStates));
         PhosphorShell::registerQmlTypes();
         PhosphorServiceFiles::registerQmlTypes();
@@ -836,6 +859,61 @@ private Q_SLOTS:
         ask("trashRequested");
         QTRY_COMPARE(contentOf(u"data/Trash/files/b.tar.gz"_s), "2");
         QCOMPARE(contentOf(u"Desktop/a.txt"_s), "1");
+    }
+
+    /// The menu waits for the actions of the app, and a file does not wait for its apps.
+    void theMenuOfAnAppLink()
+    {
+        const QByteArray app =
+            "[Desktop Entry]\nType=Application\nName=Edit\nActions=new;\nExec=true\n"
+            "[Desktop Action new]\nName=New window\nExec=true --new\n";
+        for (const QString& folder : {u"apps"_s, u"data/applications"_s}) {
+            QVERIFY(QDir(m_home->path()).mkpath(folder));
+            write(folder + u"/org.edit.desktop"_s, app);
+        }
+        write(u"Desktop/Edit.desktop"_s, app);
+        write(u"Desktop/a.txt"_s, "1");
+        m_catalog.pinned = {u"org.edit"_s};
+        makeWindow();
+        if (QTest::currentTestFailed()) {
+            return;
+        }
+        QTRY_VERIFY(cellOf("Edit.desktop") != QPointF(-1, -1) && cellOf("a.txt") != QPointF(-1, -1));
+        auto* const menu = m_root->findChild<QObject*>(u"iconMenu"_s);
+        QVERIFY(menu);
+        const auto open = [&](const QByteArray& name) {
+            m_parts->selection.select({name});
+            QVERIFY(QMetaObject::invokeMethod(m_root.get(), "menuRequested", Q_ARG(QPointF, pointIn(3, 1)),
+                                              Q_ARG(bool, true)));
+        };
+        open("Edit.desktop");
+        QVERIFY(!menu->property("shown").toBool());
+        QTRY_VERIFY(menu->property("shown").toBool());
+        QCOMPARE(menu->property("appActions").toList().size(), 1);
+        QCOMPARE(menu->property("canPin").toBool(), true);
+        QCOMPARE(menu->property("pinned").toBool(), true);
+        QVERIFY(QMetaObject::invokeMethod(menu, "pinRequested", Q_ARG(bool, false)));
+        QCOMPARE(m_catalog.pinned, QStringList());
+        open("a.txt");
+        QVERIFY(menu->property("shown").toBool());
+        QCOMPARE(menu->property("appActions").toList().size(), 0);
+        QCOMPARE(menu->property("canPin").toBool(), false);
+
+        QSignalSpy offered(&m_parts->clipboard, &PhosphorShellApp::DesktopClipboard::textOffered);
+        QVERIFY(QMetaObject::invokeMethod(menu, "copyPathRequested"));
+        QCOMPARE(offered.size(), 1);
+
+        // The lock comes while the menu waits.
+        open("Edit.desktop");
+        QVERIFY(m_root->setProperty("isCovered", true));
+        QTest::qWait(300);
+        QVERIFY(!menu->property("shown").toBool());
+        QVERIFY(m_root->setProperty("isCovered", false));
+        m_parts->selection.select({QByteArray("a.txt")});
+        m_window->requestActivate();
+        QTRY_VERIFY(m_root->property("hasKeyboard").toBool());
+        QTest::keyClick(m_window.get(), Qt::Key_C, Qt::ControlModifier | Qt::ShiftModifier);
+        QCOMPARE(offered.size(), 2);
     }
 
     void theKeysOfTheIcons()

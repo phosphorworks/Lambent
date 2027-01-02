@@ -9,6 +9,7 @@
 #include <QByteArrayList>
 #include <QHash>
 #include <QObject>
+#include <QSet>
 #include <QString>
 
 #include <optional>
@@ -34,14 +35,24 @@ public:
     DesktopOpener(AppStarter& starter, const DesktopItems& items, const PhosphorShellLauncher::AppsProvider& apps,
                   QObject* parent = nullptr);
 
-    /// Opens each entry with the default app of its type. The names are the exact bytes. The trash opens in the file
-    /// manager, and only the log tells when it does not.
-    Q_INVOKABLE void open(const QByteArrayList& fileNames);
+    /// Opens each entry with the default app of its type, or all with the app `appId` (`FileOpenApp::id`). The names
+    /// are the exact bytes. The trash opens in the file manager, and only the log tells when it does not.
+    Q_INVOKABLE void open(const QByteArrayList& fileNames, const QString& appId = {});
+    /// Starts an action of an app link (`AppLinkAction::id`), with the same question as open().
+    Q_INVOKABLE void startAction(const QByteArray& fileName, const QString& action);
+    /// Shows an entry in the file manager, or the file at the end of a link.
+    Q_INVOKABLE void showInFolder(const QByteArray& fileName);
+    Q_INVOKABLE void showOriginal(const QByteArray& fileName);
     /// Opens the desktop folder itself in the file manager, also when it is the home folder.
     Q_INVOKABLE void openFolder();
-    /// Starts the shell program of the user in a terminal, in the desktop folder. When no terminal is set up, it starts
-    /// the first installed one there, with no command.
-    Q_INVOKABLE void openTerminal();
+    /// Starts the shell program of the user in a terminal, in this folder icon or in the desktop folder. When no
+    /// terminal is set up, it starts the first installed one there, with no command.
+    Q_INVOKABLE void openTerminal(const QByteArray& folderName = {});
+
+    /// Lists the apps for an entry. appsListed() comes later with the id.
+    quint64 listApps(const QByteArray& fileName);
+    /// Reads an app link for its menu. linkRead() comes later with the id.
+    quint64 readLink(const QByteArray& fileName);
 
 Q_SIGNALS:
     /// The user has not allowed this app. `result.info` has what the question shows.
@@ -49,17 +60,22 @@ Q_SIGNALS:
     /// Some of the entries did not open. The apps that need a question are not in it.
     /// `count` is how many entries the user opened.
     void failed(const QList<PhosphorServiceFiles::FileOpenFailure>& failures, qsizetype count);
-    /// The desktop folder did not open in the file manager. `failure.fileName` is its path.
+    /// A folder did not open in the file manager. `failure.fileName` is its path.
     void folderFailed(const PhosphorServiceFiles::FileOpenFailure& failure);
-    /// No terminal opened in the desktop folder. `failure.appName` is the program that did not start.
-    void terminalFailed(const PhosphorServiceFiles::FileOpenFailure& failure);
+    /// No terminal opened. `failure.appName` is the program that did not start. `folder` is the folder icon, safe to
+    /// show, and empty for the desktop folder.
+    void terminalFailed(const PhosphorServiceFiles::FileOpenFailure& failure, const QString& folder);
+    void appsListed(const PhosphorServiceFiles::FileOpenResult& result);
+    void linkRead(const PhosphorServiceFiles::AppLinkResult& result);
 
 private:
     void takeOpened(const PhosphorServiceFiles::FileOpenResult& result);
     void takeFolder(const PhosphorServiceFiles::FileOpenResult& result);
     void takeTerminal(quint64 number, std::optional<PhosphorShellLauncher::StartError> error);
-    /// False when there is none.
-    bool startInstalledTerminal();
+    void takeShown(const PhosphorServiceFiles::FileOpenResult& result);
+    void takeLinkResult(const PhosphorServiceFiles::AppLinkResult& result);
+    /// Asks the user about an app link that is not allowed.
+    void ask(const QByteArray& fileName);
     void takeInspected(const PhosphorServiceFiles::AppLinkResult& result);
 
     AppStarter& m_starter;
@@ -68,14 +84,22 @@ private:
     PhosphorServiceFiles::FileOpener m_opener;
     /// The entries of each open that did not end.
     QHash<quint64, QByteArrayList> m_opens;
+    /// The looks at an app link for the question to the user.
+    QSet<quint64> m_questions;
     /// A start of openTerminal() that is not over.
     struct TerminalStart
     {
         QString program;
+        /// The path, and the name of the folder icon.
+        QString path;
+        QString folder;
         /// It is an installed terminal, and no command in the one that is set up.
         bool isInstalledOne = false;
     };
     QHash<quint64, TerminalStart> m_terminals;
+
+    /// False when there is none.
+    bool startInstalledTerminal(const TerminalStart& last);
 };
 
 } // namespace PhosphorShellApp

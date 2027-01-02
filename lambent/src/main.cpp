@@ -766,6 +766,8 @@ int main(int argc, char* argv[])
                                                 PhosphorPaths::appStateDir());
     PhosphorServiceClipboard::ClipboardFormats desktopClipboardFormats;
     desktopParts.clipboard.connectTo(desktopClipboardFormats);
+    desktopParts.wallpaper.connectTo(*PhosphorShellPicker::AppearanceLibrary::create(nullptr, nullptr),
+                                     *PhosphorTheme::AppearanceStore::create(nullptr, nullptr));
     PhosphorShellApp::SettingsPages settingsPages(appStarter, launcherController.apps());
     bool appearanceMotionEnabled = true;
     auto syncBellReducedMotion = [&shellMotion, &appearanceMotionEnabled, &systemBellController] {

@@ -63,10 +63,12 @@ public:
     /// `count` is how many entries the user opened.
     void showOpen(const QList<PhosphorServiceFiles::FileOpenFailure>& failures, qsizetype count);
 
-    /// The desktop folder did not open in the file manager.
+    /// A folder did not open in the file manager.
     void showFolder(const PhosphorServiceFiles::FileOpenFailure& failure);
-    /// No terminal opened in the desktop folder.
-    void showTerminal(const PhosphorServiceFiles::FileOpenFailure& failure);
+    /// No terminal opened in this folder icon, or in the desktop folder when the name is empty.
+    void showTerminal(const PhosphorServiceFiles::FileOpenFailure& failure, const QString& folder);
+    /// The picture with this label did not become the wallpaper.
+    void showWallpaper(const QString& label, const PhosphorShellPicker::WallpaperError& error);
 
     /// The card tells which entries are not in the trash.
     Q_INVOKABLE void moveToTrash(const QByteArrayList& names, const QStringList& fileIds);

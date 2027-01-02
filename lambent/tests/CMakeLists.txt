@@ -1169,13 +1169,16 @@ if(TARGET PhosphorShellLauncher::PhosphorShellLauncher AND TARGET PhosphorServic
 endif()
 
 # The desktop icons without a scene: the files and the trash, the grids, the places after a rename, and an open.
-if(TARGET PhosphorShellDesktop::PhosphorShellDesktopQml AND TARGET PhosphorServiceFiles::PhosphorServiceFiles)
+if(TARGET PhosphorShellDesktop::PhosphorShellDesktopQml AND TARGET PhosphorServiceFiles::PhosphorServiceFiles
+    AND TARGET PhosphorShellPicker::PhosphorShellPickerQml)
     add_executable(test_desktop_parts
         test_desktop_parts.cpp
         ${LAMBENT_SOURCE_DIR}/src/AppStarter.h
         ${LAMBENT_SOURCE_DIR}/src/appstarter.cpp
         ${LAMBENT_SOURCE_DIR}/src/DesktopClipboard.h
         ${LAMBENT_SOURCE_DIR}/src/desktopclipboard.cpp
+        ${LAMBENT_SOURCE_DIR}/src/DesktopEntryApps.h
+        ${LAMBENT_SOURCE_DIR}/src/desktopentryapps.cpp
         ${LAMBENT_SOURCE_DIR}/src/DesktopItems.h
         ${LAMBENT_SOURCE_DIR}/src/desktopitems.cpp
         ${LAMBENT_SOURCE_DIR}/src/DesktopMonitors.h
@@ -1190,6 +1193,8 @@ if(TARGET PhosphorShellDesktop::PhosphorShellDesktopQml AND TARGET PhosphorServi
         ${LAMBENT_SOURCE_DIR}/src/desktopsettings.cpp
         ${LAMBENT_SOURCE_DIR}/src/DesktopTasks.h
         ${LAMBENT_SOURCE_DIR}/src/desktoptasks.cpp
+        ${LAMBENT_SOURCE_DIR}/src/DesktopWallpaper.h
+        ${LAMBENT_SOURCE_DIR}/src/desktopwallpaper.cpp
         ${LAMBENT_SOURCE_DIR}/src/FileTaskValues.h
         ${LAMBENT_SOURCE_DIR}/src/filetaskvalues.cpp
     )
@@ -1206,19 +1211,23 @@ if(TARGET PhosphorShellDesktop::PhosphorShellDesktopQml AND TARGET PhosphorServi
             PhosphorServiceFiles::PhosphorServiceFiles
             PhosphorShellDesktop::PhosphorShellDesktopQml
             PhosphorShellLauncher::PhosphorShellLauncher
+            PhosphorShellPicker::PhosphorShellPickerQml
     )
     add_test(NAME test_desktop_parts COMMAND test_desktop_parts)
     set_tests_properties(test_desktop_parts PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 endif()
 
 # The same parts with the QML of the desktop: the cards above the windows, and the layer of a monitor.
-if(TARGET PhosphorShellDesktop::PhosphorShellDesktopQml AND TARGET PhosphorServiceFiles::PhosphorServiceFiles)
+if(TARGET PhosphorShellDesktop::PhosphorShellDesktopQml AND TARGET PhosphorServiceFiles::PhosphorServiceFiles
+    AND TARGET PhosphorShellPicker::PhosphorShellPickerQml)
     add_executable(test_desktop_scene
         test_desktop_scene.cpp
         ${LAMBENT_SOURCE_DIR}/src/AppStarter.h
         ${LAMBENT_SOURCE_DIR}/src/appstarter.cpp
         ${LAMBENT_SOURCE_DIR}/src/DesktopClipboard.h
         ${LAMBENT_SOURCE_DIR}/src/desktopclipboard.cpp
+        ${LAMBENT_SOURCE_DIR}/src/DesktopEntryApps.h
+        ${LAMBENT_SOURCE_DIR}/src/desktopentryapps.cpp
         ${LAMBENT_SOURCE_DIR}/src/DesktopItems.h
         ${LAMBENT_SOURCE_DIR}/src/desktopitems.cpp
         ${LAMBENT_SOURCE_DIR}/src/DesktopMonitors.h
@@ -1233,6 +1242,8 @@ if(TARGET PhosphorShellDesktop::PhosphorShellDesktopQml AND TARGET PhosphorServi
         ${LAMBENT_SOURCE_DIR}/src/desktopsettings.cpp
         ${LAMBENT_SOURCE_DIR}/src/DesktopTasks.h
         ${LAMBENT_SOURCE_DIR}/src/desktoptasks.cpp
+        ${LAMBENT_SOURCE_DIR}/src/DesktopWallpaper.h
+        ${LAMBENT_SOURCE_DIR}/src/desktopwallpaper.cpp
         ${LAMBENT_SOURCE_DIR}/src/FileTaskValues.h
         ${LAMBENT_SOURCE_DIR}/src/filetaskvalues.cpp
         ${LAMBENT_SOURCE_DIR}/src/SettingsPages.h
@@ -1264,12 +1275,14 @@ if(TARGET PhosphorShellDesktop::PhosphorShellDesktopQml AND TARGET PhosphorServi
             PhosphorTheme::PhosphorTheme
             PhosphorTheme::PhosphorThemeQml
             PhosphorThemeQmlplugin
+            PhosphorShellPicker::PhosphorShellPickerQml
     )
     add_test(NAME test_desktop_scene COMMAND test_desktop_scene)
 endif()
 
 # What the card of the copies and moves gets: the values of each result, and the tasks of real actions.
-if(TARGET PhosphorServiceFiles::PhosphorServiceFiles)
+if(TARGET PhosphorServiceFiles::PhosphorServiceFiles
+    AND TARGET PhosphorShellPicker::PhosphorShellPickerQml)
     add_executable(test_desktop_tasks
         test_desktop_tasks.cpp
         ${LAMBENT_SOURCE_DIR}/src/DesktopItems.h
@@ -1292,6 +1305,7 @@ if(TARGET PhosphorServiceFiles::PhosphorServiceFiles)
             PhosphorPaths::PhosphorPaths
             PhosphorServiceFiles::PhosphorServiceFiles
             PhosphorShellDesktop::PhosphorShellDesktopQml
+            PhosphorShellPicker::PhosphorShellPickerQml
     )
     add_test(NAME test_desktop_tasks COMMAND test_desktop_tasks)
     set_tests_properties(test_desktop_tasks PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")

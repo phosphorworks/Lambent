@@ -18,16 +18,35 @@ Item {
     readonly property bool _seesIcons: view.iconsShown && view.problem === DesktopIcons.NoProblem
     readonly property bool _hasKeys: hasKeyboard && !menu.shown && !view.isRenaming && _seesIcons
 
-    on_SeesIconsChanged: if (!_seesIcons)
-        menu.close()
+    // Where the menu opens when the actions of its app link are there.
+    property point _position: Qt.point(0, 0)
 
-    // `position` is in `view`.
+    on_SeesIconsChanged: if (!_seesIcons)
+        close()
+
+    // `position` is in `view`. The menu of an app link waits a moment for the actions of the app, because rows that
+    // come later would move the ones below the pointer.
     function open(position: point): void {
-        menu.openFor(DesktopSelection, position);
+        close();
+        _position = position;
+        const isOne = DesktopSelection.count === 1;
+        const isLooking = isOne ? DesktopEntryApps.look(DesktopSelection.names[0]) : DesktopEntryApps.look();
+        if (isLooking && DesktopSelection.values("kind")[0] === IconKind.AppLink)
+            opening.start();
+        else
+            _show();
     }
 
     function close(): void {
+        opening.stop();
         menu.close();
+    }
+
+    function _show(): void {
+        opening.stop();
+        menu.appActions = DesktopEntryApps.actions;
+        menu.pinned = DesktopEntryApps.appId !== "" && LauncherCatalog.isPinned(DesktopEntryApps.appId);
+        menu.openFor(DesktopSelection, _position);
     }
 
     function _fileIds(): list<string> {
@@ -60,8 +79,21 @@ Item {
 
         objectName: "iconMenu"
         anchors.fill: parent
+        apps: DesktopEntryApps.apps
+        canPin: DesktopEntryApps.appId !== ""
 
         onOpenRequested: root.view.openRequested(DesktopSelection.names)
+        onOpenWithRequested: appId => DesktopFileOpener.open(DesktopSelection.names, appId)
+        onAppActionRequested: actionId => DesktopFileOpener.startAction(DesktopSelection.names[0], actionId)
+        onTerminalRequested: DesktopFileOpener.openTerminal(DesktopSelection.names[0])
+        onShowInFilesRequested: DesktopFileOpener.showInFolder(DesktopSelection.names[0])
+        onShowOriginalRequested: DesktopFileOpener.showOriginal(DesktopSelection.names[0])
+        onWallpaperRequested: DesktopWallpaper.set(DesktopSelection.names[0], root.view.monitor)
+        onPinRequested: on => {
+            if (LauncherCatalog.isPinned(DesktopEntryApps.appId) !== on)
+                LauncherCatalog.togglePinned(DesktopEntryApps.appId);
+        }
+        onCopyPathRequested: DesktopClipboard.copyPaths(root._files())
         onCutRequested: root.view.cutRequested(DesktopSelection.names, root._fileIds())
         onCopyRequested: root.view.copyRequested(DesktopSelection.names)
         onDuplicateRequested: root._duplicate()
@@ -77,8 +109,22 @@ Item {
 
         function onChanged(): void {
             if (DesktopSelection.count === 0)
-                menu.close();
+                root.close();
         }
+    }
+    Connections {
+        target: DesktopEntryApps
+
+        function onReady(): void {
+            if (opening.running)
+                root._show();
+        }
+    }
+    Timer {
+        id: opening
+
+        interval: 200
+        onTriggered: root._show()
     }
 
     Shortcut {
@@ -92,5 +138,11 @@ Item {
         enabled: root._hasKeys
         sequence: "Ctrl+D"
         onActivated: root._duplicate()
+    }
+    Shortcut {
+        autoRepeat: false
+        enabled: root._hasKeys
+        sequence: "Ctrl+Shift+C"
+        onActivated: DesktopClipboard.copyPaths(root._files())
     }
 }

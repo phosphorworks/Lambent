@@ -8,6 +8,8 @@
 #include "DesktopSettings.h"
 #include "DesktopTasks.h"
 
+#include <PhosphorShellPicker/AppearanceLibrary.h>
+#include <PhosphorTheme/AppearanceStore.h>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -335,8 +337,11 @@ private Q_SLOTS:
     void aFolderThatDoesNotOpen()
     {
         using Error = FileOpener::Error;
-        QCOMPARE(Values::ofTerminal({"/home/maya/Desktop", Error::NoTerminal, {}, u"zsh"_s}),
-                 (QVariantMap{{u"open"_s, u"terminal"_s}, {u"appName"_s, u"zsh"_s}, {u"cause"_s, u"noTerminal"_s}}));
+        QCOMPARE(Values::ofTerminal({"/home/maya/Desktop", Error::NoTerminal, {}, u"zsh"_s}, u"Projects"_s),
+                 (QVariantMap{{u"open"_s, u"terminal"_s},
+                              {u"label"_s, u"Projects"_s},
+                              {u"appName"_s, u"zsh"_s},
+                              {u"cause"_s, u"noTerminal"_s}}));
         QVariantMap values = Values::ofFolder({"/home/maya/Desktop/", Error::ProgramMissing, {}, u"Files"_s});
         QCOMPARE(values,
                  (QVariantMap{{u"open"_s, u"file"_s},
@@ -653,6 +658,25 @@ private Q_SLOTS:
         QTRY_COMPARE(placed.size(), 1);
         QCOMPARE(placed.constFirst().at(0).value<QByteArrayList>(), QByteArrayList{"b 2.txt"});
         QCOMPARE(placed.constFirst().at(1).value<QByteArrayList>(), QByteArrayList{"b.txt"});
+    }
+
+    void aWallpaperThatIsNotSet()
+    {
+        using PhosphorShellPicker::WallpaperError;
+        using PhosphorShellPicker::WallpaperProblem;
+        using SaveProblem = PhosphorTheme::AppearanceStore::SaveProblem;
+        const auto cause = [](const WallpaperError& error) {
+            return Values::ofWallpaper(u"a.png"_s, error).value(u"cause"_s).toString();
+        };
+        const auto notSaved = [&cause](SaveProblem problem) {
+            return cause({.problem = WallpaperProblem::NotSaved, .message = {}, .saveProblem = problem});
+        };
+        QCOMPARE(notSaved(SaveProblem::DiskFull), u"diskFull"_s);
+        QCOMPARE(notSaved(SaveProblem::ReadOnlyDisk), u"readOnlyDisk"_s);
+        QCOMPARE(notSaved(SaveProblem::NoPermission), u"noPermission"_s);
+        QCOMPARE(notSaved(SaveProblem::NoProblem), u"other"_s);
+        QCOMPARE(cause({.problem = WallpaperProblem::NotAnImage, .message = {}}), u"notShown"_s);
+        QCOMPARE(cause({.problem = WallpaperProblem::NotAnImage, .message = {}, .isMissing = true}), u"missing"_s);
     }
 };
 

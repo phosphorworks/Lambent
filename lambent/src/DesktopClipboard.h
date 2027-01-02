@@ -4,7 +4,9 @@
 
 #include <PhosphorServiceFiles/FileClipboard.h>
 
+#include <QByteArrayList>
 #include <QObject>
+#include <QVariantMap>
 
 namespace PhosphorServiceClipboard {
 class ClipboardFormats;
@@ -34,8 +36,15 @@ public:
 
     /// Pastes onto the desktop. A question shows on this monitor.
     Q_INVOKABLE void paste(const QString& monitor);
+    /// Copies the full paths as text, one on each line.
+    Q_INVOKABLE void copyPaths(const QByteArrayList& names);
+
+Q_SIGNALS:
+    /// The clipboard of the session must get this text.
+    void textOffered(const QVariantMap& contents);
 
 private:
+    const PhosphorServiceFiles::FileActions& m_actions;
     DesktopTasks& m_tasks;
     PhosphorServiceFiles::FileClipboard m_files;
 };

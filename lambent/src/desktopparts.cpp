@@ -31,9 +31,11 @@ DesktopParts::DesktopParts(DesktopSettings& settings, AppStarter& starter,
                            const PhosphorShellLauncher::AppsProvider& apps, const QString& stateFolder)
     : items(settings, stateFolder + QStringLiteral("/allowed-apps.json"))
     , opener(starter, items, apps)
+    , entryApps(opener, items, apps)
     , tasks(actions, items)
     , clipboard(actions, tasks)
     , newFiles(actions, places, tasks)
+    , wallpaper(items, tasks)
 {
     const DesktopFolderModel& files = items.files();
     actions.setFolder(files.folder());
@@ -112,6 +114,8 @@ void DesktopParts::attach(QQmlContext& context)
     context.setContextProperty(QStringLiteral("DesktopFileTasks"), &tasks);
     context.setContextProperty(QStringLiteral("DesktopClipboard"), &clipboard);
     context.setContextProperty(QStringLiteral("DesktopNewFiles"), &newFiles);
+    context.setContextProperty(QStringLiteral("DesktopEntryApps"), &entryApps);
+    context.setContextProperty(QStringLiteral("DesktopWallpaper"), &wallpaper);
 }
 
 } // namespace PhosphorShellApp

@@ -12,6 +12,10 @@
 #include <functional>
 #include <optional>
 
+namespace PhosphorShellPicker {
+struct WallpaperError;
+}
+
 /// What a result of the library means for the card `FileTasks`. Each function gives the values that the card documents,
 /// without `id`, and nothing when the card has nothing to tell. They touch no disk and no state.
 namespace PhosphorShellApp::FileTaskValues {
@@ -79,7 +83,9 @@ struct OpenedEntry
                                                 const std::function<OpenedEntry(const QByteArray& name)>& entryOf);
 /// The desktop folder did not open in the file manager. `failure.fileName` is its path.
 [[nodiscard]] QVariantMap ofFolder(const PhosphorServiceFiles::FileOpenFailure& failure);
-/// No terminal opened in the desktop folder.
-[[nodiscard]] QVariantMap ofTerminal(const PhosphorServiceFiles::FileOpenFailure& failure);
+/// No terminal opened in this folder icon, or in the desktop folder when the name is empty.
+[[nodiscard]] QVariantMap ofTerminal(const PhosphorServiceFiles::FileOpenFailure& failure, const QString& folder);
+/// A picture did not become the wallpaper.
+[[nodiscard]] QVariantMap ofWallpaper(const QString& label, const PhosphorShellPicker::WallpaperError& error);
 
 } // namespace PhosphorShellApp::FileTaskValues
