@@ -23,6 +23,7 @@
 #include <QDir>
 #include <QFile>
 #include <QGuiApplication>
+#include <QHash>
 #include <QLocale>
 #include <QMetaEnum>
 #include <QQmlComponent>
@@ -39,6 +40,7 @@
 #include <chrono>
 #include <cstdio>
 #include <memory>
+#include <optional>
 #include <unistd.h>
 
 using namespace Qt::StringLiterals;
@@ -686,6 +688,59 @@ private Q_SLOTS:
         QVERIFY(allowed.at(0).at(0).value<PhosphorServiceFiles::AppLinkResult>().isAllowed);
     }
 
+    /// A dialog that the user starts on the desktop gets the keyboard, and so does the next question of its answer.
+    void theKeyboardOfTheDialogs()
+    {
+        using Kind = PhosphorShellApp::DesktopDialogs::Kind;
+        write(u"other/a.txt"_s, "new");
+        write(u"Desktop/a.txt"_s, "old");
+        makeCards();
+        if (QTest::currentTestFailed()) {
+            return;
+        }
+        auto& dialogs = m_parts->dialogs;
+        const QVariantMap values{{u"label"_s, u"a.txt"_s}, {u"count"_s, 1}};
+        PanelWindow* const primary = panelOn(u"TEST-0"_s);
+        PanelWindow* const panel = panelOn(u"TEST-1"_s);
+        // The user works in a window while this question comes.
+        m_parts->tasks.start(
+            {.kind = Transfer::Kind::CopyHere, .entries = {pathOf(u"other/a.txt"_s)}, .monitor = u"TEST-1"_s});
+        QTRY_VERIFY(panel->mapped());
+        QCOMPARE(panel->keyboardFocus(), PanelWindow::OnDemand);
+        m_layer.hasKeyboard = true;
+        const quint64 first = dialogs.show(Kind::NoTrash, u"TEST-1"_s, values);
+        QCOMPARE(panel->keyboardFocus(), PanelWindow::Exclusive);
+        auto* const place = panel->findChild<QQuickItem*>(u"desktopDialog"_s);
+        QVERIFY(place);
+        auto* const card = itemWith(place, "objectName", u"noTrash"_s);
+        QVERIFY(card);
+        QTRY_VERIFY(card->hasFocus());
+        m_layer.hasKeyboard = false;
+        dialogs.close(first);
+        const auto question = m_parts->tasks.conflict().value<PhosphorServiceFiles::FileConflict>();
+        m_parts->tasks.answer(question.question, PhosphorServiceFiles::FileConflictAnswer::Skip, false);
+        QVERIFY(!panel->mapped());
+
+        // The answer gives another question a moment later, and a window has the keyboard by then.
+        const quint64 second = dialogs.show(Kind::NoTrash, {}, values);
+        QVERIFY(primary->mapped() && !panel->mapped());
+        QCOMPARE(primary->keyboardFocus(), PanelWindow::Exclusive);
+        QVERIFY(m_root->setProperty("locked", true));
+        QVERIFY(!primary->mapped());
+        QVERIFY(m_root->setProperty("locked", false));
+        QVERIFY(primary->mapped());
+        auto* const other = itemWith(primary->findChild<QQuickItem*>(u"desktopDialog"_s), "objectName", u"noTrash"_s);
+        QVERIFY(other);
+        QTRY_VERIFY(other->hasFocus());
+        dialogs.close(second);
+
+        // A question that comes much later does not take the keyboard. Its monitor is gone.
+        QTest::qWait(1200);
+        dialogs.show(Kind::NoTrash, u"DP-9"_s, values);
+        QVERIFY(primary->mapped());
+        QCOMPARE(primary->keyboardFocus(), PanelWindow::OnDemand);
+    }
+
     void stopOfACopy()
     {
         write(u"other/a.txt"_s, "new");
@@ -1013,12 +1068,14 @@ private Q_SLOTS:
     /// Nothing of the computer can start, so each entry gives a card with the name of what it was for.
     void theEntriesWithNoApp()
     {
-        const auto restore = qScopeGuard([data = qgetenv("XDG_DATA_DIRS"), config = qgetenv("XDG_CONFIG_DIRS"),
-                                          path = qgetenv("PATH"), terminal = qgetenv("TERMINAL")] {
-            qputenv("XDG_DATA_DIRS", data);
-            qputenv("XDG_CONFIG_DIRS", config);
-            qputenv("PATH", path);
-            qputenv("TERMINAL", terminal);
+        QHash<QByteArray, std::optional<QByteArray>> environment;
+        for (const char* const name : {"XDG_DATA_DIRS", "XDG_CONFIG_DIRS", "PATH", "TERMINAL"}) {
+            environment[name] = qEnvironmentVariableIsSet(name) ? std::optional(qgetenv(name)) : std::nullopt;
+        }
+        const auto restore = qScopeGuard([environment] {
+            for (const auto& [name, value] : environment.asKeyValueRange()) {
+                value ? qputenv(name.constData(), *value) : qunsetenv(name.constData());
+            }
         });
         qputenv("XDG_DATA_DIRS", fileTypesOnly(m_home->filePath(u"none"_s)));
         for (const char* const name : {"XDG_CONFIG_DIRS", "PATH"}) {
@@ -1099,6 +1156,33 @@ private Q_SLOTS:
         QVERIFY(QMetaObject::invokeMethod(menu, "copyPathRequested"));
         QCOMPARE(offered.size(), 1);
         QVERIFY(offered.at(0).at(0).toMap().value(u"text/plain"_s).toByteArray().endsWith("/Desktop/a.txt"));
+
+        // The entries with a dialog ask on the monitor of the menu.
+        auto& dialogs = m_parts->dialogs;
+        QVERIFY(QMetaObject::invokeMethod(menu, "otherAppRequested"));
+        QTRY_COMPARE(dialogs.kind(), u"OpenWith"_s);
+        QCOMPARE(dialogs.monitor(), u"TEST-1"_s);
+        dialogs.close(dialogs.number());
+        QVERIFY(QMetaObject::invokeMethod(menu, "linkRequested"));
+        QTRY_COMPARE(contentOf(u"Desktop/Link to a.txt"_s), "1");
+        m_parts->selection.select({QByteArray("Edit.desktop")});
+        QVERIFY(QMetaObject::invokeMethod(menu, "launchingRequested", Q_ARG(bool, true)));
+        QTRY_COMPARE(dialogs.kind(), u"AllowLaunch"_s);
+        QCOMPARE(dialogs.monitor(), u"TEST-1"_s);
+        // Without the dialog, so nothing starts.
+        const auto info = dialogs.values().value(u"info"_s).value<PhosphorServiceFiles::AppLinkInfo>();
+        dialogs.close(dialogs.number());
+        m_parts->opener.links().allow("Edit.desktop", info.token);
+        const auto mayLaunch = [this] {
+            const auto& files = m_parts->items.files();
+            return files.index(files.rowOf("Edit.desktop"))
+                .data(PhosphorServiceFiles::DesktopFolderModel::MayLaunchRole)
+                .toBool();
+        };
+        QTRY_VERIFY(mayLaunch());
+        QVERIFY(QMetaObject::invokeMethod(menu, "launchingRequested", Q_ARG(bool, false)));
+        QTRY_VERIFY(!mayLaunch());
+        QCOMPARE(dialogs.number(), 0);
 
         // It does not wait without an end.
         QVERIFY(menu->parent()->setProperty("waitLimit", 0));

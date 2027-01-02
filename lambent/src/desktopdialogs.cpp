@@ -36,18 +36,20 @@ quint64 DesktopDialogs::show(Kind kind, const QString& monitor, const QVariantMa
 {
     const QString key = QStringLiteral("fileName");
     const auto old = std::ranges::find_if(m_dialogs, [&](const Dialog& dialog) {
-        return dialog.kind == kind && values.contains(key) && dialog.values.value(key) == values.value(key);
+        const bool isSame = values.contains(key) && dialog.values.value(key) == values.value(key);
+        return dialog.kind == kind && (isSame || kind == Kind::EmptyTrash);
     });
-    const quint64 replaced = old == m_dialogs.end() ? 0 : old->number;
-    const quint64 number = ++m_lastNumber;
-    const quint64 before = this->number();
-    m_dialogs.append({number, kind, monitor, values});
-    if (replaced == 0) {
+    const Dialog dialog{++m_lastNumber, kind, monitor, values};
+    const quint64 before = number();
+    if (old == m_dialogs.end()) {
+        m_dialogs.append(dialog);
         tell(before);
     } else {
-        close(replaced);
+        const quint64 replaced = std::exchange(*old, dialog).number;
+        tell(before);
+        Q_EMIT closed(replaced);
     }
-    return number;
+    return dialog.number;
 }
 
 void DesktopDialogs::close(quint64 number)

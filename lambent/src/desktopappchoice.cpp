@@ -64,6 +64,11 @@ void DesktopAppChoice::takeApps(const FileOpenResult& result)
     m_asked.insert(number, question);
 }
 
+void DesktopAppChoice::forget()
+{
+    m_lists.clear();
+}
+
 void DesktopAppChoice::pick(quint64 number, const QString& appId, bool always)
 {
     const auto found = m_asked.constFind(number);
@@ -75,7 +80,7 @@ void DesktopAppChoice::pick(quint64 number, const QString& appId, bool always)
     QByteArrayList files{question.fileName};
     if (always && !question.mimeType.isEmpty()) {
         m_opener.setDefaultApp(question.mimeType, appId);
-        const QHash<quint64, Question> others = m_asked;
+        const QMap<quint64, Question> others = m_asked;
         for (const auto& [other, waiting] : others.asKeyValueRange()) {
             if (waiting.mimeType == question.mimeType) {
                 files.append(waiting.fileName);

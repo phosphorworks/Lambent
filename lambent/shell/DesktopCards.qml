@@ -40,8 +40,14 @@ Item {
 
     function _followQuestion(): void {
         const asks = DesktopFileTasks.conflict !== null || DesktopDialogs.number !== 0;
-        if (_waitsOn === "" && asks !== _hadQuestion)
-            _takesKeyboard = asks && layers.some(layer => layer.hasKeyboard);
+        if (asks && layers.some(layer => layer.hasKeyboard)) {
+            // Also when an older question waits with no keyboard: the user started this one on the desktop.
+            _takesKeyboard = true;
+        } else if (_waitsOn === "" && asks !== _hadQuestion) {
+            if (!asks && _takesKeyboard)
+                answered.restart();
+            _takesKeyboard = asks && answered.running;
+        }
         _hadQuestion = asks;
         if (asks) {
             next.stop();
@@ -82,6 +88,14 @@ Item {
             root._waitsOn = "";
             root._takesKeyboard = false;
         }
+    }
+
+    // An answer can give another question after a look at the disk. The window below has the keyboard by then, and the
+    // desktop does not get it back.
+    Timer {
+        id: answered
+
+        interval: 1000
     }
 
     PerScreenPanels {

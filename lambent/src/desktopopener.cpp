@@ -139,14 +139,14 @@ void DesktopOpener::open(const QByteArrayList& fileNames, const QString& appId, 
         return;
     }
     withToken(files, [this, files, appId, monitor](const QString& token) {
-        m_opens.insert(m_opener.open(files, appId, token), {files, monitor});
+        m_opens.insert(m_opener.open(files, appId, token), {files, monitor, {}, m_opener.folder()});
     });
 }
 
 void DesktopOpener::startAction(const QByteArray& fileName, const QString& action, const QString& monitor)
 {
     withToken({fileName}, [this, fileName, action, monitor](const QString& token) {
-        m_launches.insert(m_links.launch(fileName, action, token), {{fileName}, monitor, action});
+        m_launches.insert(m_links.launch(fileName, action, token), {{fileName}, monitor, action, m_links.folder()});
     });
 }
 
@@ -312,7 +312,7 @@ void DesktopOpener::takeOpened(const FileOpenResult& result)
     if (result.operation != FileOpener::Operation::Open) {
         return;
     }
-    const auto [files, monitor, action] = m_opens.take(result.id);
+    const auto [files, monitor, action, folder] = m_opens.take(result.id);
     QList<FileOpenFailure> failures = result.failures;
     if (failures.isEmpty() && result.error != FileOpener::Error::NoError) {
         // No entry had its turn, for example because the folder is away.
@@ -321,7 +321,12 @@ void DesktopOpener::takeOpened(const FileOpenResult& result)
         }
     }
     QList<FileOpenFailure> shown;
-    for (const FileOpenFailure& failure : std::as_const(failures)) {
+    for (FileOpenFailure failure : std::as_const(failures)) {
+        const bool isQuestion = failure.error == FileOpener::Error::NotAllowed
+            || failure.error == FileOpener::Error::StoreUnusable || failure.error == FileOpener::Error::NoApp;
+        if (isQuestion && folder != m_opener.folder()) {
+            failure.error = FileOpener::Error::FileMissing;
+        }
         if (failure.error == FileOpener::Error::NotAllowed || failure.error == FileOpener::Error::StoreUnusable) {
             Q_EMIT approvalNeeded(failure.fileName, {}, monitor, failure.error == FileOpener::Error::NotAllowed);
             continue;
@@ -353,6 +358,10 @@ void DesktopOpener::takeLinkResult(const AppLinkResult& result)
         return;
     case AppLinks::Error::NotAllowed:
     case AppLinks::Error::StoreUnusable:
+        if (start.folder != m_links.folder()) {
+            Q_EMIT failed({FileOpenFailure{result.fileName, FileOpener::Error::FileMissing, result.reason}}, 1);
+            return;
+        }
         Q_EMIT approvalNeeded(result.fileName, start.action, start.monitor,
                               result.error == AppLinks::Error::NotAllowed);
         return;

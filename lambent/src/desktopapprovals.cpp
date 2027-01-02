@@ -59,6 +59,12 @@ void DesktopApprovals::disallow(const QByteArray& fileName)
     m_opener.links().disallow(fileName);
 }
 
+void DesktopApprovals::forget()
+{
+    m_looks.clear();
+    m_allowed.clear();
+}
+
 void DesktopApprovals::takeResult(const AppLinkResult& result)
 {
     if (result.operation == AppLinks::Operation::Disallow && result.error != AppLinks::Error::NoError) {
@@ -87,7 +93,8 @@ void DesktopApprovals::takeAllowed(Question question, const AppLinkResult& resul
 {
     switch (result.error) {
     case AppLinks::Error::NoError:
-        start(question);
+        // Only an app link can start here, also when the file is another one by now.
+        m_opener.startAction(question.fileName, question.action, question.monitor);
         return;
     case AppLinks::Error::ChangedSince:
         // The user allowed another content, so the question comes again with the new one.
@@ -107,15 +114,6 @@ void DesktopApprovals::show(const Question& question)
     QVariantMap values = question.values;
     values.insert(QStringLiteral("storeUsable"), question.isStoreUsable);
     m_asked.insert(m_dialogs.show(DesktopDialogs::Kind::AllowLaunch, question.monitor, values), question);
-}
-
-void DesktopApprovals::start(const Question& question)
-{
-    if (question.action.isEmpty()) {
-        m_opener.open({question.fileName}, {}, question.monitor);
-    } else {
-        m_opener.startAction(question.fileName, question.action, question.monitor);
-    }
 }
 
 } // namespace PhosphorShellApp

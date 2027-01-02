@@ -38,6 +38,8 @@ public:
     Q_INVOKABLE void allow(quint64 number, const QByteArray& token);
     /// Takes the approval of the present content back.
     Q_INVOKABLE void disallow(const QByteArray& fileName);
+    /// Drops what still runs, because the desktop has another folder now. Nothing of it asks or starts after that.
+    void forget();
 
 private:
     struct Question
@@ -54,7 +56,6 @@ private:
     void takeInspected(Question question, const PhosphorServiceFiles::AppLinkResult& result);
     void takeAllowed(Question question, const PhosphorServiceFiles::AppLinkResult& result);
     void show(const Question& question);
-    void start(const Question& question);
 
     DesktopOpener& m_opener;
     DesktopDialogs& m_dialogs;

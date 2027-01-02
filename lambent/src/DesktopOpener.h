@@ -100,6 +100,8 @@ private:
         QByteArrayList fileNames;
         QString monitor;
         QString action = {};
+        /// The desktop folder of that time. The same name in another one is another file.
+        QString folder = {};
     };
     QHash<quint64, Open> m_opens;
     QHash<quint64, Open> m_launches;

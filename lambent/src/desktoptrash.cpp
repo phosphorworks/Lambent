@@ -63,19 +63,19 @@ void DesktopTrash::takeResult(const FileActionResult& result)
 
 void DesktopTrash::takeList(const FileActionResult& list)
 {
-    const quint64 old = m_question.number;
     // Another program can have emptied it since the menu opened. A trash that cannot be read is not in the count, and
     // the log tells it.
-    if (list.count > 0) {
-        const QVariantMap values{{QStringLiteral("id"), list.id},
-                                 {QStringLiteral("count"), list.count},
-                                 {QStringLiteral("size"), list.size},
-                                 {QStringLiteral("isSizeKnown"), list.isSizeKnown}};
-        const quint64 number =
-            m_dialogs.show(DesktopDialogs::Kind::EmptyTrash, m_monitor, {{QStringLiteral("list"), values}});
-        m_question = {.number = number, .count = list.count, .monitor = m_monitor};
+    if (list.count == 0) {
+        m_dialogs.close(m_question.number);
+        return;
     }
-    m_dialogs.close(old);
+    const QVariantMap values{{QStringLiteral("id"), list.id},
+                             {QStringLiteral("count"), list.count},
+                             {QStringLiteral("size"), list.size},
+                             {QStringLiteral("isSizeKnown"), list.isSizeKnown}};
+    const quint64 number =
+        m_dialogs.show(DesktopDialogs::Kind::EmptyTrash, m_monitor, {{QStringLiteral("list"), values}});
+    m_question = {.number = number, .count = list.count, .monitor = m_monitor};
 }
 
 void DesktopTrash::takeEnd(const Question& question, const FileActionResult& result)

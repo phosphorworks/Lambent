@@ -5,7 +5,7 @@ import QtQuick
 import Phosphor.Desktop
 
 // The dialog of DesktopDialogs that waits for the user, with the size of its card. Each number gets a new card, so
-// nothing of the dialog before stays in it.
+// nothing of the dialog before stays in it, and each answer has the number of its own card.
 Item {
     id: root
 
@@ -38,14 +38,15 @@ Item {
     height: card?.height ?? 0
 
     Repeater {
-        id: cards
-
         model: root.holds && DesktopDialogs.number !== 0 ? [DesktopDialogs.number] : []
 
         Loader {
             required property real modelData
 
-            onLoaded: root.card = item
+            onLoaded: {
+                item.number = modelData;
+                root.card = item;
+            }
             // Not a binding: this card must not change for the next dialog.
             Component.onCompleted: sourceComponent = root._componentOf(DesktopDialogs.kind)
         }
@@ -55,13 +56,15 @@ Item {
         id: allowLaunch
 
         AllowLaunchDialog {
+            property real number: 0
+
             objectName: "allowLaunch"
             info: DesktopDialogs.values.info ?? null
             storeUsable: DesktopDialogs.values.storeUsable ?? true
             homeFolder: DesktopApprovals.homeFolder
             maximumHeight: root.maximumHeight
-            onAllowRequested: token => DesktopApprovals.allow(DesktopDialogs.number, token)
-            onRejected: DesktopDialogs.close(DesktopDialogs.number)
+            onAllowRequested: token => DesktopApprovals.allow(number, token)
+            onRejected: DesktopDialogs.close(number)
         }
     }
 
@@ -69,13 +72,15 @@ Item {
         id: openWith
 
         OpenWithDialog {
+            property real number: 0
+
             objectName: "openWith"
             apps: DesktopDialogs.values.apps ?? []
             label: DesktopDialogs.values.label ?? ""
             mimeType: DesktopDialogs.values.mimeType ?? ""
             typeText: DesktopDialogs.values.typeText ?? ""
-            onPicked: (appId, always) => DesktopAppChoice.pick(DesktopDialogs.number, appId, always)
-            onRejected: DesktopDialogs.close(DesktopDialogs.number)
+            onPicked: (appId, always) => DesktopAppChoice.pick(number, appId, always)
+            onRejected: DesktopDialogs.close(number)
         }
     }
 
@@ -83,12 +88,14 @@ Item {
         id: noTrash
 
         NoTrashDialog {
+            property real number: 0
+
             objectName: "noTrash"
             label: DesktopDialogs.values.label ?? ""
             isFolder: DesktopDialogs.values.isFolder ?? false
             count: DesktopDialogs.values.count ?? 1
-            onAccepted: DesktopDialogs.close(DesktopDialogs.number)
-            onRejected: DesktopDialogs.close(DesktopDialogs.number)
+            onAccepted: DesktopDialogs.close(number)
+            onRejected: DesktopDialogs.close(number)
         }
     }
 
@@ -96,10 +103,12 @@ Item {
         id: emptyTrash
 
         EmptyTrashDialog {
+            property real number: 0
+
             objectName: "emptyTrash"
             list: DesktopDialogs.values.list ?? null
-            onEmptyRequested: listId => DesktopTrash.empty(DesktopDialogs.number, listId)
-            onRejected: DesktopDialogs.close(DesktopDialogs.number)
+            onEmptyRequested: listId => DesktopTrash.empty(number, listId)
+            onRejected: DesktopDialogs.close(number)
         }
     }
 }

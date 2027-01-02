@@ -4,6 +4,7 @@
 
 #include <QByteArray>
 #include <QHash>
+#include <QMap>
 #include <QObject>
 #include <QString>
 
@@ -33,6 +34,8 @@ public:
     /// The answer of the dialog with this number. With `always`, the app becomes the default one of the type. The files
     /// of this type that still wait for an answer then open too.
     Q_INVOKABLE void pick(quint64 number, const QString& appId, bool always);
+    /// Drops the lists that still run, because the desktop has another folder now.
+    void forget();
 
 private:
     struct Question
@@ -49,8 +52,8 @@ private:
     DesktopDialogs& m_dialogs;
     /// By the id of the call that lists the apps.
     QHash<quint64, Question> m_lists;
-    /// By the number of the dialog.
-    QHash<quint64, Question> m_asked;
+    /// By the number of the dialog, so in the order of the questions.
+    QMap<quint64, Question> m_asked;
 };
 
 } // namespace PhosphorShellApp

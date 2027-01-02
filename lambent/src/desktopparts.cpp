@@ -45,6 +45,8 @@ DesktopParts::DesktopParts(DesktopSettings& settings, AppStarter& starter,
     QObject::connect(&files, &DesktopFolderModel::folderChanged, &actions, [this, &files] {
         actions.setFolder(files.folder());
         // The same names in another folder are other files.
+        approvals.forget();
+        appChoice.forget();
         dialogs.closeAll();
     });
 
