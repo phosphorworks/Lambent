@@ -12,6 +12,7 @@
 #include "DesktopNewFiles.h"
 #include "DesktopOpener.h"
 #include "DesktopTasks.h"
+#include "DesktopTrash.h"
 #include "DesktopWallpaper.h"
 
 #include <PhosphorServiceFiles/FileActions.h>
@@ -50,6 +51,7 @@ struct DesktopParts
     DesktopDialogs dialogs;
     DesktopApprovals approvals;
     DesktopAppChoice appChoice;
+    DesktopTrash trash;
 
 private:
     /// As DesktopTasks::placedBeside() tells it.

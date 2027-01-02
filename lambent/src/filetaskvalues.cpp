@@ -503,6 +503,24 @@ std::optional<QVariantMap> ofTrash(const QByteArrayList& names, const QStringLis
                        {QStringLiteral("unsure"), unsure}};
 }
 
+std::optional<QVariantMap> ofEmptyTrash(quint64 count, const FileActionResult& result)
+{
+    if (result.failures.isEmpty()
+        || std::ranges::contains(result.failures, FileActionError::Canceled, &FileActionFailure::error)) {
+        return {};
+    }
+    QVariantList failures;
+    for (const FileActionFailure& failure : result.failures) {
+        failures.append(QVariantMap{{QStringLiteral("label"), labelOf(failure.fileName)},
+                                    {QStringLiteral("cause"), causeOf(failure.error)},
+                                    {QStringLiteral("isInTrash"), failure.isInTrash},
+                                    {QStringLiteral("isUnsure"), failure.isUnsure}});
+    }
+    return QVariantMap{{QStringLiteral("isEmptyTrash"), true},
+                       {QStringLiteral("count"), count},
+                       {QStringLiteral("failures"), failures}};
+}
+
 std::optional<QVariantMap> ofLink(const QString& link, const QString& label, const FileActionResult& result)
 {
     if (result.error == FileActionError::NoError || result.error == FileActionError::Canceled) {

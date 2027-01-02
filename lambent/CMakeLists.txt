@@ -248,6 +248,8 @@ add_executable(lambent
     src/desktopopener.cpp
     src/DesktopEntryApps.h
     src/desktopentryapps.cpp
+    src/DesktopTrash.h
+    src/desktoptrash.cpp
     src/DesktopWallpaper.h
     src/desktopwallpaper.cpp
     # The questions of the desktop, and who asks them.

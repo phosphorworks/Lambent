@@ -381,6 +381,11 @@ void DesktopTasks::moveToTrash(const QByteArrayList& names, const QStringList& f
     m_trashMoves.insert(m_actions.moveToTrash(names, fileIds), move);
 }
 
+void DesktopTasks::showEmptyTrash(quint64 count, const FileActionResult& result)
+{
+    add(FileTaskValues::ofEmptyTrash(count, result));
+}
+
 void DesktopTasks::showNew(const QString& make, const QByteArray& fileName, const FileActionResult& result)
 {
     add(FileTaskValues::ofNew(make, fileName, result));

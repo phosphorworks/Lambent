@@ -367,6 +367,9 @@ private Q_SLOTS:
         qputenv("XDG_DATA_HOME", pathOf(u"data"_s));
         qputenv("XDG_CACHE_HOME", pathOf(u"cache"_s));
         qputenv("XDG_STATE_HOME", pathOf(u"state"_s));
+        // The library looks for no trash on the real disks, and stops the test at a path outside of this folder.
+        write(u"mountinfo"_s, "");
+        qputenv("PHOSPHOR_SERVICE_FILES_TEST_ROOT", QFile::encodeName(m_home->path()));
     }
     void cleanup()
     {
@@ -653,6 +656,22 @@ private Q_SLOTS:
         QVERIFY(QMetaObject::invokeMethod(openWith, "picked", Q_ARG(QString, u"none.desktop"_s), Q_ARG(bool, false)));
         QCOMPARE(m_parts->dialogs.number(), 0);
         QTRY_COMPARE(m_parts->tasks.tasks().size(), 1);
+
+        // The file in the place of the trash goes away, and the trash gets an item.
+        QVERIFY(QFile::remove(m_home->filePath(u"data/Trash"_s)));
+        QVERIFY(QDir(m_home->path()).mkpath(u"data/Trash/files"_s));
+        write(u"data/Trash/files/b.txt"_s, "123");
+        QTRY_VERIFY(!m_parts->trash.isEmpty());
+        m_parts->trash.askToEmpty(u"TEST-1"_s);
+        QTRY_COMPARE(m_parts->dialogs.kind(), u"EmptyTrash"_s);
+        auto* const emptyTrash = itemWith(place, "objectName", u"emptyTrash"_s);
+        QVERIFY(emptyTrash);
+        QVERIFY(emptyTrash->property("text").toString().contains(u"1 item (3 "_s));
+        QTRY_VERIFY(emptyTrash->property("_isCalm").toBool());
+        QVERIFY(QMetaObject::invokeMethod(emptyTrash, "accepted"));
+        QCOMPARE(m_parts->dialogs.number(), 0);
+        QTRY_VERIFY(!QFile::exists(m_home->filePath(u"data/Trash/files/b.txt"_s)));
+        QTRY_VERIFY(m_parts->trash.isEmpty());
 
         // The token of the question comes back as it is.
         m_parts->approvals.ask("App.desktop", {}, u"TEST-1"_s);

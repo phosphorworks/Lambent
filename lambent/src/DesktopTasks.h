@@ -76,6 +76,8 @@ public:
 
     /// The card tells which entries are not in the trash. trashMissing() tells those whose disk has no trash.
     Q_INVOKABLE void moveToTrash(const QByteArrayList& names, const QStringList& fileIds, const QString& monitor);
+    /// The user wanted to delete `count` items of the trash. The card tells which ones stay.
+    void showEmptyTrash(quint64 count, const PhosphorServiceFiles::FileActionResult& result);
     /// A new folder or file is not made, as in FileTaskValues::ofNew().
     void showNew(const QString& make, const QByteArray& fileName, const PhosphorServiceFiles::FileActionResult& result);
 

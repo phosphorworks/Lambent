@@ -38,6 +38,7 @@ DesktopParts::DesktopParts(DesktopSettings& settings, AppStarter& starter,
     , wallpaper(items, tasks)
     , approvals(opener, dialogs)
     , appChoice(opener, items, dialogs)
+    , trash(actions, dialogs, tasks)
 {
     const DesktopFolderModel& files = items.files();
     actions.setFolder(files.folder());
@@ -130,6 +131,7 @@ void DesktopParts::attach(QQmlContext& context)
     context.setContextProperty(QStringLiteral("DesktopDialogs"), &dialogs);
     context.setContextProperty(QStringLiteral("DesktopApprovals"), &approvals);
     context.setContextProperty(QStringLiteral("DesktopAppChoice"), &appChoice);
+    context.setContextProperty(QStringLiteral("DesktopTrash"), &trash);
 }
 
 } // namespace PhosphorShellApp

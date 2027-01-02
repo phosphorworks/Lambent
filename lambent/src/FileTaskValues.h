@@ -64,6 +64,10 @@ struct Transfer
 /// Those of `names` that stay because their disk has no trash.
 [[nodiscard]] QByteArrayList withNoTrash(const QByteArrayList& names,
                                          const PhosphorServiceFiles::FileActionResult& result);
+/// A trash that still has items after the user emptied it. `count` is how many items the question had. A stop has none,
+/// because nobody knows how many items stay.
+[[nodiscard]] std::optional<QVariantMap> ofEmptyTrash(quint64 count,
+                                                      const PhosphorServiceFiles::FileActionResult& result);
 /// A new link that is not made. `link` is the value of the card, and `label` is what the card names, safe to show. A
 /// stop has none.
 [[nodiscard]] std::optional<QVariantMap> ofLink(const QString& link, const QString& label,

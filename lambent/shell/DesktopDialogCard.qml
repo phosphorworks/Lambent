@@ -24,6 +24,8 @@ Item {
             return openWith;
         case "NoTrash":
             return noTrash;
+        case "EmptyTrash":
+            return emptyTrash;
         }
         return null;
     }
@@ -86,6 +88,17 @@ Item {
             isFolder: DesktopDialogs.values.isFolder ?? false
             count: DesktopDialogs.values.count ?? 1
             onAccepted: DesktopDialogs.close(DesktopDialogs.number)
+            onRejected: DesktopDialogs.close(DesktopDialogs.number)
+        }
+    }
+
+    Component {
+        id: emptyTrash
+
+        EmptyTrashDialog {
+            objectName: "emptyTrash"
+            list: DesktopDialogs.values.list ?? null
+            onEmptyRequested: listId => DesktopTrash.empty(DesktopDialogs.number, listId)
             onRejected: DesktopDialogs.close(DesktopDialogs.number)
         }
     }

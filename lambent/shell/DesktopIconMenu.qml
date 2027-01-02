@@ -90,6 +90,7 @@ Item {
         anchors.fill: parent
         apps: DesktopEntryApps.apps
         canPin: DesktopEntryApps.appId !== ""
+        trashIsEmpty: DesktopTrash.isEmpty
 
         onOpenRequested: root.view.openRequested(DesktopSelection.names)
         onOpenWithRequested: appId => DesktopFileOpener.open(DesktopSelection.names, appId, root.view.monitor)
@@ -118,6 +119,7 @@ Item {
         onRenameRequested: root.view.renameSelected()
         onTrashRequested: root._remove()
         onRemoveRequested: root._remove()
+        onEmptyTrashRequested: DesktopTrash.askToEmpty(root.view.monitor)
     }
 
     // Each entry works on the selection, so the menu is only for the icons that it opened for. They can go away, and

@@ -31,6 +31,8 @@ public:
         OpenWith,
         /// `label`, `isFolder`, `count`.
         NoTrash,
+        /// `list`, as EmptyTrashDialog needs it.
+        EmptyTrash,
     };
     Q_ENUM(Kind)
 

@@ -173,6 +173,9 @@ private Q_SLOTS:
         qputenv("XDG_DATA_HOME", QFile::encodeName(m_home->filePath(u"data"_s)));
         qputenv("XDG_CACHE_HOME", QFile::encodeName(m_home->filePath(u"cache"_s)));
         qputenv("XDG_STATE_HOME", QFile::encodeName(m_home->filePath(u"state"_s)));
+        // The library looks for no trash on the real disks, and stops the test at a path outside of this folder.
+        write(m_home->filePath(u"mountinfo"_s), "");
+        qputenv("PHOSPHOR_SERVICE_FILES_TEST_ROOT", QFile::encodeName(m_home->path()));
     }
     void cleanup()
     {
@@ -939,6 +942,71 @@ private Q_SLOTS:
         QCOMPARE(dialogs.number(), 0);
     }
 
+    void theTrashGetsEmpty()
+    {
+        QVERIFY(QDir(m_home->path()).mkpath(u"data/Trash/files"_s));
+        QVERIFY(QDir(m_home->path()).mkpath(u"data/Trash/info"_s));
+        const auto put = [this](const QString& name) {
+            write(m_home->filePath(u"data/Trash/info/"_s + name + u".trashinfo"_s),
+                  "[Trash Info]\nPath=/none/a\nDeletionDate=2026-01-01T00:00:00\n");
+            write(m_home->filePath(u"data/Trash/files/"_s + name), "12345");
+        };
+        const auto left = [this] {
+            return QDir(m_home->filePath(u"data/Trash/files"_s)).entryList(QDir::Files, QDir::Name);
+        };
+        put(u"a"_s);
+        put(u"b"_s);
+        makeParts();
+        auto& trash = m_parts->trash;
+        auto& dialogs = m_parts->dialogs;
+        const auto list = [&dialogs] {
+            return dialogs.values().value(u"list"_s).toMap();
+        };
+        QTRY_VERIFY(!trash.isEmpty());
+        trash.askToEmpty(u"DP-1"_s);
+        QTRY_COMPARE(dialogs.kind(), u"EmptyTrash"_s);
+        QCOMPARE(dialogs.monitor(), u"DP-1"_s);
+        QCOMPARE(list().value(u"count"_s).toInt(), 2);
+        QCOMPARE(list().value(u"size"_s).toInt(), 10);
+        QCOMPARE(list().value(u"isSizeKnown"_s).toBool(), true);
+
+        // "Cancel" deletes nothing, and the old question has no answer any more.
+        const quint64 canceled = dialogs.number();
+        const quint64 oldList = list().value(u"id"_s).toULongLong();
+        dialogs.close(canceled);
+        trash.empty(canceled, oldList);
+
+        // A question that is asked again has the new count. An answer to the one before does nothing.
+        trash.askToEmpty(u"DP-1"_s);
+        QTRY_COMPARE(dialogs.kind(), u"EmptyTrash"_s);
+        const quint64 before = dialogs.number();
+        put(u"c"_s);
+        trash.askToEmpty(u"DP-2"_s);
+        QTRY_COMPARE(list().value(u"count"_s).toInt(), 3);
+        QCOMPARE(dialogs.monitor(), u"DP-2"_s);
+        QVERIFY(dialogs.number() != before);
+        trash.empty(before, list().value(u"id"_s).toULongLong());
+        QVERIFY(dialogs.number() != 0);
+
+        // Another list came, so the yes does not count, and the question comes again.
+        put(u"d"_s);
+        QSignalSpy finished(&m_parts->actions, &FileActions::finished);
+        m_parts->actions.listTrash();
+        QTRY_COMPARE(finished.size(), 1);
+        trash.empty(dialogs.number(), list().value(u"id"_s).toULongLong());
+        QCOMPARE(dialogs.number(), 0);
+        QTRY_COMPARE(list().value(u"count"_s).toInt(), 4);
+        QCOMPARE(dialogs.monitor(), u"DP-2"_s);
+        QCOMPARE(left().size(), 4);
+
+        // What came after the question stays.
+        put(u"e"_s);
+        trash.empty(dialogs.number(), list().value(u"id"_s).toULongLong());
+        QTRY_COMPARE(left(), QStringList{u"e"_s});
+        QCOMPARE(dialogs.number(), 0);
+        QCOMPARE(m_parts->tasks.tasks().size(), 0);
+        QVERIFY(!trash.isEmpty());
+    }
     void theOrderOfTheDialogs()
     {
         using Dialogs = PhosphorShellApp::DesktopDialogs;
