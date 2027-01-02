@@ -37,13 +37,11 @@ bool ShellEffects::setBlurBehind(QQuickItem* item, const QRect& region, const QR
     if (!window) {
         return false;
     }
-    const bool enable = region.width() > 0 && region.height() > 0;
-    PhosphorWayland::BackgroundEffect::instance()->setBlurRegion(
-        window,
-        enable ? roundedRegion(region, radius)
-                     .united(roundedRegion(secondary, secondaryRadius < 0 ? radius : secondaryRadius))
-               : QRegion());
-    qCDebug(lcEffects) << (enable ? "blur behind" : "blur off for") << window->title() << region;
+    const QRegion blurred =
+        roundedRegion(region, radius).united(roundedRegion(secondary, secondaryRadius < 0 ? radius : secondaryRadius));
+    PhosphorWayland::BackgroundEffect::instance()->setBlurRegion(window, blurred);
+    qCDebug(lcEffects) << (blurred.isEmpty() ? "blur off for" : "blur behind") << window->title() << region
+                       << secondary;
     return true;
 }
 

@@ -2,9 +2,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include "DesktopClipboard.h"
 #include "DesktopItems.h"
 #include "DesktopMonitors.h"
 #include "DesktopOpener.h"
+#include "DesktopTasks.h"
 
 #include <PhosphorServiceFiles/FileActions.h>
 #include <PhosphorShellDesktop/DesktopPlaces.h>
@@ -21,8 +23,7 @@ struct DesktopParts
     Q_DISABLE_COPY_MOVE(DesktopParts)
 
     /// The places and the allowed apps are in files in `stateFolder`. `settings` and `starter` must live longer.
-    DesktopParts(DesktopSettings& settings, AppStarter& starter, const QString& stateFolder,
-                 DesktopOpener::LocationOpener openLocation);
+    DesktopParts(DesktopSettings& settings, AppStarter& starter, const QString& stateFolder);
 
     /// Gives each part to the scene, under the name that DesktopLayer.qml uses.
     void attach(QQmlContext& context);
@@ -33,6 +34,8 @@ struct DesktopParts
     PhosphorShellDesktop::IconSelection selection;
     PhosphorServiceFiles::FileActions actions;
     DesktopOpener opener;
+    DesktopTasks tasks;
+    DesktopClipboard clipboard;
 };
 
 } // namespace PhosphorShellApp

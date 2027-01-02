@@ -453,15 +453,21 @@ Item {
             service: PhosphorShell.wallpaper
             content: Component {
                 DesktopLayer {
+                    id: desktopLayer
+
                     focus: true
                     screen: wallpaper.screen
                     isPrimary: wallpaper.isPrimary
                     panels: root._barHosts.concat(root._dockHosts).filter(panel => panel.screen === wallpaper.screen)
+                    Component.onCompleted: root._desktopLayers = root._desktopLayers.concat([desktopLayer])
+                    Component.onDestruction: root._desktopLayers = root._desktopLayers.filter(layer => layer !== desktopLayer)
                 }
             }
         }
     }
 
+    // The desktop of each monitor, for the keyboard of its questions.
+    property var _desktopLayers: []
     // The bars, for the surfaces of their transient panels.
     property var _barHosts: []
     // The docks, for the space that they take from the desktop icons.
@@ -1580,5 +1586,11 @@ Item {
 
     SystemBellSurface {
         locked: root.sessionLocked
+    }
+
+    DesktopCards {
+        locked: root.sessionLocked
+        bars: root._barHosts
+        layers: root._desktopLayers
     }
 }

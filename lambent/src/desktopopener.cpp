@@ -23,11 +23,9 @@ using PhosphorServiceFiles::FileOpener;
 using PhosphorServiceFiles::FileOpenFailure;
 using PhosphorServiceFiles::FileOpenResult;
 
-DesktopOpener::DesktopOpener(AppStarter& starter, const DesktopItems& items, LocationOpener openLocation,
-                             QObject* parent)
+DesktopOpener::DesktopOpener(AppStarter& starter, const DesktopItems& items, QObject* parent)
     : QObject(parent)
     , m_starter(starter)
-    , m_openLocation(std::move(openLocation))
 {
     const DesktopFolderModel& files = items.files();
     const auto prepare = [&](auto& target) {
@@ -49,27 +47,34 @@ DesktopOpener::DesktopOpener(AppStarter& starter, const DesktopItems& items, Loc
 void DesktopOpener::open(const QByteArrayList& fileNames)
 {
     QByteArrayList files = fileNames;
-    if (files.removeAll(DesktopItems::kTrashName) > 0 && m_openLocation
-        && !m_openLocation(QUrl(QStringLiteral("trash:///")))) {
-        qCWarning(lcDesktopOpen, "cannot open the trash");
+    if (files.removeAll(DesktopItems::kTrashName) > 0) {
+        m_starter.requestToken({}).then(this, [this](const QString& token) {
+            m_opener.openAddress(QStringLiteral("trash:///"), QStringLiteral("inode/directory"), token);
+        });
     }
     if (files.isEmpty()) {
         return;
     }
     m_starter.requestToken({}).then(this, [this, files](const QString& token) {
-        m_opener.open(files, {}, token);
+        m_opens.insert(m_opener.open(files, {}, token), files);
     });
 }
 
 void DesktopOpener::takeOpened(const FileOpenResult& result)
 {
+    if (result.operation == FileOpener::Operation::OpenAddress && result.error != FileOpener::Error::NoError) {
+        qCWarning(lcDesktopOpen) << "cannot open the trash:" << result.reason;
+    }
     if (result.operation != FileOpener::Operation::Open) {
         return;
     }
+    const QByteArrayList files = m_opens.take(result.id);
     QList<FileOpenFailure> failures = result.failures;
     if (failures.isEmpty() && result.error != FileOpener::Error::NoError) {
         // No entry had its turn, for example because the folder is away.
-        failures.append(FileOpenFailure{{}, result.error, result.reason});
+        for (const QByteArray& file : files) {
+            failures.append(FileOpenFailure{file, result.error, result.reason});
+        }
     }
     QList<FileOpenFailure> shown;
     for (const FileOpenFailure& failure : std::as_const(failures)) {
@@ -81,7 +86,7 @@ void DesktopOpener::takeOpened(const FileOpenResult& result)
         shown.append(failure);
     }
     if (!shown.isEmpty()) {
-        Q_EMIT failed(shown);
+        Q_EMIT failed(shown, files.size());
     }
 }
 
@@ -93,7 +98,7 @@ void DesktopOpener::takeInspected(const AppLinkResult& result)
     if (result.error != AppLinks::Error::NoError) {
         qCWarning(lcDesktopOpen) << "cannot read the app link" << result.fileName << ":" << result.reason;
         // The file changed between the two looks, or it cannot be read any more.
-        Q_EMIT failed({FileOpenFailure{result.fileName, FileOpener::Error::OtherError, result.reason}});
+        Q_EMIT failed({FileOpenFailure{result.fileName, FileOpener::Error::OtherError, result.reason}}, 1);
         return;
     }
     Q_EMIT approvalNeeded(result);

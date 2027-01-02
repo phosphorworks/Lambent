@@ -40,6 +40,11 @@ private Q_SLOTS:
         QVERIFY(blurBar.contains(QPoint(640, 32)));
         QVERIFY(!blurBar.contains(QPoint(640, 360)));
 
+        // The second region alone.
+        QVERIFY(PhosphorShellApp::ShellEffects::setBlurBehind(&item, QRect(), QRect(400, 200, 460, 300), 8));
+        QVERIFY(bg->blurRegion(&window).contains(QPoint(640, 360)));
+        QVERIFY(!bg->blurRegion(&window).contains(QPoint(640, 32)));
+
         QVERIFY(PhosphorShellApp::ShellEffects::setBlurBehind(&item, QRect()));
         QVERIFY(bg->blurRegion(&window).isEmpty());
     }
