@@ -459,6 +459,8 @@ All notable changes to Lambent are documented in this file. The format is based 
 
 ### Fixed
 
+- A translation can give each count and each spoken percent of the bar, the lock screen and the dashboard the plural form
+  of its language. (phosphorworks/workspace#388)
 - Lambent quits in order when the terminal that started it closes. Before, SIGHUP ended it at once. Under `nohup` it
   still goes on. One SIGTERM or SIGINT then ends an exit that hangs, whatever signal asked for the exit.
   (phosphorworks/workspace#287)
