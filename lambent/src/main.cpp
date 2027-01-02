@@ -21,6 +21,7 @@
 #include <PhosphorDesign/Fonts.h>
 #include <PhosphorPaths/QmlRuntime.h>
 #include <PhosphorPaths/SuiteDirectories.h>
+#include "AddressOpener.h"
 #include "AppStarter.h"
 #include "LauncherController.h"
 #include "IdleHeapTrim.h"
@@ -791,6 +792,12 @@ int main(int argc, char* argv[])
     // Release notes and unseen-update state, declared before the engine so
     // reverse destruction tears down QML bindings first.
     PhosphorShellApp::WhatsNewController whatsNew;
+    PhosphorShellApp::AddressOpener addressOpener(appStarter);
+    QObject::connect(&addressOpener, &PhosphorShellApp::AddressOpener::failed, &desktopParts.tasks,
+                     &PhosphorShellApp::DesktopTasks::showAddress);
+    whatsNew.setUrlOpener([&addressOpener](const QUrl& address) {
+        addressOpener.open(address);
+    });
 
     // The targets of `lambentctl`. They are declared after every controller
     // that they drive, and before the engine: they stay when it reloads the
@@ -1119,6 +1126,9 @@ int main(int argc, char* argv[])
     });
     engine.addEngineHook([&globalShortcutsPortal](QQmlEngine* qmlEngine) {
         qmlEngine->rootContext()->setContextProperty(QStringLiteral("GlobalShortcutsRegistry"), &globalShortcutsPortal);
+    });
+    engine.addEngineHook([&addressOpener](QQmlEngine* qmlEngine) {
+        qmlEngine->rootContext()->setContextProperty(QStringLiteral("AddressOpener"), &addressOpener);
     });
     engine.addEngineHook([&whatsNew](QQmlEngine* qmlEngine) {
         qmlEngine->rootContext()->setContextProperty(QStringLiteral("WhatsNew"), &whatsNew);

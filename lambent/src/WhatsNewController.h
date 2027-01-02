@@ -59,7 +59,7 @@ public:
     /// and returns the Lambent issue URL, or an invalid URL if rejected.
     [[nodiscard]] static QUrl issueUrl(const QString& number);
 
-    /// Overrides URL opening for tests. Pass empty to restore QDesktopServices.
+    /// What opens the page of an issue. Without one, openIssue() only writes to the log.
     void setUrlOpener(UrlOpener opener);
 
 Q_SIGNALS:

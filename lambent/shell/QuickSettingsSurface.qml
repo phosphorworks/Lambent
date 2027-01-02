@@ -63,7 +63,9 @@ ControlCenter {
         })
     Component {
         id: networkPanel
-        NetworkPanel {}
+        NetworkPanel {
+            openLocation: location => AddressOpener.open(location)
+        }
     }
     Component {
         id: bluetoothPanel

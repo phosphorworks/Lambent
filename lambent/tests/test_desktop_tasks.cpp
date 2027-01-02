@@ -803,6 +803,31 @@ private Q_SLOTS:
                  (QVariantMap{{u"setting"_s, u"launching"_s}, {u"label"_s, u"Kate"_s}, {u"cause"_s, u"diskFull"_s}}));
     }
 
+    void anAddressThatDoesNotOpen()
+    {
+        using OpenError = FileOpener::Error;
+        const auto values = [](const QString& address, OpenError error) {
+            FileOpenFailure failure;
+            failure.error = error;
+            return Values::ofAddress(QUrl(address), failure, u"Trash"_s);
+        };
+        const auto page = [](const QString& cause) {
+            return QVariantMap{{u"open"_s, u"webPage"_s}, {u"cause"_s, cause}};
+        };
+        QCOMPARE(values(u"https://example.org/"_s, OpenError::NoApp), page(u"noApp"_s));
+        QCOMPARE(values(u"http://example.org/"_s, OpenError::ProgramMissing), page(u"other"_s));
+        const auto check = [&values](const QString& address, OpenError error, const QString& label,
+                                     const QString& cause) {
+            const QVariantMap card = values(address, error);
+            QCOMPARE(card.value(u"open"_s).toString(), u"file"_s);
+            QCOMPARE(card.value(u"label"_s).toString(), label);
+            QCOMPARE(card.value(u"cause"_s).toString(), cause);
+        };
+        check(u"trash:///"_s, OpenError::NoApp, u"Trash"_s, u"other"_s);
+        check(u"file:///nowhere/Downloads/"_s, OpenError::FolderUnusable, u"Downloads"_s, u"other"_s);
+        check(u"file:///nowhere/Downloads"_s, OpenError::ProgramMissing, u"Downloads"_s, u"noProgram"_s);
+    }
+
     void aWallpaperThatIsNotSet()
     {
         using PhosphorShellPicker::WallpaperError;

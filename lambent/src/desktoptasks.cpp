@@ -441,6 +441,11 @@ void DesktopTasks::showFolder(const FileOpenFailure& failure)
     add(FileTaskValues::ofFolder(failure));
 }
 
+void DesktopTasks::showAddress(const QUrl& address, const FileOpenFailure& failure)
+{
+    add(FileTaskValues::ofAddress(address, failure, m_items.labelOf(DesktopItems::kTrashName)));
+}
+
 void DesktopTasks::showTerminal(const FileOpenFailure& failure, const QString& folder)
 {
     add(FileTaskValues::ofTerminal(failure, folder));

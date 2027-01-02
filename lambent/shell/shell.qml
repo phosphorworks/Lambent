@@ -605,6 +605,7 @@ Item {
 
                     appsModel: AppRegistry
                     locked: root.sessionLocked
+                    openLocation: location => AddressOpener.open(location)
                     Component.onCompleted: root._dockHosts = root._dockHosts.concat([dock])
                     Component.onDestruction: root._dockHosts = root._dockHosts.filter(host => host !== dock)
                 }
@@ -925,6 +926,7 @@ Item {
         id: networkPanelComponent
 
         NetworkPanel {
+            openLocation: location => AddressOpener.open(location)
             onBackRequested: ControlCenterRegistry.requestControlCenter("network")
             onCloseRequested: root.closeDrawer()
         }

@@ -1168,6 +1168,26 @@ if(TARGET PhosphorShellLauncher::PhosphorShellLauncher AND TARGET PhosphorServic
     add_test(NAME test_settings_pages COMMAND test_settings_pages)
 endif()
 
+# The addresses of the bar, the dock and the panels, each with its default app.
+if(TARGET PhosphorShellLauncher::PhosphorShellLauncher AND TARGET PhosphorServiceFiles::PhosphorServiceFiles)
+    add_executable(test_address_opener
+        test_address_opener.cpp
+        ${LAMBENT_SOURCE_DIR}/src/AddressOpener.h
+        ${LAMBENT_SOURCE_DIR}/src/addressopener.cpp
+        ${LAMBENT_SOURCE_DIR}/src/AppStarter.h
+        ${LAMBENT_SOURCE_DIR}/src/appstarter.cpp
+    )
+    target_include_directories(test_address_opener PRIVATE ${LAMBENT_SOURCE_DIR}/src)
+    target_link_libraries(test_address_opener
+        PRIVATE
+            Qt6::Test
+            Qt6::Core
+            PhosphorServiceFiles::PhosphorServiceFiles
+            PhosphorShellLauncher::PhosphorShellLauncher
+    )
+    add_test(NAME test_address_opener COMMAND test_address_opener)
+endif()
+
 # The desktop icons without a scene: the files and the trash, the grids, the places after a rename, and an open.
 if(TARGET PhosphorShellDesktop::PhosphorShellDesktopQml AND TARGET PhosphorServiceFiles::PhosphorServiceFiles
     AND TARGET PhosphorShellPicker::PhosphorShellPickerQml)

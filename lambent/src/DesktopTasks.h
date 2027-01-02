@@ -70,6 +70,8 @@ public:
 
     /// A folder did not open in the file manager.
     void showFolder(const PhosphorServiceFiles::FileOpenFailure& failure);
+    /// An address that the dock, a panel or the release notes open did not open.
+    void showAddress(const QUrl& address, const PhosphorServiceFiles::FileOpenFailure& failure);
     /// No terminal opened in this folder icon, or in the desktop folder when the name is empty.
     void showTerminal(const PhosphorServiceFiles::FileOpenFailure& failure, const QString& folder);
     /// An app that the desktop starts itself, such as the settings program, did not start.

@@ -115,6 +115,10 @@ struct OpenedEntry
                                                 const std::function<OpenedEntry(const QByteArray& name)>& entryOf);
 /// The desktop folder did not open in the file manager. `failure.fileName` is its path.
 [[nodiscard]] QVariantMap ofFolder(const PhosphorServiceFiles::FileOpenFailure& failure);
+/// An address of the dock, a panel or the release notes did not open: a web page, a folder or the trash. `trashLabel`
+/// names the trash.
+[[nodiscard]] QVariantMap ofAddress(const QUrl& address, const PhosphorServiceFiles::FileOpenFailure& failure,
+                                    const QString& trashLabel);
 /// No terminal opened in this folder icon, or in the desktop folder when the name is empty.
 [[nodiscard]] QVariantMap ofTerminal(const PhosphorServiceFiles::FileOpenFailure& failure, const QString& folder);
 /// A picture did not become the wallpaper.

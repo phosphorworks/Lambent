@@ -88,6 +88,8 @@ add_executable(lambent
     src/appstarter.cpp
     src/SettingsPages.h
     src/settingspages.cpp
+    src/AddressOpener.h
+    src/addressopener.cpp
     # The launcher's registry owner: built-in providers, the model the
     # launcher popout binds, and the clipboard + Toplevels services the
     # providers read that nothing else in the shell owns yet.

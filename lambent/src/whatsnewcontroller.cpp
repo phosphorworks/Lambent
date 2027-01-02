@@ -7,7 +7,6 @@
 
 #include <PhosphorPaths/SuiteDirectories.h>
 
-#include <QDesktopServices>
 #include <QLoggingCategory>
 #include <QSignalBlocker>
 
@@ -130,9 +129,9 @@ void WhatsNewController::openIssue(const QString& number)
     }
     if (m_urlOpener) {
         m_urlOpener(url);
-        return;
+    } else {
+        qCWarning(lcWhatsNew) << "nothing can open" << url;
     }
-    QDesktopServices::openUrl(url);
 }
 
 QUrl WhatsNewController::issueUrl(const QString& number)
