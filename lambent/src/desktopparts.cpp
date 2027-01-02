@@ -5,6 +5,8 @@
 
 #include "DesktopSettings.h"
 
+#include <PhosphorShellDesktop/MonitorIconsModel.h>
+
 #include <QLoggingCategory>
 #include <QQmlContext>
 
@@ -20,8 +22,10 @@ using PhosphorServiceFiles::DesktopFolderModel;
 using PhosphorServiceFiles::FileActionError;
 using PhosphorServiceFiles::FileActionResult;
 using PhosphorServiceFiles::FileActions;
+using PhosphorShellDesktop::DesktopMonitor;
 using PhosphorShellDesktop::DesktopPlaces;
 using PhosphorShellDesktop::IconSelection;
+using PhosphorShellDesktop::MonitorIconsModel;
 
 DesktopParts::DesktopParts(DesktopSettings& settings, AppStarter& starter,
                            const PhosphorShellLauncher::AppsProvider& apps, const QString& stateFolder)
@@ -59,6 +63,10 @@ DesktopParts::DesktopParts(DesktopSettings& settings, AppStarter& starter,
     QObject::connect(&opener, &DesktopOpener::folderFailed, &tasks, &DesktopTasks::showFolder);
     QObject::connect(&opener, &DesktopOpener::terminalFailed, &tasks, &DesktopTasks::showTerminal);
 
+    QObject::connect(&tasks, &DesktopTasks::placedBeside, &places,
+                     [this](const QByteArrayList& names, const QByteArrayList& originals) {
+                         placeBeside(names, originals);
+                     });
     QObject::connect(&selection, &IconSelection::renameStarted, &newFiles, &DesktopNewFiles::dropNameWishes);
 
     // Each renamed file keeps its place, also after an undo, and also when its scene is gone.
@@ -74,6 +82,23 @@ DesktopParts::DesktopParts(DesktopSettings& settings, AppStarter& starter,
             }
         }
     });
+}
+
+void DesktopParts::placeBeside(const QByteArrayList& names, const QByteArrayList& originals)
+{
+    const QList<DesktopMonitor> shown = monitors.list();
+    for (qsizetype i = 0; i < names.size(); ++i) {
+        const QByteArray& original = originals[std::min(i, originals.size() - 1)];
+        for (const DesktopMonitor& monitor : shown) {
+            const MonitorIconsModel* const icons = places.iconsOn(monitor.name);
+            const QModelIndex index = icons->index(icons->rowOf(original));
+            if (index.isValid()) {
+                places.expect(names[i], monitor.name, index.data(MonitorIconsModel::ColumnRole).toDouble(),
+                              index.data(MonitorIconsModel::RowRole).toDouble());
+                break;
+            }
+        }
+    }
 }
 
 void DesktopParts::attach(QQmlContext& context)

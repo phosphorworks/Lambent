@@ -73,6 +73,10 @@ The libraries are LGPL and own no policy. The shell process and its composition 
 | `DesktopItems` | What the desktop shows: the files of its folder and the trash, in the order of the settings |
 | `DesktopMonitors` | The grid of each monitor, as its layer tells it |
 | `DesktopOpener` | Opens the icons, with the values and the token of `AppStarter`. Asks before an app link that the user did not allow |
+| `DesktopTasks` | The copies and moves that run, what failed of each action, and the questions about a name that is taken. `DesktopCards.qml` shows them |
+| `DesktopClipboard` | Cut, copy and paste of the desktop, connected to the clipboard of the session |
+| `DesktopNewFiles` | The new folders and files of the menu, each in the cell where the menu opened |
+| `SettingsPages` | The addresses of the pages of Facet that the desktop menu opens |
 | `OsdController`, `ToastController` | Send the show request of an IPC call or a notification to the drawer of the bar. `OsdController` refuses an unknown kind of OSD. |
 | `PolkitController`, `PickerController` | The authentication prompt, and the Appearance workspace with its navigation state |
 | `LayerPopoutTransport` | Gives each popout a layer-shell surface of its own |

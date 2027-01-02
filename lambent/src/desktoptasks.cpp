@@ -13,6 +13,38 @@
 #include <ranges>
 #include <utility>
 
+namespace {
+
+/// The name with no ending, as a file manager shows it. The library finds the place for a number in the same way.
+QString stemOf(const QString& name)
+{
+    constexpr qsizetype kMaxEnding = 32;
+    qsizetype dot = name.lastIndexOf(u'.');
+    // "Mr. Smith" has no ending, and a hidden file is all name.
+    if (dot <= 0 || dot == name.size() - 1 || name.size() - dot > kMaxEnding || name.indexOf(u' ', dot) >= 0) {
+        return name;
+    }
+    const QLatin1StringView archive(".tar");
+    if (QStringView(name).first(dot).endsWith(archive) && dot > archive.size()) {
+        dot -= archive.size();
+    }
+    return name.first(dot);
+}
+
+/// The originals of the new entries, in the same order. When their number is not the one of the new entries, it is the
+/// first one of all.
+QByteArrayList originalsOf(const PhosphorShellApp::FileTaskValues::Transfer& transfer,
+                           const PhosphorServiceFiles::FileActionResult& result)
+{
+    QByteArrayList originals = transfer.entries;
+    originals.removeIf([&](const QByteArray& name) {
+        return std::ranges::contains(result.failures, name, &PhosphorServiceFiles::FileActionFailure::fileName);
+    });
+    return originals.size() == result.fileNames.size() ? originals : transfer.entries.first(1);
+}
+
+} // namespace
+
 namespace PhosphorShellApp {
 
 using FileTaskValues::Transfer;
@@ -90,6 +122,37 @@ quint64 DesktopTasks::start(const Transfer& transfer)
     }
     follow(id, transfer);
     return id;
+}
+
+void DesktopTasks::duplicate(const QByteArrayList& names, const QString& monitor)
+{
+    if (!names.isEmpty()) {
+        start({.kind = Transfer::Kind::Duplicate, .entries = names, .monitor = monitor});
+    }
+}
+
+void DesktopTasks::pack(const QByteArrayList& names, const QStringList& fileIds, const QString& monitor)
+{
+    if (!names.isEmpty()) {
+        start({.kind = Transfer::Kind::Pack,
+               .entries = names,
+               .fileIds = fileIds,
+               .archive = archiveNameOf(names),
+               .monitor = monitor});
+    }
+}
+
+QString DesktopTasks::archiveNameOf(const QByteArrayList& names) const
+{
+    if (names.size() != 1) {
+        return tr("Archive.zip");
+    }
+    const DesktopFolderModel& files = m_items.files();
+    const QModelIndex index = files.index(files.rowOf(names.constFirst()));
+    const bool isFolder =
+        index.isValid() && index.data(DesktopFolderModel::KindRole).value<EntryKind>() == EntryKind::Folder;
+    const QString name = QString::fromUtf8(names.constFirst());
+    return (isFolder ? name : stemOf(name)) + QStringLiteral(".zip");
 }
 
 void DesktopTasks::follow(quint64 id, const Transfer& transfer)
@@ -227,6 +290,11 @@ void DesktopTasks::takeResult(const FileActionResult& result)
 
 void DesktopTasks::endTransfer(std::vector<Task>::iterator task, const FileActionResult& result)
 {
+    const bool isBeside =
+        task->transfer->kind == Transfer::Kind::Duplicate || task->transfer->kind == Transfer::Kind::Pack;
+    if (isBeside && !result.fileNames.isEmpty()) {
+        Q_EMIT placedBeside(result.fileNames, originalsOf(*task->transfer, result));
+    }
     const std::optional<QVariantMap> end = FileTaskValues::ofEnd(*task->transfer, result);
     if (!end) {
         const bool wasShown = task->isShown;

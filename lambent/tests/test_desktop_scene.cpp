@@ -781,6 +781,101 @@ private Q_SLOTS:
         QCOMPARE(m_parts->selection.names(), QByteArrayList{"c.txt"});
     }
 
+    void theMenuOfTheIcons()
+    {
+        write(u"Desktop/a.txt"_s, "1");
+        write(u"Desktop/b.tar.gz"_s, "2");
+        makeWindow();
+        if (QTest::currentTestFailed()) {
+            return;
+        }
+        m_settings->setTrashShown(false);
+        QTRY_VERIFY(cellOf("a.txt") != QPointF(-1, -1) && cellOf("b.tar.gz") != QPointF(-1, -1));
+        QVERIFY(m_parts->places.move({QByteArray("a.txt")}, u"TEST-1"_s, 3, 1));
+        QVERIFY(m_parts->places.move({QByteArray("b.tar.gz")}, u"TEST-1"_s, 1, 3));
+        auto* const menu = m_root->findChild<QObject*>(u"iconMenu"_s);
+        auto* const other = m_root->findChild<QObject*>(u"desktopMenu"_s);
+        QVERIFY(menu && other);
+        const auto open = [&](bool onIcons) {
+            QVERIFY(QMetaObject::invokeMethod(m_root.get(), "menuRequested", Q_ARG(QPointF, pointIn(3, 1)),
+                                              Q_ARG(bool, onIcons)));
+        };
+        const auto ask = [&](const char* signal) {
+            QVERIFY(QMetaObject::invokeMethod(menu, signal));
+        };
+        m_parts->selection.select({QByteArray("a.txt")});
+        open(false);
+        QTRY_VERIFY(other->property("shown").toBool());
+        open(true);
+        QTRY_VERIFY(menu->property("shown").toBool());
+        QTRY_VERIFY(!other->property("shown").toBool());
+        QVERIFY(m_root->setProperty("isCovered", true));
+        QTRY_VERIFY(!menu->property("shown").toBool());
+        QVERIFY(m_root->setProperty("isCovered", false));
+
+        // Each new file is near its original.
+        ask("duplicateRequested");
+        QTRY_COMPARE(contentOf(u"Desktop/a 2.txt"_s), "1");
+        QTRY_VERIFY(cellOf("a 2.txt") != QPointF(-1, -1));
+        QCOMPARE((cellOf("a 2.txt") - cellOf("a.txt")).manhattanLength(), 1.0);
+        m_parts->selection.select({QByteArray("a.txt"), QByteArray("b.tar.gz")});
+        ask("duplicateRequested");
+        QTRY_VERIFY(cellOf("b 2.tar.gz") != QPointF(-1, -1) && cellOf("a 3.txt") != QPointF(-1, -1));
+        QCOMPARE((cellOf("b 2.tar.gz") - cellOf("b.tar.gz")).manhattanLength(), 1.0);
+        QCOMPARE((cellOf("a 3.txt") - cellOf("a.txt")).manhattanLength(), 1.0);
+
+        m_parts->selection.select({QByteArray("b.tar.gz")});
+        ask("archiveRequested");
+        QTRY_VERIFY(cellOf("b.zip") != QPointF(-1, -1));
+        QCOMPARE((cellOf("b.zip") - cellOf("b.tar.gz")).manhattanLength(), 1.0);
+
+        ask("renameRequested");
+        QTRY_VERIFY(m_root->property("isRenaming").toBool());
+        QVERIFY(QMetaObject::invokeMethod(m_root.get(), "focusIcons"));
+        QVERIFY(!m_root->property("isRenaming").toBool());
+        ask("trashRequested");
+        QTRY_COMPARE(contentOf(u"data/Trash/files/b.tar.gz"_s), "2");
+        QCOMPARE(contentOf(u"Desktop/a.txt"_s), "1");
+    }
+
+    void theKeysOfTheIcons()
+    {
+        write(u"Desktop/a.txt"_s, "1");
+        write(u"Desktop/b.txt"_s, "2");
+        makeWindow();
+        if (QTest::currentTestFailed()) {
+            return;
+        }
+        QTRY_VERIFY(cellOf("a.txt") != QPointF(-1, -1) && cellOf("b.txt") != QPointF(-1, -1));
+        QTRY_VERIFY(cellOf(".") != QPointF(-1, -1)); // the trash
+        QSignalSpy finished(&m_parts->actions, &FileActions::finished);
+        const auto pressBoth = [&] {
+            QTest::keyClick(m_window.get(), Qt::Key_D, Qt::ControlModifier);
+            QTest::keyClick(m_window.get(), Qt::Key_Delete);
+            QTest::qWait(200);
+        };
+        // Nothing for the trash, for a name that is open, and for icons that the user does not see.
+        m_parts->selection.select({QByteArray("a.txt"), QByteArray(".")});
+        pressBoth();
+        m_parts->selection.select({QByteArray("a.txt")});
+        QVERIFY(QMetaObject::invokeMethod(m_root.get(), "renameSelected"));
+        pressBoth();
+        QVERIFY(QMetaObject::invokeMethod(m_root.get(), "focusIcons"));
+        m_settings->setIconsShown(false);
+        pressBoth();
+        QCOMPARE(finished.size(), 0);
+        QCOMPARE(contentOf(u"Desktop/a.txt"_s), "1");
+
+        m_settings->setIconsShown(true);
+        QTRY_VERIFY(cellOf("a.txt") != QPointF(-1, -1));
+        m_parts->selection.select({QByteArray("a.txt")});
+        QTest::keyClick(m_window.get(), Qt::Key_D, Qt::ControlModifier);
+        QTRY_COMPARE(contentOf(u"Desktop/a 2.txt"_s), "1");
+        QTest::keyClick(m_window.get(), Qt::Key_Delete);
+        QTRY_COMPARE(contentOf(u"data/Trash/files/a.txt"_s), "1");
+        QCOMPARE(contentOf(u"Desktop/b.txt"_s), "2");
+    }
+
     void aSortThatIsNotSaved()
     {
         write(u"Desktop/a.txt"_s, "12345");

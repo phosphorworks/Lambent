@@ -105,19 +105,38 @@ DesktopIcons {
     onTrashRequested: (names, fileIds) => DesktopFileTasks.moveToTrash(names, fileIds)
     onRemoveRequested: (names, fileIds) => DesktopFileTasks.moveToTrash(names, fileIds)
     onMenuRequested: (position, onIcons) => {
-        if (!onIcons && !isCovered)
+        if (isCovered)
+            return;
+        if (onIcons) {
+            menus.close();
+            iconMenu.open(position);
+        } else {
+            iconMenu.close();
             menus.open(position);
+        }
     }
-    onIsCoveredChanged: if (isCovered)
-        menus.close()
+    onIsCoveredChanged: {
+        if (isCovered) {
+            menus.close();
+            iconMenu.close();
+        }
+    }
 
     DesktopMenus {
         id: menus
 
         anchors.fill: parent
         view: layer
-        hasKeyboard: layer.hasKeyboard
+        hasKeyboard: layer.hasKeyboard && !iconMenu.shown
         onWallpaperRequested: layer.wallpaperRequested()
+    }
+
+    DesktopIconMenu {
+        id: iconMenu
+
+        anchors.fill: parent
+        view: layer
+        hasKeyboard: layer.hasKeyboard && !menus.shown
     }
 
     // An icon that does not come, for example because no cell is free, gets no field later.

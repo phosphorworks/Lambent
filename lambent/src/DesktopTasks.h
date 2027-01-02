@@ -49,6 +49,10 @@ public:
 
     /// Starts a copy, a move or a new archive. The result is the id of the action.
     quint64 start(const FileTaskValues::Transfer& transfer);
+    /// Copies entries of the desktop in their place. placedBeside() tells the new names.
+    Q_INVOKABLE void duplicate(const QByteArrayList& names, const QString& monitor);
+    /// Packs entries of the desktop into one archive beside the first one. The name is that of archiveNameOf().
+    Q_INVOKABLE void pack(const QByteArrayList& names, const QStringList& fileIds, const QString& monitor);
     /// Shows one that `actions` runs already, such as a paste. 0 is none.
     void follow(quint64 id, const FileTaskValues::Transfer& transfer);
 
@@ -80,6 +84,9 @@ Q_SIGNALS:
     void tasksChanged();
     void conflictChanged();
     void undoKindChanged();
+    /// The new entries of duplicate() and pack() are there. Each one belongs near the original with the same index,
+    /// and all of them near the only original when there is one.
+    void placedBeside(const QByteArrayList& names, const QByteArrayList& originals);
 
 private:
     struct Task
@@ -109,6 +116,8 @@ private:
     };
 
     [[nodiscard]] std::vector<Task>::iterator find(quint64 id);
+    /// "Projects.zip" for a folder, "notes.zip" for notes.txt, and one name for several entries.
+    [[nodiscard]] QString archiveNameOf(const QByteArrayList& names) const;
     void add(std::optional<QVariantMap> values);
     void show(quint64 id);
     void takeProgress(const PhosphorServiceFiles::FileTransferProgress& progress);

@@ -603,6 +603,57 @@ private Q_SLOTS:
         // Its id meets no action.
         QVERIFY(first().value(u"id"_s).toULongLong() >= quint64(1) << 52);
     }
+
+    void namesOfArchives_data()
+    {
+        QTest::addColumn<QByteArrayList>("files");
+        QTest::addColumn<bool>("isFolder");
+        QTest::addColumn<QByteArray>("archive");
+        QTest::newRow("file") << QByteArrayList{"notes.txt"} << false << QByteArray("notes.zip");
+        QTest::newRow("two endings") << QByteArrayList{"b.tar.gz"} << false << QByteArray("b.zip");
+        QTest::newRow("no ending") << QByteArrayList{"Mr. Smith"} << false << QByteArray("Mr. Smith.zip");
+        QTest::newRow("folder") << QByteArrayList{"Plan 1.2"} << true << QByteArray("Plan 1.2.zip");
+        QTest::newRow("several") << QByteArrayList{"a.txt", "b.txt"} << false << QByteArray("Archive.zip");
+    }
+    void namesOfArchives()
+    {
+        QFETCH(const QByteArrayList, files);
+        QFETCH(const bool, isFolder);
+        QFETCH(const QByteArray, archive);
+        for (const QByteArray& name : files) {
+            const QString path = u"Desktop/"_s + QString::fromUtf8(name);
+            if (isFolder) {
+                QVERIFY(QDir(m_home->path()).mkdir(path));
+            } else {
+                write(path);
+            }
+        }
+        const DesktopFolderModel& model = m_items->files();
+        QTRY_COMPARE(model.rowCount(), int(files.size()));
+        QStringList ids;
+        for (const QByteArray& name : files) {
+            ids.append(model.index(model.rowOf(name)).data(DesktopFolderModel::FileIdRole).toString());
+        }
+        QSignalSpy finished(m_actions.get(), &FileActions::finished);
+        QSignalSpy placed(m_tasks.get(), &DesktopTasks::placedBeside);
+        m_tasks->pack(files, ids, {});
+        QTRY_COMPARE(finished.size(), 1);
+        QCOMPARE(finished.constFirst().constFirst().value<FileActionResult>().fileNames, QByteArrayList{archive});
+        QCOMPARE(placed.size(), 1);
+        QCOMPARE(placed.constFirst().at(0).value<QByteArrayList>(), QByteArrayList{archive});
+        QCOMPARE(placed.constFirst().at(1).value<QByteArrayList>().constFirst(), files.constFirst());
+    }
+
+    /// The first original is gone, and the second one keeps its own copy beside it.
+    void aCopyBesideItsOriginal()
+    {
+        write(u"Desktop/b.txt"_s);
+        QSignalSpy placed(m_tasks.get(), &DesktopTasks::placedBeside);
+        m_tasks->duplicate({"gone.txt", "b.txt"}, {});
+        QTRY_COMPARE(placed.size(), 1);
+        QCOMPARE(placed.constFirst().at(0).value<QByteArrayList>(), QByteArrayList{"b 2.txt"});
+        QCOMPARE(placed.constFirst().at(1).value<QByteArrayList>(), QByteArrayList{"b.txt"});
+    }
 };
 
 QTEST_MAIN(TestDesktopTasks)

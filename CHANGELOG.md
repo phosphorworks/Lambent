@@ -18,6 +18,8 @@ All notable changes to Lambent are documented in this file. The format is based 
 - A right click on the desktop opens its menu. It makes folders, text files and files from the Templates folder, and it
   changes the view and the order of the icons. It also opens the desktop folder in the file manager and in a terminal.
   Ctrl+Z undoes the last action, and Ctrl+Shift+N makes a folder. (phosphorworks/workspace#287)
+- A right click on the icons of the desktop opens their menu. It opens, cuts, copies, duplicates, renames and packs files,
+  and it moves them to the trash. Ctrl+D duplicates, and Delete moves to the trash. (phosphorworks/workspace#287)
 - `desktop.json` has the settings of the desktop icons: their size, their order, the previews, and what the desktop
   shows. `lambentctl call config.set desktop.iconSize large` changes one of them. (phosphorworks/workspace#287)
 - Quick Settings has a tile for keep awake. While it is on, the session does not lock, turn the screen off or sleep by

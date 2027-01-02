@@ -40,6 +40,10 @@ struct DesktopParts
     DesktopTasks tasks;
     DesktopClipboard clipboard;
     DesktopNewFiles newFiles;
+
+private:
+    /// As DesktopTasks::placedBeside() tells it.
+    void placeBeside(const QByteArrayList& names, const QByteArrayList& originals);
 };
 
 } // namespace PhosphorShellApp

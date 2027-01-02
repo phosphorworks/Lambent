@@ -12,6 +12,7 @@ Item {
     required property DesktopIcons view
     // The keys work while the wallpaper of this monitor has the keyboard.
     property bool hasKeyboard: false
+    readonly property alias shown: menu.shown
 
     readonly property bool _isHomeFolder: DesktopFiles.state === Files.HomeFolder
     // In the order of DesktopSettings::SortKey. The menu has one value more, for no order.
