@@ -27,6 +27,8 @@ All notable changes to Lambent are documented in this file. The format is based 
   (phosphorworks/workspace#287)
 - "Empty the trash" in the menu of the trash shows how many items it deletes, and their size, before it deletes them. A
   card names what stays. (phosphorworks/workspace#287)
+- "Link to an app" and "Link to a location" in the menu of the desktop make a link to an app, a web address or a folder.
+  (phosphorworks/workspace#287)
 - "Properties" in the menu of the icons, and Alt+Enter, show the kind, the size, the folder and the rights of the selected
   icons. For an app link, the dialog shows its command and allows it to start. (phosphorworks/workspace#287)
 - `desktop.json` has the settings of the desktop icons: their size, their order, the previews, and what the desktop

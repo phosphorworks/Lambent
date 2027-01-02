@@ -16,6 +16,7 @@
 
 namespace PhosphorShellApp::FileTaskValues {
 
+using PhosphorServiceFiles::AppLinks;
 using PhosphorServiceFiles::displayText;
 using PhosphorServiceFiles::FileAction;
 using PhosphorServiceFiles::FileActionError;
@@ -529,6 +530,29 @@ std::optional<QVariantMap> ofLink(const QString& link, const QString& label, con
     return QVariantMap{{QStringLiteral("link"), link},
                        {QStringLiteral("label"), label},
                        {QStringLiteral("cause"), causeOf(result.error)}};
+}
+
+QVariantMap ofLink(const QString& link, const QString& label, AppLinks::Error error)
+{
+    const auto cause = [error] {
+        switch (error) {
+        case AppLinks::Error::InvalidName:
+            return QStringLiteral("invalidName");
+        case AppLinks::Error::FileMissing:
+            return QStringLiteral("missing");
+        case AppLinks::Error::FolderUnusable:
+            return QStringLiteral("folderUnusable");
+        case AppLinks::Error::NoPermission:
+            return QStringLiteral("noPermission");
+        case AppLinks::Error::ReadOnlyDisk:
+            return QStringLiteral("readOnlyDisk");
+        case AppLinks::Error::DiskFull:
+            return QStringLiteral("diskFull");
+        default:
+            return QStringLiteral("other");
+        }
+    };
+    return {{QStringLiteral("link"), link}, {QStringLiteral("label"), label}, {QStringLiteral("cause"), cause()}};
 }
 
 std::optional<QVariantMap> ofNew(const QString& make, const QByteArray& fileName, const FileActionResult& result)

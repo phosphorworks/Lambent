@@ -416,6 +416,25 @@ private Q_SLOTS:
         QCOMPARE(Values::withNoTrash(names, result), QByteArrayList());
     }
 
+    void aNewLinkOfTheMenu_data()
+    {
+        QTest::addColumn<AppLinks::Error>("error");
+        QTest::addColumn<QString>("cause");
+        QTest::newRow("full disk") << AppLinks::Error::DiskFull << u"diskFull"_s;
+        QTest::newRow("read-only disk") << AppLinks::Error::ReadOnlyDisk << u"readOnlyDisk"_s;
+        QTest::newRow("no permission") << AppLinks::Error::NoPermission << u"noPermission"_s;
+        QTest::newRow("no folder") << AppLinks::Error::FolderUnusable << u"folderUnusable"_s;
+        QTest::newRow("gone") << AppLinks::Error::FileMissing << u"missing"_s;
+        QTest::newRow("name") << AppLinks::Error::InvalidName << u"invalidName"_s;
+        QTest::newRow("no cause of its own") << AppLinks::Error::RefusedAddress << u"other"_s;
+    }
+    void aNewLinkOfTheMenu()
+    {
+        QFETCH(const AppLinks::Error, error);
+        QFETCH(const QString, cause);
+        const QVariantMap expected{{u"link"_s, u"app"_s}, {u"label"_s, u"Kate"_s}, {u"cause"_s, cause}};
+        QCOMPARE(Values::ofLink(u"app"_s, u"Kate"_s, error), expected);
+    }
     void whatStaysInTheTrash()
     {
         FileActionResult result;

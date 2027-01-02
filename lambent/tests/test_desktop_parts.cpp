@@ -1158,6 +1158,65 @@ private Q_SLOTS:
         write(m_home->filePath(u"data/Trash/files/x"_s), "1");
         QTRY_COMPARE(fact(u"items"_s).toInt(), 1);
     }
+    void newLinks()
+    {
+        QVERIFY(QDir(m_home->path()).mkpath(u"apps"_s));
+        const QByteArray app = "[Desktop Entry]\nType=Application\nName=One/Two\nExec=/bin/sh one\n";
+        write(m_home->filePath(u"apps/org.one.desktop"_s), app);
+        makeParts();
+        QObject layer;
+        m_parts->monitors.setGrid(&layer, {}, u"DP-1"_s, 10, 5, true);
+        QTRY_VERIFY(m_parts->items.isComplete());
+        auto& dialogs = m_parts->dialogs;
+        auto& links = m_parts->newLinks;
+        QSignalSpy refused(&links, &PhosphorShellApp::DesktopNewLinks::refused);
+        QSignalSpy made(&m_parts->opener.links(), &PhosphorServiceFiles::AppLinks::finished);
+
+        links.askForApp(u"DP-1"_s, {4, 3});
+        QCOMPARE(dialogs.kind(), u"LinkToApp"_s);
+        QCOMPARE(dialogs.monitor(), u"DP-1"_s);
+        const QVariantList apps = dialogs.values().value(u"apps"_s).toList();
+        QCOMPARE(apps.size(), 1);
+        QCOMPARE(apps.at(0).toMap().value(u"name"_s).toString(), u"One/Two"_s);
+        links.addApp(dialogs.number(), u"gone"_s);
+        QCOMPARE(refused.size(), 1);
+        links.addLocation(dialogs.number(), u"x"_s, u"/tmp"_s);
+        links.addApp(dialogs.number() + 1, u"org.one"_s);
+        const quint64 first = dialogs.number();
+        links.addApp(first, u"org.one"_s);
+        // A second press makes no second link.
+        links.addApp(first, u"org.one"_s);
+        QCOMPARE(dialogs.number(), first);
+        QTRY_COMPARE(dialogs.number(), 0);
+        QTRY_COMPARE(cellOf("One-Two.desktop"), QPointF(4, 3));
+        QCOMPARE(made.size(), 1);
+
+        links.askForLocation(u"DP-1"_s, {6, 2});
+        const quint64 second = dialogs.number();
+        links.keepTexts(second, u"Web"_s, u"ftp"_s);
+        QCOMPARE(dialogs.values().value(u"name"_s).toString(), u"Web"_s);
+        QCOMPARE(dialogs.values().value(u"address"_s).toString(), u"ftp"_s);
+        links.addLocation(second, u"Web"_s, u"javascript:alert(1)"_s);
+        QTRY_COMPARE(refused.size(), 2);
+        QCOMPARE(refused.at(1).at(0).toULongLong(), second);
+        QCOMPARE(refused.at(1).at(1).toString(), u"address"_s);
+        QCOMPARE(dialogs.number(), second);
+        QVERIFY(m_parts->tasks.tasks().isEmpty());
+        links.addLocation(second, u"Web"_s, u"https://example.org/"_s);
+        QTRY_COMPARE(dialogs.number(), 0);
+        QTRY_COMPARE(cellOf("Web.desktop"), QPointF(6, 2));
+
+        // The dialog is gone, so the card tells the failure.
+        links.askForLocation(u"DP-1"_s, {6, 2});
+        const quint64 third = dialogs.number();
+        links.addLocation(third, u"Bad"_s, u"javascript:alert(1)"_s);
+        dialogs.close(third);
+        QTRY_COMPARE(m_parts->tasks.tasks().size(), 1);
+        const QVariantMap card = m_parts->tasks.tasks().constFirst().toMap();
+        QCOMPARE(card.value(u"link"_s).toString(), u"location"_s);
+        QCOMPARE(card.value(u"label"_s).toString(), u"Bad"_s);
+        QCOMPARE(refused.size(), 2);
+    }
     void theOrderOfTheDialogs()
     {
         using Dialogs = PhosphorShellApp::DesktopDialogs;

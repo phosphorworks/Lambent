@@ -381,6 +381,11 @@ void DesktopTasks::moveToTrash(const QByteArrayList& names, const QStringList& f
     m_trashMoves.insert(m_actions.moveToTrash(names, fileIds), move);
 }
 
+void DesktopTasks::showLink(const QString& link, const QString& label, PhosphorServiceFiles::AppLinks::Error error)
+{
+    add(FileTaskValues::ofLink(link, label, error));
+}
+
 void DesktopTasks::showEmptyTrash(quint64 count, const FileActionResult& result)
 {
     add(FileTaskValues::ofEmptyTrash(count, result));

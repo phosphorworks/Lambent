@@ -270,6 +270,8 @@ add_executable(lambent
     src/desktopclipboard.cpp
     src/DesktopNewFiles.h
     src/desktopnewfiles.cpp
+    src/DesktopNewLinks.h
+    src/desktopnewlinks.cpp
     src/DesktopParts.h
     src/desktopparts.cpp
     # Release notes and unseen-update state for WhatsNewPanel and startup toast.

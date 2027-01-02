@@ -10,6 +10,27 @@
 
 namespace PhosphorShellApp {
 
+namespace {
+
+bool isSingle(DesktopDialogs::Kind kind)
+{
+    using Kind = DesktopDialogs::Kind;
+    switch (kind) {
+    case Kind::EmptyTrash:
+    case Kind::LinkToApp:
+    case Kind::LinkToLocation:
+    case Kind::Properties:
+        return true;
+    case Kind::AllowLaunch:
+    case Kind::OpenWith:
+    case Kind::NoTrash:
+        break;
+    }
+    return false;
+}
+
+} // namespace
+
 quint64 DesktopDialogs::number() const
 {
     return m_dialogs.isEmpty() ? 0 : m_dialogs.constFirst().number;
@@ -37,7 +58,7 @@ quint64 DesktopDialogs::show(Kind kind, const QString& monitor, const QVariantMa
     const QString key = QStringLiteral("fileName");
     const auto old = std::ranges::find_if(m_dialogs, [&](const Dialog& dialog) {
         const bool isSame = values.contains(key) && dialog.values.value(key) == values.value(key);
-        return dialog.kind == kind && (isSame || kind == Kind::EmptyTrash || kind == Kind::Properties);
+        return dialog.kind == kind && (isSame || isSingle(kind));
     });
     const Dialog dialog{++m_lastNumber, kind, monitor, values};
     const quint64 before = number();

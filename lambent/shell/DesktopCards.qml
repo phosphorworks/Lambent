@@ -51,7 +51,7 @@ Item {
             next.stop();
             _waitsOn = "";
         }
-        const what = isQuestion ? "dialog" : asksName ? "name" : hasDialog && _waitsOn === "" ? "dialog" : "";
+        const what = _picksFor !== 0 ? "" : isQuestion ? "dialog" : asksName ? "name" : hasDialog && _waitsOn === "" ? "dialog" : "";
         const had = _shown.what !== "" || _shown.monitor !== "";
         // Also when an older question shows with no keyboard: the user started the new one on the desktop.
         if (what !== "" && layers.some(layer => layer.hasKeyboard))
@@ -65,6 +65,31 @@ Item {
         };
         if (what === "" && _waitsOn === "")
             _takesKeyboard = false;
+    }
+
+    // The dialog whose folder the user selects, and the folder. The file picker is a surface of its own, so the cards
+    // go away until it ends.
+    property real _picksFor: 0
+    property string _picked: ""
+
+    function _pickFolder(): void {
+        if (FileChooserRegistry.active)
+            return;
+        _picked = "";
+        _picksFor = DesktopDialogs.number;
+        if (!FileChooserRegistry.openInteractive("folder", "", qsTr("Select a folder")))
+            _picksFor = 0;
+        _follow();
+    }
+
+    function _endPick(): void {
+        const number = _picksFor;
+        _picksFor = 0;
+        if (_picked !== "" && DesktopDialogs.number === number)
+            DesktopNewLinks.keepTexts(number, DesktopDialogs.values.name ?? "", _picked);
+        // The user comes back from the picker, which had the keyboard.
+        answered.restart();
+        _follow();
     }
 
     // `hasKeyboard`: the surface of the answer has it, also after a click.
@@ -98,6 +123,19 @@ Item {
         }
         function onNumberChanged(): void {
             root._follow();
+        }
+    }
+
+    Connections {
+        target: FileChooserRegistry
+
+        function onOutcomeChanged(): void {
+            if (root._picksFor !== 0 && FileChooserRegistry.lastOutcome === "accepted")
+                root._picked = FileChooserRegistry.lastResultPaths[0] ?? "";
+        }
+        function onActiveChanged(): void {
+            if (root._picksFor !== 0 && !FileChooserRegistry.active)
+                root._endPick();
         }
     }
 
@@ -218,6 +256,7 @@ Item {
                 y: Math.round((surface.height - height) / 2)
                 number: surface.asks ? root._shown.number : 0
                 onAnswered: root._noteAnswer(surface.Window.active)
+                onFolderRequested: root._pickFolder()
                 maximumHeight: surface.height - 2 * Design.Metrics.space32
                 onCardChanged: Qt.callLater(surface._focusQuestion)
             }

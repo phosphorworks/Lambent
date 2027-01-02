@@ -40,6 +40,7 @@ DesktopParts::DesktopParts(DesktopSettings& settings, AppStarter& starter,
     , appChoice(opener, items, dialogs)
     , trash(actions, dialogs, tasks)
     , properties(items, opener, dialogs, trash)
+    , newLinks(opener, apps, dialogs, places, tasks)
 {
     const DesktopFolderModel& files = items.files();
     actions.setFolder(files.folder());
@@ -48,6 +49,7 @@ DesktopParts::DesktopParts(DesktopSettings& settings, AppStarter& starter,
         // The same names in another folder are other files.
         approvals.forget();
         appChoice.forget();
+        newLinks.forget();
         dialogs.closeAll();
     });
 
@@ -136,6 +138,7 @@ void DesktopParts::attach(QQmlContext& context)
     context.setContextProperty(QStringLiteral("DesktopAppChoice"), &appChoice);
     context.setContextProperty(QStringLiteral("DesktopTrash"), &trash);
     context.setContextProperty(QStringLiteral("DesktopProperties"), &properties);
+    context.setContextProperty(QStringLiteral("DesktopNewLinks"), &newLinks);
 }
 
 } // namespace PhosphorShellApp

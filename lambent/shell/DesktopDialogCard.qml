@@ -18,6 +18,8 @@ Item {
 
     // The user gave an answer that can give another question.
     signal answered
+    // The user wants to select the folder of a new link.
+    signal folderRequested
 
     function _componentOf(kind: string): Component {
         switch (kind) {
@@ -29,6 +31,10 @@ Item {
             return noTrash;
         case "EmptyTrash":
             return emptyTrash;
+        case "LinkToApp":
+            return linkToApp;
+        case "LinkToLocation":
+            return linkToLocation;
         case "Properties":
             return properties;
         }
@@ -122,6 +128,49 @@ Item {
                 root.answered();
                 DesktopTrash.empty(number, listId);
             }
+            onRejected: DesktopDialogs.close(number)
+        }
+    }
+
+    Connections {
+        target: DesktopNewLinks
+
+        function onRefused(number: real, problem: string): void {
+            if (root.card !== null && root.card.number === number)
+                root.card.showProblem(problem);
+        }
+    }
+
+    Component {
+        id: linkToApp
+
+        LinkToAppDialog {
+            property real number: 0
+
+            objectName: "linkToApp"
+            apps: DesktopDialogs.values.apps ?? []
+            onPicked: appId => DesktopNewLinks.addApp(number, appId)
+            onRejected: DesktopDialogs.close(number)
+        }
+    }
+
+    Component {
+        id: linkToLocation
+
+        LinkToLocationDialog {
+            property real number: 0
+
+            objectName: "linkToLocation"
+            // Not bindings: the user changes the texts. The first change writes both, so read both before it.
+            Component.onCompleted: {
+                const texts = DesktopDialogs.values;
+                name = texts.name ?? "";
+                address = texts.address ?? "";
+            }
+            onNameChanged: DesktopNewLinks.keepTexts(number, name, address)
+            onAddressChanged: DesktopNewLinks.keepTexts(number, name, address)
+            onAddRequested: (name, address) => DesktopNewLinks.addLocation(number, name, address)
+            onFolderRequested: root.folderRequested()
             onRejected: DesktopDialogs.close(number)
         }
     }

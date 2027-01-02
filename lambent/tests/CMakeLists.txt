@@ -1191,6 +1191,8 @@ if(TARGET PhosphorShellDesktop::PhosphorShellDesktopQml AND TARGET PhosphorServi
         ${LAMBENT_SOURCE_DIR}/src/desktopmonitors.cpp
         ${LAMBENT_SOURCE_DIR}/src/DesktopNewFiles.h
         ${LAMBENT_SOURCE_DIR}/src/desktopnewfiles.cpp
+        ${LAMBENT_SOURCE_DIR}/src/DesktopNewLinks.h
+        ${LAMBENT_SOURCE_DIR}/src/desktopnewlinks.cpp
         ${LAMBENT_SOURCE_DIR}/src/DesktopOpener.h
         ${LAMBENT_SOURCE_DIR}/src/desktopopener.cpp
         ${LAMBENT_SOURCE_DIR}/src/DesktopParts.h
@@ -1252,6 +1254,8 @@ if(TARGET PhosphorShellDesktop::PhosphorShellDesktopQml AND TARGET PhosphorServi
         ${LAMBENT_SOURCE_DIR}/src/desktopmonitors.cpp
         ${LAMBENT_SOURCE_DIR}/src/DesktopNewFiles.h
         ${LAMBENT_SOURCE_DIR}/src/desktopnewfiles.cpp
+        ${LAMBENT_SOURCE_DIR}/src/DesktopNewLinks.h
+        ${LAMBENT_SOURCE_DIR}/src/desktopnewlinks.cpp
         ${LAMBENT_SOURCE_DIR}/src/DesktopOpener.h
         ${LAMBENT_SOURCE_DIR}/src/desktopopener.cpp
         ${LAMBENT_SOURCE_DIR}/src/DesktopParts.h
