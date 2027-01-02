@@ -542,27 +542,31 @@ std::optional<QVariantMap> ofLink(const QString& link, const QString& label, con
                        {QStringLiteral("cause"), causeOf(result.error)}};
 }
 
+static QString causeOf(AppLinks::Error error)
+{
+    switch (error) {
+    case AppLinks::Error::InvalidName:
+        return QStringLiteral("invalidName");
+    case AppLinks::Error::FileMissing:
+        return QStringLiteral("missing");
+    case AppLinks::Error::FolderUnusable:
+        return QStringLiteral("folderUnusable");
+    case AppLinks::Error::NoPermission:
+        return QStringLiteral("noPermission");
+    case AppLinks::Error::ReadOnlyDisk:
+        return QStringLiteral("readOnlyDisk");
+    case AppLinks::Error::DiskFull:
+        return QStringLiteral("diskFull");
+    default:
+        return QStringLiteral("other");
+    }
+}
+
 QVariantMap ofLink(const QString& link, const QString& label, AppLinks::Error error)
 {
-    const auto cause = [error] {
-        switch (error) {
-        case AppLinks::Error::InvalidName:
-            return QStringLiteral("invalidName");
-        case AppLinks::Error::FileMissing:
-            return QStringLiteral("missing");
-        case AppLinks::Error::FolderUnusable:
-            return QStringLiteral("folderUnusable");
-        case AppLinks::Error::NoPermission:
-            return QStringLiteral("noPermission");
-        case AppLinks::Error::ReadOnlyDisk:
-            return QStringLiteral("readOnlyDisk");
-        case AppLinks::Error::DiskFull:
-            return QStringLiteral("diskFull");
-        default:
-            return QStringLiteral("other");
-        }
-    };
-    return {{QStringLiteral("link"), link}, {QStringLiteral("label"), label}, {QStringLiteral("cause"), cause()}};
+    return {{QStringLiteral("link"), link},
+            {QStringLiteral("label"), label},
+            {QStringLiteral("cause"), causeOf(error)}};
 }
 
 std::optional<QVariantMap> ofNew(const QString& make, const QByteArray& fileName, const FileActionResult& result)
@@ -637,6 +641,32 @@ QVariantMap ofFolder(const FileOpenFailure& failure)
             {QStringLiteral("label"), labelOf(QDir::cleanPath(QFile::decodeName(failure.fileName)).toUtf8())},
             {QStringLiteral("appName"), failure.appName},
             {QStringLiteral("cause"), openCauseOf(failure.error, true)}};
+}
+
+QVariantMap ofDefaultApp(const QString& appName, FileOpener::Error error)
+{
+    const auto cause = [error] {
+        switch (error) {
+        case FileOpener::Error::NoPermission:
+            return QStringLiteral("noPermission");
+        case FileOpener::Error::ReadOnlyDisk:
+            return QStringLiteral("readOnlyDisk");
+        case FileOpener::Error::DiskFull:
+            return QStringLiteral("diskFull");
+        default:
+            return QStringLiteral("other");
+        }
+    };
+    return {{QStringLiteral("setting"), QStringLiteral("defaultApp")},
+            {QStringLiteral("label"), appName},
+            {QStringLiteral("cause"), cause()}};
+}
+
+QVariantMap ofLaunching(const QString& appName, AppLinks::Error error)
+{
+    return {{QStringLiteral("setting"), QStringLiteral("launching")},
+            {QStringLiteral("label"), appName},
+            {QStringLiteral("cause"), causeOf(error)}};
 }
 
 QVariantMap ofWallpaper(const QString& label, const PhosphorShellPicker::WallpaperError& error)

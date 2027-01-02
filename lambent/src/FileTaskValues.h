@@ -120,4 +120,8 @@ struct OpenedEntry
 /// A picture did not become the wallpaper.
 [[nodiscard]] QVariantMap ofWallpaper(const QString& label, const PhosphorShellPicker::WallpaperError& error);
 
+/// The app with this name did not become the default one, or it can still start. `appName` is safe to show.
+[[nodiscard]] QVariantMap ofDefaultApp(const QString& appName, PhosphorServiceFiles::FileOpener::Error error);
+[[nodiscard]] QVariantMap ofLaunching(const QString& appName, PhosphorServiceFiles::AppLinks::Error error);
+
 } // namespace PhosphorShellApp::FileTaskValues

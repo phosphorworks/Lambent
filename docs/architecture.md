@@ -84,6 +84,7 @@ The libraries are LGPL and own no policy. The shell process and its composition 
 | `DesktopTrash` | Tells if the trash is empty, and empties it after a question |
 | `DesktopDrops` | What a drag does with the files: of the icons, and of another program. It also moves icons into a new folder |
 | `DesktopNewLinks` | The new links to an app or a location, each in the cell where the menu opened |
+| `DesktopLauncherApps` | The apps of the launcher that are on the desktop. Adds and removes their links |
 | `DesktopProperties` | Collects the facts for the properties of the icons, and follows the files while the dialog is open |
 | `SettingsPages` | The addresses of the pages of Facet that the desktop menu opens |
 | `OsdController`, `ToastController` | Send the show request of an IPC call or a notification to the drawer of the bar. `OsdController` refuses an unknown kind of OSD. |

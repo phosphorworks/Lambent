@@ -164,9 +164,9 @@ void DesktopOpener::showOriginal(const QByteArray& fileName)
     });
 }
 
-quint64 DesktopOpener::listApps(const QByteArray& fileName)
+quint64 DesktopOpener::listApps(const QByteArrayList& fileNames)
 {
-    return m_opener.listApps({fileName});
+    return m_opener.listApps(fileNames);
 }
 
 quint64 DesktopOpener::readLink(const QByteArray& fileName)
@@ -174,9 +174,9 @@ quint64 DesktopOpener::readLink(const QByteArray& fileName)
     return m_links.inspect(fileName);
 }
 
-void DesktopOpener::setDefaultApp(const QString& mimeType, const QString& appId)
+quint64 DesktopOpener::setDefaultApp(const QString& mimeType, const QString& appId)
 {
-    m_opener.setDefaultApp(mimeType, appId);
+    return m_opener.setDefaultApp(mimeType, appId);
 }
 
 AppLinks& DesktopOpener::links()
@@ -184,10 +184,17 @@ AppLinks& DesktopOpener::links()
     return m_links;
 }
 
-void DesktopOpener::tellFailure(const QByteArray& fileName, const FileOpenResult& result)
+void DesktopOpener::tellFailure(const QByteArrayList& fileNames, const FileOpenResult& result)
 {
-    qCWarning(lcDesktopOpen) << "cannot list the apps for" << fileName << ":" << result.reason;
-    Q_EMIT failed({FileOpenFailure{fileName, result.error, result.reason}}, 1);
+    qCWarning(lcDesktopOpen) << "cannot list the apps for" << fileNames << ":" << result.reason;
+    QList<FileOpenFailure> failures = result.failures;
+    if (failures.isEmpty()) {
+        // No entry had its turn, for example because the folder is away.
+        for (const QByteArray& name : fileNames) {
+            failures.append(FileOpenFailure{name, result.error, result.reason});
+        }
+    }
+    Q_EMIT failed(failures, fileNames.size());
 }
 
 void DesktopOpener::tellLinkFailure(const AppLinkResult& result)
@@ -306,8 +313,11 @@ void DesktopOpener::takeOpened(const FileOpenResult& result)
         failure.error = result.error == FileOpener::Error::NoApp ? FileOpener::Error::OtherError : result.error;
         Q_EMIT failed({failure}, 1);
     }
-    if (result.operation == FileOpener::Operation::SetDefaultApp && result.error != FileOpener::Error::NoError) {
-        qCWarning(lcDesktopOpen) << "cannot change the default app of" << result.mimeType << ":" << result.reason;
+    if (result.operation == FileOpener::Operation::SetDefaultApp) {
+        if (result.error != FileOpener::Error::NoError) {
+            qCWarning(lcDesktopOpen) << "cannot change the default app of" << result.mimeType << ":" << result.reason;
+        }
+        Q_EMIT defaultAppEnded(result);
     }
     if (result.operation != FileOpener::Operation::Open) {
         return;
@@ -321,6 +331,7 @@ void DesktopOpener::takeOpened(const FileOpenResult& result)
         }
     }
     QList<FileOpenFailure> shown;
+    QList<FileOpenFailure> withNoApp;
     for (FileOpenFailure failure : std::as_const(failures)) {
         const bool isQuestion = failure.error == FileOpener::Error::NotAllowed
             || failure.error == FileOpener::Error::StoreUnusable || failure.error == FileOpener::Error::NoApp;
@@ -332,11 +343,14 @@ void DesktopOpener::takeOpened(const FileOpenResult& result)
             continue;
         }
         if (failure.error == FileOpener::Error::NoApp) {
-            Q_EMIT appNeeded(failure.fileName, monitor);
+            withNoApp.append(failure);
             continue;
         }
         qCWarning(lcDesktopOpen) << "cannot open" << failure.fileName << ":" << failure.reason;
         shown.append(failure);
+    }
+    if (!withNoApp.isEmpty()) {
+        Q_EMIT appNeeded(withNoApp, monitor);
     }
     if (!shown.isEmpty()) {
         Q_EMIT failed(shown, files.size());

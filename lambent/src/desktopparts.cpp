@@ -6,6 +6,7 @@
 #include "DesktopSettings.h"
 
 #include <PhosphorShellDesktop/MonitorIconsModel.h>
+#include <PhosphorShellLauncher/AppsProvider.h>
 
 #include <QLoggingCategory>
 #include <QQmlContext>
@@ -36,12 +37,13 @@ DesktopParts::DesktopParts(DesktopSettings& settings, AppStarter& starter,
     , clipboard(actions, tasks)
     , newFiles(actions, places, tasks)
     , wallpaper(items, tasks)
-    , approvals(opener, dialogs)
+    , approvals(opener, items, dialogs)
     , appChoice(opener, items, dialogs)
     , trash(actions, dialogs, tasks)
     , properties(items, opener, dialogs, trash)
     , newLinks(opener, apps, dialogs, places, tasks)
     , drops(actions, items, places, tasks)
+    , launcherApps(items, settings, newLinks, tasks)
 {
     const DesktopFolderModel& files = items.files();
     actions.setFolder(files.folder());
@@ -55,6 +57,9 @@ DesktopParts::DesktopParts(DesktopSettings& settings, AppStarter& starter,
         drops.forget();
         dialogs.closeAll();
     });
+
+    // A link counts for an app only while the app is installed.
+    QObject::connect(&apps, &PhosphorShellLauncher::AppsProvider::entriesChanged, &items, &DesktopItems::refresh);
 
     const auto applySettings = [this, &settings] {
         places.setArrangeAutomatically(settings.arrangeAutomatically());
@@ -77,6 +82,8 @@ DesktopParts::DesktopParts(DesktopSettings& settings, AppStarter& starter,
     QObject::connect(&opener, &DesktopOpener::failed, &tasks, &DesktopTasks::showOpen);
     QObject::connect(&opener, &DesktopOpener::folderFailed, &tasks, &DesktopTasks::showFolder);
     QObject::connect(&opener, &DesktopOpener::terminalFailed, &tasks, &DesktopTasks::showTerminal);
+    QObject::connect(&appChoice, &DesktopAppChoice::defaultAppNotSaved, &tasks, &DesktopTasks::showDefaultApp);
+    QObject::connect(&approvals, &DesktopApprovals::approvalStays, &tasks, &DesktopTasks::showLaunching);
 
     QObject::connect(&tasks, &DesktopTasks::trashMissing, &dialogs,
                      [this](const QStringList& labels, bool isFolder, const QString& monitor) {
@@ -150,6 +157,7 @@ void DesktopParts::attach(QQmlContext& context)
     context.setContextProperty(QStringLiteral("DesktopProperties"), &properties);
     context.setContextProperty(QStringLiteral("DesktopNewLinks"), &newLinks);
     context.setContextProperty(QStringLiteral("DesktopDrops"), &drops);
+    context.setContextProperty(QStringLiteral("DesktopLauncherApps"), &launcherApps);
 }
 
 } // namespace PhosphorShellApp

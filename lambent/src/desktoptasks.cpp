@@ -395,14 +395,30 @@ void DesktopTasks::showOpen(const QList<FileOpenFailure>& failures, qsizetype co
     }));
 }
 
-void DesktopTasks::moveToTrash(const QByteArrayList& names, const QStringList& fileIds, const QString& monitor)
+DesktopTasks::TrashMove DesktopTasks::trashMoveOf(const QByteArrayList& names, const QString& monitor) const
 {
     TrashMove move{.names = names, .labels = {}, .isFolder = {}, .monitor = monitor};
     for (const QByteArray& name : names) {
         move.labels.append(m_items.labelOf(name));
         move.isFolder.append(isFolder(name));
     }
+    return move;
+}
+
+void DesktopTasks::moveToTrash(const QByteArrayList& names, const QStringList& fileIds, const QString& monitor)
+{
+    const TrashMove move = trashMoveOf(names, monitor);
     m_trashMoves.insert(m_actions.moveToTrash(names, fileIds), move);
+}
+
+void DesktopTasks::moveAppLinksToTrash(const QString& appId, const QString& monitor)
+{
+    const QByteArrayList names = m_items.files().fileNamesOfApp(appId);
+    if (names.isEmpty()) {
+        return;
+    }
+    const TrashMove move = trashMoveOf(names, monitor);
+    m_trashMoves.insert(m_actions.moveAppLinksToTrash(names, appId), move);
 }
 
 void DesktopTasks::showLink(const QString& link, const QString& label, PhosphorServiceFiles::AppLinks::Error error)
@@ -438,6 +454,16 @@ void DesktopTasks::showApp(const QString& appName, PhosphorServiceFiles::FileOpe
 void DesktopTasks::showWallpaper(const QString& label, const PhosphorShellPicker::WallpaperError& error)
 {
     add(FileTaskValues::ofWallpaper(label, error));
+}
+
+void DesktopTasks::showDefaultApp(const QString& appName, PhosphorServiceFiles::FileOpener::Error error)
+{
+    add(FileTaskValues::ofDefaultApp(appName, error));
+}
+
+void DesktopTasks::showLaunching(const QString& appName, PhosphorServiceFiles::AppLinks::Error error)
+{
+    add(FileTaskValues::ofLaunching(appName, error));
 }
 
 void DesktopTasks::stop(quint64 id)

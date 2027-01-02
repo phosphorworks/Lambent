@@ -272,6 +272,8 @@ add_executable(lambent
     src/desktopclipboard.cpp
     src/DesktopNewFiles.h
     src/desktopnewfiles.cpp
+    src/DesktopLauncherApps.h
+    src/desktoplauncherapps.cpp
     src/DesktopNewLinks.h
     src/desktopnewlinks.cpp
     src/DesktopParts.h

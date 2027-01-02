@@ -64,7 +64,7 @@ bool DesktopEntryApps::look(const QByteArray& fileName)
         return false;
     }
     if (kind != EntryKind::AppLink) {
-        m_appsCall = m_opener.listApps(fileName);
+        m_appsCall = m_opener.listApps({fileName});
         Q_EMIT changed();
         return true;
     }

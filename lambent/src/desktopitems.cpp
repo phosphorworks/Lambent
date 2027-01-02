@@ -125,6 +125,11 @@ QString DesktopItems::labelOf(const QByteArray& fileName) const
                            : PhosphorServiceFiles::displayText(QString::fromUtf8(fileName));
 }
 
+void DesktopItems::refresh()
+{
+    m_files.refresh();
+}
+
 void DesktopItems::makeFolder()
 {
     m_files.makeFolder();

@@ -91,6 +91,7 @@ Item {
             objectName: "openWith"
             apps: DesktopDialogs.values.apps ?? []
             label: DesktopDialogs.values.label ?? ""
+            count: DesktopDialogs.values.count ?? 1
             mimeType: DesktopDialogs.values.mimeType ?? ""
             typeText: DesktopDialogs.values.typeText ?? ""
             onPicked: (appId, always) => {
