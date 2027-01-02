@@ -57,6 +57,8 @@ FocusScope {
                 root.forceActiveFocus();
         }
     }
+    // The panel has the focus after it opens, so the release notes get the keys that scroll them from it.
+    Keys.forwardTo: [notes]
     Keys.onEscapePressed: event => {
         root.closeRequested();
         event.accepted = true;
