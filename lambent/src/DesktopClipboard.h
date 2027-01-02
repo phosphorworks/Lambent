@@ -36,6 +36,8 @@ public:
 
     /// Pastes onto the desktop. A question shows on this monitor.
     Q_INVOKABLE void paste(const QString& monitor);
+    /// Pastes into a folder icon. The id is its role `fileId`.
+    Q_INVOKABLE void pasteInto(const QByteArray& folder, const QString& folderId, const QString& monitor);
     /// Copies the full paths as text, one on each line.
     Q_INVOKABLE void copyPaths(const QByteArrayList& names);
 

@@ -6,6 +6,7 @@
 #include "DesktopApprovals.h"
 #include "DesktopClipboard.h"
 #include "DesktopDialogs.h"
+#include "DesktopDrops.h"
 #include "DesktopEntryApps.h"
 #include "DesktopItems.h"
 #include "DesktopMonitors.h"
@@ -56,6 +57,7 @@ struct DesktopParts
     DesktopTrash trash;
     DesktopProperties properties;
     DesktopNewLinks newLinks;
+    DesktopDrops drops;
 
 private:
     /// As DesktopTasks::placedBeside() tells it.

@@ -5,6 +5,7 @@
 
 #include "DesktopItems.h"
 
+#include <QFile>
 #include <QTimer>
 
 #include <algorithm>
@@ -93,13 +94,23 @@ QVariant DesktopTasks::conflict() const
     return m_conflicts.isEmpty() ? QVariant::fromValue(nullptr) : QVariant::fromValue(m_conflicts.constFirst());
 }
 
-QString DesktopTasks::conflictMonitor() const
+std::optional<Transfer> DesktopTasks::conflictTransfer() const
 {
     if (m_conflicts.isEmpty()) {
         return {};
     }
     const auto task = std::ranges::find(m_tasks, m_conflicts.constFirst().id, &Task::id);
-    return task != m_tasks.cend() && task->transfer ? task->transfer->monitor : QString();
+    return task != m_tasks.cend() ? task->transfer : std::nullopt;
+}
+
+QString DesktopTasks::conflictMonitor() const
+{
+    return conflictTransfer().value_or(Transfer()).monitor;
+}
+
+bool DesktopTasks::conflictIsOnDesktop() const
+{
+    return conflictTransfer().value_or(Transfer()).folder.isEmpty();
 }
 
 quint64 DesktopTasks::start(const Transfer& transfer)
@@ -118,8 +129,21 @@ quint64 DesktopTasks::start(const Transfer& transfer)
     case Transfer::Kind::Pack:
         id = m_actions.pack(transfer.entries, transfer.fileIds, transfer.archive);
         break;
+    case Transfer::Kind::CopyInto:
+        id = m_actions.copyInto(transfer.entries, transfer.folder, transfer.folderId);
+        break;
+    case Transfer::Kind::MoveInto:
+        id = m_actions.moveInto(transfer.entries, transfer.fileIds, transfer.folder, transfer.folderId);
+        break;
+    case Transfer::Kind::CopyPathsInto:
+        id = m_actions.copyPathsInto(transfer.entries, transfer.folder, transfer.folderId);
+        break;
+    case Transfer::Kind::MovePathsInto:
+        id = m_actions.movePathsInto(transfer.entries, transfer.folder, transfer.folderId);
+        break;
     }
     follow(id, transfer);
+    Q_EMIT started(id, transfer);
     return id;
 }
 
@@ -301,7 +325,7 @@ void DesktopTasks::takeResult(const FileActionResult& result)
         endLink(m_links.take(result.id), result);
         return;
     }
-    add(FileTaskValues::ofUndo(result));
+    add(FileTaskValues::ofUndo(result, QFile::encodeName(m_actions.folder())));
 }
 
 void DesktopTasks::endTrashMove(const TrashMove& move, const FileActionResult& result)
@@ -430,7 +454,9 @@ void DesktopTasks::retry(quint64 id, const QVariantList& fileNames)
         return;
     }
     const Transfer old = *task->transfer;
-    Transfer again{.kind = old.kind, .entries = {}, .fileIds = {}, .archive = old.archive, .monitor = old.monitor};
+    Transfer again = old;
+    again.entries.clear();
+    again.fileIds.clear();
     for (const QVariant& value : fileNames) {
         const qsizetype index = old.entries.indexOf(value.toByteArray());
         if (index < 0) {

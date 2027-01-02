@@ -94,6 +94,7 @@ Item {
         anchors.fill: parent
         apps: DesktopEntryApps.apps
         canPin: DesktopEntryApps.appId !== ""
+        canPaste: DesktopClipboard.files.canPaste
         trashIsEmpty: DesktopTrash.isEmpty
 
         onOpenRequested: root.view.openRequested(DesktopSelection.names)
@@ -111,6 +112,7 @@ Item {
         onCopyPathRequested: DesktopClipboard.copyPaths(root._files())
         onCutRequested: root.view.cutRequested(DesktopSelection.names, root._fileIds())
         onCopyRequested: root.view.copyRequested(DesktopSelection.names)
+        onPasteRequested: DesktopClipboard.pasteInto(DesktopSelection.names[0], root._fileIds()[0], root.view.monitor)
         onLaunchingRequested: on => {
             if (on)
                 DesktopApprovals.ask(DesktopSelection.names[0], "", root.view.monitor);
@@ -120,6 +122,7 @@ Item {
         onDuplicateRequested: root._duplicate()
         onLinkRequested: DesktopFileTasks.makeLink(DesktopSelection.names[0])
         onArchiveRequested: DesktopFileTasks.pack(root._files(), root._fileIds(), root.view.monitor)
+        onNewFolderRequested: DesktopDrops.moveToNewFolder(root._files(), root._fileIds(), root.view.monitor)
         onRenameRequested: root.view.renameSelected()
         onTrashRequested: root._remove()
         onRemoveRequested: root._remove()

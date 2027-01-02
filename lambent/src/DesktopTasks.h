@@ -32,6 +32,8 @@ class DesktopTasks : public QObject
     Q_PROPERTY(QVariant conflict READ conflict NOTIFY conflictChanged)
     /// The monitor on which the user started the action of `conflict`. Empty when nobody knows it.
     Q_PROPERTY(QString conflictMonitor READ conflictMonitor NOTIFY conflictChanged)
+    /// The name is taken on the desktop, and not in a folder icon.
+    Q_PROPERTY(bool conflictIsOnDesktop READ conflictIsOnDesktop NOTIFY conflictChanged)
     /// The kind of the last action that the user can undo, for the menu. Empty when there is none.
     Q_PROPERTY(QString undoKind READ undoKind NOTIFY undoKindChanged)
 
@@ -45,6 +47,7 @@ public:
     [[nodiscard]] QVariantList tasks() const;
     [[nodiscard]] QVariant conflict() const;
     [[nodiscard]] QString conflictMonitor() const;
+    [[nodiscard]] bool conflictIsOnDesktop() const;
     [[nodiscard]] QString undoKind() const;
 
     /// Starts a copy, a move or a new archive. The result is the id of the action.
@@ -91,6 +94,8 @@ public:
     Q_INVOKABLE void answer(quint64 question, PhosphorServiceFiles::FileConflictAnswer answer, bool forAll);
 
 Q_SIGNALS:
+    /// Each start(), also that of a second try. finished() of the actions comes later.
+    void started(quint64 id, const PhosphorShellApp::FileTaskValues::Transfer& transfer);
     void tasksChanged();
     void conflictChanged();
     void undoKindChanged();
@@ -135,6 +140,8 @@ private:
     };
 
     [[nodiscard]] std::vector<Task>::iterator find(quint64 id);
+    /// The one that the oldest question is about, or nothing.
+    [[nodiscard]] std::optional<FileTaskValues::Transfer> conflictTransfer() const;
     /// "Projects.zip" for a folder, "notes.zip" for notes.txt, and one name for several entries.
     [[nodiscard]] QString archiveNameOf(const QByteArrayList& names) const;
     /// "Link to notes.txt". The link gets a number when the name is taken.

@@ -1354,6 +1354,62 @@ private Q_SLOTS:
         QCOMPARE(m_parts->selection.names(), QByteArrayList{"a.txt"});
     }
 
+    /// The view asks for what a drop does, and the menu for the same with a paste and with a new folder.
+    void theDropsAndTheFolders()
+    {
+        QVERIFY(QDir(m_home->path()).mkdir(u"Desktop/Work"_s));
+        for (const QString& name : {u"a.txt"_s, u"b.txt"_s, u"c.txt"_s}) {
+            write(u"Desktop/"_s + name, "1");
+        }
+        write(u"other/new.txt"_s, "1");
+        makeWindow();
+        if (QTest::currentTestFailed()) {
+            return;
+        }
+        QVERIFY(m_root->property("acceptsFiles").toBool());
+        QVERIFY(m_root->property("fileShare").value<QObject*>() == m_parts->drops.share());
+        QTRY_COMPARE(m_root->property("sameDiskFolders").toList().size(), 1);
+        const auto& files = m_parts->items.files();
+        const auto idOf = [&files](const QByteArray& name) {
+            return PhosphorServiceFiles::toText(files.entries()[size_t(files.rowOf(name))].id);
+        };
+        const auto exists = [this](const QString& path) {
+            return QFile::exists(m_home->filePath(u"Desktop/"_s + path));
+        };
+        const auto ask = [this](const char* signal, const auto&... values) {
+            return QMetaObject::invokeMethod(m_root.get(), signal, values...);
+        };
+        const QVariant work(QByteArray("Work"));
+        const QVariantList paths{pathOf(u"other/new.txt"_s)};
+        QVERIFY(ask("filesDropped", paths, false, 3.0, 2.0));
+        QTRY_COMPARE(cellOf("new.txt"), QPointF(3, 2));
+        QVERIFY(ask("filesDroppedInto", paths, false, work, idOf("Work")));
+        QTRY_VERIFY(exists(u"Work/new.txt"_s));
+        QVERIFY(ask("copyHereRequested", QVariantList{QByteArray("a.txt")}, 4.0, 1.0));
+        QTRY_COMPARE(cellOf("a 2.txt"), QPointF(4, 1));
+        QVERIFY(ask("copyIntoRequested", QVariantList{QByteArray("a.txt")}, work, idOf("Work")));
+        QTRY_VERIFY(exists(u"Work/a.txt"_s));
+        QVERIFY(ask("moveIntoRequested", QVariantList{QByteArray("a 2.txt")}, QStringList{idOf("a 2.txt")}, work,
+                    idOf("Work")));
+        QTRY_VERIFY(exists(u"Work/a 2.txt"_s) && !exists(u"a 2.txt"_s));
+
+        auto* const menu = m_root->findChild<QObject*>(u"iconMenu"_s);
+        QVERIFY(menu);
+        QVERIFY(!menu->property("canPaste").toBool());
+        m_parts->clipboard.files()->setContents(
+            1, {{u"text/uri-list"_s, QUrl::fromLocalFile(m_home->filePath(u"Desktop/b.txt"_s)).toEncoded()}});
+        QTRY_VERIFY(menu->property("canPaste").toBool());
+        m_parts->selection.select({QByteArray("Work")});
+        QVERIFY(QMetaObject::invokeMethod(menu, "pasteRequested"));
+        QTRY_VERIFY(exists(u"Work/b.txt"_s));
+        QVERIFY(exists(u"b.txt"_s));
+
+        m_parts->selection.select({QByteArray("b.txt"), QByteArray("c.txt")});
+        QVERIFY(QMetaObject::invokeMethod(menu, "newFolderRequested"));
+        QTRY_VERIFY(exists(u"New folder/b.txt"_s) && exists(u"New folder/c.txt"_s));
+        QTRY_VERIFY(m_root->property("isRenaming").toBool());
+    }
+
     /// Nothing of the computer can start, so each entry gives a card with the name of what it was for.
     void theEntriesWithNoApp()
     {

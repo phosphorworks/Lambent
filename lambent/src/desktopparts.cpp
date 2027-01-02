@@ -41,6 +41,7 @@ DesktopParts::DesktopParts(DesktopSettings& settings, AppStarter& starter,
     , trash(actions, dialogs, tasks)
     , properties(items, opener, dialogs, trash)
     , newLinks(opener, apps, dialogs, places, tasks)
+    , drops(actions, items, places, tasks)
 {
     const DesktopFolderModel& files = items.files();
     actions.setFolder(files.folder());
@@ -51,6 +52,7 @@ DesktopParts::DesktopParts(DesktopSettings& settings, AppStarter& starter,
         appChoice.forget();
         newFiles.forget();
         newLinks.forget();
+        drops.forget();
         dialogs.closeAll();
     });
 
@@ -87,6 +89,13 @@ DesktopParts::DesktopParts(DesktopSettings& settings, AppStarter& starter,
                      [this](const QByteArrayList& names, const QByteArrayList& originals) {
                          placeBeside(names, originals);
                      });
+    QObject::connect(&drops, &DesktopDrops::placedBeside, &places,
+                     [this](const QByteArrayList& names, const QByteArrayList& originals) {
+                         placeBeside(names, originals);
+                     });
+    // As each new folder, it gets the field for its name.
+    QObject::connect(&drops, &DesktopDrops::filled, &newFiles, &DesktopNewFiles::made);
+    QObject::connect(&newFiles, &DesktopNewFiles::nameWishesDropped, &drops, &DesktopDrops::dropNameWishes);
     QObject::connect(&selection, &IconSelection::renameStarted, &newFiles, &DesktopNewFiles::dropNameWishes);
 
     // Each renamed file keeps its place, also after an undo, and also when its scene is gone.
@@ -140,6 +149,7 @@ void DesktopParts::attach(QQmlContext& context)
     context.setContextProperty(QStringLiteral("DesktopTrash"), &trash);
     context.setContextProperty(QStringLiteral("DesktopProperties"), &properties);
     context.setContextProperty(QStringLiteral("DesktopNewLinks"), &newLinks);
+    context.setContextProperty(QStringLiteral("DesktopDrops"), &drops);
 }
 
 } // namespace PhosphorShellApp

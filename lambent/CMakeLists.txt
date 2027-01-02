@@ -257,6 +257,8 @@ add_executable(lambent
     # The questions of the desktop, and who asks them.
     src/DesktopDialogs.h
     src/desktopdialogs.cpp
+    src/DesktopDrops.h
+    src/desktopdrops.cpp
     src/DesktopApprovals.h
     src/desktopapprovals.cpp
     src/DesktopAppChoice.h

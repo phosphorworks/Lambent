@@ -184,6 +184,9 @@ Item {
             readonly property bool asks: _holdsQuestion && root._shown.what !== ""
             readonly property bool _isActive: asks && Window.active
             on_IsActiveChanged: root._questionIsActive = _isActive
+            // A monitor can go away while its question has the keyboard.
+            Component.onDestruction: if (_isActive)
+                root._questionIsActive = false
             readonly property bool _holdsQuestion: {
                 if (root.locked)
                     return false;
@@ -287,6 +290,7 @@ Item {
                 y: Math.round((surface.height - height) / 2)
                 visible: surface.asks && root._shown.what === "name"
                 conflict: visible ? DesktopFileTasks.conflict : null
+                onDesktop: DesktopFileTasks.conflictIsOnDesktop
                 canReplace: conflict?.canReplace ?? false
                 onSkipRequested: (number, forAll) => surface._answer(number, Files.Skip, forAll)
                 onKeepBothRequested: (number, forAll) => surface._answer(number, Files.KeepBoth, forAll)
