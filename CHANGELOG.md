@@ -463,6 +463,8 @@ All notable changes to Lambent are documented in this file. The format is based 
 
 ### Fixed
 
+- The panel "What is new" scrolls with Up, Down, Page Up and Page Down as soon as it opens.
+  (phosphorworks/workspace#448)
 - A translation can give each count and each spoken percent of the bar, the lock screen and the dashboard the plural form
   of its language. (phosphorworks/workspace#388)
 - Lambent quits in order when the terminal that started it closes. Before, SIGHUP ended it at once. Under `nohup` it

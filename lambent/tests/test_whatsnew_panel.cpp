@@ -253,6 +253,23 @@ WhatsNewPanel {
         QTest::keyClick(&window, Qt::Key_Escape);
         QCOMPARE(closedSpy.count(), 2);
 
+        // The panel itself has the focus after it opens. The keys that scroll work there at once.
+        QVariantList manyReleases;
+        for (int i = 40; i > 0; --i) {
+            manyReleases.append(
+                QVariantMap{{QStringLiteral("version"), QStringLiteral("1.%1.0").arg(i)},
+                            {QStringLiteral("date"), QStringLiteral("2026-01-01")},
+                            {QStringLiteral("highlights"), QStringList{QStringLiteral("New: a test")}}});
+        }
+        QVERIFY(panel->setProperty("releases", manyReleases));
+        auto* releaseList = panel->findChild<QQuickItem*>(QStringLiteral("releaseList"));
+        QVERIFY(releaseList != nullptr);
+        QTRY_VERIFY(releaseList->property("contentHeight").toReal() > releaseList->height());
+        panel->forceActiveFocus();
+        const qreal top = releaseList->property("contentY").toReal();
+        QTest::keyClick(&window, Qt::Key_PageDown);
+        QTRY_VERIFY(releaseList->property("contentY").toReal() > top);
+
         // Close button also closes the panel.
         auto* closeButton = panel->findChild<QQuickItem*>(QStringLiteral("whatsNewCloseButton"));
         QVERIFY(closeButton != nullptr);
