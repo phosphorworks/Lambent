@@ -5,8 +5,6 @@
 
 #include "DesktopItems.h"
 
-#include <PhosphorServiceFiles/FileName.h>
-
 #include <QTimer>
 
 #include <algorithm>
@@ -50,6 +48,7 @@ namespace PhosphorShellApp {
 using FileTaskValues::Transfer;
 using PhosphorServiceFiles::DesktopFolderModel;
 using PhosphorServiceFiles::EntryKind;
+using PhosphorServiceFiles::FileActionError;
 using PhosphorServiceFiles::FileActionResult;
 using PhosphorServiceFiles::FileActions;
 using PhosphorServiceFiles::FileConflict;
@@ -147,12 +146,25 @@ QString DesktopTasks::archiveNameOf(const QByteArrayList& names) const
     if (names.size() != 1) {
         return tr("Archive.zip");
     }
-    const DesktopFolderModel& files = m_items.files();
-    const QModelIndex index = files.index(files.rowOf(names.constFirst()));
-    const bool isFolder =
-        index.isValid() && index.data(DesktopFolderModel::KindRole).value<EntryKind>() == EntryKind::Folder;
     const QString name = QString::fromUtf8(names.constFirst());
-    return (isFolder ? name : stemOf(name)) + QStringLiteral(".zip");
+    return (isFolder(names.constFirst()) ? name : stemOf(name)) + QStringLiteral(".zip");
+}
+
+QString DesktopTasks::linkNameOf(const QByteArray& name)
+{
+    return tr("Link to %1").arg(QString::fromUtf8(name));
+}
+
+bool DesktopTasks::isFolder(const QByteArray& name) const
+{
+    const DesktopFolderModel& files = m_items.files();
+    const QModelIndex index = files.index(files.rowOf(name));
+    return index.isValid() && index.data(DesktopFolderModel::KindRole).value<EntryKind>() == EntryKind::Folder;
+}
+
+void DesktopTasks::makeLink(const QByteArray& name)
+{
+    m_links.insert(m_actions.makeLink(name, linkNameOf(name)), {name, m_items.labelOf(name)});
 }
 
 void DesktopTasks::follow(quint64 id, const Transfer& transfer)
@@ -282,10 +294,36 @@ void DesktopTasks::takeResult(const FileActionResult& result)
     if (const auto move = m_trashMoves.constFind(result.id); move != m_trashMoves.cend()) {
         const TrashMove ended = *move;
         m_trashMoves.erase(move);
-        add(FileTaskValues::ofTrash(ended.names, ended.labels, result));
+        endTrashMove(ended, result);
+        return;
+    }
+    if (m_links.contains(result.id)) {
+        endLink(m_links.take(result.id), result);
         return;
     }
     add(FileTaskValues::ofUndo(result));
+}
+
+void DesktopTasks::endTrashMove(const TrashMove& move, const FileActionResult& result)
+{
+    add(FileTaskValues::ofTrash(move.names, move.labels, result));
+    const QByteArrayList missed = FileTaskValues::withNoTrash(move.names, result);
+    if (missed.isEmpty()) {
+        return;
+    }
+    QStringList labels;
+    for (const QByteArray& name : missed) {
+        labels.append(move.labels.value(move.names.indexOf(name)));
+    }
+    Q_EMIT trashMissing(labels, move.isFolder.value(move.names.indexOf(missed.constFirst())), move.monitor);
+}
+
+void DesktopTasks::endLink(const Link& link, const FileActionResult& result)
+{
+    if (!result.fileName.isEmpty() && result.error == FileActionError::NoError) {
+        Q_EMIT placedBeside({result.fileName}, {link.original});
+    }
+    add(FileTaskValues::ofLink(QStringLiteral("file"), link.label, result));
 }
 
 void DesktopTasks::endTransfer(std::vector<Task>::iterator task, const FileActionResult& result)
@@ -323,29 +361,22 @@ void DesktopTasks::showRename(const QByteArrayList& names, const FileActionResul
 void DesktopTasks::showOpen(const QList<FileOpenFailure>& failures, qsizetype count)
 {
     const DesktopFolderModel& files = m_items.files();
-    add(FileTaskValues::ofOpen(failures, count, [&files](const QByteArray& name) {
-        if (name == DesktopItems::kTrashName) {
-            return FileTaskValues::OpenedEntry{.label = DesktopItems::trashLabel(),
-                                               .isInFolder = true,
-                                               .isAppLink = false};
-        }
+    add(FileTaskValues::ofOpen(failures, count, [this, &files](const QByteArray& name) {
         const QModelIndex index = files.index(files.rowOf(name));
-        return FileTaskValues::OpenedEntry{
-            .label = index.isValid() ? index.data(DesktopFolderModel::LabelRole).toString()
-                                     : PhosphorServiceFiles::displayText(QString::fromUtf8(name)),
-            .isInFolder = index.isValid(),
-            .isAppLink =
-                index.isValid() && index.data(DesktopFolderModel::KindRole).value<EntryKind>() == EntryKind::AppLink};
+        return FileTaskValues::OpenedEntry{.label = m_items.labelOf(name),
+                                           .isInFolder = index.isValid() || name == DesktopItems::kTrashName,
+                                           .isAppLink = index.isValid()
+                                               && index.data(DesktopFolderModel::KindRole).value<EntryKind>()
+                                                   == EntryKind::AppLink};
     }));
 }
 
-void DesktopTasks::moveToTrash(const QByteArrayList& names, const QStringList& fileIds)
+void DesktopTasks::moveToTrash(const QByteArrayList& names, const QStringList& fileIds, const QString& monitor)
 {
-    const DesktopFolderModel& files = m_items.files();
-    TrashMove move{.names = names, .labels = {}};
+    TrashMove move{.names = names, .labels = {}, .isFolder = {}, .monitor = monitor};
     for (const QByteArray& name : names) {
-        const QModelIndex index = files.index(files.rowOf(name));
-        move.labels.append(index.isValid() ? index.data(DesktopFolderModel::LabelRole).toString() : QString());
+        move.labels.append(m_items.labelOf(name));
+        move.isFolder.append(isFolder(name));
     }
     m_trashMoves.insert(m_actions.moveToTrash(names, fileIds), move);
 }

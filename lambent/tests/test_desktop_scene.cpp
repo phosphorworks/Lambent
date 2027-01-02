@@ -587,6 +587,86 @@ private Q_SLOTS:
         QTRY_COMPARE(contentOf(u"Desktop/b.txt"_s), "new");
     }
 
+    /// The questions of the desktop, one after the other on the monitor of each, and before the one about a name.
+    void theDialogs()
+    {
+        write(u"other/a.txt"_s, "new");
+        write(u"Desktop/a.txt"_s, "old");
+        write(u"Desktop/App.desktop"_s, "[Desktop Entry]\nType=Application\nName=App\nExec=true\n");
+        // A file in the place of the trash.
+        write(u"data/Trash"_s, "x");
+        makeCards();
+        if (QTest::currentTestFailed()) {
+            return;
+        }
+        QTRY_VERIFY(m_parts->items.isComplete());
+        m_layer.hasKeyboard = true;
+        PanelWindow* const primary = panelOn(u"TEST-0"_s);
+        PanelWindow* const panel = panelOn(u"TEST-1"_s);
+        m_parts->opener.open({"App.desktop"}, {}, u"TEST-1"_s);
+        QTRY_VERIFY(panel->mapped());
+        QVERIFY(!primary->mapped());
+        QCOMPARE(panel->keyboardFocus(), PanelWindow::Exclusive);
+        auto* const place = panel->findChild<QQuickItem*>(u"desktopDialog"_s);
+        QVERIFY(place);
+        auto* const allow = itemWith(place, "objectName", u"allowLaunch"_s);
+        QVERIFY(allow);
+        QVERIFY(allow->isVisible());
+        QCOMPARE(regionOf(panel), QList<QRectF>{rectOf(place)});
+        QVERIFY(place->height() > 100);
+        QVERIFY(qAbs(rectOf(place).center().x() - panel->width() / 2) <= 1);
+        QVERIFY(allow->property("title").toString().contains(u"App"_s));
+        QCOMPARE(allow->property("storeUsable").toBool(), true);
+
+        // The next ones wait.
+        const auto& files = m_parts->items.files();
+        const QString id =
+            files.index(files.rowOf("a.txt")).data(PhosphorServiceFiles::DesktopFolderModel::FileIdRole).toString();
+        QSignalSpy asked(&m_parts->actions, &FileActions::conflict);
+        m_parts->tasks.moveToTrash({"a.txt"}, {id}, u"TEST-0"_s);
+        m_parts->tasks.start(
+            {.kind = Transfer::Kind::CopyHere, .entries = {pathOf(u"other/a.txt"_s)}, .monitor = u"TEST-1"_s});
+        QTRY_COMPARE(asked.size(), 1);
+        QVERIFY(!primary->mapped());
+        auto* const conflict = panel->findChild<QQuickItem*>(u"nameConflict"_s);
+        QVERIFY(conflict && !conflict->isVisible());
+        QVERIFY(QMetaObject::invokeMethod(allow, "rejected"));
+        QVERIFY(primary->mapped());
+        QVERIFY(!panel->mapped());
+        auto* const noTrash = itemWith(primary->findChild<QQuickItem*>(u"desktopDialog"_s), "objectName", u"noTrash"_s);
+        QVERIFY(noTrash);
+        QCOMPARE(noTrash->property("title").toString(), u"a.txt cannot go to the trash"_s);
+        QVERIFY(QMetaObject::invokeMethod(noTrash, "accepted"));
+        QVERIFY(!primary->mapped());
+        QVERIFY(panel->mapped());
+        QVERIFY(conflict->isVisible());
+        QCOMPARE(regionOf(panel), QList<QRectF>{rectOf(conflict)});
+        QCOMPARE(contentOf(u"Desktop/a.txt"_s), "old");
+
+        // No app has this id, so the card tells it.
+        m_parts->appChoice.ask("a.txt", u"TEST-1"_s);
+        QTRY_COMPARE(m_parts->dialogs.kind(), u"OpenWith"_s);
+        QVERIFY(!conflict->isVisible());
+        auto* const openWith = itemWith(place, "objectName", u"openWith"_s);
+        QVERIFY(openWith);
+        QCOMPARE(openWith->property("title").toString(), u"Open a.txt with"_s);
+        QVERIFY(QMetaObject::invokeMethod(openWith, "picked", Q_ARG(QString, u"none.desktop"_s), Q_ARG(bool, false)));
+        QCOMPARE(m_parts->dialogs.number(), 0);
+        QTRY_COMPARE(m_parts->tasks.tasks().size(), 1);
+
+        // The token of the question comes back as it is.
+        m_parts->approvals.ask("App.desktop", {}, u"TEST-1"_s);
+        QTRY_COMPARE(m_parts->dialogs.kind(), u"AllowLaunch"_s);
+        auto* const second = itemWith(place, "objectName", u"allowLaunch"_s);
+        QVERIFY(second);
+        QSignalSpy allowed(&m_parts->opener.links(), &PhosphorServiceFiles::AppLinks::finished);
+        // The button waits for the time of a double click.
+        QTRY_VERIFY(second->property("_isCalm").toBool());
+        QVERIFY(QMetaObject::invokeMethod(second, "accepted"));
+        QTRY_VERIFY(!allowed.isEmpty());
+        QVERIFY(allowed.at(0).at(0).value<PhosphorServiceFiles::AppLinkResult>().isAllowed);
+    }
+
     void stopOfACopy()
     {
         write(u"other/a.txt"_s, "new");

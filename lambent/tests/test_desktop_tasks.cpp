@@ -395,6 +395,46 @@ private Q_SLOTS:
         QVERIFY(!Values::ofTrash({"b.desktop"}, {u"My b"_s}, result));
     }
 
+    void whatHasNoTrash()
+    {
+        const QByteArrayList names{"a", "b", "c"};
+        FileActionResult result;
+        result.action = FileAction::MoveToTrash;
+        QCOMPARE(Values::withNoTrash(names, result), QByteArrayList());
+        result.error = FileActionError::NoTrash;
+        QCOMPARE(Values::withNoTrash(names, result), names);
+        // Nobody knows where that one is, so the card tells it.
+        FileActionFailure unsure = failureOf("b", FileActionError::NoTrash);
+        unsure.canBeInTrash = true;
+        result.failures = {failureOf("a", FileActionError::NoPermission), unsure,
+                           failureOf("c", FileActionError::NoTrash)};
+        QCOMPARE(Values::withNoTrash(names, result), QByteArrayList{"c"});
+        result.isUndo = true;
+        QCOMPARE(Values::withNoTrash(names, result), QByteArrayList());
+    }
+
+    void aLinkToAnIcon()
+    {
+        write(u"Desktop/notes.txt"_s);
+        QTRY_VERIFY(m_items->files().rowOf("notes.txt") >= 0);
+        QSignalSpy placed(m_tasks.get(), &DesktopTasks::placedBeside);
+        m_tasks->makeLink("notes.txt");
+        QTRY_COMPARE(placed.size(), 1);
+        QCOMPARE(placed.at(0).at(0).value<QByteArrayList>(), QByteArrayList{"Link to notes.txt"});
+        QCOMPARE(placed.at(0).at(1).value<QByteArrayList>(), QByteArrayList{"notes.txt"});
+        QCOMPARE(QFile::symLinkTarget(m_home->filePath(u"Desktop/Link to notes.txt"_s)),
+                 m_items->files().folder() + u"/notes.txt"_s);
+        // The name is taken now.
+        m_tasks->makeLink("notes.txt");
+        QTRY_COMPARE(placed.size(), 2);
+        QVERIFY(m_tasks->tasks().isEmpty());
+        m_tasks->makeLink("gone.txt");
+        QTRY_COMPARE(m_tasks->tasks().size(), 1);
+        QCOMPARE(first().value(u"link"_s).toString(), u"file"_s);
+        QCOMPARE(first().value(u"label"_s).toString(), u"gone.txt"_s);
+        QCOMPARE(first().value(u"cause"_s).toString(), u"missing"_s);
+    }
+
     void whatIsNotMade()
     {
         FileActionResult result;
@@ -427,7 +467,7 @@ private Q_SLOTS:
         const auto& files = m_items->files();
         const QString id =
             files.index(files.rowOf("a.txt")).data(PhosphorServiceFiles::DesktopFolderModel::FileIdRole).toString();
-        m_tasks->moveToTrash({"a.txt", "gone.txt"}, {id, u"1:1"_s});
+        m_tasks->moveToTrash({"a.txt", "gone.txt"}, {id, u"1:1"_s}, {});
         QTRY_COMPARE(m_tasks->tasks().size(), 1);
         QCOMPARE(first().value(u"isTrash"_s).toBool(), true);
         QCOMPARE(first().value(u"count"_s).toInt(), 2);

@@ -1175,8 +1175,14 @@ if(TARGET PhosphorShellDesktop::PhosphorShellDesktopQml AND TARGET PhosphorServi
         test_desktop_parts.cpp
         ${LAMBENT_SOURCE_DIR}/src/AppStarter.h
         ${LAMBENT_SOURCE_DIR}/src/appstarter.cpp
+        ${LAMBENT_SOURCE_DIR}/src/DesktopAppChoice.h
+        ${LAMBENT_SOURCE_DIR}/src/desktopappchoice.cpp
+        ${LAMBENT_SOURCE_DIR}/src/DesktopApprovals.h
+        ${LAMBENT_SOURCE_DIR}/src/desktopapprovals.cpp
         ${LAMBENT_SOURCE_DIR}/src/DesktopClipboard.h
         ${LAMBENT_SOURCE_DIR}/src/desktopclipboard.cpp
+        ${LAMBENT_SOURCE_DIR}/src/DesktopDialogs.h
+        ${LAMBENT_SOURCE_DIR}/src/desktopdialogs.cpp
         ${LAMBENT_SOURCE_DIR}/src/DesktopEntryApps.h
         ${LAMBENT_SOURCE_DIR}/src/desktopentryapps.cpp
         ${LAMBENT_SOURCE_DIR}/src/DesktopItems.h
@@ -1226,8 +1232,14 @@ if(TARGET PhosphorShellDesktop::PhosphorShellDesktopQml AND TARGET PhosphorServi
         test_desktop_scene.cpp
         ${LAMBENT_SOURCE_DIR}/src/AppStarter.h
         ${LAMBENT_SOURCE_DIR}/src/appstarter.cpp
+        ${LAMBENT_SOURCE_DIR}/src/DesktopAppChoice.h
+        ${LAMBENT_SOURCE_DIR}/src/desktopappchoice.cpp
+        ${LAMBENT_SOURCE_DIR}/src/DesktopApprovals.h
+        ${LAMBENT_SOURCE_DIR}/src/desktopapprovals.cpp
         ${LAMBENT_SOURCE_DIR}/src/DesktopClipboard.h
         ${LAMBENT_SOURCE_DIR}/src/desktopclipboard.cpp
+        ${LAMBENT_SOURCE_DIR}/src/DesktopDialogs.h
+        ${LAMBENT_SOURCE_DIR}/src/desktopdialogs.cpp
         ${LAMBENT_SOURCE_DIR}/src/DesktopEntryApps.h
         ${LAMBENT_SOURCE_DIR}/src/desktopentryapps.cpp
         ${LAMBENT_SOURCE_DIR}/src/DesktopItems.h

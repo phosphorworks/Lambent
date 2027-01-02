@@ -9,7 +9,6 @@
 #include <QByteArrayList>
 #include <QHash>
 #include <QObject>
-#include <QSet>
 #include <QString>
 
 #include <functional>
@@ -25,7 +24,7 @@ class AppStarter;
 class DesktopItems;
 
 /// Opens the icons of the desktop. Each start gets the values and the activation token of AppStarter. An app link that
-/// the user did not allow starts nothing.
+/// the user did not allow starts nothing. `monitor` is the one on which the user asked, for a question.
 class DesktopOpener : public QObject
 {
     Q_OBJECT
@@ -38,9 +37,9 @@ public:
 
     /// Opens each entry with the default app of its type, or all with the app `appId` (`FileOpenApp::id`). The names
     /// are the exact bytes. The trash opens in the file manager.
-    Q_INVOKABLE void open(const QByteArrayList& fileNames, const QString& appId = {});
+    Q_INVOKABLE void open(const QByteArrayList& fileNames, const QString& appId = {}, const QString& monitor = {});
     /// Starts an action of an app link (`AppLinkAction::id`), with the same question as open().
-    Q_INVOKABLE void startAction(const QByteArray& fileName, const QString& action);
+    Q_INVOKABLE void startAction(const QByteArray& fileName, const QString& action, const QString& monitor = {});
     /// Shows an entry in the file manager, or the file at the end of a link.
     Q_INVOKABLE void showInFolder(const QByteArray& fileName);
     Q_INVOKABLE void showOriginal(const QByteArray& fileName);
@@ -56,11 +55,22 @@ public:
     quint64 listApps(const QByteArray& fileName);
     /// Reads an app link for its menu. linkRead() comes later with the id.
     quint64 readLink(const QByteArray& fileName);
+    /// The default app of this type. The log tells a failure.
+    void setDefaultApp(const QString& mimeType, const QString& appId);
+
+    /// The app links of the desktop folder, for the approvals.
+    [[nodiscard]] PhosphorServiceFiles::AppLinks& links();
+    /// Gives failed() for an entry that another call could not read or start.
+    void tellFailure(const QByteArray& fileName, const PhosphorServiceFiles::FileOpenResult& result);
+    void tellLinkFailure(const PhosphorServiceFiles::AppLinkResult& result);
 
 Q_SIGNALS:
-    /// The user has not allowed this app. `result.info` has what the question shows.
-    void approvalNeeded(const PhosphorServiceFiles::AppLinkResult& result);
-    /// Some of the entries did not open. The apps that need a question are not in it.
+    /// The user has not allowed this app. `action` is empty for the app itself. `isStoreUsable` is false when the list
+    /// of the allowed apps cannot be used.
+    void approvalNeeded(const QByteArray& fileName, const QString& action, const QString& monitor, bool isStoreUsable);
+    /// No installed app opens the type of this entry.
+    void appNeeded(const QByteArray& fileName, const QString& monitor);
+    /// Some of the entries did not open. Those that need a question are not in it.
     /// `count` is how many entries the user opened.
     void failed(const QList<PhosphorServiceFiles::FileOpenFailure>& failures, qsizetype count);
     /// A folder did not open in the file manager. `failure.fileName` is its path.
@@ -79,18 +89,20 @@ private:
     void takeTerminal(quint64 number, std::optional<PhosphorShellLauncher::StartError> error);
     void takeShown(const PhosphorServiceFiles::FileOpenResult& result);
     void takeLinkResult(const PhosphorServiceFiles::AppLinkResult& result);
-    /// Asks the user about an app link that is not allowed.
-    void ask(const QByteArray& fileName);
-    void takeInspected(const PhosphorServiceFiles::AppLinkResult& result);
 
     AppStarter& m_starter;
     const PhosphorShellLauncher::AppsProvider& m_apps;
     PhosphorServiceFiles::AppLinks m_links;
     PhosphorServiceFiles::FileOpener m_opener;
-    /// The entries of each open that did not end.
-    QHash<quint64, QByteArrayList> m_opens;
-    /// The looks at an app link for the question to the user.
-    QSet<quint64> m_questions;
+    /// The opens and the starts of an action that did not end.
+    struct Open
+    {
+        QByteArrayList fileNames;
+        QString monitor;
+        QString action = {};
+    };
+    QHash<quint64, Open> m_opens;
+    QHash<quint64, Open> m_launches;
     /// A start of openTerminal() that is not over.
     struct TerminalStart
     {

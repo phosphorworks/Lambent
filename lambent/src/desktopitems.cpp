@@ -5,6 +5,7 @@
 
 #include "DesktopSettings.h"
 
+#include <PhosphorServiceFiles/FileName.h>
 #include <PhosphorShellDesktop/IconKind.h>
 
 #include <QAbstractListModel>
@@ -112,6 +113,16 @@ bool DesktopItems::isComplete() const
 FolderState DesktopItems::state() const
 {
     return m_files.state();
+}
+
+QString DesktopItems::labelOf(const QByteArray& fileName) const
+{
+    if (fileName == kTrashName) {
+        return trashLabel();
+    }
+    const QModelIndex index = m_files.index(m_files.rowOf(fileName));
+    return index.isValid() ? index.data(DesktopFolderModel::LabelRole).toString()
+                           : PhosphorServiceFiles::displayText(QString::fromUtf8(fileName));
 }
 
 void DesktopItems::makeFolder()

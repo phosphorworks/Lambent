@@ -75,6 +75,7 @@ qt_add_qml_module(lambent_shell
         DefaultWallpaper.qml
         LauncherStart.qml
         DesktopCards.qml
+        DesktopDialogCard.qml
         DesktopIconMenu.qml
         DesktopLayer.qml
         DesktopMenus.qml

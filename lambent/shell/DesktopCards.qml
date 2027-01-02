@@ -10,7 +10,8 @@ import Phosphor.Shell
 import Phosphor.Theme
 
 // The cards of the desktop above the windows: the file tasks at the place of the notifications of the primary monitor,
-// and the question about a name that is taken, in the middle of the monitor on which the user started the action.
+// and the questions, in the middle of the monitor on which the user started the action. One question shows at a time. A
+// dialog comes before the question about a name that is taken, because the user can type in it just then.
 Item {
     id: root
 
@@ -34,8 +35,11 @@ Item {
     property string _waitsOn: ""
     property bool _hadQuestion: false
 
+    readonly property bool _asksName: DesktopFileTasks.conflict !== null
+    readonly property bool _hasDialog: DesktopDialogs.number !== 0
+
     function _followQuestion(): void {
-        const asks = DesktopFileTasks.conflict !== null;
+        const asks = DesktopFileTasks.conflict !== null || DesktopDialogs.number !== 0;
         if (_waitsOn === "" && asks !== _hadQuestion)
             _takesKeyboard = asks && layers.some(layer => layer.hasKeyboard);
         _hadQuestion = asks;
@@ -59,6 +63,13 @@ Item {
         target: DesktopFileTasks
 
         function onConflictChanged(): void {
+            root._followQuestion();
+        }
+    }
+    Connections {
+        target: DesktopDialogs
+
+        function onNumberChanged(): void {
             root._followQuestion();
         }
     }
@@ -86,21 +97,22 @@ Item {
             readonly property string monitor: screen ? screen.name : ""
             readonly property bool isPrimary: Boolean(modelData && modelData.isPrimary)
             readonly property bool showsTasks: !root.locked && isPrimary && DesktopFileTasks.tasks.length > 0
-            readonly property bool asks: _holdsQuestion && DesktopFileTasks.conflict !== null
+            readonly property bool asks: _holdsQuestion && (root._hasDialog || root._asksName)
             // One binding reads all of it, so the surface does not go for a moment between two questions.
             readonly property bool _holdsQuestion: {
                 if (root.locked)
                     return false;
-                if (DesktopFileTasks.conflict === null)
+                if (!root._hasDialog && !root._asksName)
                     return root._waitsOn === monitor && monitor !== "";
-                const wanted = DesktopFileTasks.conflictMonitor;
+                const wanted = root._hasDialog ? DesktopDialogs.monitor : DesktopFileTasks.conflictMonitor;
                 return root._hasMonitor(wanted) ? wanted === monitor : isPrimary;
             }
 
             readonly property var _bar: root.bars.find(bar => bar.screen === screen) ?? null
             readonly property real _barSpace: _bar ? _bar.thickness : 0
             readonly property rect _tasksRect: showsTasks ? Qt.rect(tasks.x, tasks.y, tasks.width, tasks.height) : Qt.rect(0, 0, 0, 0)
-            readonly property rect _questionRect: asks ? Qt.rect(question.x, question.y, question.width, question.height) : Qt.rect(0, 0, 0, 0)
+            readonly property Item _question: root._hasDialog ? dialog : question
+            readonly property rect _questionRect: asks ? Qt.rect(_question.x, _question.y, _question.width, _question.height) : Qt.rect(0, 0, 0, 0)
             readonly property bool _isBlurred: mapped && Appearance.settings.material !== "solid"
 
             // The card stays beside an open drawer, which can be a notification.
@@ -119,7 +131,11 @@ Item {
             }
 
             function _focusQuestion(): void {
-                if (asks)
+                if (!asks)
+                    return;
+                if (root._hasDialog)
+                    dialog.focusCard();
+                else
                     question.forceActiveFocus();
             }
 
@@ -137,6 +153,7 @@ Item {
             on_QuestionRectChanged: Qt.callLater(_applyBlur)
             on_IsBlurredChanged: Qt.callLater(_applyBlur)
             onAsksChanged: Qt.callLater(_focusQuestion)
+            on_QuestionChanged: Qt.callLater(_focusQuestion)
             Window.onWindowChanged: {
                 Qt.callLater(_applyBlur);
                 Qt.callLater(_focusQuestion);
@@ -154,14 +171,25 @@ Item {
                 onDismissed: id => DesktopFileTasks.dismiss(id)
             }
 
+            DesktopDialogCard {
+                id: dialog
+
+                objectName: "desktopDialog"
+                x: Math.round((surface.width - width) / 2)
+                y: Math.round((surface.height - height) / 2)
+                holds: surface.asks && root._hasDialog
+                maximumHeight: surface.height - 2 * Design.Metrics.space32
+                onCardChanged: Qt.callLater(surface._focusQuestion)
+            }
+
             NameConflictDialog {
                 id: question
 
                 objectName: "nameConflict"
                 x: Math.round((surface.width - width) / 2)
                 y: Math.round((surface.height - height) / 2)
-                visible: surface.asks
-                conflict: surface.asks ? DesktopFileTasks.conflict : null
+                visible: surface.asks && !root._hasDialog
+                conflict: visible ? DesktopFileTasks.conflict : null
                 canReplace: conflict?.canReplace ?? false
                 onSkipRequested: (number, forAll) => root._answer(surface.monitor, number, Files.Skip, forAll)
                 onKeepBothRequested: (number, forAll) => root._answer(surface.monitor, number, Files.KeepBoth, forAll)

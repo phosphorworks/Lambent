@@ -96,7 +96,7 @@ DesktopIcons {
     Component.onCompleted: _tellGrid()
 
     onFolderRequested: DesktopFiles.makeFolder()
-    onOpenRequested: names => DesktopFileOpener.open(names)
+    onOpenRequested: names => DesktopFileOpener.open(names, "", monitor)
     onRenameRequested: (name, newName) => {
         const fileId = selection.valuesOf([name], "fileId")[0] ?? "";
         _waitForRename(DesktopFileActions.rename(name, fileId, newName), [name], newName);
@@ -105,8 +105,8 @@ DesktopIcons {
     onCutRequested: (names, fileIds) => DesktopClipboard.files.cut(names, fileIds)
     onCopyRequested: names => DesktopClipboard.files.copy(names)
     onPasteRequested: DesktopClipboard.paste(monitor)
-    onTrashRequested: (names, fileIds) => DesktopFileTasks.moveToTrash(names, fileIds)
-    onRemoveRequested: (names, fileIds) => DesktopFileTasks.moveToTrash(names, fileIds)
+    onTrashRequested: (names, fileIds) => DesktopFileTasks.moveToTrash(names, fileIds, monitor)
+    onRemoveRequested: (names, fileIds) => DesktopFileTasks.moveToTrash(names, fileIds, monitor)
     onMenuRequested: (position, onIcons) => {
         if (isCovered)
             return;
