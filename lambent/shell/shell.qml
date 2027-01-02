@@ -458,6 +458,13 @@ Item {
                     focus: true
                     screen: wallpaper.screen
                     isPrimary: wallpaper.isPrimary
+                    isCovered: root.sessionLocked || (root.nativeOverviewAvailable && CompositorLive.overviewActive)
+                    onWallpaperRequested: {
+                        root.closeDrawer();
+                        PickerRegistry.page = "wallpaper";
+                        PickerRegistry.selectedScreen = monitor;
+                        PickerRegistry.show(monitor);
+                    }
                     panels: root._barHosts.concat(root._dockHosts).filter(panel => panel.screen === wallpaper.screen)
                     Component.onCompleted: root._desktopLayers = root._desktopLayers.concat([desktopLayer])
                     Component.onDestruction: root._desktopLayers = root._desktopLayers.filter(layer => layer !== desktopLayer)

@@ -10,10 +10,12 @@
 
 #include <PhosphorShellDesktop/IconKind.h>
 #include <PhosphorShellDesktop/MonitorIconsModel.h>
+#include <PhosphorShellLauncher/AppsProvider.h>
 
 #include <QDir>
 #include <QFile>
 #include <QGuiApplication>
+#include <QHash>
 #include <QPersistentModelIndex>
 #include <QRegularExpression>
 #include <QScopeGuard>
@@ -24,6 +26,7 @@
 
 #include <chrono>
 #include <memory>
+#include <optional>
 
 using namespace Qt::StringLiterals;
 using PhosphorServiceFiles::AppLinkResult;
@@ -34,11 +37,13 @@ using PhosphorServiceFiles::FolderState;
 using PhosphorShellApp::AppStarter;
 using PhosphorShellApp::DesktopItems;
 using PhosphorShellApp::DesktopMonitors;
+using PhosphorShellApp::DesktopNewFiles;
 using PhosphorShellApp::DesktopOpener;
 using PhosphorShellApp::DesktopParts;
 using PhosphorShellApp::DesktopSettings;
 using PhosphorShellDesktop::DesktopMonitor;
 using PhosphorShellDesktop::MonitorIconsModel;
+using PhosphorShellLauncher::AppsProvider;
 
 class TestDesktopParts : public QObject
 {
@@ -47,6 +52,7 @@ class TestDesktopParts : public QObject
     std::unique_ptr<QTemporaryDir> m_home;
     std::unique_ptr<DesktopSettings> m_settings;
     std::unique_ptr<AppStarter> m_starter;
+    std::unique_ptr<AppsProvider> m_apps;
     std::unique_ptr<DesktopParts> m_parts;
     int m_tokens = 0;
 
@@ -68,7 +74,8 @@ class TestDesktopParts : public QObject
             // Each request has its own token, so a test can tell which one started the app.
             return QtFuture::makeReadyValueFuture(u"token%1."_s.arg(++m_tokens));
         });
-        m_parts = std::make_unique<DesktopParts>(*m_settings, *m_starter, m_home->filePath(u"state"_s));
+        m_apps = std::make_unique<AppsProvider>(QStringList{m_home->filePath(u"apps"_s)}, QString(), QStringList());
+        m_parts = std::make_unique<DesktopParts>(*m_settings, *m_starter, *m_apps, m_home->filePath(u"state"_s));
         QVERIFY(m_parts->items.files().folder().startsWith(m_home->path() + u'/'));
     }
     [[nodiscard]] QByteArrayList shown() const
@@ -83,6 +90,54 @@ class TestDesktopParts : public QObject
     {
         const DesktopFolderModel& files = m_parts->items.files();
         return files.index(files.rowOf(name)).data(DesktopFolderModel::FileIdRole).toString();
+    }
+    /// Nothing of the computer can start: only the home folder of the test has programs. The result gives the old
+    /// environment back.
+    [[nodiscard]] auto hideTheComputer() const
+    {
+        QHash<QByteArray, std::optional<QByteArray>> before;
+        for (const char* const name : {"XDG_DATA_DIRS", "XDG_CONFIG_DIRS", "PATH", "TERMINAL", "SHELL"}) {
+            before[name] = qEnvironmentVariableIsSet(name) ? std::optional(qgetenv(name)) : std::nullopt;
+        }
+        qputenv("XDG_DATA_DIRS", fileTypesOnly(m_home->filePath(u"none"_s)));
+        qputenv("XDG_CONFIG_DIRS", QFile::encodeName(m_home->filePath(u"none"_s)));
+        qputenv("PATH", QFile::encodeName(m_home->filePath(u"bin"_s)));
+        qunsetenv("TERMINAL");
+        qputenv("SHELL", "/bin/sh");
+        return qScopeGuard([before] {
+            for (const auto& [name, value] : before.asKeyValueRange()) {
+                value ? qputenv(name.constData(), *value) : qunsetenv(name.constData());
+            }
+        });
+    }
+    /// A program that writes its name, its folder and its arguments to `out`.
+    void installProgram(const QString& path)
+    {
+        write(path,
+              "#!/bin/sh\nprintf '%s|%s|%s.' \"${0##*/}\" \"$PWD\" \"$*\" >> '"
+                  + QFile::encodeName(m_home->filePath(u"out"_s)) + "'\n");
+        QVERIFY(QFile::setPermissions(path, QFile::ReadOwner | QFile::ExeOwner));
+    }
+    /// What the programs wrote. The text of a program starts at the front again after it.
+    [[nodiscard]] QByteArray takeOut() const
+    {
+        QFile file(m_home->filePath(u"out"_s));
+        const QByteArray text = file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+        // The shell makes the file a moment before the program writes.
+        if (!text.isEmpty()) {
+            file.remove();
+        }
+        return text;
+    }
+    /// Waits for the next text. QTRY_VERIFY would take it twice.
+    [[nodiscard]] QByteArray nextOut() const
+    {
+        QByteArray text;
+        (void)QTest::qWaitFor([&] {
+            text = takeOut();
+            return !text.isEmpty();
+        });
+        return text;
     }
     /// The cell of an icon, or (-1, -1).
     [[nodiscard]] QPointF cellOf(const QByteArray& name)
@@ -112,6 +167,7 @@ private Q_SLOTS:
     void cleanup()
     {
         m_parts.reset();
+        m_apps.reset();
         m_starter.reset();
         m_settings.reset();
     }
@@ -287,6 +343,195 @@ private Q_SLOTS:
         // The first call took two tokens, one for each start.
         QTRY_COMPARE(content(), "trash:/// token3.");
         QCOMPARE(failed.size(), 1);
+    }
+
+    void newFiles_data()
+    {
+        QTest::addColumn<QByteArray>("make");
+        QTest::addColumn<QByteArray>("name");
+        QTest::addColumn<QByteArray>("second");
+        QTest::newRow("folder") << QByteArray("folder") << QByteArray("New folder") << QByteArray("New folder 2");
+        QTest::newRow("text file") << QByteArray("textFile") << QByteArray("New text file.txt")
+                                   << QByteArray("New text file 2.txt");
+        QTest::newRow("template") << QByteArray("template") << QByteArray("Letter.odt") << QByteArray("Letter 2.odt");
+    }
+    void newFiles()
+    {
+        QFETCH(const QByteArray, make);
+        QFETCH(const QByteArray, name);
+        QFETCH(const QByteArray, second);
+        write(m_home->filePath(u"config/user-dirs.dirs"_s),
+              "XDG_DESKTOP_DIR=\"$HOME/Desktop\"\nXDG_TEMPLATES_DIR=\"$HOME/Templates\"\n");
+        QVERIFY(QDir(m_home->path()).mkdir(u"Templates"_s));
+        write(m_home->filePath(u"Templates/Blank.txt"_s), "");
+        write(m_home->filePath(u"Templates/Letter.odt"_s), "Dear");
+        makeParts();
+        QObject layer;
+        m_parts->monitors.setGrid(&layer, {}, u"DP-1"_s, 10, 5, true);
+        QTRY_VERIFY(m_parts->items.isComplete());
+        QTRY_COMPARE(m_parts->newFiles.templates(), (QStringList{u"Blank"_s, u"Letter"_s}));
+        QSignalSpy made(&m_parts->newFiles, &DesktopNewFiles::made);
+        const auto run = [&](QPoint cell) {
+            if (make == "folder") {
+                m_parts->newFiles.makeFolder(u"DP-1"_s, cell);
+            } else if (make == "textFile") {
+                m_parts->newFiles.makeTextFile(u"DP-1"_s, cell);
+            } else {
+                m_parts->newFiles.makeFromTemplate(1, u"DP-1"_s, cell);
+            }
+        };
+        run({4, 3});
+        QTRY_COMPARE(made.size(), 1);
+        QCOMPARE(made[0], (QVariantList{name, u"DP-1"_s}));
+        QTRY_COMPARE(cellOf(name), QPointF(4, 3));
+        run({7, 1});
+        QTRY_COMPARE(made.size(), 2);
+        QCOMPARE(made[1], (QVariantList{second, u"DP-1"_s}));
+        QTRY_COMPARE(cellOf(second), QPointF(7, 1));
+        QVERIFY(m_parts->tasks.tasks().isEmpty());
+
+        // A folder that did not come from the menu gets no field for its name.
+        m_parts->actions.makeFolder(u"Other"_s);
+        QTRY_VERIFY(cellOf("Other") != QPointF(-1, -1));
+        QCOMPARE(made.size(), 2);
+
+        // The user types a name now, so this one must not open another field.
+        QSignalSpy finished(&m_parts->actions, &FileActions::finished);
+        run({0, 0});
+        Q_EMIT m_parts->selection.renameStarted(nullptr);
+        QTRY_COMPARE(finished.size(), 1);
+        QCOMPARE(made.size(), 2);
+
+        m_parts->newFiles.makeFromTemplate(2, u"DP-1"_s, {});
+        m_parts->newFiles.makeFromTemplate(-1, u"DP-1"_s, {});
+        QVERIFY(QDir(desktop()).removeRecursively());
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression(u" failed: "_s));
+        run({0, 0});
+        QTRY_COMPARE(m_parts->tasks.tasks().size(), 1);
+        const QVariantMap task = m_parts->tasks.tasks().constFirst().toMap();
+        QCOMPARE(task.value(u"make"_s).toByteArray(), make);
+        QCOMPARE(task.value(u"cause"_s).toString(), u"folderUnusable"_s);
+        QCOMPARE(task.value(u"label"_s).toString(), make == "template" ? u"Letter.odt"_s : QString());
+        QCOMPARE(made.size(), 2);
+    }
+
+    void theFolderInTheFileManager()
+    {
+        const auto restore = hideTheComputer();
+        makeParts();
+        QTRY_VERIFY(m_parts->items.isComplete());
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression(u"cannot open the desktop folder: "_s));
+        m_parts->opener.openFolder();
+        QTRY_COMPARE(m_parts->tasks.tasks().size(), 1);
+        const QVariantMap task = m_parts->tasks.tasks().constFirst().toMap();
+        QCOMPARE(task.value(u"cause"_s).toString(), u"other"_s);
+        QCOMPARE(task.value(u"label"_s).toString(), u"Desktop"_s);
+
+        QVERIFY(QDir(m_home->path()).mkdir(u"data/applications"_s));
+        installProgram(m_home->filePath(u"files"_s));
+        write(m_home->filePath(u"data/applications/files.desktop"_s),
+              "[Desktop Entry]\nType=Application\nName=Files\nMimeType=inode/directory;\nExec="
+                  + QFile::encodeName(m_home->filePath(u"files"_s)) + " %u\n");
+        m_parts->opener.openFolder();
+        const QByteArray out = nextOut();
+        QVERIFY(!out.isEmpty());
+        QVERIFY2(out.startsWith("files|"), out.constData());
+        QVERIFY2(out.endsWith(QByteArray("|file://" + QFile::encodeName(QDir::cleanPath(desktop())) + ".")),
+                 out.constData());
+        QCOMPARE(m_parts->tasks.tasks().size(), 1);
+    }
+
+    void aTerminalInTheFolder_data()
+    {
+        QTest::addColumn<bool>("isSetUp");
+        QTest::addColumn<QStringList>("installed");
+        // The name and the arguments of the program that starts, or the cause on the card.
+        QTest::addColumn<QByteArray>("program");
+        QTest::addColumn<QByteArray>("arguments");
+        QTest::addColumn<QString>("cause");
+        const QByteArray nothing;
+        QTest::newRow("set up") << true << QStringList{} << QByteArray("xdg-terminal-exec") << QByteArray("/bin/sh")
+                                << QString();
+        QTest::newRow("set up, and one is installed")
+            << true << QStringList{u"org.a"_s} << QByteArray("xdg-terminal-exec") << QByteArray("/bin/sh") << QString();
+        QTest::newRow("one is installed")
+            << false << QStringList{u"org.b"_s} << QByteArray("org.b") << nothing << QString();
+        QTest::newRow("two are installed")
+            << false << QStringList{u"org.b"_s, u"org.a"_s} << QByteArray("org.a") << nothing << QString();
+        QTest::newRow("the first one needs a terminal itself")
+            << false << QStringList{u"org.a needs a terminal"_s, u"org.b"_s} << QByteArray("org.b") << nothing
+            << QString();
+        QTest::newRow("the program is missing")
+            << false << QStringList{u"org.a is missing"_s} << nothing << nothing << u"noProgram"_s;
+        QTest::newRow("none") << false << QStringList{} << nothing << nothing << u"noTerminal"_s;
+    }
+    void aTerminalInTheFolder()
+    {
+        QFETCH(const bool, isSetUp);
+        QFETCH(const QStringList, installed);
+        QFETCH(const QByteArray, program);
+        QFETCH(const QByteArray, arguments);
+        QFETCH(const QString, cause);
+        const auto restore = hideTheComputer();
+        QVERIFY(QDir(m_home->path()).mkdir(u"bin"_s));
+        QVERIFY(QDir(m_home->path()).mkdir(u"apps"_s));
+        if (isSetUp) {
+            installProgram(m_home->filePath(u"bin/xdg-terminal-exec"_s));
+        }
+        for (const QString& name : installed) {
+            const QString id = name.section(u' ', 0, 0);
+            if (!name.endsWith(u"is missing"_s)) {
+                installProgram(m_home->filePath(id));
+            }
+            write(m_home->filePath(u"apps/"_s + id + u".desktop"_s),
+                  "[Desktop Entry]\nType=Application\nName=My " + id.toUtf8()
+                      + "\nCategories=System;TerminalEmulator;\nExec=" + QFile::encodeName(m_home->filePath(id))
+                      + (name.endsWith(u"needs a terminal"_s) ? "\nTerminal=true\n" : "\n"));
+        }
+        makeParts();
+        QTRY_VERIFY(m_parts->items.isComplete());
+        if (!isSetUp) {
+            QTest::ignoreMessage(QtWarningMsg, QRegularExpression(u"cannot start .* wants a terminal"_s));
+        }
+        if (cause == u"noProgram") {
+            QTest::ignoreMessage(QtWarningMsg, QRegularExpression(u"cannot start \"org.a\" .*is missing"_s));
+        }
+        m_parts->opener.openTerminal();
+        if (cause.isEmpty()) {
+            const QByteArray out = nextOut();
+            QVERIFY(!out.isEmpty());
+            QCOMPARE(out, program + '|' + QFile::encodeName(QDir::cleanPath(desktop())) + '|' + arguments + '.');
+            QTest::qWait(100);
+            QCOMPARE(takeOut(), QByteArray());
+            QVERIFY(m_parts->tasks.tasks().isEmpty());
+            return;
+        }
+        QTRY_COMPARE(m_parts->tasks.tasks().size(), 1);
+        const QVariantMap task = m_parts->tasks.tasks().constFirst().toMap();
+        QCOMPARE(task.value(u"open"_s).toString(), u"terminal"_s);
+        QCOMPARE(task.value(u"cause"_s).toString(), cause);
+        QCOMPARE(task.value(u"appName"_s).toString(), installed.isEmpty() ? u"sh"_s : u"My org.a"_s);
+        QCOMPARE(takeOut(), QByteArray());
+    }
+
+    /// A shell program with special characters in its path, and one that is no path.
+    void otherShellPrograms()
+    {
+        const auto restore = hideTheComputer();
+        QVERIFY(QDir(m_home->path()).mkdir(u"bin"_s));
+        installProgram(m_home->filePath(u"bin/xdg-terminal-exec"_s));
+        const QString odd = m_home->filePath(u"a $b \"c\" 100%"_s);
+        installProgram(odd);
+        makeParts();
+        QTRY_VERIFY(m_parts->items.isComplete());
+        for (const auto& [shell, argument] : {std::pair(QFile::encodeName(odd), QFile::encodeName(odd)),
+                                              std::pair(QByteArray("zsh"), QByteArray("/bin/sh"))}) {
+            qputenv("SHELL", shell);
+            m_parts->opener.openTerminal();
+            const QByteArray out = nextOut();
+            QVERIFY(!out.isEmpty());
+            QVERIFY2(out.endsWith(QByteArray('|' + argument + '.')), out.constData());
+        }
     }
 
     /// The user must allow an app link first. Nothing starts before that, and then it gets the token.

@@ -287,6 +287,11 @@ PhosphorShellLauncher::AppStripModel* LauncherController::appStrip() const
     return m_appStrip;
 }
 
+const PhosphorShellLauncher::AppsProvider& LauncherController::apps() const
+{
+    return *m_apps;
+}
+
 PhosphorShellLauncher::EmojiProvider* LauncherController::emojiProvider() const
 {
     return m_emoji.data();

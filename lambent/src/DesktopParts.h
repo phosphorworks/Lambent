@@ -5,6 +5,7 @@
 #include "DesktopClipboard.h"
 #include "DesktopItems.h"
 #include "DesktopMonitors.h"
+#include "DesktopNewFiles.h"
 #include "DesktopOpener.h"
 #include "DesktopTasks.h"
 
@@ -22,8 +23,10 @@ struct DesktopParts
 {
     Q_DISABLE_COPY_MOVE(DesktopParts)
 
-    /// The places and the allowed apps are in files in `stateFolder`. `settings` and `starter` must live longer.
-    DesktopParts(DesktopSettings& settings, AppStarter& starter, const QString& stateFolder);
+    /// The places and the allowed apps are in files in `stateFolder`. `settings`, `starter` and
+    /// `apps` must live longer.
+    DesktopParts(DesktopSettings& settings, AppStarter& starter, const PhosphorShellLauncher::AppsProvider& apps,
+                 const QString& stateFolder);
 
     /// Gives each part to the scene, under the name that DesktopLayer.qml uses.
     void attach(QQmlContext& context);
@@ -36,6 +39,7 @@ struct DesktopParts
     DesktopOpener opener;
     DesktopTasks tasks;
     DesktopClipboard clipboard;
+    DesktopNewFiles newFiles;
 };
 
 } // namespace PhosphorShellApp

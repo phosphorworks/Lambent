@@ -32,6 +32,8 @@ class DesktopTasks : public QObject
     Q_PROPERTY(QVariant conflict READ conflict NOTIFY conflictChanged)
     /// The monitor on which the user started the action of `conflict`. Empty when nobody knows it.
     Q_PROPERTY(QString conflictMonitor READ conflictMonitor NOTIFY conflictChanged)
+    /// The kind of the last action that the user can undo, for the menu. Empty when there is none.
+    Q_PROPERTY(QString undoKind READ undoKind NOTIFY undoKindChanged)
 
 public:
     /// Both must live longer.
@@ -43,6 +45,7 @@ public:
     [[nodiscard]] QVariantList tasks() const;
     [[nodiscard]] QVariant conflict() const;
     [[nodiscard]] QString conflictMonitor() const;
+    [[nodiscard]] QString undoKind() const;
 
     /// Starts a copy, a move or a new archive. The result is the id of the action.
     quint64 start(const FileTaskValues::Transfer& transfer);
@@ -56,6 +59,16 @@ public:
     /// `count` is how many entries the user opened.
     void showOpen(const QList<PhosphorServiceFiles::FileOpenFailure>& failures, qsizetype count);
 
+    /// The desktop folder did not open in the file manager.
+    void showFolder(const PhosphorServiceFiles::FileOpenFailure& failure);
+    /// No terminal opened in the desktop folder.
+    void showTerminal(const PhosphorServiceFiles::FileOpenFailure& failure);
+
+    /// The card tells which entries are not in the trash.
+    Q_INVOKABLE void moveToTrash(const QByteArrayList& names, const QStringList& fileIds);
+    /// A new folder or file is not made, as in FileTaskValues::ofNew().
+    void showNew(const QString& make, const QByteArray& fileName, const PhosphorServiceFiles::FileActionResult& result);
+
     /// The signals of the card.
     Q_INVOKABLE void stop(quint64 id);
     Q_INVOKABLE void retry(quint64 id, const QVariantList& fileNames);
@@ -66,6 +79,7 @@ public:
 Q_SIGNALS:
     void tasksChanged();
     void conflictChanged();
+    void undoKindChanged();
 
 private:
     struct Task
@@ -87,6 +101,13 @@ private:
         QPointer<QObject> layer;
     };
 
+    struct TrashMove
+    {
+        QByteArrayList names;
+        /// What the desktop showed for each one. An entry that is gone has no label any more.
+        QStringList labels;
+    };
+
     [[nodiscard]] std::vector<Task>::iterator find(quint64 id);
     void add(std::optional<QVariantMap> values);
     void show(quint64 id);
@@ -102,6 +123,7 @@ private:
     std::vector<Task> m_tasks;
     QList<PhosphorServiceFiles::FileConflict> m_conflicts;
     QHash<quint64, Rename> m_renames;
+    QHash<quint64, TrashMove> m_trashMoves;
     std::chrono::milliseconds m_showDelay{500};
     /// The failures of actions that have no row. They must not meet the ids of `actions`, which count up from 1.
     quint64 m_nextId = quint64(1) << 52;

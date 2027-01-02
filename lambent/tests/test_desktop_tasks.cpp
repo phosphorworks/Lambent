@@ -332,7 +332,104 @@ private Q_SLOTS:
         QCOMPARE(values->value(u"appName"_s).toString(), u"Editor"_s);
     }
 
+    void aFolderThatDoesNotOpen()
+    {
+        using Error = FileOpener::Error;
+        QCOMPARE(Values::ofTerminal({"/home/maya/Desktop", Error::NoTerminal, {}, u"zsh"_s}),
+                 (QVariantMap{{u"open"_s, u"terminal"_s}, {u"appName"_s, u"zsh"_s}, {u"cause"_s, u"noTerminal"_s}}));
+        QVariantMap values = Values::ofFolder({"/home/maya/Desktop/", Error::ProgramMissing, {}, u"Files"_s});
+        QCOMPARE(values,
+                 (QVariantMap{{u"open"_s, u"file"_s},
+                              {u"count"_s, 1},
+                              {u"failed"_s, 1},
+                              {u"label"_s, u"Desktop"_s},
+                              {u"appName"_s, u"Files"_s},
+                              {u"cause"_s, u"noProgram"_s}}));
+        // No question comes for a folder that no app opens, so the card tells it.
+        for (const auto& [error, cause] :
+             {std::pair(Error::NoApp, u"other"_s), std::pair(Error::FolderUnusable, u"folderUnusable"_s),
+              std::pair(Error::ProgramMissing, u"noProgram"_s)}) {
+            values = Values::ofFolder({"/home/maya/Desktop", error, {}});
+            QCOMPARE(values.value(u"cause"_s).toString(), cause);
+        }
+    }
+
     // --- The tasks ---
+
+    void whatIsNotInTheTrash()
+    {
+        FileActionResult result;
+        result.action = FileAction::MoveToTrash;
+        const QByteArrayList names{"a", "b.desktop", "c", "d"};
+        const QStringList labels{u"a"_s, u"My b"_s, u"c"_s, u"d"_s};
+        QVERIFY(!Values::ofTrash(names, labels, result));
+        // The dialog tells these, and no card.
+        result.error = FileActionError::NoTrash;
+        result.failures = {failureOf("a", FileActionError::NoTrash)};
+        QVERIFY(!Values::ofTrash(names, labels, result));
+        FileActionFailure unsure = failureOf("b.desktop", FileActionError::NoTrash);
+        unsure.canBeInTrash = true;
+        result.failures += {unsure, failureOf("c", FileActionError::NoPermission)};
+        QCOMPARE(Values::ofTrash(names, labels, result),
+                 (QVariantMap{{u"isTrash"_s, true},
+                              {u"count"_s, 4},
+                              {u"failed"_s, 2},
+                              {u"label"_s, QString()},
+                              {u"cause"_s, u"other"_s},
+                              {u"unsure"_s, QStringList{u"My b"_s}}}));
+        // The call did not begin.
+        result.failures.clear();
+        result.error = FileActionError::FolderUnusable;
+        const std::optional<QVariantMap> none = Values::ofTrash({"b.desktop"}, {u"My b"_s}, result);
+        QVERIFY(none);
+        QCOMPARE(none->value(u"failed"_s).toInt(), 1);
+        QCOMPARE(none->value(u"label"_s).toString(), u"My b"_s);
+        QCOMPARE(none->value(u"cause"_s).toString(), u"folderUnusable"_s);
+        // The undo has a card of its own.
+        result.isUndo = true;
+        QVERIFY(!Values::ofTrash({"b.desktop"}, {u"My b"_s}, result));
+    }
+
+    void whatIsNotMade()
+    {
+        FileActionResult result;
+        QVERIFY(!Values::ofNew(u"folder"_s, {}, result));
+        result.error = FileActionError::DiskFull;
+        QCOMPARE(Values::ofNew(u"folder"_s, {}, result),
+                 (QVariantMap{{u"make"_s, u"folder"_s}, {u"cause"_s, u"diskFull"_s}}));
+        result.hiddenNames = {".phosphor-1"};
+        QVariantMap values{{u"make"_s, u"template"_s},
+                           {u"cause"_s, u"diskFull"_s},
+                           {u"label"_s, u"Letter.odt"_s},
+                           {u"newLabel"_s, QString()},
+                           {u"hiddenRest"_s, u".phosphor-1"_s}};
+        QCOMPARE(Values::ofNew(u"template"_s, "Letter.odt", result), values);
+        result.fileName = "Letter 2.odt";
+        values[u"newLabel"_s] = u"Letter 2.odt"_s;
+        QCOMPARE(Values::ofNew(u"template"_s, "Letter.odt", result), values);
+        // A stop that left nothing behind is no news.
+        result.error = FileActionError::Canceled;
+        QVERIFY(Values::ofNew(u"template"_s, "Letter.odt", result));
+        result.fileName.clear();
+        result.hiddenNames.clear();
+        QVERIFY(!Values::ofNew(u"template"_s, "Letter.odt", result));
+    }
+
+    void aMoveToTheTrashThatFails()
+    {
+        write(u"Desktop/a.txt"_s);
+        QTRY_VERIFY(m_items->files().rowOf("a.txt") >= 0);
+        const auto& files = m_items->files();
+        const QString id =
+            files.index(files.rowOf("a.txt")).data(PhosphorServiceFiles::DesktopFolderModel::FileIdRole).toString();
+        m_tasks->moveToTrash({"a.txt", "gone.txt"}, {id, u"1:1"_s});
+        QTRY_COMPARE(m_tasks->tasks().size(), 1);
+        QCOMPARE(first().value(u"isTrash"_s).toBool(), true);
+        QCOMPARE(first().value(u"count"_s).toInt(), 2);
+        QCOMPARE(first().value(u"failed"_s).toInt(), 1);
+        QVERIFY(!QFile::exists(m_home->filePath(u"Desktop/a.txt"_s)));
+        QVERIFY(QFile::exists(m_home->filePath(u"data/Trash/files/a.txt"_s)));
+    }
 
     void aShortCopyShowsNoCard()
     {
