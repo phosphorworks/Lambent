@@ -59,6 +59,14 @@ void DesktopNewFiles::dropNameWishes()
     Q_EMIT nameWishesDropped();
 }
 
+void DesktopNewFiles::forget()
+{
+    for (NewEntry& entry : m_entries) {
+        entry.monitor.clear();
+    }
+    dropNameWishes();
+}
+
 void DesktopNewFiles::takeResult(const FileActionResult& result)
 {
     const auto found = m_entries.constFind(result.id);
@@ -68,7 +76,7 @@ void DesktopNewFiles::takeResult(const FileActionResult& result)
     const NewEntry entry = *found;
     m_entries.erase(found);
     // After a failure, a file with this name can still be there.
-    if (!result.fileName.isEmpty()) {
+    if (!result.fileName.isEmpty() && !entry.monitor.isEmpty()) {
         m_places.expect(result.fileName, entry.monitor, entry.cell.x(), entry.cell.y());
     }
     if (result.error != FileActionError::NoError) {

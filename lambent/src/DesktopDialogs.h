@@ -33,6 +33,10 @@ public:
         NoTrash,
         /// `list`, as EmptyTrashDialog needs it.
         EmptyTrash,
+        /// `apps`.
+        LinkToApp,
+        /// `name` and `address`, as the user typed them.
+        LinkToLocation,
         /// `fileName`, `facts`, `previewPath`. It asks nothing, so each question comes before it.
         Properties,
     };
@@ -47,7 +51,8 @@ public:
 
     /// Shows this dialog after those that wait already. The result is its number. When its question waits or shows
     /// already, it takes the place of the old one: that is one of the same kind with the same `fileName` in `values`,
-    /// and for `EmptyTrash` and `Properties` each one.
+    /// and each one of a kind that the user opens only one time: `EmptyTrash`, `LinkToApp`, `LinkToLocation` and
+    /// `Properties`.
     quint64 show(Kind kind, const QString& monitor, const QVariantMap& values);
     /// New values for a dialog that shows or waits. Another number does nothing.
     void setValues(quint64 number, const QVariantMap& values);

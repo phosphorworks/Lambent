@@ -37,7 +37,10 @@
 #include <algorithm>
 #include <cstdio>
 
+#include <unistd.h>
+
 using namespace Qt::StringLiterals;
+using namespace std::chrono_literals;
 using PhosphorServiceFiles::DesktopFolderModel;
 using PhosphorServiceFiles::FileAction;
 using PhosphorServiceFiles::FileActionError;
@@ -1074,6 +1077,7 @@ private Q_SLOTS:
         const auto show = [this](const QByteArrayList& names) {
             m_parts->properties.show(names, u"DP-1"_s);
         };
+        m_parts->properties.setPauses(50ms, 100ms);
         show({"gone.txt"});
         QCOMPARE(dialogs.number(), 0);
 
@@ -1142,7 +1146,7 @@ private Q_SLOTS:
         QTRY_COMPARE(fact(u"size"_s).toLongLong(), size);
         // The content of a folder gives no change on the desktop, so the dialog counts again.
         write(desktop(u"Work/c"_s), "12345");
-        QTRY_COMPARE_WITH_TIMEOUT(fact(u"size"_s).toLongLong(), size + 5, 15000);
+        QTRY_COMPARE_WITH_TIMEOUT(fact(u"size"_s).toLongLong(), size + 5, 60000);
         // The dialog follows the files that are left, and goes with the last one.
         QVERIFY(QFile::remove(desktop(u"p.png"_s)));
         QTRY_COMPARE(fact(u"count"_s).toInt(), 2);
@@ -1151,12 +1155,126 @@ private Q_SLOTS:
         QVERIFY(QFile::remove(desktop(u"a.txt"_s)));
         QTRY_COMPARE(dialogs.number(), 0);
 
+        // A write into the same file makes another kind of link of it.
+        show({"App.desktop"});
+        QTRY_VERIFY(fact(u"commandText"_s).isValid());
+        write(desktop(u"App.desktop"_s), "[Desktop Entry]\nType=Link\nName=App\nURL=https://example.org/\n");
+        QTRY_COMPARE(fact(u"url"_s).toString(), u"https://example.org/"_s);
+        QVERIFY(!fact(u"commandText"_s).isValid() && !fact(u"mayLaunch"_s).isValid());
+
         show({PhosphorShellApp::DesktopItems::kTrashName});
         QCOMPARE(fact(u"kind"_s).toInt(), int(PhosphorShellDesktop::IconKind::Trash));
         QCOMPARE(fact(u"items"_s).toInt(), 0);
         QVERIFY(QDir(m_home->path()).mkpath(u"data/Trash/files"_s));
         write(m_home->filePath(u"data/Trash/files/x"_s), "1");
         QTRY_COMPARE(fact(u"items"_s).toInt(), 1);
+    }
+    /// A part that nobody can read takes the size away, and the dialog counts again.
+    void aFolderThatLosesItsSize()
+    {
+        if (::geteuid() == 0) {
+            QSKIP("root reads each folder");
+        }
+        const QString closed = desktop(u"Work/closed"_s);
+        QVERIFY(QDir(m_home->path()).mkpath(closed));
+        write(desktop(u"Work/a"_s), "12345");
+        makeParts();
+        QTRY_VERIFY(m_parts->items.isComplete());
+        const auto size = [this] {
+            return m_parts->dialogs.values().value(u"facts"_s).toMap().value(u"size"_s);
+        };
+        m_parts->properties.setPauses(50ms, 100ms);
+        m_parts->properties.show({"Work"}, {});
+        QTRY_COMPARE(size().toInt(), 5);
+        const QFileDevice::Permissions all = QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner;
+        const auto open = qScopeGuard([&] {
+            QFile::setPermissions(closed, all);
+        });
+        QVERIFY(QFile::setPermissions(closed, {}));
+        QTRY_VERIFY_WITH_TIMEOUT(!size().isValid(), 60000);
+        QVERIFY(QFile::setPermissions(closed, all));
+        QTRY_COMPARE_WITH_TIMEOUT(size().toInt(), 5, 60000);
+    }
+
+    void newLinks()
+    {
+        QVERIFY(QDir(m_home->path()).mkpath(u"apps"_s));
+        const QByteArray app = "[Desktop Entry]\nType=Application\nName=One/Two\nExec=/bin/sh one\n";
+        write(m_home->filePath(u"apps/org.one.desktop"_s), app);
+        makeParts();
+        QObject layer;
+        m_parts->monitors.setGrid(&layer, {}, u"DP-1"_s, 10, 5, true);
+        QTRY_VERIFY(m_parts->items.isComplete());
+        auto& dialogs = m_parts->dialogs;
+        auto& links = m_parts->newLinks;
+        QSignalSpy refused(&links, &PhosphorShellApp::DesktopNewLinks::refused);
+        QSignalSpy made(&m_parts->opener.links(), &PhosphorServiceFiles::AppLinks::finished);
+
+        links.askForApp(u"DP-1"_s, {4, 3});
+        QCOMPARE(dialogs.kind(), u"LinkToApp"_s);
+        QCOMPARE(dialogs.monitor(), u"DP-1"_s);
+        const QVariantList apps = dialogs.values().value(u"apps"_s).toList();
+        QCOMPARE(apps.size(), 1);
+        QCOMPARE(apps.at(0).toMap().value(u"name"_s).toString(), u"One/Two"_s);
+        links.addApp(dialogs.number(), u"gone"_s);
+        QCOMPARE(refused.size(), 1);
+        links.addLocation(dialogs.number(), u"x"_s, u"/tmp"_s);
+        links.addApp(dialogs.number() + 1, u"org.one"_s);
+        const quint64 first = dialogs.number();
+        links.addApp(first, u"org.one"_s);
+        // A second press makes no second link.
+        links.addApp(first, u"org.one"_s);
+        QCOMPARE(dialogs.number(), first);
+        QTRY_COMPARE(dialogs.number(), 0);
+        QTRY_COMPARE(cellOf("One-Two.desktop"), QPointF(4, 3));
+        QCOMPARE(made.size(), 1);
+
+        links.askForLocation(u"DP-1"_s, {6, 2});
+        const quint64 second = dialogs.number();
+        links.keepTexts(second, u"Web"_s, u"ftp"_s);
+        QCOMPARE(dialogs.values().value(u"name"_s).toString(), u"Web"_s);
+        QCOMPARE(dialogs.values().value(u"address"_s).toString(), u"ftp"_s);
+        links.addLocation(second, u"Web"_s, u"javascript:alert(1)"_s);
+        QTRY_COMPARE(refused.size(), 2);
+        QCOMPARE(refused.at(1).at(0).toULongLong(), second);
+        QCOMPARE(refused.at(1).at(1).toString(), u"address"_s);
+        QCOMPARE(dialogs.number(), second);
+        QVERIFY(m_parts->tasks.tasks().isEmpty());
+        links.addLocation(second, u"Web"_s, u"https://example.org/"_s);
+        QTRY_COMPARE(dialogs.number(), 0);
+        QTRY_COMPARE(cellOf("Web.desktop"), QPointF(6, 2));
+
+        // The dialog is gone, so the card tells the failure.
+        links.askForLocation(u"DP-1"_s, {6, 2});
+        const quint64 third = dialogs.number();
+        links.addLocation(third, u"Bad"_s, u"javascript:alert(1)"_s);
+        dialogs.close(third);
+        QTRY_COMPARE(m_parts->tasks.tasks().size(), 1);
+        const QVariantMap card = m_parts->tasks.tasks().constFirst().toMap();
+        QCOMPARE(card.value(u"link"_s).toString(), u"location"_s);
+        QCOMPARE(card.value(u"label"_s).toString(), u"Bad"_s);
+        QCOMPARE(refused.size(), 2);
+        QCOMPARE(made.size(), 4);
+
+        // The folder does not show a file whose name starts with a dot.
+        links.askForLocation(u"DP-1"_s, {8, 1});
+        links.addLocation(dialogs.number(), u".config"_s, u"/tmp"_s);
+        QTRY_COMPARE(cellOf("config.desktop"), QPointF(8, 1));
+
+        // The results wait while the desktop gets another folder, so they get no place on it. Only the signal counts.
+        QSignalSpy finished(&m_parts->actions, &PhosphorServiceFiles::FileActions::finished);
+        QSignalSpy newFile(&m_parts->newFiles, &PhosphorShellApp::DesktopNewFiles::made);
+        links.askForLocation(u"DP-1"_s, {7, 4});
+        links.addLocation(dialogs.number(), u"Late"_s, u"/tmp"_s);
+        m_parts->newFiles.makeFolder(u"DP-1"_s, {5, 4});
+        Q_EMIT const_cast<DesktopFolderModel&>(m_parts->items.files()).folderChanged();
+        QCOMPARE(dialogs.number(), 0);
+        QTRY_VERIFY(cellOf("Late.desktop") != QPointF(-1, -1) && cellOf("New folder") != QPointF(-1, -1));
+        QTRY_COMPARE(made.size(), 6);
+        QTRY_COMPARE(finished.size(), 1);
+        QVERIFY(cellOf("Late.desktop") != QPointF(7, 4));
+        QVERIFY(cellOf("New folder") != QPointF(5, 4));
+        QVERIFY(newFile.isEmpty());
     }
     void theOrderOfTheDialogs()
     {

@@ -10,6 +10,7 @@
 #include "DesktopItems.h"
 #include "DesktopMonitors.h"
 #include "DesktopNewFiles.h"
+#include "DesktopNewLinks.h"
 #include "DesktopOpener.h"
 #include "DesktopProperties.h"
 #include "DesktopTasks.h"
@@ -54,6 +55,7 @@ struct DesktopParts
     DesktopAppChoice appChoice;
     DesktopTrash trash;
     DesktopProperties properties;
+    DesktopNewLinks newLinks;
 
 private:
     /// As DesktopTasks::placedBeside() tells it.

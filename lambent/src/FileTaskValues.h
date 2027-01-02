@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <PhosphorServiceFiles/AppLinks.h>
 #include <PhosphorServiceFiles/FileActions.h>
 #include <PhosphorServiceFiles/FileOpener.h>
 
@@ -72,6 +73,8 @@ struct Transfer
 /// stop has none.
 [[nodiscard]] std::optional<QVariantMap> ofLink(const QString& link, const QString& label,
                                                 const PhosphorServiceFiles::FileActionResult& result);
+[[nodiscard]] QVariantMap ofLink(const QString& link, const QString& label,
+                                 PhosphorServiceFiles::AppLinks::Error error);
 /// A new folder or file that is not made. `make` is the value of the card, and `fileName` is the name for a file from
 /// a template. A stop that left nothing behind has none.
 [[nodiscard]] std::optional<QVariantMap> ofNew(const QString& make, const QByteArray& fileName,

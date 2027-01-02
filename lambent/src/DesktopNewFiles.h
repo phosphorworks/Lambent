@@ -43,6 +43,8 @@ public:
     /// The user types a name somewhere. An entry that is not made yet must not take that field away, so made() does
     /// not come for it. nameWishesDropped() tells it to the layer that still waits for an icon.
     Q_INVOKABLE void dropNameWishes();
+    /// The desktop has another folder now, so an entry that is not made yet gets no place and no name field on it.
+    void forget();
 
 Q_SIGNALS:
     void templatesChanged();

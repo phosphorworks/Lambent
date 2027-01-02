@@ -70,6 +70,8 @@ Item {
         onNewFolderRequested: DesktopNewFiles.makeFolder(root.view.monitor, root._cell)
         onNewTextFileRequested: DesktopNewFiles.makeTextFile(root.view.monitor, root._cell)
         onTemplateRequested: index => DesktopNewFiles.makeFromTemplate(index, root.view.monitor, root._cell)
+        onNewAppLinkRequested: DesktopNewLinks.askForApp(root.view.monitor, root._cell)
+        onNewLocationLinkRequested: DesktopNewLinks.askForLocation(root.view.monitor, root._cell)
         onPasteRequested: DesktopClipboard.paste(root.view.monitor)
         onUndoRequested: DesktopFileActions.undo()
         onSelectAllRequested: {

@@ -51,13 +51,14 @@ Item {
             next.stop();
             _waitsOn = "";
         }
-        const what = isQuestion ? "dialog" : asksName ? "name" : hasDialog && _waitsOn === "" ? "dialog" : "";
+        // The file picker is a surface of its own with the keyboard, so each question waits for its end.
+        const what = FileChooserRegistry.active ? "" : isQuestion ? "dialog" : asksName ? "name" : hasDialog && _waitsOn === "" ? "dialog" : "";
         const had = _shown.what !== "" || _shown.monitor !== "";
         // Also when an older question shows with no keyboard: the user started the new one on the desktop.
         if (what !== "" && layers.some(layer => layer.hasKeyboard))
             _takesKeyboard = true;
         else if (!had)
-            _takesKeyboard = what !== "" && answered.running;
+            _takesKeyboard = what !== "" && (answered.running || _gaveKeyboard);
         _shown = {
             "what": what,
             "number": what === "dialog" ? DesktopDialogs.number : 0,
@@ -65,6 +66,34 @@ Item {
         };
         if (what === "" && _waitsOn === "")
             _takesKeyboard = false;
+    }
+
+    // The dialog whose folder the user selects.
+    property real _picksFor: 0
+    // A question had the keyboard when the file picker came.
+    property bool _gaveKeyboard: false
+    // The surface of the question has the keyboard, also after a click.
+    property bool _questionIsActive: false
+
+    function _pickFolder(): void {
+        if (FileChooserRegistry.active)
+            return;
+        _picksFor = DesktopDialogs.number;
+        _gaveKeyboard = true;
+        if (!FileChooserRegistry.openInteractive("folder", "", qsTr("Select a folder"))) {
+            _picksFor = 0;
+            _gaveKeyboard = false;
+        }
+    }
+
+    // Another app can take the picker at once, so this looks at it after the signals.
+    function _followPicker(): void {
+        if (!FileChooserRegistry.active) {
+            if (_gaveKeyboard)
+                answered.restart();
+            _gaveKeyboard = false;
+        }
+        _follow();
     }
 
     // `hasKeyboard`: the surface of the answer has it, also after a click.
@@ -101,6 +130,26 @@ Item {
         }
     }
 
+    Connections {
+        target: FileChooserRegistry
+
+        function onOutcomeChanged(): void {
+            const number = root._picksFor;
+            root._picksFor = 0;
+            if (number !== 0 && DesktopDialogs.number === number && FileChooserRegistry.lastOutcome === "accepted")
+                DesktopNewLinks.keepTexts(number, DesktopDialogs.values.name ?? "", FileChooserRegistry.lastResultPaths[0] ?? "");
+        }
+        function onActiveChanged(): void {
+            if (FileChooserRegistry.active) {
+                root._gaveKeyboard = root._gaveKeyboard || root._takesKeyboard || root._questionIsActive;
+                root._follow();
+            } else {
+                root._picksFor = 0;
+                Qt.callLater(root._followPicker);
+            }
+        }
+    }
+
     Timer {
         id: next
 
@@ -133,6 +182,8 @@ Item {
             readonly property bool isPrimary: Boolean(modelData && modelData.isPrimary)
             readonly property bool showsTasks: !root.locked && isPrimary && DesktopFileTasks.tasks.length > 0
             readonly property bool asks: _holdsQuestion && root._shown.what !== ""
+            readonly property bool _isActive: asks && Window.active
+            on_IsActiveChanged: root._questionIsActive = _isActive
             readonly property bool _holdsQuestion: {
                 if (root.locked)
                     return false;
@@ -186,7 +237,12 @@ Item {
             panelLayer: PanelWindow.LayerOverlay
             exclusiveZoneEnabled: false
             keyboardFocus: !_holdsQuestion ? PanelWindow.None : root._takesKeyboard ? PanelWindow.Exclusive : PanelWindow.OnDemand
-            inputRegion: [_tasksRect, _questionRect].filter(area => area.width > 0)
+            // The menu of a text field can be larger than its card, and a click beside it closes it.
+            readonly property bool _hasFieldMenu: {
+                const menu = Design.TextMenus.current as Design.FieldMenu;
+                return asks && menu !== null && menu.Window.window === Window.window && menu.isOpen();
+            }
+            inputRegion: _hasFieldMenu ? [Qt.rect(0, 0, width, height)] : [_tasksRect, _questionRect].filter(area => area.width > 0)
 
             on_TasksRectChanged: Qt.callLater(_applyBlur)
             on_QuestionRectChanged: Qt.callLater(_applyBlur)
@@ -218,6 +274,7 @@ Item {
                 y: Math.round((surface.height - height) / 2)
                 number: surface.asks ? root._shown.number : 0
                 onAnswered: root._noteAnswer(surface.Window.active)
+                onFolderRequested: root._pickFolder()
                 maximumHeight: surface.height - 2 * Design.Metrics.space32
                 onCardChanged: Qt.callLater(surface._focusQuestion)
             }

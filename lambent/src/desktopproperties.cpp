@@ -15,6 +15,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <utility>
 
 namespace {
 Q_LOGGING_CATEGORY(lcDesktopProperties, "phosphorshell.desktop.properties")
@@ -37,6 +38,11 @@ namespace IconKind = PhosphorShellDesktop::IconKind;
 
 namespace {
 
+using namespace std::chrono_literals;
+
+/// Before a new count of a folder that does not change.
+constexpr std::chrono::milliseconds kLongestPause = 5min;
+
 /// A link to an app or to a location. Its dialog tells what it starts, and not the facts of the small file itself.
 bool isDesktopFile(const FileEntry& entry)
 {
@@ -58,7 +64,6 @@ DesktopProperties::DesktopProperties(const DesktopItems& items, DesktopOpener& o
     , m_dialogs(dialogs)
     , m_trash(trash)
 {
-    using namespace std::chrono_literals;
     const DesktopFolderModel& files = items.files();
     m_files.setFolder(files.folder());
     m_again.setSingleShot(true);
@@ -103,7 +108,12 @@ DesktopProperties::DesktopProperties(const DesktopItems& items, DesktopOpener& o
     });
     connect(&m_files, &FileProperties::sized, this, [this](quint64 id, quint64 size) {
         if (id == m_fileRead) {
-            takeSize(size);
+            endCount(size);
+        }
+    });
+    connect(&m_files, &FileProperties::unsized, this, [this](quint64 id) {
+        if (id == m_fileRead) {
+            endCount({});
         }
     });
     connect(&m_picture, &PictureSize::sized, this, [this](quint64 id, int width, int height) {
@@ -222,6 +232,7 @@ void DesktopProperties::read()
     m_pictureRead = 0;
     m_linkRead = 0;
     m_isCounting = false;
+    m_hasChange = false;
     m_recount.stop();
     m_files.stop();
     m_picture.stop();
@@ -239,6 +250,7 @@ void DesktopProperties::read()
     }
     m_fileRead = m_files.read(m_names, m_ids);
     m_isCounting = true;
+    m_countTime.start();
 }
 
 void DesktopProperties::takeProperties(const FilePropertiesResult& result)
@@ -248,10 +260,14 @@ void DesktopProperties::takeProperties(const FilePropertiesResult& result)
         m_facts.remove(fact);
     }
     if (result.error != FileActionError::NoError) {
-        qCWarning(lcDesktopProperties) << "no properties:" << result.reason;
+        if (!std::exchange(m_hasFailed, true)) {
+            qCWarning(lcDesktopProperties) << "no properties:" << result.reason;
+        }
         m_isCounting = false;
-        m_facts.remove(QStringLiteral("size"));
+        // The error can go away with no change of the row.
+        countLater(m_facts.remove(QStringLiteral("size")) == 0);
     } else {
+        m_hasFailed = false;
         m_facts.insert(QStringLiteral("typeText"), result.typeText);
         if (result.isAccessKnown) {
             m_facts.insert(QStringLiteral("canRead"), result.canRead);
@@ -261,32 +277,58 @@ void DesktopProperties::takeProperties(const FilePropertiesResult& result)
     m_dialogs.setValues(m_number, values());
 }
 
-void DesktopProperties::takeSize(quint64 size)
+void DesktopProperties::endCount(std::optional<quint64> size)
 {
-    using namespace std::chrono_literals;
+    const QString fact = QStringLiteral("size");
+    const QVariant now = size ? QVariant(*size) : QVariant();
+    const bool isSame = m_facts.value(fact) == now;
     m_isCounting = false;
-    set(QStringLiteral("size"), size);
-    if (m_recount.isActive()) {
-        // A change came during the count. The pause keeps the disk free while a file grows.
-        m_recount.start(1s);
-    } else if (std::ranges::any_of(m_names, [this](const QByteArray& name) {
-                   const FileEntry* const entry = entryOf(name);
-                   return entry && entry->kind == EntryKind::Folder;
-               })) {
-        m_recount.start(5s);
+    if (size) {
+        m_facts.insert(fact, now);
+    } else {
+        m_facts.remove(fact);
+    }
+    countLater(isSame);
+    m_dialogs.setValues(m_number, values());
+}
+
+void DesktopProperties::setPauses(std::chrono::milliseconds afterChange, std::chrono::milliseconds shortest)
+{
+    m_pauseAfterChange = afterChange;
+    m_shortestPause = shortest;
+}
+
+void DesktopProperties::countLater(bool isSame)
+{
+    if (m_hasChange) {
+        // The pause keeps the disk free while a file grows.
+        m_recount.start(m_pauseAfterChange);
+        return;
+    }
+    const bool hasFolder = std::ranges::any_of(m_names, [this](const QByteArray& name) {
+        const FileEntry* const entry = entryOf(name);
+        return entry && entry->kind == EntryKind::Folder;
+    });
+    if (hasFolder) {
+        // The dialog can be open for hours, also behind the lock. So a large folder does not keep the disk busy.
+        const auto longer = isSame ? std::min(2 * m_pause, kLongestPause) : 0ms;
+        m_pause = std::max({m_shortestPause, longer, 10 * std::chrono::milliseconds(m_countTime.elapsed())});
+        m_recount.start(m_pause);
     }
 }
 
 void DesktopProperties::readAgain()
 {
-    using namespace std::chrono_literals;
     const QByteArrayList present = presentOf(m_names);
     if (present.isEmpty()) {
         m_dialogs.close(m_number);
         return;
     }
     const QStringList ids = idsOf(present);
-    const bool isOther = present != m_names || ids != m_ids;
+    const QVariantMap facts = factsOf(present);
+    // A write into the file can make another kind of it, which has other facts.
+    const QString kind = QStringLiteral("kind");
+    const bool isOther = present != m_names || ids != m_ids || facts.value(kind) != m_facts.value(kind);
     const FileEntry* const only = present.size() == 1 ? entryOf(present.constFirst()) : nullptr;
     if (isOther) {
         m_facts.clear();
@@ -298,12 +340,12 @@ void DesktopProperties::readAgain()
     m_names = present;
     m_ids = ids;
     // The old size of the same file stays until the new one comes, so its row does not go away for a moment.
-    m_facts.insert(factsOf(present));
+    m_facts.insert(facts);
     m_dialogs.setValues(m_number, values());
-    if (m_isCounting && !isOther) {
-        // A new read would start the count at zero, and a file that grows would never get a size. The time is for a
-        // count that has no end, because a part has no size or a disk hangs.
-        m_recount.start(30s);
+    if (!isOther && (m_isCounting || m_hasChange)) {
+        // A new read would start the count at zero, and a file that grows would never get a size. After the count, its
+        // pause runs.
+        m_hasChange = true;
         return;
     }
     read();
@@ -316,6 +358,9 @@ void DesktopProperties::stop()
     m_ids.clear();
     m_facts.clear();
     m_isCounting = false;
+    m_hasChange = false;
+    m_pause = {};
+    m_hasFailed = false;
     m_fileRead = 0;
     m_pictureRead = 0;
     m_linkRead = 0;

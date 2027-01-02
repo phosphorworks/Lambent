@@ -6,10 +6,14 @@
 #include <PhosphorShellDesktop/PictureSize.h>
 
 #include <QByteArrayList>
+#include <QElapsedTimer>
 #include <QObject>
 #include <QString>
 #include <QTimer>
 #include <QVariantMap>
+
+#include <chrono>
+#include <optional>
 
 namespace PhosphorServiceFiles {
 struct AppLinkResult;
@@ -38,6 +42,9 @@ public:
     /// Shows the properties of these icons. A dialog of other ones goes away.
     Q_INVOKABLE void show(const QByteArrayList& names, const QString& monitor);
 
+    /// How long a new count waits at least: after a change during the last one, and for a folder. For tests.
+    void setPauses(std::chrono::milliseconds afterChange, std::chrono::milliseconds shortest);
+
 private:
     [[nodiscard]] const PhosphorServiceFiles::FileEntry* entryOf(const QByteArray& name) const;
     [[nodiscard]] QByteArrayList presentOf(const QByteArrayList& names) const;
@@ -50,7 +57,10 @@ private:
     void read();
     void readAgain();
     void takeProperties(const PhosphorServiceFiles::FilePropertiesResult& result);
-    void takeSize(quint64 size);
+    /// The count ended. Nothing when a part has no size, also because it went away during the count.
+    void endCount(std::optional<quint64> size);
+    /// Starts the next count after a pause, when a file changed or a folder is there.
+    void countLater(bool isSame);
     void stop();
 
     const DesktopItems& m_items;
@@ -78,8 +88,16 @@ private:
     quint64 m_fileRead = 0;
     quint64 m_pictureRead = 0;
     quint64 m_linkRead = 0;
-    /// The size did not come yet. It never comes when a part has none.
     bool m_isCounting = false;
+    /// A file changed during the count, so the size is old at its end.
+    bool m_hasChange = false;
+    QElapsedTimer m_countTime;
+    /// The last pause before a new count of a folder that did not change. It gets longer with each such count.
+    std::chrono::milliseconds m_pause{};
+    std::chrono::milliseconds m_pauseAfterChange{1000};
+    std::chrono::milliseconds m_shortestPause{5000};
+    /// The last read failed, so the log has its reason.
+    bool m_hasFailed = false;
 };
 
 } // namespace PhosphorShellApp

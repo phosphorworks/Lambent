@@ -132,6 +132,53 @@ public:
     }
 };
 
+/// The file picker of the shell, with an answer of the test.
+class TestChooser final : public QObject
+{
+    Q_OBJECT
+    Q_PROPERTY(bool active MEMBER active NOTIFY activeChanged)
+    Q_PROPERTY(QString lastOutcome MEMBER lastOutcome NOTIFY outcomeChanged)
+    Q_PROPERTY(QStringList lastResultPaths MEMBER lastResultPaths NOTIFY outcomeChanged)
+
+public:
+    bool active = false;
+    QString lastOutcome = QStringLiteral("none");
+    QStringList lastResultPaths;
+    QStringList opened;
+    bool refuses = false;
+
+    Q_INVOKABLE bool openInteractive(const QString& mode, const QString& directory, const QString& title)
+    {
+        opened = {mode, directory, title};
+        if (refuses) {
+            return false;
+        }
+        active = true;
+        Q_EMIT activeChanged();
+        return true;
+    }
+    void finish(const QString& outcome, const QStringList& paths)
+    {
+        active = false;
+        lastOutcome = outcome;
+        lastResultPaths = paths;
+        Q_EMIT outcomeChanged();
+        Q_EMIT activeChanged();
+    }
+    /// The picker of an app takes the place of this one, as in FileChooserPortal.
+    void takeForAnApp()
+    {
+        active = false;
+        Q_EMIT activeChanged();
+        active = true;
+        Q_EMIT activeChanged();
+    }
+
+Q_SIGNALS:
+    void activeChanged();
+    void outcomeChanged();
+};
+
 /// What the cards read of a bar.
 class TestBar final : public QObject
 {
@@ -160,6 +207,7 @@ class TestDesktopScene : public QObject
     std::unique_ptr<DesktopParts> m_parts;
     std::unique_ptr<SettingsPages> m_pages;
     TestCatalog m_catalog;
+    TestChooser m_chooser;
     TestScreens m_screens;
     std::unique_ptr<PhosphorShell::ScreenModel> m_screenModel;
     TestShell m_shell;
@@ -212,6 +260,7 @@ class TestDesktopScene : public QObject
         context.setContextProperty(u"PhosphorShell"_s, &m_shell);
         context.setContextProperty(u"ShellEffects"_s, &m_effects);
         context.setContextProperty(u"LauncherCatalog"_s, &m_catalog);
+        context.setContextProperty(u"FileChooserRegistry"_s, &m_chooser);
         context.setContextProperty(u"DesktopSettings"_s, m_settings.get());
         context.setContextProperty(u"SettingsPages"_s, m_pages.get());
         m_parts->attach(context);
@@ -786,6 +835,159 @@ private Q_SLOTS:
         dialogs.closeAll();
         dialogs.show(Kind::NoTrash, {}, values);
         QCOMPARE(primary->keyboardFocus(), PanelWindow::OnDemand);
+    }
+
+    void theDialogsOfNewLinks()
+    {
+        QVERIFY(QDir(m_home->path()).mkpath(u"apps"_s));
+        write(u"apps/org.one.desktop"_s, "[Desktop Entry]\nType=Application\nName=One\nExec=true\n");
+        makeCards();
+        if (QTest::currentTestFailed()) {
+            return;
+        }
+        QTRY_VERIFY(m_parts->items.isComplete());
+        auto& dialogs = m_parts->dialogs;
+        m_layer.hasKeyboard = true;
+        PanelWindow* const panel = panelOn(u"TEST-1"_s);
+        auto* const place = panel->findChild<QQuickItem*>(u"desktopDialog"_s);
+        QVERIFY(place);
+        m_parts->newLinks.askForLocation(u"TEST-1"_s, {1, 1});
+        m_layer.hasKeyboard = false;
+        const auto card = [&] {
+            return itemWith(place, "objectName", u"linkToLocation"_s);
+        };
+        QVERIFY(card());
+        QVERIFY(card()->setProperty("name", u"Work"_s));
+        QVERIFY(card()->setProperty("address", u"ftp://x"_s));
+        // The lock makes a new card, and the texts stay.
+        QVERIFY(m_root->setProperty("locked", true));
+        QVERIFY(m_root->setProperty("locked", false));
+        QVERIFY(card());
+        QCOMPARE(card()->property("name").toString(), u"Work"_s);
+        QCOMPARE(card()->property("address").toString(), u"ftp://x"_s);
+
+        // The picker is another surface with the keyboard, so the card goes away until it ends.
+        QVERIFY(QMetaObject::invokeMethod(card(), "folderRequested"));
+        QCOMPARE(m_chooser.opened, (QStringList{u"folder"_s, {}, u"Select a folder"_s}));
+        QVERIFY(!panel->mapped());
+        m_chooser.finish(u"canceled"_s, {});
+        QTRY_VERIFY(panel->mapped());
+        QCOMPARE(panel->keyboardFocus(), PanelWindow::Exclusive);
+        QCOMPARE(card()->property("address").toString(), u"ftp://x"_s);
+
+        // The answer of the disk goes to the field.
+        const auto add = [&] {
+            return QMetaObject::invokeMethod(card(), "accepted");
+        };
+        QVERIFY(add());
+        QCOMPARE(card()->property("_waits").toBool(), true);
+        QTRY_COMPARE(card()->property("_waits").toBool(), false);
+        auto* const field = itemWith(card(), "objectName", u"address"_s);
+        QVERIFY(field && !field->property("errorText").toString().isEmpty());
+
+        QVERIFY(QMetaObject::invokeMethod(card(), "folderRequested"));
+        m_chooser.finish(u"accepted"_s, {m_home->filePath(u"other"_s)});
+        QTRY_VERIFY(card());
+        QCOMPARE(card()->property("name").toString(), u"Work"_s);
+        QCOMPARE(card()->property("address").toString(), m_home->filePath(u"other"_s));
+        QVERIFY(add());
+        QTRY_COMPARE(dialogs.number(), 0);
+        QVERIFY(contentOf(u"Desktop/Work.desktop"_s).contains("Type=Link"));
+
+        m_parts->newLinks.askForApp(u"TEST-1"_s, {1, 1});
+        auto* const apps = itemWith(place, "objectName", u"linkToApp"_s);
+        QVERIFY(apps);
+        QVERIFY(QMetaObject::invokeMethod(apps, "picked", Q_ARG(QString, u"org.one"_s), Q_ARG(bool, false)));
+        QTRY_COMPARE(dialogs.number(), 0);
+        QVERIFY(contentOf(u"Desktop/One.desktop"_s).contains("Name=One"));
+    }
+
+    /// The ends of the file picker that bring no folder.
+    void thePickerThatBringsNoFolder()
+    {
+        makeCards();
+        if (QTest::currentTestFailed()) {
+            return;
+        }
+        const auto reset = qScopeGuard([this] {
+            m_chooser.refuses = false;
+            m_chooser.active = false;
+        });
+        QTRY_VERIFY(m_parts->items.isComplete());
+        auto& dialogs = m_parts->dialogs;
+        PanelWindow* const panel = panelOn(u"TEST-1"_s);
+        auto* const place = panel->findChild<QQuickItem*>(u"desktopDialog"_s);
+        QVERIFY(place);
+        const auto pick = [&] {
+            auto* const card = itemWith(place, "objectName", u"linkToLocation"_s);
+            return card && QMetaObject::invokeMethod(card, "folderRequested");
+        };
+        m_parts->newLinks.askForLocation(u"TEST-1"_s, {1, 1});
+        m_chooser.refuses = true;
+        QVERIFY(pick());
+        QVERIFY(panel->mapped());
+        m_chooser.refuses = false;
+
+        // The question waits while an app has the picker, and the folder of the app is not for it.
+        QVERIFY(pick());
+        m_chooser.takeForAnApp();
+        QCoreApplication::processEvents();
+        QVERIFY(!panel->mapped());
+        m_chooser.finish(u"accepted"_s, {u"/of/the/app"_s});
+        QTRY_VERIFY(panel->mapped());
+        QCOMPARE(panel->keyboardFocus(), PanelWindow::Exclusive);
+        QCOMPARE(dialogs.values().value(u"address"_s).toString(), QString());
+
+        // Another dialog has the place of the first one, and gets nothing of it.
+        QVERIFY(pick());
+        m_parts->newLinks.askForLocation(u"TEST-1"_s, {2, 2});
+        QVERIFY(!panel->mapped());
+        m_chooser.finish(u"accepted"_s, {u"/of/the/first"_s});
+        QTRY_VERIFY(panel->mapped());
+        QCOMPARE(dialogs.values().value(u"address"_s).toString(), QString());
+
+        // The lock ends the picker.
+        QVERIFY(pick());
+        QVERIFY(m_root->setProperty("locked", true));
+        m_chooser.finish(u"closed"_s, {});
+        QCoreApplication::processEvents();
+        QVERIFY(!panel->mapped());
+        QVERIFY(m_root->setProperty("locked", false));
+        QVERIFY(panel->mapped());
+    }
+
+    /// The menu of a field is larger than the card, so the surface takes each click while it is open.
+    void theMenuOfAField()
+    {
+        makeCards();
+        if (QTest::currentTestFailed()) {
+            return;
+        }
+        QTRY_VERIFY(m_parts->items.isComplete());
+        PanelWindow* const panel = panelOn(u"TEST-1"_s);
+        auto* const place = panel->findChild<QQuickItem*>(u"desktopDialog"_s);
+        QVERIFY(place);
+        m_parts->newLinks.askForLocation(u"TEST-1"_s, {1, 1});
+        const auto window = std::make_unique<QQuickWindow>();
+        QQuickItem* const before = panel->parentItem();
+        const auto restore = qScopeGuard([&] {
+            panel->setParentItem(before);
+        });
+        window->resize(panel->size().toSize());
+        panel->setParentItem(window->contentItem());
+        window->show();
+        window->requestActivate();
+        QVERIFY(QTest::qWaitForWindowActive(window.get()));
+        auto* const field = itemWith(place, "objectName", u"address"_s);
+        QVERIFY(field);
+        field->forceActiveFocus();
+        QTRY_VERIFY(field->hasActiveFocus());
+        QTRY_COMPARE(regionOf(panel), QList<QRectF>{rectOf(place)});
+        const QPoint point = field->mapToScene(QPointF(20, field->height() / 2)).toPoint();
+        QTest::mouseClick(window.get(), Qt::RightButton, {}, point);
+        QTRY_COMPARE(regionOf(panel), (QList<QRectF>{{QPointF(), panel->size()}}));
+        QTest::keyClick(window.get(), Qt::Key_Escape);
+        QTRY_COMPARE(regionOf(panel), QList<QRectF>{rectOf(place)});
     }
 
     /// The properties ask nothing, so they do not come between two questions about a name.
