@@ -76,6 +76,10 @@ public:
     void showApp(const QString& appName, PhosphorServiceFiles::FileOpener::Error error);
     /// The picture with this label did not become the wallpaper.
     void showWallpaper(const QString& label, const PhosphorShellPicker::WallpaperError& error);
+    /// The app with this name did not become the default one.
+    void showDefaultApp(const QString& appName, PhosphorServiceFiles::FileOpener::Error error);
+    /// The app with this name can still start after the user turned that off.
+    void showLaunching(const QString& appName, PhosphorServiceFiles::AppLinks::Error error);
 
     /// The card tells which entries are not in the trash. trashMissing() tells those whose disk has no trash.
     Q_INVOKABLE void moveToTrash(const QByteArrayList& names, const QStringList& fileIds, const QString& monitor);

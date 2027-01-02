@@ -4,6 +4,7 @@
 #include "DesktopApprovals.h"
 
 #include "DesktopDialogs.h"
+#include "DesktopItems.h"
 #include "DesktopOpener.h"
 
 #include <QDir>
@@ -19,10 +20,13 @@ namespace PhosphorShellApp {
 
 using PhosphorServiceFiles::AppLinkResult;
 using PhosphorServiceFiles::AppLinks;
+using PhosphorServiceFiles::DesktopFolderModel;
 
-DesktopApprovals::DesktopApprovals(DesktopOpener& opener, DesktopDialogs& dialogs, QObject* parent)
+DesktopApprovals::DesktopApprovals(DesktopOpener& opener, const DesktopItems& items, DesktopDialogs& dialogs,
+                                   QObject* parent)
     : QObject(parent)
     , m_opener(opener)
+    , m_items(items)
     , m_dialogs(dialogs)
 {
     connect(&opener, &DesktopOpener::approvalNeeded, this, &DesktopApprovals::ask);
@@ -56,7 +60,13 @@ void DesktopApprovals::allow(quint64 number, const QByteArray& token)
 
 void DesktopApprovals::disallow(const QByteArray& fileName)
 {
-    m_opener.links().disallow(fileName);
+    const DesktopFolderModel& files = m_items.files();
+    // With a list that cannot be read, no app starts, and then there is nothing to tell.
+    const bool mayLaunch = files.index(files.rowOf(fileName)).data(DesktopFolderModel::MayLaunchRole).toBool();
+    const quint64 call = m_opener.links().disallow(fileName);
+    if (mayLaunch) {
+        m_disallowed.insert(call, m_items.labelOf(fileName));
+    }
 }
 
 void DesktopApprovals::forget()
@@ -67,13 +77,33 @@ void DesktopApprovals::forget()
 
 void DesktopApprovals::takeResult(const AppLinkResult& result)
 {
-    if (result.operation == AppLinks::Operation::Disallow && result.error != AppLinks::Error::NoError) {
-        qCWarning(lcDesktopApprovals) << "cannot take back the approval of" << result.fileName << ":" << result.reason;
+    if (result.operation == AppLinks::Operation::Disallow) {
+        takeDisallowed(result);
+        return;
     }
     if (m_looks.contains(result.id)) {
         takeInspected(m_looks.take(result.id), result);
     } else if (m_allowed.contains(result.id)) {
         takeAllowed(m_allowed.take(result.id), result);
+    }
+}
+
+void DesktopApprovals::takeDisallowed(const AppLinkResult& result)
+{
+    const QString app = m_disallowed.take(result.id);
+    switch (result.error) {
+    case AppLinks::Error::NoError:
+    case AppLinks::Error::SystemApp:
+        return;
+    case AppLinks::Error::StoreUnusable:
+        qCWarning(lcDesktopApprovals) << "cannot take back the approval of" << result.fileName << ":" << result.reason;
+        if (!app.isEmpty()) {
+            Q_EMIT approvalStays(app, result.storeError);
+        }
+        return;
+    default:
+        // The link is gone, or it is no app that can start.
+        qCWarning(lcDesktopApprovals) << "cannot read the app link" << result.fileName << ":" << result.reason;
     }
 }
 

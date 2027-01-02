@@ -27,7 +27,7 @@ public:
     enum class Kind : quint8 {
         /// `info`, `storeUsable`.
         AllowLaunch,
-        /// `label`, `mimeType`, `typeText`, `apps`.
+        /// `label`, `count`, `mimeType`, `typeText`, `apps`.
         OpenWith,
         /// `label`, `isFolder`, `count`.
         NoTrash,

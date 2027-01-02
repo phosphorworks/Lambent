@@ -186,7 +186,10 @@ QVariantMap DesktopProperties::factsOf(const QByteArrayList& names) const
     if (isDesktopFile(*entry)) {
         facts.insert(QStringLiteral("path"), displayText(entry->path));
         if (entry->kind == EntryKind::AppLink) {
-            facts.insert(QStringLiteral("mayLaunch"), entry->mayLaunch);
+            // An app of the system needs no approval, so there is nothing to switch.
+            if (!entry->isSystemApp) {
+                facts.insert(QStringLiteral("mayLaunch"), entry->mayLaunch);
+            }
         } else {
             facts.insert(QStringLiteral("url"), displayText(entry->url));
         }
@@ -340,6 +343,8 @@ void DesktopProperties::readAgain()
     m_names = present;
     m_ids = ids;
     // The old size of the same file stays until the new one comes, so its row does not go away for a moment.
+    // A link can lead to an app of the system now, which has no switch.
+    m_facts.remove(QStringLiteral("mayLaunch"));
     m_facts.insert(facts);
     m_dialogs.setValues(m_number, values());
     if (!isOther && (m_isCounting || m_hasChange)) {

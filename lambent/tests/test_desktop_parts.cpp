@@ -899,6 +899,35 @@ private Q_SLOTS:
         QCOMPARE(infoOf(dialogs).displayName, u"App"_s);
         QCOMPARE(takeOut(), QByteArray());
         QVERIFY(m_parts->tasks.tasks().isEmpty());
+
+        // Nothing can start with such a list, so the card does not say that the app can.
+        QSignalSpy ended(&m_parts->opener.links(), &PhosphorServiceFiles::AppLinks::finished);
+        m_parts->approvals.disallow("App.desktop");
+        QTRY_COMPARE(ended.size(), 1);
+        QVERIFY(m_parts->tasks.tasks().isEmpty());
+    }
+
+    void anApprovalThatStays()
+    {
+        write(desktop(u"App.desktop"_s), "[Desktop Entry]\nType=Application\nName=App\nExec=/bin/sh\n");
+        makeParts();
+        QTRY_VERIFY(m_parts->items.isComplete());
+        QSignalSpy ended(&m_parts->opener.links(), &PhosphorServiceFiles::AppLinks::finished);
+        m_parts->opener.links().inspect("App.desktop");
+        QTRY_COMPARE(ended.size(), 1);
+        m_parts->opener.links().allow("App.desktop",
+                                      ended.at(0).at(0).value<PhosphorServiceFiles::AppLinkResult>().info.token);
+        QTRY_COMPARE(m_parts->items.labelOf("App.desktop"), u"App"_s);
+        // A folder in the place of the lock, so the list can be read and not changed.
+        const QString lock = m_parts->items.files().approvalStore() + u".lock"_s;
+        QVERIFY(QFile::remove(lock));
+        QVERIFY(QDir().mkpath(lock));
+        m_parts->approvals.disallow("App.desktop");
+        QTRY_COMPARE(m_parts->tasks.tasks().size(), 1);
+        const QVariantMap task = m_parts->tasks.tasks().constFirst().toMap();
+        QCOMPARE(task.value(u"setting"_s).toString(), u"launching"_s);
+        QCOMPARE(task.value(u"label"_s).toString(), u"App"_s);
+        QCOMPARE(task.value(u"cause"_s).toString(), u"other"_s);
     }
 
     /// The same name in another folder is another file, so no question of the old folder stays or comes late.
@@ -946,7 +975,7 @@ private Q_SLOTS:
         write(m_home->filePath(u"data/applications/view.desktop"_s),
               "[Desktop Entry]\nType=Application\nName=View\nMimeType=image/png;\nExec="
                   + QFile::encodeName(m_home->filePath(u"view"_s)) + " %F\n");
-        for (const QString& name : {u"a.txt"_s, u"b.txt"_s, u"c.txt"_s}) {
+        for (const QString& name : {u"a.txt"_s, u"b.txt"_s, u"c.txt"_s, u"p.pdf"_s}) {
             write(desktop(name), "text");
         }
         makeParts();
@@ -956,6 +985,7 @@ private Q_SLOTS:
         QTRY_COMPARE(dialogs.kind(), u"OpenWith"_s);
         QCOMPARE(dialogs.monitor(), u"DP-1"_s);
         QCOMPARE(dialogs.values().value(u"label"_s).toString(), u"a.txt"_s);
+        QCOMPARE(dialogs.values().value(u"count"_s).toInt(), 2);
         const QVariantList apps = dialogs.values().value(u"apps"_s).toList();
         QCOMPARE(apps.size(), 1);
         const auto app = apps.constFirst().value<PhosphorServiceFiles::FileOpenApp>();
@@ -966,25 +996,82 @@ private Q_SLOTS:
 
         m_parts->appChoice.pick(dialogs.number(), app.id, false);
         QByteArray out = nextOut();
-        QVERIFY2(out.endsWith("/Desktop/a.txt."), out.constData());
-        QTRY_COMPARE(dialogs.values().value(u"label"_s).toString(), u"b.txt"_s);
+        QVERIFY2(out.contains("/Desktop/a.txt") && out.contains("/Desktop/b.txt"), out.constData());
+        QCOMPARE(dialogs.number(), 0);
 
         // "Always" counts for the files of this type that wait too, and for the next one.
         QSignalSpy listed(&m_parts->opener, &DesktopOpener::appsListed);
-        m_parts->appChoice.ask("a.txt", u"DP-2"_s);
-        QTRY_COMPARE(listed.size(), 1);
+        m_parts->appChoice.ask("b.txt", u"DP-2"_s);
+        const auto withNoApp = [](const QByteArray& name) {
+            PhosphorServiceFiles::FileOpenFailure entry;
+            entry.fileName = name;
+            entry.mimeType = u"text/plain"_s;
+            return entry;
+        };
+        m_parts->appChoice.askForEach({withNoApp("a.txt"), withNoApp("b.txt")}, u"DP-2"_s);
+        QTRY_COMPARE(listed.size(), 2);
         QCOMPARE(dialogs.values().value(u"label"_s).toString(), u"b.txt"_s);
+        QCOMPARE(dialogs.values().value(u"count"_s).toInt(), 1);
         if (dialogs.values().value(u"mimeType"_s).toString() == u"application/octet-stream"_s) {
             QSKIP("this computer has no MIME database");
         }
         m_parts->appChoice.pick(dialogs.number(), app.id, true);
         QCOMPARE(dialogs.number(), 0);
         out = nextOut();
-        QVERIFY2(out.contains("/Desktop/b.txt") && out.contains("/Desktop/a.txt"), out.constData());
+        QCOMPARE(out.count("/Desktop/b.txt"), 1);
+        QCOMPARE(out.count("/Desktop/a.txt"), 1);
         m_parts->opener.open({"c.txt"});
         out = nextOut();
         QVERIFY2(out.endsWith("/Desktop/c.txt."), out.constData());
         QCOMPARE(dialogs.number(), 0);
+        QVERIFY(QFile::remove(m_home->filePath(u"config/mimeapps.list"_s)));
+
+        // Each type has its own question, in the order of the files. "Cancel" is only for that type.
+        m_parts->opener.open({"a.txt", "p.pdf", "b.txt"});
+        QTRY_COMPARE(dialogs.values().value(u"count"_s).toInt(), 2);
+        QCOMPARE(dialogs.values().value(u"label"_s).toString(), u"a.txt"_s);
+        QTRY_COMPARE(listed.size(), 4);
+        dialogs.close(dialogs.number());
+        QCOMPARE(dialogs.values().value(u"count"_s).toInt(), 1);
+        QCOMPARE(dialogs.values().value(u"label"_s).toString(), u"p.pdf"_s);
+
+        // The one that is gone by now has a card, and the other one still has its question.
+        dialogs.close(dialogs.number());
+        m_parts->appChoice.askForEach({withNoApp("gone.txt"), withNoApp("c.txt")}, {});
+        QTRY_COMPARE(dialogs.values().value(u"label"_s).toString(), u"c.txt"_s);
+        QCOMPARE(dialogs.values().value(u"count"_s).toInt(), 1);
+        QCOMPARE(m_parts->tasks.tasks().constLast().toMap().value(u"label"_s).toString(), u"gone.txt"_s);
+        QCOMPARE(m_parts->tasks.tasks().constLast().toMap().value(u"failed"_s).toInt(), 1);
+        dialogs.close(dialogs.number());
+
+        // The type is the one at the end of a link, so two links can have two questions.
+        write(desktop(u"m.desktop"_s), "[Desktop Entry]\nType=Link\nName=M\nURL=mailto:a@example.org\n");
+        write(desktop(u"n.desktop"_s), "[Desktop Entry]\nType=Link\nName=N\nURL=magnet:?xt=1\n");
+        QTRY_COMPARE(m_parts->items.labelOf("n.desktop"), u"N"_s);
+        QTRY_COMPARE(m_parts->items.labelOf("m.desktop"), u"M"_s);
+        const qsizetype lists = listed.size();
+        m_parts->opener.open({"m.desktop", "n.desktop"});
+        QTRY_COMPARE(listed.size(), lists + 2);
+        QCOMPARE(dialogs.values().value(u"label"_s).toString(), u"M"_s);
+        QCOMPARE(dialogs.values().value(u"mimeType"_s).toString(), u"x-scheme-handler/mailto"_s);
+        dialogs.close(dialogs.number());
+        QCOMPARE(dialogs.values().value(u"label"_s).toString(), u"N"_s);
+        dialogs.close(dialogs.number());
+        QCOMPARE(dialogs.number(), 0);
+        m_parts->opener.open({"p.pdf"});
+        QTRY_COMPARE(dialogs.values().value(u"label"_s).toString(), u"p.pdf"_s);
+
+        // A folder in the place of the list, so the choice is not saved. The file opens all the same.
+        QVERIFY(QDir(m_home->path()).mkpath(u"config/mimeapps.list"_s));
+        const qsizetype before = m_parts->tasks.tasks().size();
+        m_parts->appChoice.pick(dialogs.number(), app.id, true);
+        out = nextOut();
+        QVERIFY2(out.endsWith("/Desktop/p.pdf."), out.constData());
+        QTRY_COMPARE(m_parts->tasks.tasks().size(), before + 1);
+        const QVariantMap task = m_parts->tasks.tasks().constLast().toMap();
+        QCOMPARE(task.value(u"setting"_s).toString(), u"defaultApp"_s);
+        QCOMPARE(task.value(u"label"_s).toString(), u"View"_s);
+        QCOMPARE(task.value(u"cause"_s).toString(), u"other"_s);
     }
 
     void theTrashGetsEmpty()

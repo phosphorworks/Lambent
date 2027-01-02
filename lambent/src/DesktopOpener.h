@@ -51,25 +51,25 @@ public:
 
     [[nodiscard]] static PhosphorServiceFiles::FileOpener::Error errorOf(PhosphorShellLauncher::StartError error);
 
-    /// Lists the apps for an entry. appsListed() comes later with the id.
-    quint64 listApps(const QByteArray& fileName);
+    /// Lists the apps that open all of these entries. appsListed() comes later with the id.
+    quint64 listApps(const QByteArrayList& fileNames);
     /// Reads an app link for its menu. linkRead() comes later with the id.
     quint64 readLink(const QByteArray& fileName);
-    /// The default app of this type. The log tells a failure.
-    void setDefaultApp(const QString& mimeType, const QString& appId);
+    /// The default app of this type. defaultAppEnded() comes later with the id.
+    quint64 setDefaultApp(const QString& mimeType, const QString& appId);
 
     /// The app links of the desktop folder, for the approvals.
     [[nodiscard]] PhosphorServiceFiles::AppLinks& links();
-    /// Gives failed() for an entry that another call could not read or start.
-    void tellFailure(const QByteArray& fileName, const PhosphorServiceFiles::FileOpenResult& result);
+    /// Gives failed() for the entries of `fileNames` that listApps() could not read.
+    void tellFailure(const QByteArrayList& fileNames, const PhosphorServiceFiles::FileOpenResult& result);
     void tellLinkFailure(const PhosphorServiceFiles::AppLinkResult& result);
 
 Q_SIGNALS:
     /// The user has not allowed this app. `action` is empty for the app itself. `isStoreUsable` is false when the list
     /// of the allowed apps cannot be used.
     void approvalNeeded(const QByteArray& fileName, const QString& action, const QString& monitor, bool isStoreUsable);
-    /// No installed app opens the type of this entry.
-    void appNeeded(const QByteArray& fileName, const QString& monitor);
+    /// No installed app opens the types of these entries of one open(). Each one has its `mimeType`.
+    void appNeeded(const QList<PhosphorServiceFiles::FileOpenFailure>& entries, const QString& monitor);
     /// Some of the entries did not open. Those that need a question are not in it.
     /// `count` is how many entries the user opened.
     void failed(const QList<PhosphorServiceFiles::FileOpenFailure>& failures, qsizetype count);
@@ -79,6 +79,7 @@ Q_SIGNALS:
     /// show, and empty for the desktop folder.
     void terminalFailed(const PhosphorServiceFiles::FileOpenFailure& failure, const QString& folder);
     void appsListed(const PhosphorServiceFiles::FileOpenResult& result);
+    void defaultAppEnded(const PhosphorServiceFiles::FileOpenResult& result);
     void linkRead(const PhosphorServiceFiles::AppLinkResult& result);
 
 private:

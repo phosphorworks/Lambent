@@ -37,7 +37,7 @@ DesktopParts::DesktopParts(DesktopSettings& settings, AppStarter& starter,
     , clipboard(actions, tasks)
     , newFiles(actions, places, tasks)
     , wallpaper(items, tasks)
-    , approvals(opener, dialogs)
+    , approvals(opener, items, dialogs)
     , appChoice(opener, items, dialogs)
     , trash(actions, dialogs, tasks)
     , properties(items, opener, dialogs, trash)
@@ -82,6 +82,8 @@ DesktopParts::DesktopParts(DesktopSettings& settings, AppStarter& starter,
     QObject::connect(&opener, &DesktopOpener::failed, &tasks, &DesktopTasks::showOpen);
     QObject::connect(&opener, &DesktopOpener::folderFailed, &tasks, &DesktopTasks::showFolder);
     QObject::connect(&opener, &DesktopOpener::terminalFailed, &tasks, &DesktopTasks::showTerminal);
+    QObject::connect(&appChoice, &DesktopAppChoice::defaultAppNotSaved, &tasks, &DesktopTasks::showDefaultApp);
+    QObject::connect(&approvals, &DesktopApprovals::approvalStays, &tasks, &DesktopTasks::showLaunching);
 
     QObject::connect(&tasks, &DesktopTasks::trashMissing, &dialogs,
                      [this](const QStringList& labels, bool isFolder, const QString& monitor) {

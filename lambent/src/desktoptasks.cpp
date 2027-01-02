@@ -456,6 +456,16 @@ void DesktopTasks::showWallpaper(const QString& label, const PhosphorShellPicker
     add(FileTaskValues::ofWallpaper(label, error));
 }
 
+void DesktopTasks::showDefaultApp(const QString& appName, PhosphorServiceFiles::FileOpener::Error error)
+{
+    add(FileTaskValues::ofDefaultApp(appName, error));
+}
+
+void DesktopTasks::showLaunching(const QString& appName, PhosphorServiceFiles::AppLinks::Error error)
+{
+    add(FileTaskValues::ofLaunching(appName, error));
+}
+
 void DesktopTasks::stop(quint64 id)
 {
     if (const auto task = find(id); task != m_tasks.end() && task->isRunning) {

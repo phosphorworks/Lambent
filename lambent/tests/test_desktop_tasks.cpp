@@ -790,6 +790,19 @@ private Q_SLOTS:
         QCOMPARE(placed.constFirst().at(1).value<QByteArrayList>(), QByteArrayList{"b.txt"});
     }
 
+    void aChoiceThatIsNotSaved()
+    {
+        using OpenError = FileOpener::Error;
+        QCOMPARE(
+            Values::ofDefaultApp(u"Kate"_s, OpenError::NoPermission),
+            (QVariantMap{{u"setting"_s, u"defaultApp"_s}, {u"label"_s, u"Kate"_s}, {u"cause"_s, u"noPermission"_s}}));
+        QCOMPARE(Values::ofDefaultApp({}, OpenError::DiskFull).value(u"cause"_s).toString(), u"diskFull"_s);
+        QCOMPARE(Values::ofDefaultApp({}, OpenError::ReadOnlyDisk).value(u"cause"_s).toString(), u"readOnlyDisk"_s);
+        QCOMPARE(Values::ofDefaultApp({}, OpenError::FileDamaged).value(u"cause"_s).toString(), u"other"_s);
+        QCOMPARE(Values::ofLaunching(u"Kate"_s, AppLinks::Error::DiskFull),
+                 (QVariantMap{{u"setting"_s, u"launching"_s}, {u"label"_s, u"Kate"_s}, {u"cause"_s, u"diskFull"_s}}));
+    }
+
     void aWallpaperThatIsNotSet()
     {
         using PhosphorShellPicker::WallpaperError;
