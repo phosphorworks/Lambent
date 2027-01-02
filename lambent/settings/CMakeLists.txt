@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
 # The settings files with plain values, for each program that reads or writes them: ConfigFile, and the tables of what
-# idle.json, power-policy.json, bell.json and nightlight.json can hold. BellSound plays the bell for the shell and for
+# idle.json, power-policy.json, bell.json, nightlight.json and desktop.json can hold. BellSound plays the bell for the shell and for
 # the settings page. It must not depend on the shell.
 
 add_library(lambent_settings STATIC

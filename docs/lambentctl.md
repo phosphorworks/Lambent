@@ -1600,7 +1600,7 @@ This is an event. With `--initial`, the state comes from `clipboard.status`.
 lambentctl config list
 ```
 
-Lists the settings of the idle times, the battery and the bell.
+Lists the settings of the idle times, the battery, the bell and the desktop.
 
 Result: object. One object for each section, with the value of each setting.
 
@@ -1616,7 +1616,7 @@ Gives one setting. The event changed names the settings that changed.
 
 | Argument | Value | Description |
 | --- | --- | --- |
-| `path` | string; one of: idle.ac.dimTimeoutSec, idle.ac.lockTimeoutSec, idle.ac.dpmsTimeoutSec, idle.ac.suspendTimeoutSec, idle.battery.dimTimeoutSec, idle.battery.lockTimeoutSec, idle.battery.dpmsTimeoutSec, idle.battery.suspendTimeoutSec, power.lowBatteryThresholdPct, power.criticalBatteryThresholdPct, power.criticalGraceSec, power.criticalAction, power.overrideSuspendInhibitOnCritical, bell.enabled, bell.audible, bell.visual, bell.respectDoNotDisturb, bell.soundPath, bell.minIntervalMs | The section and the setting. |
+| `path` | string; one of: idle.ac.dimTimeoutSec, idle.ac.lockTimeoutSec, idle.ac.dpmsTimeoutSec, idle.ac.suspendTimeoutSec, idle.battery.dimTimeoutSec, idle.battery.lockTimeoutSec, idle.battery.dpmsTimeoutSec, idle.battery.suspendTimeoutSec, power.lowBatteryThresholdPct, power.criticalBatteryThresholdPct, power.criticalGraceSec, power.criticalAction, power.overrideSuspendInhibitOnCritical, bell.enabled, bell.audible, bell.visual, bell.respectDoNotDisturb, bell.soundPath, bell.minIntervalMs, desktop.iconSize, desktop.sortBy, desktop.reverseOrder, desktop.foldersFirst, desktop.arrangeAutomatically, desktop.alignToGrid, desktop.lockPlaces, desktop.previews, desktop.showTrash, desktop.showIcons | The section and the setting. |
 
 Result: object.
 
@@ -1639,7 +1639,7 @@ Changes one setting and saves it.
 
 | Argument | Value | Description |
 | --- | --- | --- |
-| `path` | string; one of: idle.ac.dimTimeoutSec, idle.ac.lockTimeoutSec, idle.ac.dpmsTimeoutSec, idle.ac.suspendTimeoutSec, idle.battery.dimTimeoutSec, idle.battery.lockTimeoutSec, idle.battery.dpmsTimeoutSec, idle.battery.suspendTimeoutSec, power.lowBatteryThresholdPct, power.criticalBatteryThresholdPct, power.criticalGraceSec, power.criticalAction, power.overrideSuspendInhibitOnCritical, bell.enabled, bell.audible, bell.visual, bell.respectDoNotDisturb, bell.soundPath, bell.minIntervalMs | The section and the setting. |
+| `path` | string; one of: idle.ac.dimTimeoutSec, idle.ac.lockTimeoutSec, idle.ac.dpmsTimeoutSec, idle.ac.suspendTimeoutSec, idle.battery.dimTimeoutSec, idle.battery.lockTimeoutSec, idle.battery.dpmsTimeoutSec, idle.battery.suspendTimeoutSec, power.lowBatteryThresholdPct, power.criticalBatteryThresholdPct, power.criticalGraceSec, power.criticalAction, power.overrideSuspendInhibitOnCritical, bell.enabled, bell.audible, bell.visual, bell.respectDoNotDisturb, bell.soundPath, bell.minIntervalMs, desktop.iconSize, desktop.sortBy, desktop.reverseOrder, desktop.foldersFirst, desktop.arrangeAutomatically, desktop.alignToGrid, desktop.lockPlaces, desktop.previews, desktop.showTrash, desktop.showIcons | The section and the setting. |
 | `value` | any value | The value. The error of a wrong one names those that are possible. |
 
 | Error | Meaning |
@@ -1659,7 +1659,7 @@ Takes one setting out of the file, so it has its default.
 
 | Argument | Value | Description |
 | --- | --- | --- |
-| `path` | string; one of: idle.ac.dimTimeoutSec, idle.ac.lockTimeoutSec, idle.ac.dpmsTimeoutSec, idle.ac.suspendTimeoutSec, idle.battery.dimTimeoutSec, idle.battery.lockTimeoutSec, idle.battery.dpmsTimeoutSec, idle.battery.suspendTimeoutSec, power.lowBatteryThresholdPct, power.criticalBatteryThresholdPct, power.criticalGraceSec, power.criticalAction, power.overrideSuspendInhibitOnCritical, bell.enabled, bell.audible, bell.visual, bell.respectDoNotDisturb, bell.soundPath, bell.minIntervalMs | The section and the setting. |
+| `path` | string; one of: idle.ac.dimTimeoutSec, idle.ac.lockTimeoutSec, idle.ac.dpmsTimeoutSec, idle.ac.suspendTimeoutSec, idle.battery.dimTimeoutSec, idle.battery.lockTimeoutSec, idle.battery.dpmsTimeoutSec, idle.battery.suspendTimeoutSec, power.lowBatteryThresholdPct, power.criticalBatteryThresholdPct, power.criticalGraceSec, power.criticalAction, power.overrideSuspendInhibitOnCritical, bell.enabled, bell.audible, bell.visual, bell.respectDoNotDisturb, bell.soundPath, bell.minIntervalMs, desktop.iconSize, desktop.sortBy, desktop.reverseOrder, desktop.foldersFirst, desktop.arrangeAutomatically, desktop.alignToGrid, desktop.lockPlaces, desktop.previews, desktop.showTrash, desktop.showIcons | The section and the setting. |
 
 | Error | Meaning |
 | --- | --- |
@@ -1677,7 +1677,7 @@ Reads the files and gives their mistakes. It changes no setting. No event tells 
 
 | Argument | Value | Description |
 | --- | --- | --- |
-| `section` | string; one of: , idle, power, bell; default "" | One section. An empty text means each one. |
+| `section` | string; one of: , idle, power, bell, desktop; default "" | One section. An empty text means each one. |
 
 Result: array. The list is empty when nothing is wrong.
 

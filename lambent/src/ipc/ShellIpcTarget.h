@@ -54,6 +54,7 @@ class AppearanceTemplateFanout;
 class AudioControl;
 class BarController;
 class ColorModeController;
+class DesktopSettings;
 class FileChooserPortal;
 class GlobalShortcutsPortal;
 class IdleController;
@@ -98,6 +99,7 @@ struct ShellIpcContext
     SessionPower* sessionPower = nullptr;
     SessionEnd* sessionEnd = nullptr;
     SystemBellController* bell = nullptr;
+    DesktopSettings* desktop = nullptr;
     PhosphorLiveController* compositor = nullptr;
     PortalDesktopHost* portals = nullptr;
     AirplaneController* airplane = nullptr;

@@ -12,6 +12,7 @@
 #include "AudioControl.h"
 #include "BarController.h"
 #include "ColorModeController.h"
+#include "DesktopSettings.h"
 #include "FakeQuickSettings.h"
 #include "FakeRadios.h"
 #include "FakeServices.h"
@@ -700,6 +701,7 @@ struct Shell
         , power(dir.filePath(QStringLiteral("config/power-policy.json")), PowerPolicyController::SystemBackend{})
         , idle(dir.filePath(QStringLiteral("config/idle.json")), IdleController::PowerBackend{})
         , bell(dir.filePath(QStringLiteral("config/bell.json")), SystemBellController::SoundPlayer{})
+        , desktop(dir.filePath(QStringLiteral("config/desktop.json")))
         , published(&publisher)
         , templates(&publisher, dir.filePath(QStringLiteral("config/templates.json")))
         , scene(std::make_unique<FakeScene>(&popouts))
@@ -762,6 +764,7 @@ struct Shell
                             .sessionPower = &sessionPower,
                             .sessionEnd = &sessionEnd,
                             .bell = &bell,
+                            .desktop = &desktop,
                             .compositor = &compositor,
                             .portals = &portals,
                             .airplane = airplane.get(),
@@ -915,6 +918,7 @@ struct Shell
     PowerPolicyController power;
     IdleController idle;
     SystemBellController bell;
+    DesktopSettings desktop;
     PhosphorLiveController compositor;
     IdleHolds idleHolds{&idle, QDBusConnection::sessionBus(), phosphorIdle(compositor)};
     KeepAwakeController keepAwake{idleHolds};
@@ -4913,7 +4917,9 @@ private Q_SLOTS:
 
         // Each path of the list is a path of get.
         const QJsonObject list = shell.call(QStringLiteral("config.list")).result.toObject();
-        QCOMPARE(list.keys(), (QStringList{QStringLiteral("bell"), QStringLiteral("idle"), QStringLiteral("power")}));
+        QCOMPARE(list.keys(),
+                 (QStringList{QStringLiteral("bell"), QStringLiteral("desktop"), QStringLiteral("idle"),
+                              QStringLiteral("power")}));
         int settings = 0;
         for (auto section = list.begin(); section != list.end(); ++section) {
             const QJsonObject values = section.value().toObject();
@@ -4922,7 +4928,15 @@ private Q_SLOTS:
                 QCOMPARE(get(section.key() + u'.' + entry.key()), answer(entry.value(), entry.value(), false, lambent));
             }
         }
-        QCOMPARE(settings, 19);
+        QCOMPARE(settings, 29);
+
+        // The setter of the menu and the command take the same way.
+        QVERIFY(!shell.call(QStringLiteral("config.set"), {QStringLiteral("desktop.iconSize"), QStringLiteral("large")})
+                     .isError());
+        QCOMPARE(shell.desktop.iconSize(), DesktopSettings::IconSize::Large);
+        shell.desktop.setIconSize(DesktopSettings::IconSize::Medium);
+        QTRY_COMPARE(sent.size(), 2);
+        sent = {};
 
         const QString interval = QStringLiteral("bell.minIntervalMs");
         QVERIFY(!shell.call(QStringLiteral("config.set"), {interval, 200}).isError());

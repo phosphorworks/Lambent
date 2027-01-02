@@ -4,6 +4,7 @@
 #include "AudioControl.h"
 #include "BarController.h"
 #include "ControlCenterController.h"
+#include "DesktopSettings.h"
 #include "QuickSettingsController.h"
 #include "AirplaneController.h"
 #include "AppearanceFeed.h"
@@ -756,6 +757,8 @@ int main(int argc, char* argv[])
                      &systemBellController, [&notificationController, &systemBellController] {
                          systemBellController.setDoNotDisturb(notificationController.doNotDisturb());
                      });
+    // How the desktop shows its icons. Before the engine, as the bell.
+    PhosphorShellApp::DesktopSettings desktopSettings;
     bool appearanceMotionEnabled = true;
     auto syncBellReducedMotion = [&shellMotion, &appearanceMotionEnabled, &systemBellController] {
         systemBellController.setReducedMotion(shellMotion.reducedMotion() || !appearanceMotionEnabled);
@@ -818,6 +821,7 @@ int main(int argc, char* argv[])
             .sessionPower = &sessionPower,
             .sessionEnd = &sessionEnd,
             .bell = &systemBellController,
+            .desktop = &desktopSettings,
             .compositor = &phosphorLive,
             .portals = &portalHost,
             .airplane = &airplane,
@@ -968,6 +972,9 @@ int main(int argc, char* argv[])
     });
     engine.addEngineHook([&systemBellController](QQmlEngine* qmlEngine) {
         qmlEngine->rootContext()->setContextProperty(QStringLiteral("SystemBellRegistry"), &systemBellController);
+    });
+    engine.addEngineHook([&desktopSettings](QQmlEngine* qmlEngine) {
+        qmlEngine->rootContext()->setContextProperty(QStringLiteral("DesktopSettings"), &desktopSettings);
     });
     engine.addEngineHook([&shellChrome](QQmlEngine* qmlEngine) {
         // A fresh engine (startup, every hot reload): the decoration
@@ -1216,6 +1223,7 @@ int main(int argc, char* argv[])
         follow(powerPolicy.config());
         follow(systemBellController.config());
         follow(quickSettings.nightLightConfig());
+        follow(desktopSettings.config());
         // It renders the templates now.
         appearanceTemplateFanout.setManifestPath(PhosphorTheme::TemplateFanout::defaultManifestPath());
         follow(appearanceTemplateFanout);

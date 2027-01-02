@@ -1428,6 +1428,16 @@ target_link_libraries(test_system_bell
 )
 add_test(NAME test_system_bell COMMAND test_system_bell)
 
+# The settings of the desktop icons and their file.
+add_executable(test_desktop_settings
+    test_desktop_settings.cpp
+    ${LAMBENT_SOURCE_DIR}/src/DesktopSettings.h
+    ${LAMBENT_SOURCE_DIR}/src/desktopsettings.cpp
+)
+target_include_directories(test_desktop_settings PRIVATE ${LAMBENT_SOURCE_DIR}/src)
+target_link_libraries(test_desktop_settings PRIVATE Qt6::Test Qt6::Core lambent_settings PhosphorPaths::PhosphorPaths)
+add_test(NAME test_desktop_settings COMMAND test_desktop_settings)
+
 # Release notes data validation and WhatsNewController state lifecycle.
 add_executable(test_whatsnew_controller
     test_whatsnew_controller.cpp
@@ -1549,6 +1559,8 @@ add_executable(test_shell_ipc
     ${LAMBENT_SOURCE_DIR}/src/appearancesnapshot.cpp
     ${LAMBENT_SOURCE_DIR}/src/barcontroller.cpp
     ${LAMBENT_SOURCE_DIR}/src/colormodecontroller.cpp
+    ${LAMBENT_SOURCE_DIR}/src/DesktopSettings.h
+    ${LAMBENT_SOURCE_DIR}/src/desktopsettings.cpp
     ${LAMBENT_SOURCE_DIR}/src/filechooserportal.cpp
     ${LAMBENT_SOURCE_DIR}/src/globalshortcutsportal.cpp
     ${LAMBENT_SOURCE_DIR}/src/AppStarter.h
