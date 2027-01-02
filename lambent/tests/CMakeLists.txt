@@ -1203,6 +1203,7 @@ if(TARGET PhosphorShellDesktop::PhosphorShellDesktopQml AND TARGET PhosphorServi
         PRIVATE
             Qt6::Test
             Qt6::Core
+            Qt6::DBus
             Qt6::Gui
             Qt6::Qml
             lambent_settings
@@ -1214,7 +1215,8 @@ if(TARGET PhosphorShellDesktop::PhosphorShellDesktopQml AND TARGET PhosphorServi
             PhosphorShellPicker::PhosphorShellPickerQml
     )
     add_test(NAME test_desktop_parts COMMAND test_desktop_parts)
-    set_tests_properties(test_desktop_parts PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+    set_tests_properties(test_desktop_parts PROPERTIES ENVIRONMENT
+        "QT_QPA_PLATFORM=offscreen;QT_QPA_PLATFORMTHEME=;DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent")
 endif()
 
 # The same parts with the QML of the desktop: the cards above the windows, and the layer of a monitor.
@@ -1941,6 +1943,8 @@ endif()
 
 if(TARGET test_desktop_scene)
     phosphor_append_test_environment(test_desktop_scene
+        "QT_QPA_PLATFORMTHEME="
+        "DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent"
         "QT_QPA_PLATFORM=offscreen:configfile=${CMAKE_CURRENT_SOURCE_DIR}/two-screens.json")
 endif()
 

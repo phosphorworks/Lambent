@@ -10,7 +10,7 @@ Item {
     id: root
 
     required property DesktopIcons view
-    // The keys work while the wallpaper of this monitor has the keyboard.
+    // The keys work while the wallpaper of this monitor has the keyboard and no name field is open.
     property bool hasKeyboard: false
     readonly property alias shown: menu.shown
 
@@ -110,13 +110,13 @@ Item {
     // The field of a rename has an undo of its own. An open menu gets its keys only after the shortcuts of this window.
     Shortcut {
         autoRepeat: false
-        enabled: root.hasKeyboard && !menu.shown && !root.view.isRenaming && !root._isHomeFolder && DesktopFileActions.canUndo
+        enabled: root.hasKeyboard && !menu.shown && !root._isHomeFolder && DesktopFileActions.canUndo
         sequence: "Ctrl+Z"
         onActivated: DesktopFileActions.undo()
     }
     Shortcut {
         autoRepeat: false
-        enabled: root.hasKeyboard && !menu.shown && !root.view.isRenaming && !root._isHomeFolder
+        enabled: root.hasKeyboard && !menu.shown && !root._isHomeFolder
         sequence: "Ctrl+Shift+N"
         onActivated: DesktopNewFiles.makeFolder(root.view.monitor, Qt.point(0, 0))
     }

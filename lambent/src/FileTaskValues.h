@@ -69,6 +69,9 @@ struct Transfer
 /// The value `undo` of a task, for an action that the user can undo.
 QString undoOf(PhosphorServiceFiles::FileAction action);
 
+/// An app that the desktop starts itself did not start.
+QVariantMap ofApp(const QString& appName, PhosphorServiceFiles::FileOpener::Error error);
+
 /// What the card must know about an entry that did not open.
 struct OpenedEntry
 {

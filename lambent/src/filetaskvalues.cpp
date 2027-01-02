@@ -536,6 +536,15 @@ std::optional<QVariantMap> ofOpen(const QList<FileOpenFailure>& failures, qsizet
                        {QStringLiteral("cause"), openCauseOf(first->error, entry.isInFolder)}};
 }
 
+QVariantMap ofApp(const QString& appName, FileOpener::Error error)
+{
+    return {{QStringLiteral("open"), QStringLiteral("app")},
+            {QStringLiteral("count"), 1},
+            {QStringLiteral("failed"), 1},
+            {QStringLiteral("label"), displayText(appName)},
+            {QStringLiteral("cause"), openCauseOf(error, true)}};
+}
+
 QVariantMap ofFolder(const FileOpenFailure& failure)
 {
     return {{QStringLiteral("open"), QStringLiteral("file")},

@@ -48,6 +48,8 @@ public:
     Q_INVOKABLE bool look(const QByteArray& fileName = {});
 
 Q_SIGNALS:
+    /// A new look begins, so the answer to the one before it does not come.
+    void looking();
     void changed();
     /// The look at the newest entry has ended.
     void ready();

@@ -50,6 +50,7 @@ QString DesktopEntryApps::appId() const
 
 bool DesktopEntryApps::look(const QByteArray& fileName)
 {
+    Q_EMIT looking();
     m_apps.clear();
     m_actions.clear();
     m_appId.clear();

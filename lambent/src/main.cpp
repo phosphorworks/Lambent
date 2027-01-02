@@ -769,6 +769,10 @@ int main(int argc, char* argv[])
     desktopParts.wallpaper.connectTo(*PhosphorShellPicker::AppearanceLibrary::create(nullptr, nullptr),
                                      *PhosphorTheme::AppearanceStore::create(nullptr, nullptr));
     PhosphorShellApp::SettingsPages settingsPages(appStarter, launcherController.apps());
+    QObject::connect(&settingsPages, &PhosphorShellApp::SettingsPages::startFailed, &desktopParts.tasks,
+                     [&desktopParts](const QString& name, PhosphorShellLauncher::StartError error) {
+                         desktopParts.tasks.showApp(name, PhosphorShellApp::DesktopOpener::errorOf(error));
+                     });
     bool appearanceMotionEnabled = true;
     auto syncBellReducedMotion = [&shellMotion, &appearanceMotionEnabled, &systemBellController] {
         systemBellController.setReducedMotion(shellMotion.reducedMotion() || !appearanceMotionEnabled);

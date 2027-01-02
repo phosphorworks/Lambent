@@ -13,6 +13,7 @@ namespace PhosphorShellApp {
 
 using PhosphorShellLauncher::AppsProvider;
 using PhosphorShellLauncher::DesktopEntry;
+using PhosphorShellLauncher::StartError;
 
 SettingsPages::SettingsPages(AppStarter& starter, const AppsProvider& apps, QObject* parent)
     : QObject(parent)
@@ -20,6 +21,7 @@ SettingsPages::SettingsPages(AppStarter& starter, const AppsProvider& apps, QObj
     , m_apps(apps)
 {
     connect(&apps, &AppsProvider::entriesChanged, this, &SettingsPages::updateAvailable);
+    connect(&starter, &AppStarter::ended, this, &SettingsPages::takeEnd);
     updateAvailable();
 }
 
@@ -63,7 +65,15 @@ void SettingsPages::open(const QString& page)
         return;
     }
     entry->exec += QLatin1String(" --module phosphor --page ") + page;
-    m_starter.start(*entry);
+    m_starts.insert(m_starter.start(*entry), entry->name);
+}
+
+void SettingsPages::takeEnd(quint64 number, std::optional<StartError> error)
+{
+    const QString name = m_starts.take(number);
+    if (error && !name.isEmpty()) {
+        Q_EMIT startFailed(name, *error);
+    }
 }
 
 } // namespace PhosphorShellApp

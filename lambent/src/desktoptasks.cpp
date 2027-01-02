@@ -324,6 +324,11 @@ void DesktopTasks::showOpen(const QList<FileOpenFailure>& failures, qsizetype co
 {
     const DesktopFolderModel& files = m_items.files();
     add(FileTaskValues::ofOpen(failures, count, [&files](const QByteArray& name) {
+        if (name == DesktopItems::kTrashName) {
+            return FileTaskValues::OpenedEntry{.label = DesktopItems::trashLabel(),
+                                               .isInFolder = true,
+                                               .isAppLink = false};
+        }
         const QModelIndex index = files.index(files.rowOf(name));
         return FileTaskValues::OpenedEntry{
             .label = index.isValid() ? index.data(DesktopFolderModel::LabelRole).toString()
@@ -358,6 +363,11 @@ void DesktopTasks::showFolder(const FileOpenFailure& failure)
 void DesktopTasks::showTerminal(const FileOpenFailure& failure, const QString& folder)
 {
     add(FileTaskValues::ofTerminal(failure, folder));
+}
+
+void DesktopTasks::showApp(const QString& appName, PhosphorServiceFiles::FileOpener::Error error)
+{
+    add(FileTaskValues::ofApp(appName, error));
 }
 
 void DesktopTasks::showWallpaper(const QString& label, const PhosphorShellPicker::WallpaperError& error)

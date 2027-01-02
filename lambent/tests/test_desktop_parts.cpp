@@ -10,6 +10,8 @@
 
 #include <PhosphorShellPicker/AppearanceLibrary.h>
 #include <PhosphorTheme/AppearanceStore.h>
+#include <QPromise>
+#include <QDBusConnection>
 #include <QImage>
 #include <PhosphorShellDesktop/IconKind.h>
 #include <PhosphorShellDesktop/MonitorIconsModel.h>
@@ -30,6 +32,8 @@
 #include <chrono>
 #include <memory>
 #include <optional>
+#include <algorithm>
+#include <cstdio>
 
 using namespace Qt::StringLiterals;
 using PhosphorServiceFiles::AppLinkResult;
@@ -153,12 +157,6 @@ class TestDesktopParts : public QObject
     }
 
 private Q_SLOTS:
-    void initTestCase()
-    {
-        // No test may reach the file manager of the user. Nothing used the bus before this.
-        qputenv("DBUS_SESSION_BUS_ADDRESS", "unix:path=/nonexistent");
-    }
-
     void init()
     {
         m_home = std::make_unique<QTemporaryDir>();
@@ -331,10 +329,20 @@ private Q_SLOTS:
         QTest::ignoreMessage(QtWarningMsg, QRegularExpression(u"cannot open \"gone.txt\""_s));
         QTest::ignoreMessage(QtWarningMsg, QRegularExpression(u"cannot open the trash: "_s));
         m_parts->opener.open({DesktopItems::kTrashName, "gone.txt"});
-        QTRY_COMPARE(failed.size(), 1);
-        const auto failures = failed.at(0).at(0).value<QList<FileOpenFailure>>();
-        QCOMPARE(failures.size(), 1);
-        QCOMPARE(failures.first().fileName, "gone.txt");
+        QTRY_COMPARE(failed.size(), 2);
+        QByteArrayList names;
+        for (const QVariantList& arguments : std::as_const(failed)) {
+            names.append(arguments.at(0).value<QList<FileOpenFailure>>().value(0).fileName);
+        }
+        std::ranges::sort(names);
+        QCOMPARE(names, (QByteArrayList{DesktopItems::kTrashName, "gone.txt"}));
+        QStringList labels;
+        const QVariantList tasks = m_parts->tasks.tasks();
+        for (const QVariant& task : tasks) {
+            labels.append(task.toMap().value(u"label"_s).toString());
+        }
+        labels.sort();
+        QCOMPARE(labels, (QStringList{u"Trash"_s, u"gone.txt"_s}));
 
         const QString out = m_home->filePath(u"out"_s);
         const QString app = m_home->filePath(u"files"_s);
@@ -351,7 +359,7 @@ private Q_SLOTS:
         };
         // The first call took two tokens, one for each start.
         QTRY_COMPARE(content(), "trash:/// token3.");
-        QCOMPARE(failed.size(), 1);
+        QCOMPARE(failed.size(), 2);
     }
 
     void newFiles_data()
@@ -400,15 +408,16 @@ private Q_SLOTS:
         QVERIFY(m_parts->tasks.tasks().isEmpty());
 
         // A folder that did not come from the menu gets no field for its name.
+        QSignalSpy finished(&m_parts->actions, &FileActions::finished);
         m_parts->actions.makeFolder(u"Other"_s);
+        QTRY_COMPARE(finished.size(), 1);
         QTRY_VERIFY(cellOf("Other") != QPointF(-1, -1));
         QCOMPARE(made.size(), 2);
 
         // The user types a name now, so this one must not open another field.
-        QSignalSpy finished(&m_parts->actions, &FileActions::finished);
         run({0, 0});
         Q_EMIT m_parts->selection.renameStarted(nullptr);
-        QTRY_COMPARE(finished.size(), 1);
+        QTRY_COMPARE(finished.size(), 2);
         QCOMPARE(made.size(), 2);
 
         m_parts->newFiles.makeFromTemplate(2, u"DP-1"_s, {});
@@ -429,7 +438,7 @@ private Q_SLOTS:
         const auto restore = hideTheComputer();
         makeParts();
         QTRY_VERIFY(m_parts->items.isComplete());
-        QTest::ignoreMessage(QtWarningMsg, QRegularExpression(u"cannot open the desktop folder: "_s));
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression(u"cannot open the folder: "_s));
         m_parts->opener.openFolder();
         QTRY_COMPARE(m_parts->tasks.tasks().size(), 1);
         const QVariantMap task = m_parts->tasks.tasks().constFirst().toMap();
@@ -546,6 +555,42 @@ private Q_SLOTS:
         const QVariantMap task = m_parts->tasks.tasks().constFirst().toMap();
         QCOMPARE(task.value(u"cause"_s).toString(), u"folderUnusable"_s);
         QCOMPARE(task.value(u"label"_s).toString(), u"gone"_s);
+
+        // The launcher cannot take this name, and a folder with a similar one must not open.
+        m_parts->opener.openTerminal("caf\xE9");
+        QCOMPARE(m_parts->tasks.tasks().size(), 2);
+        const QVariantMap other = m_parts->tasks.tasks().constLast().toMap();
+        QCOMPARE(other.value(u"cause"_s).toString(), u"other"_s);
+        QCOMPARE(other.value(u"label"_s).toString(), u"caf\uFFFD"_s);
+    }
+
+    /// The token can come after the user changed the folder, and the same name there is another file.
+    void anotherFolderBeforeTheToken()
+    {
+        const auto restore = hideTheComputer();
+        QVERIFY(QDir(m_home->path()).mkdir(u"Second"_s));
+        write(desktop(u"a.txt"_s), "1");
+        write(m_home->filePath(u"Second/a.txt"_s), "2");
+        QPromise<QString> token;
+        token.start();
+        m_settings = std::make_unique<DesktopSettings>(m_home->filePath(u"desktop.json"_s));
+        m_starter = std::make_unique<AppStarter>([&token](const QString&) {
+            return token.future();
+        });
+        m_apps = std::make_unique<AppsProvider>(QStringList{m_home->filePath(u"apps"_s)}, QString(), QStringList());
+        m_parts = std::make_unique<DesktopParts>(*m_settings, *m_starter, *m_apps, m_home->filePath(u"state"_s));
+        QTRY_VERIFY(m_parts->items.isComplete());
+        QSignalSpy failed(&m_parts->opener, &DesktopOpener::failed);
+        m_parts->opener.open({"a.txt"});
+        write(m_home->filePath(u"config/user-dirs.dirs"_s), "XDG_DESKTOP_DIR=\"$HOME/Second\"\n");
+        QTRY_VERIFY(m_parts->items.files().folder().endsWith(u"/Second"_s));
+        QCOMPARE(failed.size(), 0);
+        token.addResult(u"token"_s);
+        token.finish();
+        QTRY_COMPARE(failed.size(), 1);
+        const auto failures = failed.at(0).at(0).value<QList<FileOpenFailure>>();
+        QCOMPARE(failures.value(0).fileName, "a.txt");
+        QCOMPARE(failures.value(0).error, PhosphorServiceFiles::FileOpener::Error::FileMissing);
     }
 
     /// The bus is not there, so the folder itself opens.
@@ -563,6 +608,7 @@ private Q_SLOTS:
                   + QFile::encodeName(m_home->filePath(u"files"_s)) + " %u\n");
         makeParts();
         QTRY_VERIFY(m_parts->items.isComplete());
+        QVERIFY(!QDBusConnection::sessionBus().isConnected());
         m_parts->opener.showInFolder("a.txt");
         QByteArray out = nextOut();
         QVERIFY2(out.endsWith("/Desktop."), out.constData());
@@ -710,6 +756,16 @@ private Q_SLOTS:
         task = m_parts->tasks.tasks().constLast().toMap();
         QCOMPARE(task.value(u"cause"_s).toString(), u"notShown"_s);
         QCOMPARE(wallpapers().value(u"DP-1"_s).toMap(), with(u"fit"_s));
+
+        // It is there, and no settings file can hold its name.
+        write(desktop(u"x.png"_s), "x");
+        QCOMPARE(::rename(QFile::encodeName(desktop(u"x.png"_s)).constData(),
+                          QByteArray(QFile::encodeName(desktop()) + "caf\xE9.png").constData()),
+                 0);
+        QTRY_VERIFY(m_parts->items.files().rowOf("caf\xE9.png") >= 0);
+        m_parts->wallpaper.set("caf\xE9.png", u"DP-1"_s);
+        QCOMPARE(m_parts->tasks.tasks().size(), 3);
+        QCOMPARE(m_parts->tasks.tasks().constLast().toMap().value(u"cause"_s).toString(), u"notShown"_s);
     }
 
     /// A shell program with special characters in its path, and one that is no path.
@@ -857,6 +913,15 @@ private Q_SLOTS:
     }
 };
 
-QTEST_MAIN(TestDesktopParts)
+int main(int argc, char** argv)
+{
+    // No test may reach the session of the user. Qt keeps the first connection, and a platform theme can make it.
+    qputenv("DBUS_SESSION_BUS_ADDRESS", "unix:path=/nonexistent");
+    qputenv("QT_QPA_PLATFORMTHEME", "");
+    QGuiApplication application(argc, argv);
+    QTEST_SET_MAIN_SOURCE_PATH
+    TestDesktopParts test;
+    return QTest::qExec(&test, argc, argv);
+}
 
 #include "test_desktop_parts.moc"

@@ -12,6 +12,7 @@
 #include <QSet>
 #include <QString>
 
+#include <functional>
 #include <optional>
 
 namespace PhosphorShellLauncher {
@@ -36,7 +37,7 @@ public:
                   QObject* parent = nullptr);
 
     /// Opens each entry with the default app of its type, or all with the app `appId` (`FileOpenApp::id`). The names
-    /// are the exact bytes. The trash opens in the file manager, and only the log tells when it does not.
+    /// are the exact bytes. The trash opens in the file manager.
     Q_INVOKABLE void open(const QByteArrayList& fileNames, const QString& appId = {});
     /// Starts an action of an app link (`AppLinkAction::id`), with the same question as open().
     Q_INVOKABLE void startAction(const QByteArray& fileName, const QString& action);
@@ -48,6 +49,8 @@ public:
     /// Starts the shell program of the user in a terminal, in this folder icon or in the desktop folder. When no
     /// terminal is set up, it starts the first installed one there, with no command.
     Q_INVOKABLE void openTerminal(const QByteArray& folderName = {});
+
+    [[nodiscard]] static PhosphorServiceFiles::FileOpener::Error errorOf(PhosphorShellLauncher::StartError error);
 
     /// Lists the apps for an entry. appsListed() comes later with the id.
     quint64 listApps(const QByteArray& fileName);
@@ -69,6 +72,8 @@ Q_SIGNALS:
     void linkRead(const PhosphorServiceFiles::AppLinkResult& result);
 
 private:
+    /// Calls `start` with a token, or tells that these files are gone when the desktop has another folder by then.
+    void withToken(const QByteArrayList& fileNames, std::function<void(const QString& token)> start);
     void takeOpened(const PhosphorServiceFiles::FileOpenResult& result);
     void takeFolder(const PhosphorServiceFiles::FileOpenResult& result);
     void takeTerminal(quint64 number, std::optional<PhosphorShellLauncher::StartError> error);

@@ -7,6 +7,7 @@
 #include "AppStarter.h"
 #include "DesktopParts.h"
 #include "DesktopSettings.h"
+#include "FileTypesOnly.h"
 #include "SettingsPages.h"
 
 #include <PhosphorLayer/IScreenProvider.h>
@@ -18,6 +19,7 @@
 #include <PhosphorShellLauncher/AppsProvider.h>
 #include <PhosphorTheme/AppearanceStore.h>
 
+#include <QScopeGuard>
 #include <QDir>
 #include <QFile>
 #include <QGuiApplication>
@@ -343,8 +345,6 @@ class TestDesktopScene : public QObject
 private Q_SLOTS:
     void initTestCase()
     {
-        // No test may reach the file manager of the user. Nothing used the bus before this.
-        qputenv("DBUS_SESSION_BUS_ADDRESS", "unix:path=/nonexistent");
         QLocale::setDefault(QLocale(QLocale::English, QLocale::UnitedStates));
         PhosphorShell::registerQmlTypes();
         PhosphorServiceFiles::registerQmlTypes();
@@ -861,7 +861,102 @@ private Q_SLOTS:
         QCOMPARE(contentOf(u"Desktop/a.txt"_s), "1");
     }
 
-    /// The menu waits for the actions of the app, and a file does not wait for its apps.
+    /// The entries work on the selection, so the menu is only for the icons that it opened for.
+    void anotherSelectionUnderTheMenu()
+    {
+        write(u"Desktop/a.txt"_s, "1");
+        write(u"Desktop/b.txt"_s, "2");
+        makeWindow();
+        if (QTest::currentTestFailed()) {
+            return;
+        }
+        QTRY_VERIFY(cellOf("a.txt") != QPointF(-1, -1) && cellOf("b.txt") != QPointF(-1, -1));
+        auto* const menu = m_root->findChild<QObject*>(u"iconMenu"_s);
+        QVERIFY(menu);
+        QObject* const owner = menu->parent();
+        QSignalSpy ready(&m_parts->entryApps, &PhosphorShellApp::DesktopEntryApps::ready);
+        const auto open = [&] {
+            m_parts->selection.select({QByteArray("a.txt")});
+            QVERIFY(QMetaObject::invokeMethod(m_root.get(), "menuRequested", Q_ARG(QPointF, pointIn(3, 1)),
+                                              Q_ARG(bool, true)));
+        };
+        QVERIFY(owner->setProperty("waitLimit", 60000));
+        // While it waits.
+        open();
+        m_parts->selection.select({QByteArray("b.txt")});
+        QTRY_COMPARE(ready.size(), 1);
+        QTest::qWait(50);
+        QVERIFY(!menu->property("shown").toBool());
+        // Another monitor looks for the same icon.
+        open();
+        QVERIFY(m_parts->entryApps.look("a.txt"));
+        QTRY_COMPARE(ready.size(), 2);
+        QTest::qWait(50);
+        QVERIFY(!menu->property("shown").toBool());
+        // While it shows.
+        open();
+        QTRY_VERIFY(menu->property("shown").toBool());
+        m_parts->selection.select({QByteArray("b.txt")});
+        QTRY_VERIFY(!menu->property("shown").toBool());
+
+        // The icon of a new file comes, and its name field would select it.
+        Q_EMIT m_parts->newFiles.made("c.txt", u"TEST-1"_s);
+        open();
+        QTRY_VERIFY(menu->property("shown").toBool());
+        write(u"Desktop/c.txt"_s);
+        QTRY_VERIFY(cellOf("c.txt") != QPointF(-1, -1));
+        QTest::qWait(50);
+        QVERIFY(menu->property("shown").toBool());
+        QVERIFY(!m_root->property("isRenaming").toBool());
+        QCOMPARE(m_parts->selection.names(), QByteArrayList{"a.txt"});
+    }
+
+    /// Nothing of the computer can start, so each entry gives a card with the name of what it was for.
+    void theEntriesWithNoApp()
+    {
+        const auto restore = qScopeGuard([data = qgetenv("XDG_DATA_DIRS"), config = qgetenv("XDG_CONFIG_DIRS"),
+                                          path = qgetenv("PATH"), terminal = qgetenv("TERMINAL")] {
+            qputenv("XDG_DATA_DIRS", data);
+            qputenv("XDG_CONFIG_DIRS", config);
+            qputenv("PATH", path);
+            qputenv("TERMINAL", terminal);
+        });
+        qputenv("XDG_DATA_DIRS", fileTypesOnly(m_home->filePath(u"none"_s)));
+        for (const char* const name : {"XDG_CONFIG_DIRS", "PATH"}) {
+            qputenv(name, pathOf(u"none"_s));
+        }
+        qputenv("TERMINAL", "");
+        QVERIFY(QDir(m_home->path()).mkdir(u"Desktop/Work"_s));
+        write(u"other/b.txt"_s, "1");
+        QVERIFY(QFile::link(m_home->filePath(u"other/b.txt"_s), m_home->filePath(u"Desktop/link"_s)));
+        makeWindow();
+        if (QTest::currentTestFailed()) {
+            return;
+        }
+        QTRY_VERIFY(cellOf("link") != QPointF(-1, -1) && cellOf("Work") != QPointF(-1, -1));
+        auto* const menu = m_root->findChild<QObject*>(u"iconMenu"_s);
+        QVERIFY(menu);
+        const auto labelAfter = [&](const QByteArray& name, const char* signal) {
+            const qsizetype before = m_parts->tasks.tasks().size();
+            m_parts->selection.select({name});
+            QMetaObject::invokeMethod(menu, signal);
+            (void)QTest::qWaitFor([&] {
+                return m_parts->tasks.tasks().size() > before;
+            });
+            const QVariantList tasks = m_parts->tasks.tasks();
+            return tasks.size() == before + 1 ? tasks.constLast().toMap().value(u"label"_s).toString() : u"none"_s;
+        };
+        QCOMPARE(labelAfter("link", "showInFilesRequested"), u"Desktop"_s);
+        QCOMPARE(labelAfter("link", "showOriginalRequested"), u"other"_s);
+        QCOMPARE(labelAfter("Work", "terminalRequested"), u"Work"_s);
+        m_parts->selection.select({QByteArray("link")});
+        const qsizetype before = m_parts->tasks.tasks().size();
+        QVERIFY(QMetaObject::invokeMethod(menu, "openWithRequested", Q_ARG(QString, u"none.desktop"_s)));
+        QTRY_COMPARE(m_parts->tasks.tasks().size(), before + 1);
+        QCOMPARE(m_parts->tasks.tasks().constLast().toMap().value(u"label"_s).toString(), u"link"_s);
+    }
+
+    /// The menu waits for the actions of the app.
     void theMenuOfAnAppLink()
     {
         const QByteArray app =
@@ -881,6 +976,8 @@ private Q_SLOTS:
         QTRY_VERIFY(cellOf("Edit.desktop") != QPointF(-1, -1) && cellOf("a.txt") != QPointF(-1, -1));
         auto* const menu = m_root->findChild<QObject*>(u"iconMenu"_s);
         QVERIFY(menu);
+        // So long that only the answer can open it.
+        QVERIFY(menu->parent()->setProperty("waitLimit", 60000));
         const auto open = [&](const QByteArray& name) {
             m_parts->selection.select({name});
             QVERIFY(QMetaObject::invokeMethod(m_root.get(), "menuRequested", Q_ARG(QPointF, pointIn(3, 1)),
@@ -895,14 +992,19 @@ private Q_SLOTS:
         QVERIFY(QMetaObject::invokeMethod(menu, "pinRequested", Q_ARG(bool, false)));
         QCOMPARE(m_catalog.pinned, QStringList());
         open("a.txt");
-        QVERIFY(menu->property("shown").toBool());
+        QTRY_VERIFY(menu->property("shown").toBool());
         QCOMPARE(menu->property("appActions").toList().size(), 0);
         QCOMPARE(menu->property("canPin").toBool(), false);
 
         QSignalSpy offered(&m_parts->clipboard, &PhosphorShellApp::DesktopClipboard::textOffered);
         QVERIFY(QMetaObject::invokeMethod(menu, "copyPathRequested"));
         QCOMPARE(offered.size(), 1);
+        QVERIFY(offered.at(0).at(0).toMap().value(u"text/plain"_s).toByteArray().endsWith("/Desktop/a.txt"));
 
+        // It does not wait without an end.
+        QVERIFY(menu->parent()->setProperty("waitLimit", 0));
+        open("Edit.desktop");
+        QTRY_VERIFY(menu->property("shown").toBool());
         // The lock comes while the menu waits.
         open("Edit.desktop");
         QVERIFY(m_root->setProperty("isCovered", true));
@@ -940,12 +1042,20 @@ private Q_SLOTS:
         pressBoth();
         QVERIFY(QMetaObject::invokeMethod(m_root.get(), "focusIcons"));
         m_settings->setIconsShown(false);
+        QTRY_VERIFY(m_parts->selection.names().isEmpty());
+        m_parts->selection.select({QByteArray("a.txt")});
+        QCOMPARE(m_parts->selection.names(), QByteArrayList{"a.txt"});
         pressBoth();
+        // The field of another monitor is open.
+        m_settings->setIconsShown(true);
+        QTRY_VERIFY(cellOf("a.txt") != QPointF(-1, -1));
+        QVERIFY(m_root->setProperty("isNaming", true));
+        m_parts->selection.select({QByteArray("a.txt")});
+        pressBoth();
+        QVERIFY(m_root->setProperty("isNaming", false));
         QCOMPARE(finished.size(), 0);
         QCOMPARE(contentOf(u"Desktop/a.txt"_s), "1");
 
-        m_settings->setIconsShown(true);
-        QTRY_VERIFY(cellOf("a.txt") != QPointF(-1, -1));
         m_parts->selection.select({QByteArray("a.txt")});
         QTest::keyClick(m_window.get(), Qt::Key_D, Qt::ControlModifier);
         QTRY_COMPARE(contentOf(u"Desktop/a 2.txt"_s), "1");
@@ -1076,5 +1186,14 @@ private Q_SLOTS:
     }
 };
 
-QTEST_MAIN(TestDesktopScene)
+int main(int argc, char** argv)
+{
+    // No test may reach the session of the user. Qt keeps the first connection, and a platform theme can make it.
+    qputenv("DBUS_SESSION_BUS_ADDRESS", "unix:path=/nonexistent");
+    qputenv("QT_QPA_PLATFORMTHEME", "");
+    QGuiApplication application(argc, argv);
+    QTEST_SET_MAIN_SOURCE_PATH
+    TestDesktopScene test;
+    return QTest::qExec(&test, argc, argv);
+}
 #include "test_desktop_scene.moc"

@@ -45,13 +45,19 @@ void DesktopWallpaper::set(const QByteArray& fileName, const QString& monitor)
     if (!m_library || !m_store || !index.isValid()) {
         return;
     }
+    const QString label = index.data(DesktopFolderModel::LabelRole).toString();
+    const QString path = index.data(DesktopFolderModel::PathRole).toString();
+    if (path.isEmpty()) {
+        // The settings hold text, and this name is none. The picture is there.
+        m_tasks.showWallpaper(label, {.problem = WallpaperProblem::NotAnImage, .message = {}});
+        return;
+    }
     // The wallpaper of all the monitors has no name.
     const QVariantMap assigned = m_store->values().value(QStringLiteral("wallpapers")).toMap();
     const bool isForAll = assigned.isEmpty() || (assigned.size() == 1 && assigned.contains(QString()));
     const QVariantMap before = assigned.value(monitor, assigned.value(QString())).toMap();
     const QString fit = before.value(QStringLiteral("fit"), QStringLiteral("fill")).toString();
-    const QString label = index.data(DesktopFolderModel::LabelRole).toString();
-    m_library->chooseWallpaper(index.data(DesktopFolderModel::PathRole).toString(), isForAll ? QString() : monitor, fit,
+    m_library->chooseWallpaper(path, isForAll ? QString() : monitor, fit,
                                [guard = QPointer(this), label](const std::expected<void, WallpaperError>& done) {
                                    if (guard && !done) {
                                        guard->showProblem(label, done.error());

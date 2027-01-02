@@ -20,6 +20,9 @@ DesktopIcons {
     // The session is locked or the overview shows, so no menu can stay.
     property bool isCovered: false
 
+    // A name field is open on a monitor. The selection belongs to all of them, so no key may change its files then.
+    property bool isNaming: isRenaming
+
     // The new file that gets the field of a rename when its icon comes. Undefined when there is none.
     property var _madeName
     // The renames that this layer waits for: the id of the action, and the names of the request.
@@ -107,6 +110,8 @@ DesktopIcons {
     onMenuRequested: (position, onIcons) => {
         if (isCovered)
             return;
+        // A field for a name would change the selection and take the keyboard from the menu.
+        DesktopNewFiles.dropNameWishes();
         if (onIcons) {
             menus.close();
             iconMenu.open(position);
@@ -127,7 +132,7 @@ DesktopIcons {
 
         anchors.fill: parent
         view: layer
-        hasKeyboard: layer.hasKeyboard && !iconMenu.shown
+        hasKeyboard: layer.hasKeyboard && !layer.isNaming && !iconMenu.shown
         onWallpaperRequested: layer.wallpaperRequested()
     }
 
@@ -136,7 +141,7 @@ DesktopIcons {
 
         anchors.fill: parent
         view: layer
-        hasKeyboard: layer.hasKeyboard && !menus.shown
+        hasKeyboard: layer.hasKeyboard && !layer.isNaming && !menus.shown
     }
 
     // An icon that does not come, for example because no cell is free, gets no field later.
@@ -157,13 +162,7 @@ DesktopIcons {
             madeEnd.restart();
             layer._nameNewFile();
         }
-    }
-
-    // A field that opens on any monitor is newer than the wish of this one.
-    Connections {
-        target: DesktopSelection
-
-        function onRenameStarted(): void {
+        function onNameWishesDropped(): void {
             layer._madeName = undefined;
         }
     }

@@ -26,6 +26,7 @@ class DesktopItems : public QConcatenateTablesProxyModel
 public:
     /// The `fileName` of the trash. No file can have this name, and each file action refuses it.
     static const QByteArray kTrashName;
+    [[nodiscard]] static QString trashLabel();
 
     /// `approvalStore` is the file with the apps that the user allowed. `settings` must live longer.
     DesktopItems(DesktopSettings& settings, const QString& approvalStore, QObject* parent = nullptr);

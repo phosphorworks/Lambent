@@ -67,6 +67,8 @@ public:
     void showFolder(const PhosphorServiceFiles::FileOpenFailure& failure);
     /// No terminal opened in this folder icon, or in the desktop folder when the name is empty.
     void showTerminal(const PhosphorServiceFiles::FileOpenFailure& failure, const QString& folder);
+    /// An app that the desktop starts itself, such as the settings program, did not start.
+    void showApp(const QString& appName, PhosphorServiceFiles::FileOpener::Error error);
     /// The picture with this label did not become the wallpaper.
     void showWallpaper(const QString& label, const PhosphorShellPicker::WallpaperError& error);
 
