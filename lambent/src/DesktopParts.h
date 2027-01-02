@@ -11,6 +11,7 @@
 #include "DesktopMonitors.h"
 #include "DesktopNewFiles.h"
 #include "DesktopOpener.h"
+#include "DesktopProperties.h"
 #include "DesktopTasks.h"
 #include "DesktopTrash.h"
 #include "DesktopWallpaper.h"
@@ -52,6 +53,7 @@ struct DesktopParts
     DesktopApprovals approvals;
     DesktopAppChoice appChoice;
     DesktopTrash trash;
+    DesktopProperties properties;
 
 private:
     /// As DesktopTasks::placedBeside() tells it.

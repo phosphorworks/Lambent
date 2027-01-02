@@ -22,6 +22,7 @@ DesktopTrash::DesktopTrash(FileActions& actions, DesktopDialogs& dialogs, Deskto
     , m_tasks(tasks)
 {
     connect(&m_state, &TrashState::isEmptyChanged, this, &DesktopTrash::isEmptyChanged);
+    connect(&m_state, &TrashState::countChanged, this, &DesktopTrash::countChanged);
     connect(&actions, &FileActions::finished, this, &DesktopTrash::takeResult);
     connect(&dialogs, &DesktopDialogs::closed, this, [this](quint64 number) {
         if (number == m_question.number) {
@@ -33,6 +34,11 @@ DesktopTrash::DesktopTrash(FileActions& actions, DesktopDialogs& dialogs, Deskto
 bool DesktopTrash::isEmpty() const
 {
     return m_state.isEmpty();
+}
+
+qint64 DesktopTrash::count() const
+{
+    return m_state.count();
 }
 
 void DesktopTrash::askToEmpty(const QString& monitor)

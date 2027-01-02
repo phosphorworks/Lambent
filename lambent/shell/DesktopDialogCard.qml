@@ -26,6 +26,8 @@ Item {
             return noTrash;
         case "EmptyTrash":
             return emptyTrash;
+        case "Properties":
+            return properties;
         }
         return null;
     }
@@ -108,6 +110,27 @@ Item {
             objectName: "emptyTrash"
             list: DesktopDialogs.values.list ?? null
             onEmptyRequested: listId => DesktopTrash.empty(number, listId)
+            onRejected: DesktopDialogs.close(number)
+        }
+    }
+
+    Component {
+        id: properties
+
+        PropertiesDialog {
+            property real number: 0
+
+            objectName: "properties"
+            facts: DesktopDialogs.values.facts ?? null
+            previewPath: DesktopDialogs.values.previewPath ?? ""
+            maximumHeight: root.maximumHeight
+            onLaunchingRequested: allow => {
+                if (allow)
+                    DesktopApprovals.ask(DesktopDialogs.values.fileName, "", DesktopDialogs.monitor);
+                else
+                    DesktopApprovals.disallow(DesktopDialogs.values.fileName);
+            }
+            onAccepted: DesktopDialogs.close(number)
             onRejected: DesktopDialogs.close(number)
         }
     }

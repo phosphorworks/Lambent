@@ -11,7 +11,8 @@ import Phosphor.Theme
 
 // The cards of the desktop above the windows: the file tasks at the place of the notifications of the primary monitor,
 // and the questions, in the middle of the monitor on which the user started the action. One question shows at a time. A
-// dialog comes before the question about a name that is taken, because the user can type in it just then.
+// dialog comes before the question about a name that is taken, because the user can type in it just then. The
+// properties ask nothing, so they come last.
 Item {
     id: root
 
@@ -36,7 +37,7 @@ Item {
     property bool _hadQuestion: false
 
     readonly property bool _asksName: DesktopFileTasks.conflict !== null
-    readonly property bool _hasDialog: DesktopDialogs.number !== 0
+    readonly property bool _hasDialog: DesktopDialogs.number !== 0 && !(_asksName && DesktopDialogs.kind === "Properties")
 
     function _followQuestion(): void {
         const asks = DesktopFileTasks.conflict !== null || DesktopDialogs.number !== 0;

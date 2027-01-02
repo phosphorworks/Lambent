@@ -675,6 +675,21 @@ private Q_SLOTS:
         QTRY_VERIFY(!QFile::exists(m_home->filePath(u"data/Trash/files/b.txt"_s)));
         QTRY_VERIFY(m_parts->trash.isEmpty());
 
+        // The question about the name of the copy still waits, and it comes before the properties.
+        m_parts->properties.show({"a.txt"}, u"TEST-1"_s);
+        QCOMPARE(m_parts->dialogs.kind(), u"Properties"_s);
+        QVERIFY(conflict->isVisible());
+        QCOMPARE(regionOf(panel), QList<QRectF>{rectOf(conflict)});
+        const auto question = m_parts->tasks.conflict().value<PhosphorServiceFiles::FileConflict>();
+        m_parts->tasks.answer(question.question, PhosphorServiceFiles::FileConflictAnswer::Skip, false);
+        QVERIFY(!conflict->isVisible());
+        auto* const properties = itemWith(place, "objectName", u"properties"_s);
+        QVERIFY(properties && properties->isVisible());
+        QCOMPARE(properties->property("title").toString(), u"a.txt"_s);
+        QCOMPARE(regionOf(panel), QList<QRectF>{rectOf(place)});
+        QVERIFY(QMetaObject::invokeMethod(properties, "accepted"));
+        QCOMPARE(m_parts->dialogs.number(), 0);
+
         // The token of the question comes back as it is.
         m_parts->approvals.ask("App.desktop", {}, u"TEST-1"_s);
         QTRY_COMPARE(m_parts->dialogs.kind(), u"AllowLaunch"_s);
@@ -1163,6 +1178,10 @@ private Q_SLOTS:
         QTRY_COMPARE(dialogs.kind(), u"OpenWith"_s);
         QCOMPARE(dialogs.monitor(), u"TEST-1"_s);
         dialogs.close(dialogs.number());
+        QVERIFY(QMetaObject::invokeMethod(menu, "propertiesRequested"));
+        QCOMPARE(dialogs.kind(), u"Properties"_s);
+        QCOMPARE(dialogs.monitor(), u"TEST-1"_s);
+        dialogs.close(dialogs.number());
         QVERIFY(QMetaObject::invokeMethod(menu, "linkRequested"));
         QTRY_COMPARE(contentOf(u"Desktop/Link to a.txt"_s), "1");
         m_parts->selection.select({QByteArray("Edit.desktop")});
@@ -1199,6 +1218,8 @@ private Q_SLOTS:
         QTRY_VERIFY(m_root->property("hasKeyboard").toBool());
         QTest::keyClick(m_window.get(), Qt::Key_C, Qt::ControlModifier | Qt::ShiftModifier);
         QCOMPARE(offered.size(), 2);
+        QTest::keyClick(m_window.get(), Qt::Key_Return, Qt::AltModifier);
+        QCOMPARE(dialogs.kind(), u"Properties"_s);
     }
 
     void theKeysOfTheIcons()
