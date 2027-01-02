@@ -6,9 +6,11 @@
 #include <PhosphorShellLauncher/DesktopEntry.h>
 
 #include <QLoggingCategory>
+#include <QPromise>
 #include <QTimer>
 
 #include <algorithm>
+#include <memory>
 #include <utility>
 
 namespace {
@@ -86,6 +88,31 @@ quint64 AppStarter::start(const DesktopEntry& entry)
             Qt::QueuedConnection);
     });
     return number;
+}
+
+QFuture<QString> AppStarter::requestToken(const QString& appId)
+{
+    const auto answer = std::make_shared<QPromise<QString>>();
+    answer->start();
+    QFuture<QString> request = m_tokens ? m_tokens(appId) : QtFuture::makeReadyValueFuture(QString());
+    const auto finish = [this, answer, request](const QString& token) {
+        // The answer can come inside the dispatch of a Wayland event. It counts from the event loop.
+        QMetaObject::invokeMethod(
+            this,
+            [answer, request = request, token]() mutable {
+                if (!answer->future().isFinished()) {
+                    answer->addResult(token);
+                    answer->finish();
+                    request.cancel();
+                }
+            },
+            Qt::QueuedConnection);
+    };
+    request.then(this, finish);
+    QTimer::singleShot(m_timeout, this, [finish] {
+        finish({});
+    });
+    return answer->future();
 }
 
 void AppStarter::cancel(quint64 number)

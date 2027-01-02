@@ -74,6 +74,7 @@ qt_add_qml_module(lambent_shell
         OsdTriggers.qml
         DefaultWallpaper.qml
         LauncherStart.qml
+        DesktopLayer.qml
         SessionHoldMessage.qml
         SessionLockCoordinator.qml
         SessionLockScreens.qml

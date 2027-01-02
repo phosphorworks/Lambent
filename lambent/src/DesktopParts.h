@@ -1,0 +1,38 @@
+// SPDX-FileCopyrightText: 2026 Phosphor Works Team
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+
+#include "DesktopItems.h"
+#include "DesktopMonitors.h"
+#include "DesktopOpener.h"
+
+#include <PhosphorServiceFiles/FileActions.h>
+#include <PhosphorShellDesktop/DesktopPlaces.h>
+#include <PhosphorShellDesktop/IconSelection.h>
+
+class QQmlContext;
+
+namespace PhosphorShellApp {
+
+/// The parts of the desktop, each with its own job. They belong to the process, so a scene that loads again loses no
+/// place, no selection, no running action and no undo step. This class only connects them.
+struct DesktopParts
+{
+    Q_DISABLE_COPY_MOVE(DesktopParts)
+
+    /// The places and the allowed apps are in files in `stateFolder`. `settings` and `starter` must live longer.
+    DesktopParts(DesktopSettings& settings, AppStarter& starter, const QString& stateFolder,
+                 DesktopOpener::LocationOpener openLocation);
+
+    /// Gives each part to the scene, under the name that DesktopLayer.qml uses.
+    void attach(QQmlContext& context);
+
+    DesktopItems items;
+    DesktopMonitors monitors;
+    PhosphorShellDesktop::DesktopPlaces places;
+    PhosphorShellDesktop::IconSelection selection;
+    PhosphorServiceFiles::FileActions actions;
+    DesktopOpener opener;
+};
+
+} // namespace PhosphorShellApp

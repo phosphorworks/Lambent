@@ -1151,6 +1151,40 @@ if(TARGET PhosphorShellLauncher::PhosphorShellLauncher AND TARGET PhosphorServic
     add_test(NAME test_app_starter COMMAND test_app_starter)
 endif()
 
+# The desktop icons without a scene: the files and the trash, the grids, the places after a rename, and an open.
+if(TARGET PhosphorShellDesktop::PhosphorShellDesktopQml AND TARGET PhosphorServiceFiles::PhosphorServiceFiles)
+    add_executable(test_desktop_parts
+        test_desktop_parts.cpp
+        ${LAMBENT_SOURCE_DIR}/src/AppStarter.h
+        ${LAMBENT_SOURCE_DIR}/src/appstarter.cpp
+        ${LAMBENT_SOURCE_DIR}/src/DesktopItems.h
+        ${LAMBENT_SOURCE_DIR}/src/desktopitems.cpp
+        ${LAMBENT_SOURCE_DIR}/src/DesktopMonitors.h
+        ${LAMBENT_SOURCE_DIR}/src/desktopmonitors.cpp
+        ${LAMBENT_SOURCE_DIR}/src/DesktopOpener.h
+        ${LAMBENT_SOURCE_DIR}/src/desktopopener.cpp
+        ${LAMBENT_SOURCE_DIR}/src/DesktopParts.h
+        ${LAMBENT_SOURCE_DIR}/src/desktopparts.cpp
+        ${LAMBENT_SOURCE_DIR}/src/DesktopSettings.h
+        ${LAMBENT_SOURCE_DIR}/src/desktopsettings.cpp
+    )
+    target_include_directories(test_desktop_parts PRIVATE ${LAMBENT_SOURCE_DIR}/src)
+    target_link_libraries(test_desktop_parts
+        PRIVATE
+            Qt6::Test
+            Qt6::Core
+            Qt6::Gui
+            Qt6::Qml
+            lambent_settings
+            PhosphorPaths::PhosphorPaths
+            PhosphorServiceFiles::PhosphorServiceFiles
+            PhosphorShellDesktop::PhosphorShellDesktopQml
+            PhosphorShellLauncher::PhosphorShellLauncher
+    )
+    add_test(NAME test_desktop_parts COMMAND test_desktop_parts)
+    set_tests_properties(test_desktop_parts PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+endif()
+
 # The blur of the compositor behind a surface.
 add_executable(test_shell_effects
     test_shell_effects.cpp

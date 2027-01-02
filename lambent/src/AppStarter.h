@@ -17,10 +17,10 @@
 
 namespace PhosphorShellApp {
 
-/// Starts the apps of the launcher, the dock and the bar. It is the one owner of what each start needs: the terminal,
-/// the variables that no app gets, and the source of the activation tokens. With a token, the compositor lets the new
-/// window take the focus. The look-up of the program is in another thread, so a disk that does not answer does not hold
-/// the shell.
+/// Starts the apps of the launcher, the dock and the bar, and gives the desktop what its starts need. It is the one
+/// owner of what each start needs: the terminal, the variables that no app gets, and the source of the activation
+/// tokens. With a token, the compositor lets the new window take the focus. The look-up of the program is in another
+/// thread, so a disk that does not answer does not hold the shell.
 class AppStarter : public QObject
 {
     Q_OBJECT
@@ -47,6 +47,8 @@ public:
     /// Starts an app as soon as its program is found and its token is there. The result is the number of the start, and
     /// lookedUp() always comes later. An app whose look-up still runs keeps its number, and starts one time.
     quint64 start(const PhosphorShellLauncher::DesktopEntry& entry);
+    /// A token for a start that another class does. The future always ends, after the time limit with an empty text.
+    [[nodiscard]] QFuture<QString> requestToken(const QString& appId);
     /// Drops a start whose look-up still runs. Later, the app starts all the same.
     void cancel(quint64 number);
 
