@@ -53,6 +53,18 @@ struct Transfer
 [[nodiscard]] std::optional<QVariantMap> ofRename(const QByteArrayList& names,
                                                   const PhosphorServiceFiles::FileActionResult& result);
 
+/// A move to the trash with an entry that is not there. `names` and `labels` are the ones of the request, in the same
+/// order. An entry on a disk with no trash is not in it, because NoTrashDialog tells that.
+[[nodiscard]] std::optional<QVariantMap> ofTrash(const QByteArrayList& names, const QStringList& labels,
+                                                 const PhosphorServiceFiles::FileActionResult& result);
+/// A new folder or file that is not made. `make` is the value of the card, and `fileName` is the name for a file from
+/// a template. A stop that left nothing behind has none.
+[[nodiscard]] std::optional<QVariantMap> ofNew(const QString& make, const QByteArray& fileName,
+                                               const PhosphorServiceFiles::FileActionResult& result);
+
+/// The value `undo` of a task, for an action that the user can undo.
+QString undoOf(PhosphorServiceFiles::FileAction action);
+
 /// What the card must know about an entry that did not open.
 struct OpenedEntry
 {

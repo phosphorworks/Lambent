@@ -7,12 +7,14 @@
 #include "AppStarter.h"
 #include "DesktopParts.h"
 #include "DesktopSettings.h"
+#include "SettingsPages.h"
 
 #include <PhosphorLayer/IScreenProvider.h>
 #include <PhosphorServiceFiles/QmlRegistration.h>
 #include <PhosphorShell/PanelWindow.h>
 #include <PhosphorShell/QmlRegistration.h>
 #include <PhosphorShell/ScreenModel.h>
+#include <PhosphorShellDesktop/MonitorIconsModel.h>
 #include <PhosphorShellLauncher/AppsProvider.h>
 #include <PhosphorTheme/AppearanceStore.h>
 
@@ -20,10 +22,12 @@
 #include <QFile>
 #include <QGuiApplication>
 #include <QLocale>
+#include <QMetaEnum>
 #include <QQmlComponent>
 #include <QQmlContext>
 #include <QQmlEngine>
 #include <QQuickItem>
+#include <QQuickWindow>
 #include <QScreen>
 #include <QSignalSpy>
 #include <QTemporaryDir>
@@ -41,9 +45,12 @@ using PhosphorServiceFiles::FileActions;
 using PhosphorServiceFiles::FileClipboard;
 using PhosphorShell::PanelWindow;
 using PhosphorShellApp::AppStarter;
+using PhosphorShellApp::DesktopNewFiles;
 using PhosphorShellApp::DesktopParts;
 using PhosphorShellApp::DesktopSettings;
+using PhosphorShellApp::SettingsPages;
 using PhosphorShellApp::FileTaskValues::Transfer;
+using PhosphorShellDesktop::MonitorIconsModel;
 using PhosphorShellLauncher::AppsProvider;
 using PhosphorTheme::AppearanceStore;
 
@@ -128,6 +135,7 @@ class TestDesktopScene : public QObject
     std::unique_ptr<AppStarter> m_starter;
     std::unique_ptr<AppsProvider> m_apps;
     std::unique_ptr<DesktopParts> m_parts;
+    std::unique_ptr<SettingsPages> m_pages;
     TestScreens m_screens;
     std::unique_ptr<PhosphorShell::ScreenModel> m_screenModel;
     TestShell m_shell;
@@ -135,6 +143,8 @@ class TestDesktopScene : public QObject
     TestBar m_bar;
     TestLayer m_layer;
     std::unique_ptr<QQmlEngine> m_engine;
+    /// The root leaves it before it goes away.
+    std::unique_ptr<QQuickWindow> m_window;
     std::unique_ptr<QObject> m_root;
 
     void write(const QString& path, const QByteArray& content = "x")
@@ -166,6 +176,7 @@ class TestDesktopScene : public QObject
         const QString folder = QDir::cleanPath(m_parts->items.files().folder());
         QVERIFY(folder == m_home->path() || folder.startsWith(m_home->path() + u'/'));
         m_parts->tasks.setShowDelay(1h);
+        m_pages = std::make_unique<SettingsPages>(*m_starter, *m_apps);
         m_engine = std::make_unique<QQmlEngine>();
         // A binding that fails must not pass as its default value.
         connect(m_engine.get(), &QQmlEngine::warnings, this, [](const QList<QQmlError>& errors) {
@@ -177,6 +188,7 @@ class TestDesktopScene : public QObject
         context.setContextProperty(u"PhosphorShell"_s, &m_shell);
         context.setContextProperty(u"ShellEffects"_s, &m_effects);
         context.setContextProperty(u"DesktopSettings"_s, m_settings.get());
+        context.setContextProperty(u"SettingsPages"_s, m_pages.get());
         m_parts->attach(context);
     }
 
@@ -273,6 +285,39 @@ class TestDesktopScene : public QObject
             {{u"screen"_s, QVariant::fromValue(m_screens.outputs.at(1))}, {u"isPrimary"_s, true}}));
         QVERIFY2(m_root, qPrintable(component.errorString()));
     }
+    /// The layer in a window with the keyboard, as on a wallpaper.
+    void makeWindow()
+    {
+        makeLayer();
+        if (QTest::currentTestFailed()) {
+            return;
+        }
+        m_window = std::make_unique<QQuickWindow>();
+        m_window->resize(1280, 1024);
+        auto* const layer = qobject_cast<QQuickItem*>(m_root.get());
+        layer->setParentItem(m_window->contentItem());
+        m_window->show();
+        m_window->requestActivate();
+        QVERIFY(QTest::qWaitForWindowActive(m_window.get()));
+        QTRY_VERIFY(layer->property("hasKeyboard").toBool());
+        QTRY_VERIFY(layer->property("columns").toInt() > 4 && layer->property("rows").toInt() > 4);
+        QTRY_VERIFY(m_parts->items.isComplete());
+        layer->forceActiveFocus();
+    }
+    [[nodiscard]] QPointF cellOf(const QByteArray& name)
+    {
+        const MonitorIconsModel* const icons = m_parts->places.iconsOn(u"TEST-1"_s);
+        const QModelIndex index = icons->index(icons->rowOf(name));
+        return index.isValid() ? QPointF(index.data(MonitorIconsModel::ColumnRole).toReal(),
+                                         index.data(MonitorIconsModel::RowRole).toReal())
+                               : QPointF(-1, -1);
+    }
+    /// A point in this cell of the layer.
+    [[nodiscard]] QPointF pointIn(int column, int row) const
+    {
+        return {m_root->property("leftInset").toReal() + (column + 0.5) * m_root->property("cellWidth").toReal(),
+                m_root->property("topInset").toReal() + (row + 0.5) * m_root->property("cellHeight").toReal()};
+    }
 
 private Q_SLOTS:
     void initTestCase()
@@ -303,8 +348,10 @@ private Q_SLOTS:
     void cleanup()
     {
         m_root.reset();
+        m_window.reset();
         m_engine.reset();
         m_parts.reset();
+        m_pages.reset();
         m_apps.reset();
         m_starter.reset();
         m_settings.reset();
@@ -634,6 +681,200 @@ private Q_SLOTS:
                                           Q_ARG(QStringList, QStringList{id})));
         QTRY_COMPARE(contentOf(u"Desktop/a.txt"_s), "no file");
         QTRY_COMPARE(contentOf(u"data/Trash/files/a.txt"_s), "1");
+    }
+
+    void newFilesOfTheMenu()
+    {
+        makeWindow();
+        if (QTest::currentTestFailed()) {
+            return;
+        }
+        auto* const menu = m_root->findChild<QObject*>(u"desktopMenu"_s);
+        QVERIFY(menu);
+        QVERIFY(QMetaObject::invokeMethod(m_root.get(), "menuRequested", Q_ARG(QPointF, pointIn(2, 1)),
+                                          Q_ARG(bool, false)));
+        QTRY_VERIFY(menu->property("shown").toBool());
+        // The lock and the overview close it, and nothing opens over them.
+        QVERIFY(m_root->setProperty("isCovered", true));
+        QTRY_VERIFY(!menu->property("shown").toBool());
+        QVERIFY(QMetaObject::invokeMethod(m_root.get(), "menuRequested", Q_ARG(QPointF, pointIn(0, 0)),
+                                          Q_ARG(bool, false)));
+        QVERIFY(!menu->property("shown").toBool());
+        QVERIFY(m_root->setProperty("isCovered", false));
+
+        // The new folder is where the menu opened, and its name can change at once.
+        QVERIFY(QMetaObject::invokeMethod(menu, "newFolderRequested"));
+        QTRY_COMPARE(cellOf("New folder"), QPointF(2, 1));
+        QTRY_VERIFY(m_root->property("isRenaming").toBool());
+        QCOMPARE(m_parts->selection.names(), QByteArrayList{"New folder"});
+
+        // A second one does not take the field away.
+        QSignalSpy made(&m_parts->newFiles, &DesktopNewFiles::made);
+        QVERIFY(QMetaObject::invokeMethod(menu, "newTextFileRequested"));
+        QTRY_COMPARE(made.size(), 1);
+        QTRY_VERIFY(cellOf("New text file.txt") != QPointF(-1, -1));
+        QCOMPARE(m_parts->selection.names(), QByteArrayList{"New folder"});
+        QVERIFY(m_root->property("isRenaming").toBool());
+    }
+
+    void theKeysOfTheMenu()
+    {
+        makeWindow();
+        if (QTest::currentTestFailed()) {
+            return;
+        }
+        QTest::keyClick(m_window.get(), Qt::Key_N, Qt::ControlModifier | Qt::ShiftModifier);
+        QTRY_VERIFY(cellOf("New folder") != QPointF(-1, -1));
+        QTRY_VERIFY(m_root->property("isRenaming").toBool());
+        // The field has the keys now.
+        QSignalSpy finished(&m_parts->actions, &FileActions::finished);
+        QTest::keyClick(m_window.get(), Qt::Key_N, Qt::ControlModifier | Qt::ShiftModifier);
+        QTest::keyClick(m_window.get(), Qt::Key_Z, Qt::ControlModifier);
+        QTest::qWait(200);
+        QCOMPARE(finished.size(), 0);
+        QVERIFY(QMetaObject::invokeMethod(m_root.get(), "focusIcons"));
+        QVERIFY(!m_root->property("isRenaming").toBool());
+        auto* const menu = m_root->findChild<QObject*>(u"desktopMenu"_s);
+        QCOMPARE(menu->property("undo").toString(), u"newFolder"_s);
+        // An open menu has them too.
+        QVERIFY(QMetaObject::invokeMethod(m_root.get(), "menuRequested", Q_ARG(QPointF, pointIn(2, 1)),
+                                          Q_ARG(bool, false)));
+        QTRY_VERIFY(menu->property("shown").toBool());
+        m_window->requestActivate();
+        QVERIFY(QTest::qWaitForWindowActive(m_window.get()));
+        QTest::keyClick(m_window.get(), Qt::Key_N, Qt::ControlModifier | Qt::ShiftModifier);
+        QTest::keyClick(m_window.get(), Qt::Key_Z, Qt::ControlModifier);
+        QTest::qWait(200);
+        QCOMPARE(finished.size(), 0);
+        QVERIFY(QMetaObject::invokeMethod(menu, "close"));
+        QTRY_VERIFY(!menu->property("shown").toBool());
+        m_window->requestActivate();
+        QTRY_VERIFY(m_root->property("hasKeyboard").toBool());
+        QTest::keyClick(m_window.get(), Qt::Key_Z, Qt::ControlModifier);
+        QTRY_VERIFY(!QDir(m_home->filePath(u"Desktop/New folder"_s)).exists());
+        QTRY_COMPARE(menu->property("undo").toString(), QString());
+    }
+
+    /// The file is made, and its icon comes later.
+    void aLateIcon()
+    {
+        makeWindow();
+        if (QTest::currentTestFailed()) {
+            return;
+        }
+        Q_EMIT m_parts->newFiles.made("a.txt", u"TEST-1"_s);
+        QVERIFY(!m_root->property("isRenaming").toBool());
+        // A name field opened on another monitor.
+        Q_EMIT m_parts->selection.renameStarted(nullptr);
+        write(u"Desktop/a.txt"_s);
+        QTRY_VERIFY(cellOf("a.txt") != QPointF(-1, -1));
+        QTest::qWait(100);
+        QVERIFY(!m_root->property("isRenaming").toBool());
+
+        Q_EMIT m_parts->newFiles.made("b.txt", u"TEST-0"_s); // this is another monitor
+        Q_EMIT m_parts->newFiles.made("c.txt", u"TEST-1"_s);
+        write(u"Desktop/b.txt"_s);
+        QTRY_VERIFY(cellOf("b.txt") != QPointF(-1, -1));
+        QVERIFY(!m_root->property("isRenaming").toBool());
+        write(u"Desktop/c.txt"_s);
+        QTRY_VERIFY(m_root->property("isRenaming").toBool());
+        QCOMPARE(m_parts->selection.names(), QByteArrayList{"c.txt"});
+    }
+
+    void aSortThatIsNotSaved()
+    {
+        write(u"Desktop/a.txt"_s, "12345");
+        write(u"Desktop/b.txt"_s, "1");
+        makeWindow();
+        if (QTest::currentTestFailed()) {
+            return;
+        }
+        QTRY_VERIFY(cellOf("a.txt") != QPointF(-1, -1));
+        QVERIFY(m_parts->places.move({QByteArray("a.txt")}, u"TEST-1"_s, 2, 2));
+        write(u"desktop.json"_s, "{ broken");
+        auto* const menu = m_root->findChild<QObject*>(u"desktopMenu"_s);
+        const QMetaEnum keys = menu->metaObject()->enumerator(menu->metaObject()->indexOfEnumerator("SortKey"));
+        QVERIFY(QMetaObject::invokeMethod(menu, "sortRequested", Q_ARG(int, keys.keyToValue("Size"))));
+        QCOMPARE(m_settings->sortKey(), DesktopSettings::SortKey::Name);
+        QCOMPARE(cellOf("a.txt"), QPointF(2, 2));
+        QCOMPARE(contentOf(u"desktop.json"_s), "{ broken");
+    }
+
+    void theSettingsOfTheMenu()
+    {
+        write(u"Desktop/a.txt"_s, "12345");
+        write(u"Desktop/b.txt"_s, "1");
+        QVERIFY(QDir(m_home->path()).mkdir(u"apps"_s));
+        write(u"apps/org.phosphor_works.Facet.desktop"_s, "[Desktop Entry]\nType=Application\nName=Facet\nExec=true\n");
+        makeWindow();
+        if (QTest::currentTestFailed()) {
+            return;
+        }
+        m_settings->setTrashShown(false);
+        auto* const menu = m_root->findChild<QObject*>(u"desktopMenu"_s);
+        const QMetaEnum keys = menu->metaObject()->enumerator(menu->metaObject()->indexOfEnumerator("SortKey"));
+        QVERIFY(keys.isValid());
+        const auto keyOf = [&](const char* name) {
+            return keys.keyToValue(name);
+        };
+        const auto open = [&] {
+            QVERIFY(QMetaObject::invokeMethod(m_root.get(), "menuRequested", Q_ARG(QPointF, pointIn(3, 3)),
+                                              Q_ARG(bool, false)));
+        };
+        QTRY_COMPARE(cellOf("a.txt"), QPointF(0, 0));
+        QTRY_COMPARE(cellOf("b.txt"), QPointF(0, 1));
+        open();
+        QCOMPARE(menu->property("sortKey").toInt(), keyOf("Name"));
+        // The user moved an icon, so no order has the mark.
+        QVERIFY(m_parts->places.move({QByteArray("a.txt")}, u"TEST-1"_s, 2, 2));
+        open();
+        QCOMPARE(menu->property("sortKey").toInt(), keyOf("NoSort"));
+
+        const std::pair<const char*, DesktopSettings::SortKey> sorts[] = {{"Type", DesktopSettings::SortKey::Type},
+                                                                          {"Date", DesktopSettings::SortKey::Date},
+                                                                          {"Name", DesktopSettings::SortKey::Name},
+                                                                          {"Size", DesktopSettings::SortKey::Size}};
+        for (const auto& [name, key] : sorts) {
+            QVERIFY(QMetaObject::invokeMethod(menu, "sortRequested", Q_ARG(int, keyOf(name))));
+            QCOMPARE(m_settings->sortKey(), key);
+            QCOMPARE(menu->property("sortKey").toInt(), keyOf(name));
+        }
+        QCOMPARE(cellOf("b.txt"), QPointF(0, 0)); // the smaller one
+        QCOMPARE(cellOf("a.txt"), QPointF(0, 1));
+        QVERIFY(QMetaObject::invokeMethod(menu, "reverseOrderRequested", Q_ARG(bool, true)));
+        QCOMPARE(cellOf("a.txt"), QPointF(0, 0));
+
+        const std::pair<const char*, const char*> switches[] = {
+            {"arrangeAutomaticallyRequested", "arrangeAutomatically"},
+            {"alignToGridRequested", "alignToGrid"},
+            {"lockPlacesRequested", "lockPlaces"},
+            {"previewsRequested", "previews"},
+            {"trashShownRequested", "trashShown"},
+            {"iconsShownRequested", "iconsShown"},
+            {"foldersFirstRequested", "foldersFirst"}};
+        for (const auto& [signal, property] : switches) {
+            const bool on = !m_settings->property(property).toBool();
+            QVERIFY(QMetaObject::invokeMethod(menu, signal, Q_ARG(bool, on)));
+            QCOMPARE(m_settings->property(property).toBool(), on);
+            QCOMPARE(menu->property(property).toBool(), on);
+        }
+        // The icons are hidden now, so the keys must get none of them.
+        QVERIFY(!m_settings->iconsShown());
+        QVERIFY(QMetaObject::invokeMethod(menu, "selectAllRequested"));
+        QCOMPARE(m_parts->selection.names(), QByteArrayList());
+        m_settings->setIconsShown(true);
+        QTRY_COMPARE(m_parts->places.iconNames().size(), 3);
+        QVERIFY(QMetaObject::invokeMethod(menu, "selectAllRequested"));
+        QCOMPARE(m_parts->selection.names().size(), 3); // with the trash
+        QVERIFY(QMetaObject::invokeMethod(menu, "iconSizeRequested", Q_ARG(int, 2)));
+        QCOMPARE(m_settings->iconSize(), DesktopSettings::IconSize::Large);
+        QCOMPARE(menu->property("iconSize").toInt(), 2);
+
+        QSignalSpy wallpaper(m_root.get(), SIGNAL(wallpaperRequested()));
+        QVERIFY(QMetaObject::invokeMethod(menu, "wallpaperRequested"));
+        QCOMPARE(wallpaper.size(), 1);
+        QCOMPARE(menu->property("hasDisplays").toBool(), true);
+        QCOMPARE(menu->property("hasAppearance").toBool(), true);
     }
 
     /// No field is open for these, so the card tells the error.

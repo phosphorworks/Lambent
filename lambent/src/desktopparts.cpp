@@ -21,6 +21,7 @@ using PhosphorServiceFiles::FileActionError;
 using PhosphorServiceFiles::FileActionResult;
 using PhosphorServiceFiles::FileActions;
 using PhosphorShellDesktop::DesktopPlaces;
+using PhosphorShellDesktop::IconSelection;
 
 DesktopParts::DesktopParts(DesktopSettings& settings, AppStarter& starter,
                            const PhosphorShellLauncher::AppsProvider& apps, const QString& stateFolder)
@@ -28,6 +29,7 @@ DesktopParts::DesktopParts(DesktopSettings& settings, AppStarter& starter,
     , opener(starter, items, apps)
     , tasks(actions, items)
     , clipboard(actions, tasks)
+    , newFiles(actions, places, tasks)
 {
     const DesktopFolderModel& files = items.files();
     actions.setFolder(files.folder());
@@ -57,6 +59,8 @@ DesktopParts::DesktopParts(DesktopSettings& settings, AppStarter& starter,
     QObject::connect(&opener, &DesktopOpener::folderFailed, &tasks, &DesktopTasks::showFolder);
     QObject::connect(&opener, &DesktopOpener::terminalFailed, &tasks, &DesktopTasks::showTerminal);
 
+    QObject::connect(&selection, &IconSelection::renameStarted, &newFiles, &DesktopNewFiles::dropNameWishes);
+
     // Each renamed file keeps its place, also after an undo, and also when its scene is gone.
     QObject::connect(&actions, &FileActions::finished, &places, [this](const FileActionResult& result) {
         if (result.error != FileActionError::NoError && result.error != FileActionError::Canceled) {
@@ -82,6 +86,7 @@ void DesktopParts::attach(QQmlContext& context)
     context.setContextProperty(QStringLiteral("DesktopFileOpener"), &opener);
     context.setContextProperty(QStringLiteral("DesktopFileTasks"), &tasks);
     context.setContextProperty(QStringLiteral("DesktopClipboard"), &clipboard);
+    context.setContextProperty(QStringLiteral("DesktopNewFiles"), &newFiles);
 }
 
 } // namespace PhosphorShellApp

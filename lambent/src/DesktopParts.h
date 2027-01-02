@@ -5,6 +5,7 @@
 #include "DesktopClipboard.h"
 #include "DesktopItems.h"
 #include "DesktopMonitors.h"
+#include "DesktopNewFiles.h"
 #include "DesktopOpener.h"
 #include "DesktopTasks.h"
 
@@ -38,6 +39,7 @@ struct DesktopParts
     DesktopOpener opener;
     DesktopTasks tasks;
     DesktopClipboard clipboard;
+    DesktopNewFiles newFiles;
 };
 
 } // namespace PhosphorShellApp

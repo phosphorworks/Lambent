@@ -33,6 +33,12 @@ DesktopTasks::DesktopTasks(FileActions& actions, const DesktopItems& items, QObj
     connect(&actions, &FileActions::transferProgress, this, &DesktopTasks::takeProgress);
     connect(&actions, &FileActions::conflict, this, &DesktopTasks::takeConflict);
     connect(&actions, &FileActions::finished, this, &DesktopTasks::takeResult);
+    connect(&actions, &FileActions::undoActionChanged, this, &DesktopTasks::undoKindChanged);
+}
+
+QString DesktopTasks::undoKind() const
+{
+    return FileTaskValues::undoOf(m_actions.undoAction());
 }
 
 void DesktopTasks::setShowDelay(std::chrono::milliseconds delay)
@@ -210,6 +216,12 @@ void DesktopTasks::takeResult(const FileActionResult& result)
         }
         return;
     }
+    if (const auto move = m_trashMoves.constFind(result.id); move != m_trashMoves.cend()) {
+        const TrashMove ended = *move;
+        m_trashMoves.erase(move);
+        add(FileTaskValues::ofTrash(ended.names, ended.labels, result));
+        return;
+    }
     add(FileTaskValues::ofUndo(result));
 }
 
@@ -252,6 +264,22 @@ void DesktopTasks::showOpen(const QList<FileOpenFailure>& failures, qsizetype co
             .isAppLink =
                 index.isValid() && index.data(DesktopFolderModel::KindRole).value<EntryKind>() == EntryKind::AppLink};
     }));
+}
+
+void DesktopTasks::moveToTrash(const QByteArrayList& names, const QStringList& fileIds)
+{
+    const DesktopFolderModel& files = m_items.files();
+    TrashMove move{.names = names, .labels = {}};
+    for (const QByteArray& name : names) {
+        const QModelIndex index = files.index(files.rowOf(name));
+        move.labels.append(index.isValid() ? index.data(DesktopFolderModel::LabelRole).toString() : QString());
+    }
+    m_trashMoves.insert(m_actions.moveToTrash(names, fileIds), move);
+}
+
+void DesktopTasks::showNew(const QString& make, const QByteArray& fileName, const FileActionResult& result)
+{
+    add(FileTaskValues::ofNew(make, fileName, result));
 }
 
 void DesktopTasks::showFolder(const FileOpenFailure& failure)

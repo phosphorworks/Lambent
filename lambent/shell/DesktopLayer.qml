@@ -17,8 +17,15 @@ DesktopIcons {
     // The bar and the dock of this monitor, which are panel windows. The icons leave their space free.
     property var panels: []
 
+    // The session is locked or the overview shows, so no menu can stay.
+    property bool isCovered: false
+
+    // The new file that gets the field of a rename when its icon comes. Undefined when there is none.
+    property var _madeName
     // The renames that this layer waits for: the id of the action, and the names of the request.
     property var _renames: ({})
+
+    signal wallpaperRequested
 
     // The wallpaper of this monitor has the keyboard.
     readonly property bool hasKeyboard: Window.active
@@ -40,6 +47,12 @@ DesktopIcons {
             "newName": newName
         };
         DesktopFileTasks.waitForRename(id, names, layer);
+    }
+
+    // The icon can come a moment after the file. A name that the user types in a field is not lost.
+    function _nameNewFile(): void {
+        if (_madeName !== undefined && (isRenaming || startRename(_madeName)))
+            _madeName = undefined;
     }
 
     // The field shows only what the user can correct in it.
@@ -89,8 +102,60 @@ DesktopIcons {
     onCutRequested: (names, fileIds) => DesktopClipboard.files.cut(names, fileIds)
     onCopyRequested: names => DesktopClipboard.files.copy(names)
     onPasteRequested: DesktopClipboard.paste(monitor)
-    onTrashRequested: (names, fileIds) => DesktopFileActions.moveToTrash(names, fileIds)
-    onRemoveRequested: (names, fileIds) => DesktopFileActions.moveToTrash(names, fileIds)
+    onTrashRequested: (names, fileIds) => DesktopFileTasks.moveToTrash(names, fileIds)
+    onRemoveRequested: (names, fileIds) => DesktopFileTasks.moveToTrash(names, fileIds)
+    onMenuRequested: (position, onIcons) => {
+        if (!onIcons && !isCovered)
+            menus.open(position);
+    }
+    onIsCoveredChanged: if (isCovered)
+        menus.close()
+
+    DesktopMenus {
+        id: menus
+
+        anchors.fill: parent
+        view: layer
+        hasKeyboard: layer.hasKeyboard
+        onWallpaperRequested: layer.wallpaperRequested()
+    }
+
+    // An icon that does not come, for example because no cell is free, gets no field later.
+    Timer {
+        id: madeEnd
+
+        interval: 5000
+        onTriggered: layer._madeName = undefined
+    }
+
+    Connections {
+        target: DesktopNewFiles
+
+        function onMade(name: var, monitor: string): void {
+            if (monitor !== layer.monitor)
+                return;
+            layer._madeName = name;
+            madeEnd.restart();
+            layer._nameNewFile();
+        }
+    }
+
+    // A field that opens on any monitor is newer than the wish of this one.
+    Connections {
+        target: DesktopSelection
+
+        function onRenameStarted(): void {
+            layer._madeName = undefined;
+        }
+    }
+
+    Connections {
+        target: DesktopIconPlaces
+
+        function onIconsChanged(): void {
+            layer._nameNewFile();
+        }
+    }
 
     Connections {
         target: DesktopFileActions

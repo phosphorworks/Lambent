@@ -76,6 +76,7 @@ qt_add_qml_module(lambent_shell
         LauncherStart.qml
         DesktopCards.qml
         DesktopLayer.qml
+        DesktopMenus.qml
         SessionHoldMessage.qml
         SessionLockCoordinator.qml
         SessionLockScreens.qml

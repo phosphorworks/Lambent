@@ -231,34 +231,6 @@ QVariantMap ofPackEnd(const FileActionResult& result)
     return values;
 }
 
-QString undoOf(FileAction action)
-{
-    switch (action) {
-    case FileAction::NewFolder:
-        return QStringLiteral("newFolder");
-    case FileAction::NewTextFile:
-        return QStringLiteral("newFile");
-    case FileAction::Rename:
-        return QStringLiteral("rename");
-    case FileAction::MakeLink:
-        return QStringLiteral("newLink");
-    case FileAction::MoveToTrash:
-        return QStringLiteral("trash");
-    case FileAction::Copy:
-    case FileAction::Duplicate:
-        return QStringLiteral("copy");
-    case FileAction::Move:
-        return QStringLiteral("move");
-    case FileAction::Pack:
-        return QStringLiteral("newArchive");
-    case FileAction::NoAction:
-    case FileAction::ListTrash:
-    case FileAction::EmptyTrash:
-        break;
-    }
-    return {};
-}
-
 QVariantMap ofMovedBack(const FileActionFailure& failure)
 {
     const bool isBack = !failure.newName.isEmpty();
@@ -300,6 +272,34 @@ QString causeOfUndo(const FileActionFailure& failure)
 }
 
 } // namespace
+
+QString undoOf(FileAction action)
+{
+    switch (action) {
+    case FileAction::NewFolder:
+        return QStringLiteral("newFolder");
+    case FileAction::NewTextFile:
+        return QStringLiteral("newFile");
+    case FileAction::Rename:
+        return QStringLiteral("rename");
+    case FileAction::MakeLink:
+        return QStringLiteral("newLink");
+    case FileAction::MoveToTrash:
+        return QStringLiteral("trash");
+    case FileAction::Copy:
+    case FileAction::Duplicate:
+        return QStringLiteral("copy");
+    case FileAction::Move:
+        return QStringLiteral("move");
+    case FileAction::Pack:
+        return QStringLiteral("newArchive");
+    case FileAction::NoAction:
+    case FileAction::ListTrash:
+    case FileAction::EmptyTrash:
+        break;
+    }
+    return {};
+}
 
 QVariantMap ofTransfer(const Transfer& transfer)
 {
@@ -437,6 +437,62 @@ std::optional<QVariantMap> ofRename(const QByteArrayList& names, const FileActio
         {QStringLiteral("label"), isOne ? labelOf(names.constFirst()) : QString()},
         {QStringLiteral("cause"),
          isOne && result.error == FileActionError::Exists ? QStringLiteral("nameTaken") : causeOf(result.error)}};
+}
+
+std::optional<QVariantMap> ofTrash(const QByteArrayList& names, const QStringList& labels,
+                                   const FileActionResult& result)
+{
+    if (result.isUndo || result.action != FileAction::MoveToTrash || result.error == FileActionError::NoError) {
+        return {};
+    }
+    const auto labelAt = [&](const QByteArray& name) {
+        const QString label = labels.value(names.indexOf(name));
+        return label.isEmpty() ? labelOf(name) : label;
+    };
+    QString cause;
+    QStringList unsure;
+    qsizetype failed = 0;
+    for (const FileActionFailure& failure : result.failures) {
+        const bool hasNoTrash = failure.error == FileActionError::NoTrash;
+        if (hasNoTrash && !failure.canBeInTrash) {
+            continue;
+        }
+        if (failed++ == 0) {
+            cause = hasNoTrash ? QStringLiteral("other") : causeOf(failure.error);
+        }
+        if (failure.canBeInTrash) {
+            unsure.append(labelAt(failure.fileName));
+        }
+    }
+    if (result.failures.isEmpty() && result.error != FileActionError::NoTrash) {
+        // The call did not begin, so the error counts for each entry.
+        failed = names.size();
+        cause = causeOf(result.error);
+    }
+    if (failed == 0) {
+        return {};
+    }
+    return QVariantMap{{QStringLiteral("isTrash"), true},
+                       {QStringLiteral("count"), names.size()},
+                       {QStringLiteral("failed"), failed},
+                       {QStringLiteral("label"), names.size() == 1 ? labelAt(names.constFirst()) : QString()},
+                       {QStringLiteral("cause"), cause},
+                       {QStringLiteral("unsure"), unsure}};
+}
+
+std::optional<QVariantMap> ofNew(const QString& make, const QByteArray& fileName, const FileActionResult& result)
+{
+    const bool isPlain = result.fileName.isEmpty() && result.hiddenNames.isEmpty();
+    if (result.error == FileActionError::NoError || (result.error == FileActionError::Canceled && isPlain)) {
+        return {};
+    }
+    QVariantMap values{{QStringLiteral("make"), make}, {QStringLiteral("cause"), causeOf(result.error)}};
+    if (!fileName.isEmpty()) {
+        values.insert(QStringLiteral("label"), labelOf(fileName));
+        values.insert(QStringLiteral("newLabel"), labelOf(result.fileName));
+        values.insert(QStringLiteral("hiddenRest"), firstHidden(result.hiddenNames));
+    }
+    return values;
 }
 
 /// `isInFolder` tells that the entry itself is there.

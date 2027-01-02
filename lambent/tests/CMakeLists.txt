@@ -1180,6 +1180,8 @@ if(TARGET PhosphorShellDesktop::PhosphorShellDesktopQml AND TARGET PhosphorServi
         ${LAMBENT_SOURCE_DIR}/src/desktopitems.cpp
         ${LAMBENT_SOURCE_DIR}/src/DesktopMonitors.h
         ${LAMBENT_SOURCE_DIR}/src/desktopmonitors.cpp
+        ${LAMBENT_SOURCE_DIR}/src/DesktopNewFiles.h
+        ${LAMBENT_SOURCE_DIR}/src/desktopnewfiles.cpp
         ${LAMBENT_SOURCE_DIR}/src/DesktopOpener.h
         ${LAMBENT_SOURCE_DIR}/src/desktopopener.cpp
         ${LAMBENT_SOURCE_DIR}/src/DesktopParts.h
@@ -1221,6 +1223,8 @@ if(TARGET PhosphorShellDesktop::PhosphorShellDesktopQml AND TARGET PhosphorServi
         ${LAMBENT_SOURCE_DIR}/src/desktopitems.cpp
         ${LAMBENT_SOURCE_DIR}/src/DesktopMonitors.h
         ${LAMBENT_SOURCE_DIR}/src/desktopmonitors.cpp
+        ${LAMBENT_SOURCE_DIR}/src/DesktopNewFiles.h
+        ${LAMBENT_SOURCE_DIR}/src/desktopnewfiles.cpp
         ${LAMBENT_SOURCE_DIR}/src/DesktopOpener.h
         ${LAMBENT_SOURCE_DIR}/src/desktopopener.cpp
         ${LAMBENT_SOURCE_DIR}/src/DesktopParts.h
@@ -1231,6 +1235,8 @@ if(TARGET PhosphorShellDesktop::PhosphorShellDesktopQml AND TARGET PhosphorServi
         ${LAMBENT_SOURCE_DIR}/src/desktoptasks.cpp
         ${LAMBENT_SOURCE_DIR}/src/FileTaskValues.h
         ${LAMBENT_SOURCE_DIR}/src/filetaskvalues.cpp
+        ${LAMBENT_SOURCE_DIR}/src/SettingsPages.h
+        ${LAMBENT_SOURCE_DIR}/src/settingspages.cpp
     )
     target_include_directories(test_desktop_scene PRIVATE ${LAMBENT_SOURCE_DIR}/src)
     target_link_libraries(test_desktop_scene

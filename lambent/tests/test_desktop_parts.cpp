@@ -37,6 +37,7 @@ using PhosphorServiceFiles::FolderState;
 using PhosphorShellApp::AppStarter;
 using PhosphorShellApp::DesktopItems;
 using PhosphorShellApp::DesktopMonitors;
+using PhosphorShellApp::DesktopNewFiles;
 using PhosphorShellApp::DesktopOpener;
 using PhosphorShellApp::DesktopParts;
 using PhosphorShellApp::DesktopSettings;
@@ -122,7 +123,20 @@ class TestDesktopParts : public QObject
     {
         QFile file(m_home->filePath(u"out"_s));
         const QByteArray text = file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
-        file.remove();
+        // The shell makes the file a moment before the program writes.
+        if (!text.isEmpty()) {
+            file.remove();
+        }
+        return text;
+    }
+    /// Waits for the next text. QTRY_VERIFY would take it twice.
+    [[nodiscard]] QByteArray nextOut() const
+    {
+        QByteArray text;
+        (void)QTest::qWaitFor([&] {
+            text = takeOut();
+            return !text.isEmpty();
+        });
         return text;
     }
     /// The cell of an icon, or (-1, -1).
@@ -331,6 +345,76 @@ private Q_SLOTS:
         QCOMPARE(failed.size(), 1);
     }
 
+    void newFiles_data()
+    {
+        QTest::addColumn<QByteArray>("make");
+        QTest::addColumn<QByteArray>("name");
+        QTest::addColumn<QByteArray>("second");
+        QTest::newRow("folder") << QByteArray("folder") << QByteArray("New folder") << QByteArray("New folder 2");
+        QTest::newRow("text file") << QByteArray("textFile") << QByteArray("New text file.txt")
+                                   << QByteArray("New text file 2.txt");
+        QTest::newRow("template") << QByteArray("template") << QByteArray("Letter.odt") << QByteArray("Letter 2.odt");
+    }
+    void newFiles()
+    {
+        QFETCH(const QByteArray, make);
+        QFETCH(const QByteArray, name);
+        QFETCH(const QByteArray, second);
+        write(m_home->filePath(u"config/user-dirs.dirs"_s),
+              "XDG_DESKTOP_DIR=\"$HOME/Desktop\"\nXDG_TEMPLATES_DIR=\"$HOME/Templates\"\n");
+        QVERIFY(QDir(m_home->path()).mkdir(u"Templates"_s));
+        write(m_home->filePath(u"Templates/Blank.txt"_s), "");
+        write(m_home->filePath(u"Templates/Letter.odt"_s), "Dear");
+        makeParts();
+        QObject layer;
+        m_parts->monitors.setGrid(&layer, {}, u"DP-1"_s, 10, 5, true);
+        QTRY_VERIFY(m_parts->items.isComplete());
+        QTRY_COMPARE(m_parts->newFiles.templates(), (QStringList{u"Blank"_s, u"Letter"_s}));
+        QSignalSpy made(&m_parts->newFiles, &DesktopNewFiles::made);
+        const auto run = [&](QPoint cell) {
+            if (make == "folder") {
+                m_parts->newFiles.makeFolder(u"DP-1"_s, cell);
+            } else if (make == "textFile") {
+                m_parts->newFiles.makeTextFile(u"DP-1"_s, cell);
+            } else {
+                m_parts->newFiles.makeFromTemplate(1, u"DP-1"_s, cell);
+            }
+        };
+        run({4, 3});
+        QTRY_COMPARE(made.size(), 1);
+        QCOMPARE(made[0], (QVariantList{name, u"DP-1"_s}));
+        QTRY_COMPARE(cellOf(name), QPointF(4, 3));
+        run({7, 1});
+        QTRY_COMPARE(made.size(), 2);
+        QCOMPARE(made[1], (QVariantList{second, u"DP-1"_s}));
+        QTRY_COMPARE(cellOf(second), QPointF(7, 1));
+        QVERIFY(m_parts->tasks.tasks().isEmpty());
+
+        // A folder that did not come from the menu gets no field for its name.
+        m_parts->actions.makeFolder(u"Other"_s);
+        QTRY_VERIFY(cellOf("Other") != QPointF(-1, -1));
+        QCOMPARE(made.size(), 2);
+
+        // The user types a name now, so this one must not open another field.
+        QSignalSpy finished(&m_parts->actions, &FileActions::finished);
+        run({0, 0});
+        Q_EMIT m_parts->selection.renameStarted(nullptr);
+        QTRY_COMPARE(finished.size(), 1);
+        QCOMPARE(made.size(), 2);
+
+        m_parts->newFiles.makeFromTemplate(2, u"DP-1"_s, {});
+        m_parts->newFiles.makeFromTemplate(-1, u"DP-1"_s, {});
+        QVERIFY(QDir(desktop()).removeRecursively());
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression(u" failed: "_s));
+        run({0, 0});
+        QTRY_COMPARE(m_parts->tasks.tasks().size(), 1);
+        const QVariantMap task = m_parts->tasks.tasks().constFirst().toMap();
+        QCOMPARE(task.value(u"make"_s).toByteArray(), make);
+        QCOMPARE(task.value(u"cause"_s).toString(), u"folderUnusable"_s);
+        QCOMPARE(task.value(u"label"_s).toString(), make == "template" ? u"Letter.odt"_s : QString());
+        QCOMPARE(made.size(), 2);
+    }
+
     void theFolderInTheFileManager()
     {
         const auto restore = hideTheComputer();
@@ -349,8 +433,8 @@ private Q_SLOTS:
               "[Desktop Entry]\nType=Application\nName=Files\nMimeType=inode/directory;\nExec="
                   + QFile::encodeName(m_home->filePath(u"files"_s)) + " %u\n");
         m_parts->opener.openFolder();
-        QByteArray out;
-        QTRY_VERIFY(!(out = takeOut()).isEmpty());
+        const QByteArray out = nextOut();
+        QVERIFY(!out.isEmpty());
         QVERIFY2(out.startsWith("files|"), out.constData());
         QVERIFY2(out.endsWith(QByteArray("|file://" + QFile::encodeName(QDir::cleanPath(desktop())) + ".")),
                  out.constData());
@@ -414,8 +498,8 @@ private Q_SLOTS:
         }
         m_parts->opener.openTerminal();
         if (cause.isEmpty()) {
-            QByteArray out;
-            QTRY_VERIFY(!(out = takeOut()).isEmpty());
+            const QByteArray out = nextOut();
+            QVERIFY(!out.isEmpty());
             QCOMPARE(out, program + '|' + QFile::encodeName(QDir::cleanPath(desktop())) + '|' + arguments + '.');
             QTest::qWait(100);
             QCOMPARE(takeOut(), QByteArray());
@@ -444,8 +528,8 @@ private Q_SLOTS:
                                               std::pair(QByteArray("zsh"), QByteArray("/bin/sh"))}) {
             qputenv("SHELL", shell);
             m_parts->opener.openTerminal();
-            QByteArray out;
-            QTRY_VERIFY(!(out = takeOut()).isEmpty());
+            const QByteArray out = nextOut();
+            QVERIFY(!out.isEmpty());
             QVERIFY2(out.endsWith(QByteArray('|' + argument + '.')), out.constData());
         }
     }
