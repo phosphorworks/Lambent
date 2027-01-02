@@ -119,7 +119,7 @@ void AppStarter::setLookUp(quint64 number, const LookUp& result)
     }
     bool canStart = result.has_value();
     if (!canStart) {
-        qCWarning(lcStarter) << "cannot start" << it->appId << ":" << result.error();
+        qCWarning(lcStarter) << "cannot start" << it->appId << ":" << result.error().reason;
         it->request.cancel();
         m_waiting.erase(it);
     } else {

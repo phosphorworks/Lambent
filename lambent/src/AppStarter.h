@@ -63,7 +63,7 @@ private:
         std::optional<QString> token;
         std::optional<PhosphorShellLauncher::PreparedStart> app;
     };
-    using LookUp = std::expected<PhosphorShellLauncher::PreparedStart, QString>;
+    using LookUp = std::expected<PhosphorShellLauncher::PreparedStart, PhosphorShellLauncher::StartFailure>;
 
     void setToken(quint64 number, const QString& token);
     void setLookUp(quint64 number, const LookUp& result);
