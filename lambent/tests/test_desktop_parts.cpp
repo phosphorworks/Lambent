@@ -17,7 +17,9 @@
 #include <PhosphorShellDesktop/MonitorIconsModel.h>
 #include <PhosphorShellLauncher/AppsProvider.h>
 
+#include <QDateTime>
 #include <QDir>
+#include <QFileInfo>
 #include <QFile>
 #include <QGuiApplication>
 #include <QHash>
@@ -37,6 +39,9 @@
 
 using namespace Qt::StringLiterals;
 using PhosphorServiceFiles::DesktopFolderModel;
+using PhosphorServiceFiles::FileAction;
+using PhosphorServiceFiles::FileActionError;
+using PhosphorServiceFiles::FileActionResult;
 using PhosphorServiceFiles::FileActions;
 using PhosphorServiceFiles::FileOpenFailure;
 using PhosphorServiceFiles::FolderState;
@@ -989,7 +994,7 @@ private Q_SLOTS:
             write(m_home->filePath(u"data/Trash/files/"_s + name), "12345");
         };
         const auto left = [this] {
-            return QDir(m_home->filePath(u"data/Trash/files"_s)).entryList(QDir::Files, QDir::Name);
+            return QDir(m_home->filePath(u"data/Trash/files"_s)).entryList(QDir::Files | QDir::Hidden, QDir::Name);
         };
         put(u"a"_s);
         put(u"b"_s);
@@ -1038,11 +1043,120 @@ private Q_SLOTS:
 
         // What came after the question stays.
         put(u"e"_s);
+        finished.clear();
         trash.empty(dialogs.number(), list().value(u"id"_s).toULongLong());
-        QTRY_COMPARE(left(), QStringList{u"e"_s});
+        QTRY_COMPARE(finished.size(), 1);
+        const auto result = finished.at(0).at(0).value<FileActionResult>();
+        QCOMPARE(result.action, FileAction::EmptyTrash);
+        QCOMPARE(result.error, FileActionError::NoError);
+        QCOMPARE(left(), QStringList{u"e"_s});
         QCOMPARE(dialogs.number(), 0);
         QCOMPARE(m_parts->tasks.tasks().size(), 0);
-        QVERIFY(!trash.isEmpty());
+        QTRY_COMPARE(trash.count(), 1);
+    }
+    void theProperties()
+    {
+        QVERIFY(QDir().mkpath(desktop(u"Work"_s)));
+        write(desktop(u"Work/b"_s), "12345");
+        write(desktop(u"a.txt"_s), "123");
+        write(desktop(u"Web.desktop"_s), "[Desktop Entry]\nType=Link\nName=Web\nURL=https://example.org/\n");
+        write(desktop(u"App.desktop"_s), "[Desktop Entry]\nType=Application\nName=App\nExec=/bin/sh one\n");
+        QVERIFY(QFile::link(desktop(u"a.txt"_s), desktop(u"link"_s)));
+        QImage image(7, 5, QImage::Format_RGB32);
+        image.fill(Qt::red);
+        QVERIFY(image.save(desktop(u"p.png"_s)));
+        makeParts();
+        QTRY_VERIFY(m_parts->items.isComplete());
+        auto& dialogs = m_parts->dialogs;
+        const auto fact = [&dialogs](const QString& name) {
+            return dialogs.values().value(u"facts"_s).toMap().value(name);
+        };
+        const auto show = [this](const QByteArrayList& names) {
+            m_parts->properties.show(names, u"DP-1"_s);
+        };
+        show({"gone.txt"});
+        QCOMPARE(dialogs.number(), 0);
+
+        show({"a.txt"});
+        QCOMPARE(dialogs.kind(), u"Properties"_s);
+        QCOMPARE(dialogs.monitor(), u"DP-1"_s);
+        QCOMPARE(fact(u"label"_s).toString(), u"a.txt"_s);
+        QVERIFY(fact(u"modified"_s).toLongLong() > 0);
+        QVERIFY(fact(u"folder"_s).toString().endsWith(u"/Desktop"_s));
+        QTRY_COMPARE(fact(u"size"_s).toInt(), 3);
+        QCOMPARE(fact(u"canRead"_s).toBool(), true);
+        QCOMPARE(fact(u"canChange"_s).toBool(), true);
+        QCOMPARE(dialogs.values().value(u"previewPath"_s).toString(), QString());
+        // The file changes while the dialog is open.
+        const quint64 first = dialogs.number();
+        write(desktop(u"a.txt"_s), "123456");
+        QTRY_COMPARE(fact(u"size"_s).toInt(), 6);
+        QCOMPARE(dialogs.number(), first);
+
+        // Another icon takes the dialog, and the link has no facts of its original.
+        show({"link"});
+        QVERIFY(dialogs.number() != first);
+        QVERIFY(fact(u"linkTarget"_s).toString().endsWith(u"/Desktop/a.txt"_s));
+        QVERIFY(!fact(u"modified"_s).isValid());
+        show({"Web.desktop"});
+        QCOMPARE(fact(u"url"_s).toString(), u"https://example.org/"_s);
+        QVERIFY(fact(u"path"_s).toString().endsWith(u"/Web.desktop"_s));
+        QVERIFY(!fact(u"folder"_s).isValid());
+        show({"p.png"});
+        QVERIFY(dialogs.values().value(u"previewPath"_s).toString().endsWith(u"/Desktop/p.png"_s));
+        QTRY_COMPARE(fact(u"pictureWidth"_s).toInt(), 7);
+        QCOMPARE(fact(u"pictureHeight"_s).toInt(), 5);
+        // Another file with the same name and the same time takes its place, and it is no picture that shows.
+        const quint64 picture = dialogs.number();
+        const QDateTime time = QFileInfo(desktop(u"p.png"_s)).lastModified();
+        write(m_home->filePath(u"new.png"_s), "broken");
+        {
+            QFile file(m_home->filePath(u"new.png"_s));
+            QVERIFY(file.open(QIODevice::ReadWrite));
+            QVERIFY(file.setFileTime(time, QFileDevice::FileModificationTime));
+        }
+        QCOMPARE(::rename(QFile::encodeName(m_home->filePath(u"new.png"_s)).constData(),
+                          QFile::encodeName(desktop(u"p.png"_s)).constData()),
+                 0);
+        QTRY_COMPARE(fact(u"size"_s).toInt(), 6);
+        QVERIFY(!fact(u"pictureWidth"_s).isValid());
+        QCOMPARE(dialogs.number(), picture);
+        show({"App.desktop"});
+        QCOMPARE(fact(u"mayLaunch"_s), QVariant(false));
+        QTRY_VERIFY(fact(u"commandText"_s).toString().endsWith(u" one"_s));
+        // A question comes before the properties, and they follow its answer.
+        const quint64 app = dialogs.number();
+        m_parts->approvals.ask("App.desktop", {}, u"DP-1"_s);
+        QTRY_COMPARE(dialogs.kind(), u"AllowLaunch"_s);
+        const QByteArray token = infoOf(dialogs).token;
+        dialogs.close(dialogs.number());
+        QCOMPARE(dialogs.number(), app);
+        m_parts->opener.links().allow("App.desktop", token);
+        QTRY_COMPARE(fact(u"mayLaunch"_s), QVariant(true));
+
+        show({"a.txt", "Work", "p.png"});
+        QCOMPARE(fact(u"count"_s).toInt(), 3);
+        QCOMPARE(fact(u"folders"_s).toInt(), 1);
+        QCOMPARE(fact(u"files"_s).toInt(), 2);
+        const qint64 size = 6 + 5 + QFileInfo(desktop(u"p.png"_s)).size();
+        QTRY_COMPARE(fact(u"size"_s).toLongLong(), size);
+        // The content of a folder gives no change on the desktop, so the dialog counts again.
+        write(desktop(u"Work/c"_s), "12345");
+        QTRY_COMPARE_WITH_TIMEOUT(fact(u"size"_s).toLongLong(), size + 5, 15000);
+        // The dialog follows the files that are left, and goes with the last one.
+        QVERIFY(QFile::remove(desktop(u"p.png"_s)));
+        QTRY_COMPARE(fact(u"count"_s).toInt(), 2);
+        QTRY_COMPARE(fact(u"size"_s).toLongLong(), 16);
+        show({"a.txt"});
+        QVERIFY(QFile::remove(desktop(u"a.txt"_s)));
+        QTRY_COMPARE(dialogs.number(), 0);
+
+        show({PhosphorShellApp::DesktopItems::kTrashName});
+        QCOMPARE(fact(u"kind"_s).toInt(), int(PhosphorShellDesktop::IconKind::Trash));
+        QCOMPARE(fact(u"items"_s).toInt(), 0);
+        QVERIFY(QDir(m_home->path()).mkpath(u"data/Trash/files"_s));
+        write(m_home->filePath(u"data/Trash/files/x"_s), "1");
+        QTRY_COMPARE(fact(u"items"_s).toInt(), 1);
     }
     void theOrderOfTheDialogs()
     {

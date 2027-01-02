@@ -33,6 +33,8 @@ public:
         NoTrash,
         /// `list`, as EmptyTrashDialog needs it.
         EmptyTrash,
+        /// `fileName`, `facts`, `previewPath`. It asks nothing, so each question comes before it.
+        Properties,
     };
     Q_ENUM(Kind)
 
@@ -45,13 +47,17 @@ public:
 
     /// Shows this dialog after those that wait already. The result is its number. When its question waits or shows
     /// already, it takes the place of the old one: that is one of the same kind with the same `fileName` in `values`,
-    /// and for `EmptyTrash` each one.
+    /// and for `EmptyTrash` and `Properties` each one.
     quint64 show(Kind kind, const QString& monitor, const QVariantMap& values);
+    /// New values for a dialog that shows or waits. Another number does nothing.
+    void setValues(quint64 number, const QVariantMap& values);
     /// The user is done with it, or its question is not true any more. Another number does nothing.
     Q_INVOKABLE void close(quint64 number);
     void closeAll();
 
 Q_SIGNALS:
+    /// At the end of each show(), also when the new dialog waits.
+    void asked();
     void numberChanged();
     void valuesChanged();
     void closed(quint64 number);

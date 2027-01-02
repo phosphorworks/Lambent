@@ -28,6 +28,7 @@ public:
                  QObject* parent = nullptr);
 
     [[nodiscard]] bool isEmpty() const;
+    [[nodiscard]] qint64 count() const;
 
     /// Shows the question on this monitor. One that waits already goes away, because its count is old.
     Q_INVOKABLE void askToEmpty(const QString& monitor);
@@ -36,6 +37,7 @@ public:
 
 Q_SIGNALS:
     void isEmptyChanged();
+    void countChanged();
 
 private:
     struct Question

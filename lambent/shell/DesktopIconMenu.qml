@@ -83,6 +83,10 @@ Item {
             view.trashRequested(DesktopSelection.names, _fileIds());
     }
 
+    function _showProperties(): void {
+        DesktopProperties.show(DesktopSelection.names, view.monitor);
+    }
+
     IconMenu {
         id: menu
 
@@ -120,6 +124,7 @@ Item {
         onTrashRequested: root._remove()
         onRemoveRequested: root._remove()
         onEmptyTrashRequested: DesktopTrash.askToEmpty(root.view.monitor)
+        onPropertiesRequested: root._showProperties()
     }
 
     // Each entry works on the selection, so the menu is only for the icons that it opened for. They can go away, and
@@ -171,5 +176,11 @@ Item {
         enabled: root._hasKeys
         sequence: "Ctrl+Shift+C"
         onActivated: DesktopClipboard.copyPaths(root._files())
+    }
+    Shortcut {
+        autoRepeat: false
+        enabled: root._hasKeys
+        sequences: ["Alt+Return", "Alt+Enter"]
+        onActivated: root._showProperties()
     }
 }

@@ -37,19 +37,34 @@ quint64 DesktopDialogs::show(Kind kind, const QString& monitor, const QVariantMa
     const QString key = QStringLiteral("fileName");
     const auto old = std::ranges::find_if(m_dialogs, [&](const Dialog& dialog) {
         const bool isSame = values.contains(key) && dialog.values.value(key) == values.value(key);
-        return dialog.kind == kind && (isSame || kind == Kind::EmptyTrash);
+        return dialog.kind == kind && (isSame || kind == Kind::EmptyTrash || kind == Kind::Properties);
     });
     const Dialog dialog{++m_lastNumber, kind, monitor, values};
     const quint64 before = number();
     if (old == m_dialogs.end()) {
-        m_dialogs.append(dialog);
+        m_dialogs.insert(kind == Kind::Properties ? m_dialogs.end()
+                                                  : std::ranges::find(m_dialogs, Kind::Properties, &Dialog::kind),
+                         dialog);
         tell(before);
     } else {
         const quint64 replaced = std::exchange(*old, dialog).number;
         tell(before);
         Q_EMIT closed(replaced);
     }
+    Q_EMIT asked();
     return dialog.number;
+}
+
+void DesktopDialogs::setValues(quint64 number, const QVariantMap& values)
+{
+    const auto dialog = std::ranges::find(m_dialogs, number, &Dialog::number);
+    if (dialog == m_dialogs.end() || dialog->values == values) {
+        return;
+    }
+    dialog->values = values;
+    if (dialog == m_dialogs.begin()) {
+        Q_EMIT valuesChanged();
+    }
 }
 
 void DesktopDialogs::close(quint64 number)

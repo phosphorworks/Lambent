@@ -248,6 +248,8 @@ add_executable(lambent
     src/desktopopener.cpp
     src/DesktopEntryApps.h
     src/desktopentryapps.cpp
+    src/DesktopProperties.h
+    src/desktopproperties.cpp
     src/DesktopTrash.h
     src/desktoptrash.cpp
     src/DesktopWallpaper.h

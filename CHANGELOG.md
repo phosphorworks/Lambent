@@ -27,6 +27,8 @@ All notable changes to Lambent are documented in this file. The format is based 
   (phosphorworks/workspace#287)
 - "Empty the trash" in the menu of the trash shows how many items it deletes, and their size, before it deletes them. A
   card names what stays. (phosphorworks/workspace#287)
+- "Properties" in the menu of the icons, and Alt+Enter, show the kind, the size, the folder and the rights of the selected
+  icons. For an app link, the dialog shows its command and allows it to start. (phosphorworks/workspace#287)
 - `desktop.json` has the settings of the desktop icons: their size, their order, the previews, and what the desktop
   shows. `lambentctl call config.set desktop.iconSize large` changes one of them. (phosphorworks/workspace#287)
 - Quick Settings has a tile for keep awake. While it is on, the session does not lock, turn the screen off or sleep by

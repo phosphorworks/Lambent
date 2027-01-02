@@ -1199,6 +1199,8 @@ if(TARGET PhosphorShellDesktop::PhosphorShellDesktopQml AND TARGET PhosphorServi
         ${LAMBENT_SOURCE_DIR}/src/desktopsettings.cpp
         ${LAMBENT_SOURCE_DIR}/src/DesktopTasks.h
         ${LAMBENT_SOURCE_DIR}/src/desktoptasks.cpp
+        ${LAMBENT_SOURCE_DIR}/src/DesktopProperties.h
+        ${LAMBENT_SOURCE_DIR}/src/desktopproperties.cpp
         ${LAMBENT_SOURCE_DIR}/src/DesktopTrash.h
         ${LAMBENT_SOURCE_DIR}/src/desktoptrash.cpp
         ${LAMBENT_SOURCE_DIR}/src/DesktopWallpaper.h
@@ -1258,6 +1260,8 @@ if(TARGET PhosphorShellDesktop::PhosphorShellDesktopQml AND TARGET PhosphorServi
         ${LAMBENT_SOURCE_DIR}/src/desktopsettings.cpp
         ${LAMBENT_SOURCE_DIR}/src/DesktopTasks.h
         ${LAMBENT_SOURCE_DIR}/src/desktoptasks.cpp
+        ${LAMBENT_SOURCE_DIR}/src/DesktopProperties.h
+        ${LAMBENT_SOURCE_DIR}/src/desktopproperties.cpp
         ${LAMBENT_SOURCE_DIR}/src/DesktopTrash.h
         ${LAMBENT_SOURCE_DIR}/src/desktoptrash.cpp
         ${LAMBENT_SOURCE_DIR}/src/DesktopWallpaper.h
