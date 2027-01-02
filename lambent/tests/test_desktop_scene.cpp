@@ -13,6 +13,7 @@
 #include <PhosphorShell/PanelWindow.h>
 #include <PhosphorShell/QmlRegistration.h>
 #include <PhosphorShell/ScreenModel.h>
+#include <PhosphorShellLauncher/AppsProvider.h>
 #include <PhosphorTheme/AppearanceStore.h>
 
 #include <QDir>
@@ -43,6 +44,7 @@ using PhosphorShellApp::AppStarter;
 using PhosphorShellApp::DesktopParts;
 using PhosphorShellApp::DesktopSettings;
 using PhosphorShellApp::FileTaskValues::Transfer;
+using PhosphorShellLauncher::AppsProvider;
 using PhosphorTheme::AppearanceStore;
 
 class TestScreens final : public PhosphorLayer::IScreenProvider
@@ -124,6 +126,7 @@ class TestDesktopScene : public QObject
     std::unique_ptr<QTemporaryDir> m_home;
     std::unique_ptr<DesktopSettings> m_settings;
     std::unique_ptr<AppStarter> m_starter;
+    std::unique_ptr<AppsProvider> m_apps;
     std::unique_ptr<DesktopParts> m_parts;
     TestScreens m_screens;
     std::unique_ptr<PhosphorShell::ScreenModel> m_screenModel;
@@ -157,7 +160,8 @@ class TestDesktopScene : public QObject
         m_starter = std::make_unique<AppStarter>([](const QString&) {
             return QtFuture::makeReadyValueFuture(u"token."_s);
         });
-        m_parts = std::make_unique<DesktopParts>(*m_settings, *m_starter, m_home->filePath(u"state"_s));
+        m_apps = std::make_unique<AppsProvider>(QStringList{m_home->filePath(u"apps"_s)}, QString(), QStringList());
+        m_parts = std::make_unique<DesktopParts>(*m_settings, *m_starter, *m_apps, m_home->filePath(u"state"_s));
         // One test has the home folder of the test as its desktop folder.
         const QString folder = QDir::cleanPath(m_parts->items.files().folder());
         QVERIFY(folder == m_home->path() || folder.startsWith(m_home->path() + u'/'));
@@ -301,6 +305,7 @@ private Q_SLOTS:
         m_root.reset();
         m_engine.reset();
         m_parts.reset();
+        m_apps.reset();
         m_starter.reset();
         m_settings.reset();
         QFile::setPermissions(m_home->filePath(u"Desktop"_s), QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);

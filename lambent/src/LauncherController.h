@@ -92,6 +92,7 @@ public:
 
     [[nodiscard]] PhosphorShellLauncher::LauncherModel* model() const;
     [[nodiscard]] PhosphorShellLauncher::AppStripModel* appStrip() const;
+    [[nodiscard]] const PhosphorShellLauncher::AppsProvider& apps() const;
     [[nodiscard]] PhosphorShellLauncher::EmojiProvider* emojiProvider() const;
     [[nodiscard]] PhosphorShellLauncher::WindowsProvider* windowsProvider() const;
     [[nodiscard]] PhosphorShell::PlacementMap* placementMap() const;

@@ -3,6 +3,7 @@
 #pragma once
 
 #include <PhosphorShellLauncher/AppsProvider.h>
+#include <PhosphorShellLauncher/DesktopEntry.h>
 #include <PhosphorShellLauncher/PreparedStart.h>
 
 #include <QFuture>
@@ -45,7 +46,8 @@ public:
     void setTokenTimeout(std::chrono::milliseconds timeout);
 
     /// Starts an app as soon as its program is found and its token is there. The result is the number of the start, and
-    /// lookedUp() always comes later. An app whose look-up still runs keeps its number, and starts one time.
+    /// lookedUp() always comes later. An app whose look-up still runs keeps its number, and starts one time. The same
+    /// app with another command or folder is another start.
     quint64 start(const PhosphorShellLauncher::DesktopEntry& entry);
     /// A token for a start that another class does. The future always ends, after the time limit with an empty text.
     [[nodiscard]] QFuture<QString> requestToken(const QString& appId);
@@ -55,12 +57,15 @@ public:
 Q_SIGNALS:
     /// The look-up of a start has ended. When @p canStart is false, the app does not start, and the log has the reason.
     void lookedUp(quint64 number, bool canStart);
+    /// The start is over, and the app runs when there is no @p error. It comes one time for each start that nobody
+    /// canceled, before or after lookedUp().
+    void ended(quint64 number, std::optional<PhosphorShellLauncher::StartError> error);
 
 private:
     struct Waiting
     {
         quint64 number = 0;
-        QString appId;
+        PhosphorShellLauncher::DesktopEntry entry;
         QFuture<QString> request;
         std::optional<QString> token;
         std::optional<PhosphorShellLauncher::PreparedStart> app;

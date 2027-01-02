@@ -6,6 +6,8 @@
 #include <PhosphorServiceFiles/FileName.h>
 
 #include <QCoreApplication>
+#include <QDir>
+#include <QFile>
 #include <QLocale>
 
 #include <algorithm>
@@ -437,6 +439,26 @@ std::optional<QVariantMap> ofRename(const QByteArrayList& names, const FileActio
          isOne && result.error == FileActionError::Exists ? QStringLiteral("nameTaken") : causeOf(result.error)}};
 }
 
+/// `isInFolder` tells that the entry itself is there.
+static QString openCauseOf(FileOpener::Error error, bool isInFolder)
+{
+    using Error = FileOpener::Error;
+    switch (error) {
+    case Error::ProgramMissing:
+        return QStringLiteral("noProgram");
+    case Error::NoTerminal:
+        return QStringLiteral("noTerminal");
+    case Error::FileMissing:
+        return isInFolder ? QStringLiteral("targetMissing") : QStringLiteral("missing");
+    case Error::NoPermission:
+        return QStringLiteral("noPermission");
+    case Error::FolderUnusable:
+        return QStringLiteral("folderUnusable");
+    default:
+        return QStringLiteral("other");
+    }
+}
+
 std::optional<QVariantMap> ofOpen(const QList<FileOpenFailure>& failures, qsizetype count,
                                   const std::function<OpenedEntry(const QByteArray& name)>& entryOf)
 {
@@ -449,32 +471,29 @@ std::optional<QVariantMap> ofOpen(const QList<FileOpenFailure>& failures, qsizet
         return {};
     }
     const OpenedEntry entry = entryOf(first->fileName);
-    QString cause = QStringLiteral("other");
-    switch (first->error) {
-    case Error::ProgramMissing:
-        cause = QStringLiteral("noProgram");
-        break;
-    case Error::NoTerminal:
-        cause = QStringLiteral("noTerminal");
-        break;
-    case Error::FileMissing:
-        cause = entry.isInFolder ? QStringLiteral("targetMissing") : QStringLiteral("missing");
-        break;
-    case Error::NoPermission:
-        cause = QStringLiteral("noPermission");
-        break;
-    case Error::FolderUnusable:
-        cause = QStringLiteral("folderUnusable");
-        break;
-    default:
-        break;
-    }
     return QVariantMap{{QStringLiteral("open"), entry.isAppLink ? QStringLiteral("app") : QStringLiteral("file")},
                        {QStringLiteral("count"), count},
                        {QStringLiteral("failed"), std::ranges::count_if(failures, isShown)},
                        {QStringLiteral("label"), entry.label},
                        {QStringLiteral("appName"), first->appName},
-                       {QStringLiteral("cause"), cause}};
+                       {QStringLiteral("cause"), openCauseOf(first->error, entry.isInFolder)}};
+}
+
+QVariantMap ofFolder(const FileOpenFailure& failure)
+{
+    return {{QStringLiteral("open"), QStringLiteral("file")},
+            {QStringLiteral("count"), 1},
+            {QStringLiteral("failed"), 1},
+            {QStringLiteral("label"), labelOf(QDir::cleanPath(QFile::decodeName(failure.fileName)).toUtf8())},
+            {QStringLiteral("appName"), failure.appName},
+            {QStringLiteral("cause"), openCauseOf(failure.error, true)}};
+}
+
+QVariantMap ofTerminal(const FileOpenFailure& failure)
+{
+    return {{QStringLiteral("open"), QStringLiteral("terminal")},
+            {QStringLiteral("appName"), failure.appName},
+            {QStringLiteral("cause"), openCauseOf(failure.error, true)}};
 }
 
 } // namespace PhosphorShellApp::FileTaskValues

@@ -1149,6 +1149,23 @@ if(TARGET PhosphorShellLauncher::PhosphorShellLauncher AND TARGET PhosphorServic
             PhosphorShellLauncher::PhosphorShellLauncher
     )
     add_test(NAME test_app_starter COMMAND test_app_starter)
+
+    # The pages of Facet that the desktop opens, with the arguments of each start.
+    add_executable(test_settings_pages
+        test_settings_pages.cpp
+        ${LAMBENT_SOURCE_DIR}/src/AppStarter.h
+        ${LAMBENT_SOURCE_DIR}/src/appstarter.cpp
+        ${LAMBENT_SOURCE_DIR}/src/SettingsPages.h
+        ${LAMBENT_SOURCE_DIR}/src/settingspages.cpp
+    )
+    target_include_directories(test_settings_pages PRIVATE ${LAMBENT_SOURCE_DIR}/src)
+    target_link_libraries(test_settings_pages
+        PRIVATE
+            Qt6::Test
+            Qt6::Core
+            PhosphorShellLauncher::PhosphorShellLauncher
+    )
+    add_test(NAME test_settings_pages COMMAND test_settings_pages)
 endif()
 
 # The desktop icons without a scene: the files and the trash, the grids, the places after a rename, and an open.

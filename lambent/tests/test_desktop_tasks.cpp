@@ -332,6 +332,28 @@ private Q_SLOTS:
         QCOMPARE(values->value(u"appName"_s).toString(), u"Editor"_s);
     }
 
+    void aFolderThatDoesNotOpen()
+    {
+        using Error = FileOpener::Error;
+        QCOMPARE(Values::ofTerminal({"/home/maya/Desktop", Error::NoTerminal, {}, u"zsh"_s}),
+                 (QVariantMap{{u"open"_s, u"terminal"_s}, {u"appName"_s, u"zsh"_s}, {u"cause"_s, u"noTerminal"_s}}));
+        QVariantMap values = Values::ofFolder({"/home/maya/Desktop/", Error::ProgramMissing, {}, u"Files"_s});
+        QCOMPARE(values,
+                 (QVariantMap{{u"open"_s, u"file"_s},
+                              {u"count"_s, 1},
+                              {u"failed"_s, 1},
+                              {u"label"_s, u"Desktop"_s},
+                              {u"appName"_s, u"Files"_s},
+                              {u"cause"_s, u"noProgram"_s}}));
+        // No question comes for a folder that no app opens, so the card tells it.
+        for (const auto& [error, cause] :
+             {std::pair(Error::NoApp, u"other"_s), std::pair(Error::FolderUnusable, u"folderUnusable"_s),
+              std::pair(Error::ProgramMissing, u"noProgram"_s)}) {
+            values = Values::ofFolder({"/home/maya/Desktop", error, {}});
+            QCOMPARE(values.value(u"cause"_s).toString(), cause);
+        }
+    }
+
     // --- The tasks ---
 
     void aShortCopyShowsNoCard()

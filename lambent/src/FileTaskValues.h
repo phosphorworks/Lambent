@@ -65,5 +65,9 @@ struct OpenedEntry
 [[nodiscard]] std::optional<QVariantMap> ofOpen(const QList<PhosphorServiceFiles::FileOpenFailure>& failures,
                                                 qsizetype count,
                                                 const std::function<OpenedEntry(const QByteArray& name)>& entryOf);
+/// The desktop folder did not open in the file manager. `failure.fileName` is its path.
+[[nodiscard]] QVariantMap ofFolder(const PhosphorServiceFiles::FileOpenFailure& failure);
+/// No terminal opened in the desktop folder.
+[[nodiscard]] QVariantMap ofTerminal(const PhosphorServiceFiles::FileOpenFailure& failure);
 
 } // namespace PhosphorShellApp::FileTaskValues

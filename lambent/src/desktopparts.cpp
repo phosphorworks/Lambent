@@ -22,9 +22,10 @@ using PhosphorServiceFiles::FileActionResult;
 using PhosphorServiceFiles::FileActions;
 using PhosphorShellDesktop::DesktopPlaces;
 
-DesktopParts::DesktopParts(DesktopSettings& settings, AppStarter& starter, const QString& stateFolder)
+DesktopParts::DesktopParts(DesktopSettings& settings, AppStarter& starter,
+                           const PhosphorShellLauncher::AppsProvider& apps, const QString& stateFolder)
     : items(settings, stateFolder + QStringLiteral("/allowed-apps.json"))
-    , opener(starter, items)
+    , opener(starter, items, apps)
     , tasks(actions, items)
     , clipboard(actions, tasks)
 {
@@ -53,6 +54,8 @@ DesktopParts::DesktopParts(DesktopSettings& settings, AppStarter& starter, const
     selection.setPlaces(&places);
 
     QObject::connect(&opener, &DesktopOpener::failed, &tasks, &DesktopTasks::showOpen);
+    QObject::connect(&opener, &DesktopOpener::folderFailed, &tasks, &DesktopTasks::showFolder);
+    QObject::connect(&opener, &DesktopOpener::terminalFailed, &tasks, &DesktopTasks::showTerminal);
 
     // Each renamed file keeps its place, also after an undo, and also when its scene is gone.
     QObject::connect(&actions, &FileActions::finished, &places, [this](const FileActionResult& result) {

@@ -3,8 +3,6 @@
 
 #include "AppStarter.h"
 
-#include <PhosphorShellLauncher/DesktopEntry.h>
-
 #include <QLoggingCategory>
 #include <QPromise>
 #include <QTimer>
@@ -22,6 +20,7 @@ namespace PhosphorShellApp {
 using PhosphorShellLauncher::AppsProvider;
 using PhosphorShellLauncher::DesktopEntry;
 using PhosphorShellLauncher::LaunchOptions;
+using PhosphorShellLauncher::StartError;
 
 AppStarter::AppStarter(TokenSource tokens, LaunchOptions options, QObject* parent)
     : QObject(parent)
@@ -52,7 +51,8 @@ void AppStarter::setTokenTimeout(std::chrono::milliseconds timeout)
 quint64 AppStarter::start(const DesktopEntry& entry)
 {
     const auto same = std::ranges::find_if(m_waiting, [&entry](const Waiting& waiting) {
-        return waiting.appId == entry.id && !waiting.app;
+        return waiting.entry.id == entry.id && waiting.entry.exec == entry.exec && waiting.entry.path == entry.path
+            && !waiting.app;
     });
     if (same != m_waiting.end()) {
         return same->number;
@@ -60,7 +60,7 @@ quint64 AppStarter::start(const DesktopEntry& entry)
     const quint64 number = ++m_lastNumber;
     Waiting& waiting = m_waiting.emplace_back();
     waiting.number = number;
-    waiting.appId = entry.id;
+    waiting.entry = entry;
     waiting.request = m_tokens ? m_tokens(entry.id) : QFuture<QString>();
     // The answers can come inside this call or the dispatch of a Wayland event. They count from the event loop.
     if (waiting.request.isFinished()) {
@@ -146,9 +146,10 @@ void AppStarter::setLookUp(quint64 number, const LookUp& result)
     }
     bool canStart = result.has_value();
     if (!canStart) {
-        qCWarning(lcStarter) << "cannot start" << it->appId << ":" << result.error().reason;
+        qCWarning(lcStarter) << "cannot start" << it->entry.id << ":" << result.error().reason;
         it->request.cancel();
         m_waiting.erase(it);
+        Q_EMIT ended(number, result.error().error);
     } else {
         it->app = *result;
         if (it->token) {
@@ -164,8 +165,9 @@ bool AppStarter::finish(std::list<Waiting>::iterator it)
     m_waiting.erase(it);
     const auto started = waiting.app->start(*waiting.token);
     if (!started) {
-        qCWarning(lcStarter) << "cannot start" << waiting.appId << ":" << started.error();
+        qCWarning(lcStarter) << "cannot start" << waiting.entry.id << ":" << started.error();
     }
+    Q_EMIT ended(waiting.number, started ? std::nullopt : std::optional(StartError::OtherError));
     return started.has_value();
 }
 

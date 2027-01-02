@@ -86,6 +86,8 @@ add_executable(lambent
     # gets, and the activation token.
     src/AppStarter.h
     src/appstarter.cpp
+    src/SettingsPages.h
+    src/settingspages.cpp
     # The launcher's registry owner: built-in providers, the model the
     # launcher popout binds, and the clipboard + Toplevels services the
     # providers read that nothing else in the shell owns yet.

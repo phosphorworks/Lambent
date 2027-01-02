@@ -254,6 +254,16 @@ void DesktopTasks::showOpen(const QList<FileOpenFailure>& failures, qsizetype co
     }));
 }
 
+void DesktopTasks::showFolder(const FileOpenFailure& failure)
+{
+    add(FileTaskValues::ofFolder(failure));
+}
+
+void DesktopTasks::showTerminal(const FileOpenFailure& failure)
+{
+    add(FileTaskValues::ofTerminal(failure));
+}
+
 void DesktopTasks::stop(quint64 id)
 {
     if (const auto task = find(id); task != m_tasks.end() && task->isRunning) {
