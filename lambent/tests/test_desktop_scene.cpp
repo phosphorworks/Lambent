@@ -680,15 +680,36 @@ private Q_SLOTS:
         QCOMPARE(m_parts->dialogs.kind(), u"Properties"_s);
         QVERIFY(conflict->isVisible());
         QCOMPARE(regionOf(panel), QList<QRectF>{rectOf(conflict)});
+        QSignalSpy mapped(panel, &PanelWindow::mappedChanged);
+        QSignalSpy keyboard(panel, &PanelWindow::keyboardFocusChanged);
         const auto question = m_parts->tasks.conflict().value<PhosphorServiceFiles::FileConflict>();
         m_parts->tasks.answer(question.question, PhosphorServiceFiles::FileConflictAnswer::Skip, false);
         QVERIFY(!conflict->isVisible());
+        QCOMPARE(mapped.size(), 0);
+        QCOMPARE(keyboard.size(), 0);
         auto* const properties = itemWith(place, "objectName", u"properties"_s);
         QVERIFY(properties && properties->isVisible());
         QCOMPARE(properties->property("title").toString(), u"a.txt"_s);
         QCOMPARE(regionOf(panel), QList<QRectF>{rectOf(place)});
+        QTRY_COMPARE(properties->property("facts").toMap().value(u"size"_s).toInt(), 3);
         QVERIFY(QMetaObject::invokeMethod(properties, "accepted"));
         QCOMPARE(m_parts->dialogs.number(), 0);
+
+        // The switch asks, and the properties come back after the answer.
+        m_parts->properties.show({"App.desktop"}, u"TEST-1"_s);
+        const quint64 facts = m_parts->dialogs.number();
+        auto* const link = itemWith(place, "objectName", u"properties"_s);
+        QVERIFY(link);
+        QVERIFY(QMetaObject::invokeMethod(link, "launchingRequested", Q_ARG(bool, true)));
+        QTRY_COMPARE(m_parts->dialogs.kind(), u"AllowLaunch"_s);
+        QCOMPARE(m_parts->dialogs.monitor(), u"TEST-1"_s);
+        auto* const asks = itemWith(place, "objectName", u"allowLaunch"_s);
+        QVERIFY(asks);
+        QVERIFY(QMetaObject::invokeMethod(asks, "rejected"));
+        QCOMPARE(m_parts->dialogs.number(), facts);
+        auto* const back = itemWith(place, "objectName", u"properties"_s);
+        QVERIFY(back && back->isVisible());
+        m_parts->dialogs.close(facts);
 
         // The token of the question comes back as it is.
         m_parts->approvals.ask("App.desktop", {}, u"TEST-1"_s);
@@ -733,7 +754,9 @@ private Q_SLOTS:
         m_layer.hasKeyboard = false;
         dialogs.close(first);
         const auto question = m_parts->tasks.conflict().value<PhosphorServiceFiles::FileConflict>();
-        m_parts->tasks.answer(question.question, PhosphorServiceFiles::FileConflictAnswer::Skip, false);
+        auto* const conflict = panel->findChild<QQuickItem*>(u"nameConflict"_s);
+        QVERIFY(QMetaObject::invokeMethod(conflict, "skipRequested", Q_ARG(double, double(question.question)),
+                                          Q_ARG(bool, false)));
         QVERIFY(!panel->mapped());
 
         // The answer gives another question a moment later, and a window has the keyboard by then.
@@ -754,6 +777,55 @@ private Q_SLOTS:
         dialogs.show(Kind::NoTrash, u"DP-9"_s, values);
         QVERIFY(primary->mapped());
         QCOMPARE(primary->keyboardFocus(), PanelWindow::OnDemand);
+        // The user starts another one on the desktop, and it waits behind this one.
+        m_layer.hasKeyboard = true;
+        dialogs.show(Kind::NoTrash, {}, values);
+        QCOMPARE(primary->keyboardFocus(), PanelWindow::Exclusive);
+        m_layer.hasKeyboard = false;
+        // A dialog with no answer that asks again keeps no keyboard for a later question.
+        dialogs.closeAll();
+        dialogs.show(Kind::NoTrash, {}, values);
+        QCOMPARE(primary->keyboardFocus(), PanelWindow::OnDemand);
+    }
+
+    /// The properties ask nothing, so they do not come between two questions about a name.
+    void thePropertiesAfterTwoQuestions()
+    {
+        for (const QString& name : {u"a.txt"_s, u"b.txt"_s}) {
+            write(u"other/"_s + name, "new");
+            write(u"Desktop/"_s + name, "old");
+        }
+        makeCards();
+        if (QTest::currentTestFailed()) {
+            return;
+        }
+        QTRY_VERIFY(m_parts->items.isComplete());
+        m_layer.hasKeyboard = true;
+        PanelWindow* const panel = panelOn(u"TEST-1"_s);
+        m_parts->tasks.start({.kind = Transfer::Kind::CopyHere,
+                              .entries = {pathOf(u"other/a.txt"_s), pathOf(u"other/b.txt"_s)},
+                              .monitor = u"TEST-1"_s});
+        QTRY_VERIFY(panel->mapped());
+        m_layer.hasKeyboard = false;
+        m_parts->properties.show({"a.txt"}, u"TEST-1"_s);
+        auto* const conflict = panel->findChild<QQuickItem*>(u"nameConflict"_s);
+        auto* const place = panel->findChild<QQuickItem*>(u"desktopDialog"_s);
+        QVERIFY(conflict && place);
+        QSignalSpy mapped(panel, &PanelWindow::mappedChanged);
+        QSignalSpy keyboard(panel, &PanelWindow::keyboardFocusChanged);
+        const auto answer = [&] {
+            const auto number = double(m_parts->tasks.conflict().value<PhosphorServiceFiles::FileConflict>().question);
+            return QMetaObject::invokeMethod(conflict, "skipRequested", Q_ARG(double, number), Q_ARG(bool, false));
+        };
+        QVERIFY(answer());
+        QVERIFY(!itemWith(place, "objectName", u"properties"_s));
+        QTRY_COMPARE(conflict->property("title").toString(), u"b.txt is already on the desktop"_s);
+        QVERIFY(conflict->isVisible());
+        QVERIFY(answer());
+        QVERIFY(!conflict->isVisible());
+        QVERIFY(itemWith(place, "objectName", u"properties"_s));
+        QCOMPARE(mapped.size(), 0);
+        QCOMPARE(keyboard.size(), 0);
     }
 
     void stopOfACopy()
@@ -1176,6 +1248,14 @@ private Q_SLOTS:
         auto& dialogs = m_parts->dialogs;
         QVERIFY(QMetaObject::invokeMethod(menu, "otherAppRequested"));
         QTRY_COMPARE(dialogs.kind(), u"OpenWith"_s);
+        QCOMPARE(dialogs.monitor(), u"TEST-1"_s);
+        dialogs.close(dialogs.number());
+        QCOMPARE(menu->property("trashIsEmpty").toBool(), true);
+        QVERIFY(QDir(m_home->path()).mkpath(u"data/Trash/files"_s));
+        write(u"data/Trash/files/x"_s);
+        QTRY_COMPARE(menu->property("trashIsEmpty").toBool(), false);
+        QVERIFY(QMetaObject::invokeMethod(menu, "emptyTrashRequested"));
+        QTRY_COMPARE(dialogs.kind(), u"EmptyTrash"_s);
         QCOMPARE(dialogs.monitor(), u"TEST-1"_s);
         dialogs.close(dialogs.number());
         QVERIFY(QMetaObject::invokeMethod(menu, "propertiesRequested"));

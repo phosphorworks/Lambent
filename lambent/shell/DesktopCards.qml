@@ -34,26 +34,43 @@ Item {
     // monitor stays. Else the window below would get the keyboard, and then the Return for that question. The wait has a
     // limit, because a large file can come first, and a surface that shows nothing must not hold the keyboard.
     property string _waitsOn: ""
-    property bool _hadQuestion: false
+    // What shows, and where: `what` is "dialog", "name" for the question about a name, or "" for nothing. With nothing,
+    // `monitor` is the one that waits for the next question. The surfaces read only this value, so no surface goes for a
+    // moment while one question follows another.
+    property var _shown: ({
+            "what": "",
+            "number": 0,
+            "monitor": ""
+        })
 
-    readonly property bool _asksName: DesktopFileTasks.conflict !== null
-    readonly property bool _hasDialog: DesktopDialogs.number !== 0 && !(_asksName && DesktopDialogs.kind === "Properties")
-
-    function _followQuestion(): void {
-        const asks = DesktopFileTasks.conflict !== null || DesktopDialogs.number !== 0;
-        if (asks && layers.some(layer => layer.hasKeyboard)) {
-            // Also when an older question waits with no keyboard: the user started this one on the desktop.
-            _takesKeyboard = true;
-        } else if (_waitsOn === "" && asks !== _hadQuestion) {
-            if (!asks && _takesKeyboard)
-                answered.restart();
-            _takesKeyboard = asks && answered.running;
-        }
-        _hadQuestion = asks;
-        if (asks) {
+    function _follow(): void {
+        const asksName = DesktopFileTasks.conflict !== null;
+        const hasDialog = DesktopDialogs.number !== 0;
+        const isQuestion = hasDialog && DesktopDialogs.kind !== "Properties";
+        if (isQuestion || asksName) {
             next.stop();
             _waitsOn = "";
         }
+        const what = isQuestion ? "dialog" : asksName ? "name" : hasDialog && _waitsOn === "" ? "dialog" : "";
+        const had = _shown.what !== "" || _shown.monitor !== "";
+        // Also when an older question shows with no keyboard: the user started the new one on the desktop.
+        if (what !== "" && layers.some(layer => layer.hasKeyboard))
+            _takesKeyboard = true;
+        else if (!had)
+            _takesKeyboard = what !== "" && answered.running;
+        _shown = {
+            "what": what,
+            "number": what === "dialog" ? DesktopDialogs.number : 0,
+            "monitor": what === "dialog" ? DesktopDialogs.monitor : what === "name" ? DesktopFileTasks.conflictMonitor : _waitsOn
+        };
+        if (what === "" && _waitsOn === "")
+            _takesKeyboard = false;
+    }
+
+    // `hasKeyboard`: the surface of the answer has it, also after a click.
+    function _noteAnswer(hasKeyboard: bool): void {
+        if (_takesKeyboard || hasKeyboard)
+            answered.restart();
     }
 
     function _answer(monitor: string, number: real, choice: int, forAll: bool): void {
@@ -64,20 +81,23 @@ Item {
         DesktopFileTasks.answer(number, choice, forAll);
     }
 
-    Component.onCompleted: _followQuestion()
+    Component.onCompleted: _follow()
 
     Connections {
         target: DesktopFileTasks
 
         function onConflictChanged(): void {
-            root._followQuestion();
+            root._follow();
         }
     }
     Connections {
         target: DesktopDialogs
 
+        function onAsked(): void {
+            root._follow();
+        }
         function onNumberChanged(): void {
-            root._followQuestion();
+            root._follow();
         }
     }
 
@@ -87,7 +107,7 @@ Item {
         interval: 1000
         onTriggered: {
             root._waitsOn = "";
-            root._takesKeyboard = false;
+            root._follow();
         }
     }
 
@@ -112,21 +132,20 @@ Item {
             readonly property string monitor: screen ? screen.name : ""
             readonly property bool isPrimary: Boolean(modelData && modelData.isPrimary)
             readonly property bool showsTasks: !root.locked && isPrimary && DesktopFileTasks.tasks.length > 0
-            readonly property bool asks: _holdsQuestion && (root._hasDialog || root._asksName)
-            // One binding reads all of it, so the surface does not go for a moment between two questions.
+            readonly property bool asks: _holdsQuestion && root._shown.what !== ""
             readonly property bool _holdsQuestion: {
                 if (root.locked)
                     return false;
-                if (!root._hasDialog && !root._asksName)
-                    return root._waitsOn === monitor && monitor !== "";
-                const wanted = root._hasDialog ? DesktopDialogs.monitor : DesktopFileTasks.conflictMonitor;
+                const wanted = root._shown.monitor;
+                if (root._shown.what === "")
+                    return wanted !== "" && wanted === monitor;
                 return root._hasMonitor(wanted) ? wanted === monitor : isPrimary;
             }
 
             readonly property var _bar: root.bars.find(bar => bar.screen === screen) ?? null
             readonly property real _barSpace: _bar ? _bar.thickness : 0
             readonly property rect _tasksRect: showsTasks ? Qt.rect(tasks.x, tasks.y, tasks.width, tasks.height) : Qt.rect(0, 0, 0, 0)
-            readonly property Item _question: root._hasDialog ? dialog : question
+            readonly property Item _question: root._shown.what === "dialog" ? dialog : question
             readonly property rect _questionRect: asks ? Qt.rect(_question.x, _question.y, _question.width, _question.height) : Qt.rect(0, 0, 0, 0)
             readonly property bool _isBlurred: mapped && Appearance.settings.material !== "solid"
 
@@ -145,10 +164,15 @@ Item {
                 root.surfaceEffects.setBlurBehind(surface, _isBlurred ? _tasksRect : none, _isBlurred ? _questionRect : none, Design.Metrics.radiusSurface);
             }
 
+            function _answer(number: real, choice: int, forAll: bool): void {
+                root._noteAnswer(Window.active);
+                root._answer(monitor, number, choice, forAll);
+            }
+
             function _focusQuestion(): void {
                 if (!asks)
                     return;
-                if (root._hasDialog)
+                if (root._shown.what === "dialog")
                     dialog.focusCard();
                 else
                     question.forceActiveFocus();
@@ -192,7 +216,8 @@ Item {
                 objectName: "desktopDialog"
                 x: Math.round((surface.width - width) / 2)
                 y: Math.round((surface.height - height) / 2)
-                holds: surface.asks && root._hasDialog
+                number: surface.asks ? root._shown.number : 0
+                onAnswered: root._noteAnswer(surface.Window.active)
                 maximumHeight: surface.height - 2 * Design.Metrics.space32
                 onCardChanged: Qt.callLater(surface._focusQuestion)
             }
@@ -203,12 +228,12 @@ Item {
                 objectName: "nameConflict"
                 x: Math.round((surface.width - width) / 2)
                 y: Math.round((surface.height - height) / 2)
-                visible: surface.asks && !root._hasDialog
+                visible: surface.asks && root._shown.what === "name"
                 conflict: visible ? DesktopFileTasks.conflict : null
                 canReplace: conflict?.canReplace ?? false
-                onSkipRequested: (number, forAll) => root._answer(surface.monitor, number, Files.Skip, forAll)
-                onKeepBothRequested: (number, forAll) => root._answer(surface.monitor, number, Files.KeepBoth, forAll)
-                onReplaceRequested: (number, forAll) => root._answer(surface.monitor, number, Files.Replace, forAll)
+                onSkipRequested: (number, forAll) => surface._answer(number, Files.Skip, forAll)
+                onKeepBothRequested: (number, forAll) => surface._answer(number, Files.KeepBoth, forAll)
+                onReplaceRequested: (number, forAll) => surface._answer(number, Files.Replace, forAll)
             }
         }
     }

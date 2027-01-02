@@ -44,10 +44,13 @@ private:
     /// What the icons themselves tell, without a look at the disk.
     [[nodiscard]] QVariantMap factsOf(const QByteArrayList& names) const;
     [[nodiscard]] QVariantMap values() const;
+    [[nodiscard]] QStringList idsOf(const QByteArrayList& names) const;
     void set(const QString& fact, const QVariant& value);
     /// Starts to read what the icons do not tell.
     void read();
     void readAgain();
+    void takeProperties(const PhosphorServiceFiles::FilePropertiesResult& result);
+    void takeSize(quint64 size);
     void stop();
 
     const DesktopItems& m_items;
@@ -58,16 +61,25 @@ private:
     PhosphorShellDesktop::PictureSize m_picture;
     /// Joins the changes of one moment.
     QTimer m_again;
+    /// The next count of the size: after a change that came during a count, and for a folder, whose content gives no
+    /// change of its row.
+    QTimer m_recount;
 
     /// The dialog. 0 is none.
     quint64 m_number = 0;
     QByteArrayList m_names;
+    /// Which files the facts are about, in the order of `m_names`.
+    QStringList m_ids;
+    /// Of the only icon.
+    qint64 m_changed = 0;
     /// As PropertiesDialog documents them.
     QVariantMap m_facts;
     /// The newest calls.
     quint64 m_fileRead = 0;
     quint64 m_pictureRead = 0;
     quint64 m_linkRead = 0;
+    /// The size did not come yet. It never comes when a part has none.
+    bool m_isCounting = false;
 };
 
 } // namespace PhosphorShellApp

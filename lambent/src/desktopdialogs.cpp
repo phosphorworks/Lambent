@@ -51,6 +51,7 @@ quint64 DesktopDialogs::show(Kind kind, const QString& monitor, const QVariantMa
         tell(before);
         Q_EMIT closed(replaced);
     }
+    Q_EMIT asked();
     return dialog.number;
 }
 

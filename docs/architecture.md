@@ -72,12 +72,17 @@ The libraries are LGPL and own no policy. The shell process and its composition 
 | `DesktopParts` | The desktop icons: makes the parts below, connects them, and gives them to `DesktopLayer.qml`. They stay when the scene loads again |
 | `DesktopItems` | What the desktop shows: the files of its folder and the trash, in the order of the settings |
 | `DesktopMonitors` | The grid of each monitor, as its layer tells it |
-| `DesktopOpener` | Opens the icons, with the values and the token of `AppStarter`. Asks before an app link that the user did not allow |
+| `DesktopOpener` | Opens the icons, with the values and the token of `AppStarter`. Tells which ones need a question first |
 | `DesktopEntryApps` | What the menu of one icon shows about apps: those that open the file, or the actions of an app link and its app in the launcher |
 | `DesktopWallpaper` | Makes a picture of the desktop the wallpaper |
 | `DesktopTasks` | The copies and moves that run, what failed of each action, and the questions about a name that is taken. `DesktopCards.qml` shows them |
 | `DesktopClipboard` | Cut, copy and paste of the desktop, connected to the clipboard of the session |
 | `DesktopNewFiles` | The new folders and files of the menu, each in the cell where the menu opened |
+| `DesktopDialogs` | The dialogs of the desktop that wait for the user, as plain values. `DesktopCards.qml` shows the first one |
+| `DesktopApprovals` | Asks before an app link starts for the first time, and starts it after a yes |
+| `DesktopAppChoice` | Asks which app opens a file |
+| `DesktopTrash` | Tells if the trash is empty, and empties it after a question |
+| `DesktopProperties` | Collects the facts for the properties of the icons, and follows the files while the dialog is open |
 | `SettingsPages` | The addresses of the pages of Facet that the desktop menu opens |
 | `OsdController`, `ToastController` | Send the show request of an IPC call or a notification to the drawer of the bar. `OsdController` refuses an unknown kind of OSD. |
 | `PolkitController`, `PickerController` | The authentication prompt, and the Appearance workspace with its navigation state |

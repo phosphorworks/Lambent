@@ -9,12 +9,15 @@ import Phosphor.Desktop
 Item {
     id: root
 
-    // The monitor of this card has the dialog.
-    property bool holds: false
+    // The dialog that shows here. 0 is none.
+    property real number: 0
     // The room on the monitor.
     property real maximumHeight: 0
 
     property Item card: null
+
+    // The user gave an answer that can give another question.
+    signal answered
 
     function _componentOf(kind: string): Component {
         switch (kind) {
@@ -40,7 +43,7 @@ Item {
     height: card?.height ?? 0
 
     Repeater {
-        model: root.holds && DesktopDialogs.number !== 0 ? [DesktopDialogs.number] : []
+        model: root.number !== 0 ? [root.number] : []
 
         Loader {
             required property real modelData
@@ -65,7 +68,10 @@ Item {
             storeUsable: DesktopDialogs.values.storeUsable ?? true
             homeFolder: DesktopApprovals.homeFolder
             maximumHeight: root.maximumHeight
-            onAllowRequested: token => DesktopApprovals.allow(number, token)
+            onAllowRequested: token => {
+                root.answered();
+                DesktopApprovals.allow(number, token);
+            }
             onRejected: DesktopDialogs.close(number)
         }
     }
@@ -81,7 +87,10 @@ Item {
             label: DesktopDialogs.values.label ?? ""
             mimeType: DesktopDialogs.values.mimeType ?? ""
             typeText: DesktopDialogs.values.typeText ?? ""
-            onPicked: (appId, always) => DesktopAppChoice.pick(number, appId, always)
+            onPicked: (appId, always) => {
+                root.answered();
+                DesktopAppChoice.pick(number, appId, always);
+            }
             onRejected: DesktopDialogs.close(number)
         }
     }
@@ -109,7 +118,10 @@ Item {
 
             objectName: "emptyTrash"
             list: DesktopDialogs.values.list ?? null
-            onEmptyRequested: listId => DesktopTrash.empty(number, listId)
+            onEmptyRequested: listId => {
+                root.answered();
+                DesktopTrash.empty(number, listId);
+            }
             onRejected: DesktopDialogs.close(number)
         }
     }

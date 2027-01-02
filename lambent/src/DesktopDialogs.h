@@ -56,6 +56,8 @@ public:
     void closeAll();
 
 Q_SIGNALS:
+    /// At the end of each show(), also when the new dialog waits.
+    void asked();
     void numberChanged();
     void valuesChanged();
     void closed(quint64 number);

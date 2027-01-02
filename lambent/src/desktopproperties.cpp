@@ -63,6 +63,8 @@ DesktopProperties::DesktopProperties(const DesktopItems& items, DesktopOpener& o
     m_files.setFolder(files.folder());
     m_again.setSingleShot(true);
     m_again.setInterval(100ms);
+    m_recount.setSingleShot(true);
+    connect(&m_recount, &QTimer::timeout, this, &DesktopProperties::read);
 
     connect(&files, &DesktopFolderModel::folderChanged, this, [this, &files] {
         m_files.setFolder(files.folder());
@@ -73,12 +75,12 @@ DesktopProperties::DesktopProperties(const DesktopItems& items, DesktopOpener& o
                     const int row = files.rowOf(name);
                     return row >= first.row() && row <= last.row();
                 });
-                if (isShown) {
+                if (isShown && !m_again.isActive()) {
                     m_again.start();
                 }
             });
     connect(&files, &DesktopFolderModel::rowsRemoved, this, [this] {
-        if (m_number != 0) {
+        if (m_number != 0 && !m_again.isActive()) {
             m_again.start();
         }
     });
@@ -95,25 +97,13 @@ DesktopProperties::DesktopProperties(const DesktopItems& items, DesktopOpener& o
     });
 
     connect(&m_files, &FileProperties::found, this, [this](const FilePropertiesResult& result) {
-        if (result.id != m_fileRead) {
-            return;
-        }
-        if (result.error != FileActionError::NoError) {
-            // A file that changed or went away gives a change of its row too, and then a new read.
-            qCDebug(lcDesktopProperties) << "no properties:" << result.reason;
-            return;
-        }
-        // When a part of it cannot be read now, no new size comes, and the old one is not true any more.
-        m_facts.remove(QStringLiteral("size"));
-        set(QStringLiteral("typeText"), result.typeText);
-        if (result.isAccessKnown) {
-            set(QStringLiteral("canRead"), result.canRead);
-            set(QStringLiteral("canChange"), result.canChange);
+        if (result.id == m_fileRead) {
+            takeProperties(result);
         }
     });
     connect(&m_files, &FileProperties::sized, this, [this](quint64 id, quint64 size) {
         if (id == m_fileRead) {
-            set(QStringLiteral("size"), size);
+            takeSize(size);
         }
     });
     connect(&m_picture, &PictureSize::sized, this, [this](quint64 id, int width, int height) {
@@ -137,6 +127,7 @@ void DesktopProperties::show(const QByteArrayList& names, const QString& monitor
     }
     stop();
     m_names = present;
+    m_ids = idsOf(present);
     m_facts = factsOf(present);
     m_number = m_dialogs.show(DesktopDialogs::Kind::Properties, monitor, values());
     read();
@@ -201,6 +192,16 @@ QVariantMap DesktopProperties::factsOf(const QByteArrayList& names) const
     return facts;
 }
 
+QStringList DesktopProperties::idsOf(const QByteArrayList& names) const
+{
+    QStringList ids;
+    for (const QByteArray& name : names) {
+        const FileEntry* const entry = entryOf(name);
+        ids.append(entry ? toText(entry->id) : QString());
+    }
+    return ids;
+}
+
 QVariantMap DesktopProperties::values() const
 {
     const FileEntry* const entry = m_names.size() == 1 ? entryOf(m_names.constFirst()) : nullptr;
@@ -220,7 +221,12 @@ void DesktopProperties::read()
     m_fileRead = 0;
     m_pictureRead = 0;
     m_linkRead = 0;
+    m_isCounting = false;
+    m_recount.stop();
+    m_files.stop();
+    m_picture.stop();
     const FileEntry* const only = m_names.size() == 1 ? entryOf(m_names.constFirst()) : nullptr;
+    m_changed = only ? only->changed : 0;
     if (only && only->kind == EntryKind::AppLink) {
         m_linkRead = m_opener.readLink(only->fileName);
     }
@@ -231,35 +237,75 @@ void DesktopProperties::read()
     if (m_names.contains(DesktopItems::kTrashName) || (only && (isDesktopFile(*only) || only->isSymlink))) {
         return;
     }
-    QStringList ids;
-    for (const QByteArray& name : std::as_const(m_names)) {
-        const FileEntry* const entry = entryOf(name);
-        ids.append(entry ? toText(entry->id) : QString());
+    m_fileRead = m_files.read(m_names, m_ids);
+    m_isCounting = true;
+}
+
+void DesktopProperties::takeProperties(const FilePropertiesResult& result)
+{
+    // Each fact that does not come now can be about an older state.
+    for (const QString& fact : {QStringLiteral("typeText"), QStringLiteral("canRead"), QStringLiteral("canChange")}) {
+        m_facts.remove(fact);
     }
-    m_fileRead = m_files.read(m_names, ids);
+    if (result.error != FileActionError::NoError) {
+        qCWarning(lcDesktopProperties) << "no properties:" << result.reason;
+        m_isCounting = false;
+        m_facts.remove(QStringLiteral("size"));
+    } else {
+        m_facts.insert(QStringLiteral("typeText"), result.typeText);
+        if (result.isAccessKnown) {
+            m_facts.insert(QStringLiteral("canRead"), result.canRead);
+            m_facts.insert(QStringLiteral("canChange"), result.canChange);
+        }
+    }
+    m_dialogs.setValues(m_number, values());
+}
+
+void DesktopProperties::takeSize(quint64 size)
+{
+    using namespace std::chrono_literals;
+    m_isCounting = false;
+    set(QStringLiteral("size"), size);
+    if (m_recount.isActive()) {
+        // A change came during the count. The pause keeps the disk free while a file grows.
+        m_recount.start(1s);
+    } else if (std::ranges::any_of(m_names, [this](const QByteArray& name) {
+                   const FileEntry* const entry = entryOf(name);
+                   return entry && entry->kind == EntryKind::Folder;
+               })) {
+        m_recount.start(5s);
+    }
 }
 
 void DesktopProperties::readAgain()
 {
+    using namespace std::chrono_literals;
     const QByteArrayList present = presentOf(m_names);
     if (present.isEmpty()) {
         m_dialogs.close(m_number);
         return;
     }
-    const QVariantMap facts = factsOf(present);
-    const auto isNew = [&](const QString& fact) {
-        return facts.value(fact) != m_facts.value(fact);
-    };
-    if (present != m_names || isNew(QStringLiteral("kind")) || isNew(QStringLiteral("linkTarget"))) {
+    const QStringList ids = idsOf(present);
+    const bool isOther = present != m_names || ids != m_ids;
+    const FileEntry* const only = present.size() == 1 ? entryOf(present.constFirst()) : nullptr;
+    if (isOther) {
         m_facts.clear();
-    } else if (isNew(QStringLiteral("modified"))) {
+    } else if (only && only->changed != m_changed) {
+        // No signal comes for a picture that is broken now.
         m_facts.remove(QStringLiteral("pictureWidth"));
         m_facts.remove(QStringLiteral("pictureHeight"));
     }
     m_names = present;
-    // The old rights and the old size stay until the new ones come, so their rows do not go away for a moment.
-    m_facts.insert(facts);
+    m_ids = ids;
+    // The old size of the same file stays until the new one comes, so its row does not go away for a moment.
+    m_facts.insert(factsOf(present));
     m_dialogs.setValues(m_number, values());
+    if (m_isCounting && !isOther) {
+        // A new read would start the count at zero, and a file that grows would never get a size. The time is for a
+        // count that has no end, because a part has no size or a disk hangs.
+        m_recount.start(30s);
+        return;
+    }
     read();
 }
 
@@ -267,11 +313,14 @@ void DesktopProperties::stop()
 {
     m_number = 0;
     m_names.clear();
+    m_ids.clear();
     m_facts.clear();
+    m_isCounting = false;
     m_fileRead = 0;
     m_pictureRead = 0;
     m_linkRead = 0;
     m_again.stop();
+    m_recount.stop();
     m_files.stop();
     m_picture.stop();
 }

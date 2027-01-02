@@ -17,7 +17,9 @@
 #include <PhosphorShellDesktop/MonitorIconsModel.h>
 #include <PhosphorShellLauncher/AppsProvider.h>
 
+#include <QDateTime>
 #include <QDir>
+#include <QFileInfo>
 #include <QFile>
 #include <QGuiApplication>
 #include <QHash>
@@ -37,6 +39,9 @@
 
 using namespace Qt::StringLiterals;
 using PhosphorServiceFiles::DesktopFolderModel;
+using PhosphorServiceFiles::FileAction;
+using PhosphorServiceFiles::FileActionError;
+using PhosphorServiceFiles::FileActionResult;
 using PhosphorServiceFiles::FileActions;
 using PhosphorServiceFiles::FileOpenFailure;
 using PhosphorServiceFiles::FolderState;
@@ -989,7 +994,7 @@ private Q_SLOTS:
             write(m_home->filePath(u"data/Trash/files/"_s + name), "12345");
         };
         const auto left = [this] {
-            return QDir(m_home->filePath(u"data/Trash/files"_s)).entryList(QDir::Files, QDir::Name);
+            return QDir(m_home->filePath(u"data/Trash/files"_s)).entryList(QDir::Files | QDir::Hidden, QDir::Name);
         };
         put(u"a"_s);
         put(u"b"_s);
@@ -1038,11 +1043,16 @@ private Q_SLOTS:
 
         // What came after the question stays.
         put(u"e"_s);
+        finished.clear();
         trash.empty(dialogs.number(), list().value(u"id"_s).toULongLong());
-        QTRY_COMPARE(left(), QStringList{u"e"_s});
+        QTRY_COMPARE(finished.size(), 1);
+        const auto result = finished.at(0).at(0).value<FileActionResult>();
+        QCOMPARE(result.action, FileAction::EmptyTrash);
+        QCOMPARE(result.error, FileActionError::NoError);
+        QCOMPARE(left(), QStringList{u"e"_s});
         QCOMPARE(dialogs.number(), 0);
         QCOMPARE(m_parts->tasks.tasks().size(), 0);
-        QVERIFY(!trash.isEmpty());
+        QTRY_COMPARE(trash.count(), 1);
     }
     void theProperties()
     {
@@ -1096,6 +1106,21 @@ private Q_SLOTS:
         QVERIFY(dialogs.values().value(u"previewPath"_s).toString().endsWith(u"/Desktop/p.png"_s));
         QTRY_COMPARE(fact(u"pictureWidth"_s).toInt(), 7);
         QCOMPARE(fact(u"pictureHeight"_s).toInt(), 5);
+        // Another file with the same name and the same time takes its place, and it is no picture that shows.
+        const quint64 picture = dialogs.number();
+        const QDateTime time = QFileInfo(desktop(u"p.png"_s)).lastModified();
+        write(m_home->filePath(u"new.png"_s), "broken");
+        {
+            QFile file(m_home->filePath(u"new.png"_s));
+            QVERIFY(file.open(QIODevice::ReadWrite));
+            QVERIFY(file.setFileTime(time, QFileDevice::FileModificationTime));
+        }
+        QCOMPARE(::rename(QFile::encodeName(m_home->filePath(u"new.png"_s)).constData(),
+                          QFile::encodeName(desktop(u"p.png"_s)).constData()),
+                 0);
+        QTRY_COMPARE(fact(u"size"_s).toInt(), 6);
+        QVERIFY(!fact(u"pictureWidth"_s).isValid());
+        QCOMPARE(dialogs.number(), picture);
         show({"App.desktop"});
         QCOMPARE(fact(u"mayLaunch"_s), QVariant(false));
         QTRY_VERIFY(fact(u"commandText"_s).toString().endsWith(u" one"_s));
@@ -1115,10 +1140,13 @@ private Q_SLOTS:
         QCOMPARE(fact(u"files"_s).toInt(), 2);
         const qint64 size = 6 + 5 + QFileInfo(desktop(u"p.png"_s)).size();
         QTRY_COMPARE(fact(u"size"_s).toLongLong(), size);
+        // The content of a folder gives no change on the desktop, so the dialog counts again.
+        write(desktop(u"Work/c"_s), "12345");
+        QTRY_COMPARE_WITH_TIMEOUT(fact(u"size"_s).toLongLong(), size + 5, 15000);
         // The dialog follows the files that are left, and goes with the last one.
         QVERIFY(QFile::remove(desktop(u"p.png"_s)));
         QTRY_COMPARE(fact(u"count"_s).toInt(), 2);
-        QTRY_COMPARE(fact(u"size"_s).toLongLong(), 11);
+        QTRY_COMPARE(fact(u"size"_s).toLongLong(), 16);
         show({"a.txt"});
         QVERIFY(QFile::remove(desktop(u"a.txt"_s)));
         QTRY_COMPARE(dialogs.number(), 0);
