@@ -1,0 +1,512 @@
+// SPDX-FileCopyrightText: 2026 Phosphor Works Team
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+// The values for the card of the copies and moves. The first part maps results as plain data. The second part runs
+// real actions in a temporary folder, which is also the home folder.
+
+#include "DesktopItems.h"
+#include "DesktopSettings.h"
+#include "DesktopTasks.h"
+
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QGuiApplication>
+#include <QLocale>
+#include <QSignalSpy>
+#include <QTemporaryDir>
+#include <QTest>
+
+#include <memory>
+
+using namespace Qt::StringLiterals;
+using namespace std::chrono_literals;
+using namespace PhosphorServiceFiles;
+namespace Values = PhosphorShellApp::FileTaskValues;
+using PhosphorShellApp::DesktopItems;
+using PhosphorShellApp::DesktopSettings;
+using PhosphorShellApp::DesktopTasks;
+using Values::Transfer;
+
+namespace {
+
+const Transfer kMove{.kind = Transfer::Kind::MoveHere, .entries = {"/other/a.txt"}};
+
+FileActionFailure failureOf(const QByteArray& name, FileActionError error)
+{
+    FileActionFailure failure;
+    failure.fileName = name;
+    failure.error = error;
+    return failure;
+}
+
+FileActionResult failed(const FileActionFailure& failure)
+{
+    FileActionResult result;
+    result.action = FileAction::Move;
+    result.error = failure.error;
+    result.failures = {failure};
+    return result;
+}
+
+/// The values of the one failure at the end of `kMove`.
+QVariantMap endOf(const FileActionFailure& failure)
+{
+    const std::optional<QVariantMap> end = Values::ofEnd(kMove, failed(failure));
+    return end ? end->value(u"failures"_s).toList().value(0).toMap() : QVariantMap();
+}
+
+} // namespace
+
+class TestDesktopTasks : public QObject
+{
+    Q_OBJECT
+
+    std::unique_ptr<QTemporaryDir> m_home;
+    std::unique_ptr<DesktopSettings> m_settings;
+    std::unique_ptr<DesktopItems> m_items;
+    std::unique_ptr<FileActions> m_actions;
+    std::unique_ptr<DesktopTasks> m_tasks;
+
+    void write(const QString& path, const QByteArray& content = "x")
+    {
+        QFile file(m_home->filePath(path));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        QCOMPARE(file.write(content), content.size());
+    }
+    [[nodiscard]] QByteArray pathOf(const QString& name) const
+    {
+        return QFile::encodeName(m_home->filePath(name));
+    }
+    [[nodiscard]] QVariantMap first() const
+    {
+        return m_tasks->tasks().value(0).toMap();
+    }
+    [[nodiscard]] FileConflict conflict() const
+    {
+        return m_tasks->conflict().value<FileConflict>();
+    }
+
+private Q_SLOTS:
+    void init()
+    {
+        QLocale::setDefault(QLocale(QLocale::English, QLocale::UnitedStates));
+        m_home = std::make_unique<QTemporaryDir>();
+        for (const char* const folder : {"Desktop", "other", "config", "data", "cache", "state"}) {
+            QVERIFY(QDir(m_home->path()).mkdir(QString::fromLatin1(folder)));
+        }
+        write(u"config/user-dirs.dirs"_s, "XDG_DESKTOP_DIR=\"$HOME/Desktop\"\n");
+        qputenv("HOME", QFile::encodeName(m_home->path()));
+        qputenv("XDG_CONFIG_HOME", pathOf(u"config"_s));
+        qputenv("XDG_DATA_HOME", pathOf(u"data"_s));
+        qputenv("XDG_CACHE_HOME", pathOf(u"cache"_s));
+        qputenv("XDG_STATE_HOME", pathOf(u"state"_s));
+        m_settings = std::make_unique<DesktopSettings>(m_home->filePath(u"desktop.json"_s));
+        m_items = std::make_unique<DesktopItems>(*m_settings, m_home->filePath(u"state/allowed.json"_s));
+        QVERIFY(m_items->files().folder().startsWith(m_home->path() + u'/'));
+        m_actions = std::make_unique<FileActions>();
+        m_actions->setFolder(m_items->files().folder());
+        m_tasks = std::make_unique<DesktopTasks>(*m_actions, *m_items);
+    }
+    void cleanup()
+    {
+        m_tasks.reset();
+        m_actions.reset();
+        m_items.reset();
+        m_settings.reset();
+    }
+
+    // --- The values ---
+
+    void causes_data()
+    {
+        QTest::addColumn<FileActionError>("error");
+        QTest::addColumn<QString>("cause");
+        QTest::newRow("full disk") << FileActionError::DiskFull << u"diskFull"_s;
+        QTest::newRow("no permission") << FileActionError::NoPermission << u"noPermission"_s;
+        QTest::newRow("another file") << FileActionError::ChangedSince << u"changed"_s;
+        QTest::newRow("gone") << FileActionError::SourceMissing << u"missing"_s;
+        QTest::newRow("into itself") << FileActionError::IntoItself << u"intoItself"_s;
+        QTest::newRow("no cause of its own") << FileActionError::OtherError << u"other"_s;
+    }
+    void causes()
+    {
+        QFETCH(const FileActionError, error);
+        QFETCH(const QString, cause);
+        const QVariantMap values = endOf(failureOf("/other/a.txt", error));
+        QCOMPARE(values.value(u"cause"_s).toString(), cause);
+        QCOMPARE(values.value(u"label"_s).toString(), u"a.txt"_s);
+        QCOMPARE(values.value(u"fileName"_s).toByteArray(), "/other/a.txt");
+        QVERIFY(!values.contains(u"original"_s));
+    }
+
+    void whatIsLeftOfTheOriginal()
+    {
+        FileActionFailure failure = failureOf("/other/a.txt", FileActionError::SourceKept);
+        failure.newName = "a 2.txt";
+        failure.outcome = FileOutcome::BothStay;
+        QVariantMap values = endOf(failure);
+        QCOMPARE(values.value(u"original"_s).toString(), u"whole"_s);
+        QCOMPARE(values.value(u"newLabel"_s).toString(), u"a 2.txt"_s);
+
+        failure.outcome = FileOutcome::OriginalPartial;
+        values = endOf(failure);
+        QCOMPARE(values.value(u"original"_s).toString(), u"part"_s);
+        QCOMPARE(values.value(u"originalHasMore"_s).toBool(), true);
+        failure.isNewComplete = true;
+        QCOMPARE(endOf(failure).value(u"originalHasMore"_s).toBool(), false);
+
+        failure.outcome = FileOutcome::OriginalGone;
+        values = endOf(failure);
+        QCOMPARE(values.value(u"original"_s).toString(), u"gone"_s);
+        QCOMPARE(values.value(u"isIncomplete"_s).toBool(), false);
+
+        // Without a new one, the file is lost. The card must not tell where the copy is.
+        failure.newName.clear();
+        values = endOf(failure);
+        QVERIFY(!values.contains(u"original"_s));
+        QCOMPARE(values.value(u"cause"_s).toString(), u"missing"_s);
+        failure.canOriginalBeThere = true;
+        QCOMPARE(endOf(failure).value(u"cause"_s).toString(), u"other"_s);
+
+        // The copy has only a hidden name, and the user needs it.
+        failure.hasHiddenCopy = true;
+        failure.hiddenNames = {".phosphor-1"};
+        values = endOf(failure);
+        QCOMPARE(values.value(u"original"_s).toString(), u"gone"_s);
+        QCOMPARE(values.value(u"hiddenRest"_s).toString(), u".phosphor-1"_s);
+    }
+
+    /// The card takes each entry with `originalHasMore` off `done`.
+    void theCountHasEachDoubtfulOne()
+    {
+        FileActionFailure failure = failureOf("/other/b", FileActionError::SourceKept);
+        failure.outcome = FileOutcome::OriginalPartial;
+        FileActionResult result = failed(failure);
+        result.fileNames = {"a"};
+        QCOMPARE(Values::ofEnd(kMove, result)->value(u"done"_s).toInt(), 2);
+        result.failures[0].isNewComplete = true;
+        QCOMPARE(Values::ofEnd(kMove, result)->value(u"done"_s).toInt(), 1);
+    }
+
+    void aStopByTheUser()
+    {
+        FileActionFailure failure = failureOf("/other/a.txt", FileActionError::Canceled);
+        QVERIFY(!Values::ofEnd(kMove, failed(failure)));
+        failure.hiddenNames = {".phosphor-1"};
+        QCOMPARE(endOf(failure).value(u"cause"_s).toString(), u"canceled"_s);
+        QCOMPARE(endOf(failure).value(u"hiddenRest"_s).toString(), u".phosphor-1"_s);
+    }
+
+    void aCallThatDidNotBegin()
+    {
+        FileActionResult result;
+        result.error = FileActionError::FolderUnusable;
+        const Transfer two{.kind = Transfer::Kind::CopyHere, .entries = {"/other/a", "/other/b"}};
+        const std::optional<QVariantMap> end = Values::ofEnd(two, result);
+        QVERIFY(end);
+        QCOMPARE(end->value(u"done"_s).toInt(), 0);
+        const QVariantList failures = end->value(u"failures"_s).toList();
+        QCOMPARE(failures.size(), 2);
+        QCOMPARE(failures[1].toMap().value(u"label"_s).toString(), u"b"_s);
+        QCOMPARE(failures[1].toMap().value(u"cause"_s).toString(), u"folderUnusable"_s);
+    }
+
+    void progress()
+    {
+        FileTransferProgress progress;
+        progress.label = u"a.txt"_s;
+        QCOMPARE(Values::ofProgress(progress, 0, 100).value(u"value"_s).toDouble(), -1.0);
+        progress.isTotalKnown = true;
+        progress.bytesDone = 2'000'000;
+        progress.bytesTotal = 8'000'000;
+        QVariantMap values = Values::ofProgress(progress, 2'000'000, 999);
+        QCOMPARE(values.value(u"value"_s).toDouble(), 0.25);
+        QCOMPARE(values.value(u"rate"_s).toString(), QString());
+        values = Values::ofProgress(progress, 2'000'000, 2000);
+        QCOMPARE(values.value(u"rate"_s).toString(), u"1.0 MB/s"_s);
+        QCOMPARE(values.value(u"current"_s).toString(), u"a.txt"_s);
+    }
+
+    void undoOfATrash()
+    {
+        FileActionResult result;
+        result.action = FileAction::MoveToTrash;
+        result.isUndo = true;
+        QVERIFY(!Values::ofUndo(result));
+        result.error = FileActionError::PartlyRemoved;
+        result.undoNames = {"a", "b"};
+        // The library gives an entry that came back in part in both lists.
+        result.fileNames = {"a"};
+        const FileActionFailure part = failureOf("a", FileActionError::PartlyRemoved);
+        FileActionFailure rest = failureOf("b", FileActionError::NoPermission);
+        rest.isInTrash = true;
+        result.failures = {part, rest};
+        const std::optional<QVariantMap> values = Values::ofUndo(result);
+        QVERIFY(values);
+        QCOMPARE(values->value(u"undo"_s).toString(), u"trash"_s);
+        QCOMPARE(values->value(u"partial"_s).toStringList(), QStringList{u"a"_s});
+        QCOMPARE(values->value(u"count"_s).toInt(), 2);
+        QCOMPARE(values->value(u"done"_s).toInt(), 1);
+        QCOMPARE(values->value(u"cause"_s).toString(), u"noPermission"_s);
+        QCOMPARE(values->value(u"inTrash"_s).toString(), u"seen"_s);
+    }
+
+    /// Another program took the file away during the copy back, so both are gone.
+    void undoOfAMoveThatLostTheFile()
+    {
+        FileActionFailure failure = failureOf("a.txt", FileActionError::SourceMissing);
+        failure.outcome = FileOutcome::OriginalGone;
+        failure.oldName = "a.txt";
+        failure.oldFolder = "/other";
+        FileActionResult result = failed(failure);
+        result.isUndo = true;
+        result.undoNames = {"a.txt"};
+        result.count = 1;
+        const auto first = [&] {
+            return Values::ofUndo(result)->value(u"failures"_s).toList().value(0).toMap();
+        };
+        QCOMPARE(first().value(u"isBack"_s).toBool(), false);
+        QCOMPARE(first().value(u"original"_s).toString(), u"gone"_s);
+        QCOMPARE(first().value(u"originalCanBeThere"_s).toBool(), false);
+        QVERIFY(!first().contains(u"isIncomplete"_s));
+        result.failures[0].canOriginalBeThere = true;
+        QCOMPARE(first().value(u"originalCanBeThere"_s).toBool(), true);
+    }
+
+    /// The disk reported an error for an entry that has its name again.
+    void undoOfARename()
+    {
+        FileActionResult result;
+        result.action = FileAction::Rename;
+        result.isUndo = true;
+        result.error = FileActionError::OtherError;
+        result.undoNames = {"new 1", "new 2"};
+        result.fileNames = {"old 1", "old 2"};
+        result.oldNames = {"new 1", "new 2"};
+        result.failures = {failureOf("new 2", FileActionError::OtherError)};
+        // The card has no text for it, so there is no row that stays for ever.
+        QVERIFY(!Values::ofUndo(result));
+        result.fileNames.removeLast();
+        result.oldNames.removeLast();
+        const std::optional<QVariantMap> values = Values::ofUndo(result);
+        QVERIFY(values);
+        QCOMPARE(values->value(u"count"_s).toInt(), 2);
+        QCOMPARE(values->value(u"done"_s).toInt(), 1);
+        QCOMPARE(values->value(u"cause"_s).toString(), u"other"_s);
+    }
+
+    void severalNewNames()
+    {
+        FileActionResult result;
+        result.action = FileAction::Rename;
+        result.error = FileActionError::OtherError;
+        result.fileNames = {"x 1"};
+        QCOMPARE(Values::ofRename({"a", "b"}, result)->value(u"done"_s).toInt(), 1);
+        result.fileNames = {"x 1", "x 2"};
+        QVERIFY(!Values::ofRename({"a", "b"}, result));
+    }
+
+    void openedFiles()
+    {
+        const auto entryOf = [](const QByteArray& name) {
+            return Values::OpenedEntry{.label = QString::fromUtf8(name),
+                                       .isInFolder = name == "link",
+                                       .isAppLink = name == "app"};
+        };
+        using Error = FileOpener::Error;
+        // Each of these gets a question of its own.
+        QVERIFY(!Values::ofOpen({{"a", Error::NoApp, {}}}, 1, entryOf));
+        std::optional<QVariantMap> values =
+            Values::ofOpen({{"a", Error::NoApp, {}}, {"link", Error::FileMissing, {}}}, 3, entryOf);
+        QVERIFY(values);
+        QCOMPARE(values->value(u"failed"_s).toInt(), 1);
+        QCOMPARE(values->value(u"count"_s).toInt(), 3);
+        QCOMPARE(values->value(u"cause"_s).toString(), u"targetMissing"_s);
+        values = Values::ofOpen({{"gone", Error::FileMissing, {}}}, 1, entryOf);
+        QCOMPARE(values->value(u"cause"_s).toString(), u"missing"_s);
+        QCOMPARE(values->value(u"open"_s).toString(), u"file"_s);
+        values = Values::ofOpen({{"app", Error::ProgramMissing, {}, u"Editor"_s}}, 1, entryOf);
+        QCOMPARE(values->value(u"cause"_s).toString(), u"noProgram"_s);
+        QCOMPARE(values->value(u"open"_s).toString(), u"app"_s);
+        QCOMPARE(values->value(u"appName"_s).toString(), u"Editor"_s);
+    }
+
+    // --- The tasks ---
+
+    void aShortCopyShowsNoCard()
+    {
+        write(u"other/a.txt"_s);
+        m_tasks->setShowDelay(1h);
+        QSignalSpy changed(m_tasks.get(), &DesktopTasks::tasksChanged);
+        QSignalSpy finished(m_actions.get(), &FileActions::finished);
+        QVERIFY(m_tasks->start({.kind = Transfer::Kind::CopyHere, .entries = {pathOf(u"other/a.txt"_s)}}) > 0);
+        QTRY_COMPARE(finished.size(), 1);
+        QVERIFY(QFileInfo::exists(m_home->filePath(u"Desktop/a.txt"_s)));
+        QCOMPARE(changed.size(), 0);
+        QVERIFY(m_tasks->tasks().isEmpty());
+    }
+
+    void onlyWhatFailedIsTriedAgain()
+    {
+        write(u"other/a.txt"_s);
+        m_tasks->setShowDelay(1h);
+        const QByteArray missing = pathOf(u"other/b.txt"_s);
+        const quint64 id =
+            m_tasks->start({.kind = Transfer::Kind::CopyHere, .entries = {pathOf(u"other/a.txt"_s), missing}});
+        // It shows at once, because it has something to tell.
+        QTRY_COMPARE(m_tasks->tasks().size(), 1);
+        QCOMPARE(first().value(u"id"_s).toULongLong(), id);
+        QCOMPARE(first().value(u"isEnded"_s).toBool(), true);
+        QCOMPARE(first().value(u"count"_s).toInt(), 2);
+        QCOMPARE(first().value(u"done"_s).toInt(), 1);
+        const QVariantList failures = first().value(u"failures"_s).toList();
+        QCOMPARE(failures.size(), 1);
+        QCOMPARE(failures[0].toMap().value(u"fileName"_s).toByteArray(), missing);
+
+        // A name that the task does not have starts nothing.
+        m_tasks->retry(id, {QByteArray("/etc/passwd")});
+        QCOMPARE(m_tasks->tasks().size(), 1);
+        write(u"other/b.txt"_s);
+        QSignalSpy finished(m_actions.get(), &FileActions::finished);
+        m_tasks->retry(id, {missing});
+        QVERIFY(m_tasks->tasks().isEmpty());
+        QTRY_COMPARE(finished.size(), 1);
+        QVERIFY(QFileInfo::exists(m_home->filePath(u"Desktop/b.txt"_s)));
+        QVERIFY(!QFileInfo::exists(m_home->filePath(u"Desktop/a 2.txt"_s)));
+        QVERIFY(m_tasks->tasks().isEmpty());
+    }
+
+    void aNameThatIsTaken()
+    {
+        write(u"other/a.txt"_s, "new");
+        write(u"Desktop/a.txt"_s, "old");
+        m_tasks->setShowDelay(0ms);
+        QVERIFY(m_tasks->conflict().value<FileConflict>() == FileConflict());
+        const quint64 id = m_tasks->start({.kind = Transfer::Kind::CopyHere, .entries = {pathOf(u"other/a.txt"_s)}});
+        QTRY_COMPARE(conflict().id, id);
+        QCOMPARE(conflict().label, u"a.txt"_s);
+        // The task runs, so it shows and cannot be dismissed.
+        QTRY_COMPARE(m_tasks->tasks().size(), 1);
+        m_tasks->dismiss(id);
+        QCOMPARE(m_tasks->tasks().size(), 1);
+
+        QSignalSpy finished(m_actions.get(), &FileActions::finished);
+        m_tasks->answer(conflict().question + 1, FileConflictAnswer::Skip, false);
+        QCOMPARE(conflict().id, id);
+        // QML gives this for a value that it does not know.
+        m_tasks->answer(conflict().question, FileConflictAnswer(0), false);
+        QCOMPARE(conflict().id, id);
+        m_tasks->answer(conflict().question, FileConflictAnswer::KeepBoth, false);
+        QCOMPARE(conflict().id, 0);
+        QTRY_COMPARE(finished.size(), 1);
+        QVERIFY(QFileInfo::exists(m_home->filePath(u"Desktop/a 2.txt"_s)));
+        QVERIFY(m_tasks->tasks().isEmpty());
+    }
+
+    /// The dialog starts again with each signal, so the switch in it would go off.
+    void aQuestionThatWaitsDoesNotTouchTheFirst()
+    {
+        for (const QString& name : {u"a.txt"_s, u"b.txt"_s}) {
+            write(u"other/"_s + name, "new");
+            write(u"Desktop/"_s + name, "old");
+        }
+        QSignalSpy asked(m_actions.get(), &FileActions::conflict);
+        QSignalSpy changed(m_tasks.get(), &DesktopTasks::conflictChanged);
+        const quint64 first = m_tasks->start(
+            {.kind = Transfer::Kind::CopyHere, .entries = {pathOf(u"other/a.txt"_s)}, .monitor = u"DP-1"_s});
+        QTRY_COMPARE(asked.size(), 1);
+        FileConflict second = conflict();
+        second.id = first + 1000;
+        second.question += 1000;
+        Q_EMIT m_actions->conflict(second);
+        QCOMPARE(changed.size(), 1);
+        QCOMPARE(conflict().id, first);
+        QCOMPARE(m_tasks->conflictMonitor(), u"DP-1"_s);
+        m_tasks->answer(conflict().question, FileConflictAnswer::Skip, false);
+        QCOMPARE(changed.size(), 2);
+        QCOMPARE(conflict().id, second.id);
+        QCOMPARE(m_tasks->conflictMonitor(), QString());
+    }
+
+    /// The wait for an answer is no work, and nobody copied the bytes of a skipped file.
+    void theRateHasOnlyTheWork()
+    {
+        write(u"other/a.txt"_s, "new");
+        write(u"Desktop/a.txt"_s, "old");
+        m_tasks->setShowDelay(0ms);
+        FileTransferProgress progress;
+        progress.id = m_tasks->start({.kind = Transfer::Kind::CopyHere, .entries = {pathOf(u"other/a.txt"_s)}});
+        QTRY_COMPARE(conflict().id, progress.id);
+        QTRY_COMPARE(m_tasks->tasks().size(), 1);
+        const auto rateAt = [&](quint64 copied, quint64 skipped) {
+            progress.bytesCopied = copied;
+            progress.bytesDone = copied + skipped;
+            Q_EMIT m_actions->transferProgress(progress);
+            return first().value(u"rate"_s).toString();
+        };
+        QCOMPARE(rateAt(1'000'000, 0), QString());
+        QTest::qWait(1100);
+        // 2 MB in at least 1.1 s, and not the 900 MB that the user skipped.
+        const QString rate = rateAt(3'000'000, 900'000'000);
+        const QString unit = rate.section(u' ', 1, 1);
+        const double number = rate.section(u' ', 0, 0).toDouble();
+        QVERIFY2(number > 0 && (unit == u"kB/s"_s || (unit == u"MB/s"_s && number < 2)), qPrintable(rate));
+        Q_EMIT m_actions->conflict(conflict());
+        QCOMPARE(first().value(u"rate"_s).toString(), QString());
+        QCOMPARE(rateAt(4'000'000, 900'000'000), QString());
+    }
+
+    void aStopEndsTheQuestion()
+    {
+        write(u"other/a.txt"_s, "new");
+        write(u"Desktop/a.txt"_s, "old");
+        m_tasks->setShowDelay(0ms);
+        const quint64 id = m_tasks->start({.kind = Transfer::Kind::CopyHere, .entries = {pathOf(u"other/a.txt"_s)}});
+        QTRY_COMPARE(conflict().id, id);
+        QTRY_COMPARE(m_tasks->tasks().size(), 1);
+        m_tasks->stop(id);
+        QTRY_COMPARE(conflict().id, 0);
+        // Nothing is left to tell.
+        QTRY_VERIFY(m_tasks->tasks().isEmpty());
+        QCOMPARE(QDir(m_home->filePath(u"Desktop"_s)).entryList(QDir::Files | QDir::Hidden), QStringList{u"a.txt"_s});
+    }
+
+    void aRenameWhoseFieldIsGone()
+    {
+        QSignalSpy finished(m_actions.get(), &FileActions::finished);
+        auto layer = std::make_unique<QObject>();
+        m_tasks->waitForRename(m_actions->rename("gone.txt", u"1:1"_s, u"b.txt"_s), {"gone.txt"}, layer.get());
+        QTRY_COMPARE(finished.size(), 1);
+        QVERIFY(m_tasks->tasks().isEmpty()); // the layer shows it
+
+        m_tasks->waitForRename(m_actions->rename("gone.txt", u"1:1"_s, u"b.txt"_s), {"gone.txt"}, layer.get());
+        layer.reset();
+        QTRY_COMPARE(m_tasks->tasks().size(), 1);
+        QCOMPARE(first().value(u"isRename"_s).toBool(), true);
+        QCOMPARE(first().value(u"label"_s).toString(), u"gone.txt"_s);
+        m_tasks->dismiss(first().value(u"id"_s).toULongLong());
+        QVERIFY(m_tasks->tasks().isEmpty());
+    }
+
+    void anUndoThatFails()
+    {
+        write(u"Desktop/a.txt"_s);
+        QSignalSpy finished(m_actions.get(), &FileActions::finished);
+        QTRY_COMPARE(m_items->files().rowCount(), 1);
+        const QString id = m_items->files().index(0).data(DesktopFolderModel::FileIdRole).toString();
+        m_actions->rename("a.txt", id, u"b.txt"_s);
+        QTRY_COMPARE(finished.size(), 1);
+        QVERIFY(m_tasks->tasks().isEmpty());
+        QVERIFY(QFile::remove(m_home->filePath(u"Desktop/b.txt"_s)));
+        m_actions->undo();
+        QTRY_COMPARE(m_tasks->tasks().size(), 1);
+        QCOMPARE(first().value(u"undo"_s).toString(), u"rename"_s);
+        QCOMPARE(first().value(u"label"_s).toString(), u"b.txt"_s);
+        // Its id meets no action.
+        QVERIFY(first().value(u"id"_s).toULongLong() >= quint64(1) << 52);
+    }
+};
+
+QTEST_MAIN(TestDesktopTasks)
+#include "test_desktop_tasks.moc"

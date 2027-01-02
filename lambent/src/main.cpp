@@ -82,6 +82,7 @@
 #include <PhosphorServiceBluetooth/QmlRegistration.h>
 #include <PhosphorServiceBrightness/BrightnessHost.h>
 #include <PhosphorServiceBrightness/QmlRegistration.h>
+#include <PhosphorServiceClipboard/ClipboardFormats.h>
 #include <PhosphorServiceClipboard/QmlRegistration.h>
 #include <PhosphorServiceFiles/QmlRegistration.h>
 #include <PhosphorServiceIconTheme/QmlRegistration.h>
@@ -114,7 +115,6 @@
 #include <QCoreApplication>
 #include <QDBusConnection>
 #include <QDBusMessage>
-#include <QDesktopServices>
 #include <QElapsedTimer>
 #include <QEventLoop>
 #include <QFileInfo>
@@ -761,10 +761,9 @@ int main(int argc, char* argv[])
                      });
     // How the desktop shows its icons. Before the engine, as the bell.
     PhosphorShellApp::DesktopSettings desktopSettings;
-    PhosphorShellApp::DesktopParts desktopParts(desktopSettings, appStarter, PhosphorPaths::appStateDir(),
-                                                [](const QUrl& location) {
-                                                    return QDesktopServices::openUrl(location);
-                                                });
+    PhosphorShellApp::DesktopParts desktopParts(desktopSettings, appStarter, PhosphorPaths::appStateDir());
+    PhosphorServiceClipboard::ClipboardFormats desktopClipboardFormats;
+    desktopParts.clipboard.connectTo(desktopClipboardFormats);
     bool appearanceMotionEnabled = true;
     auto syncBellReducedMotion = [&shellMotion, &appearanceMotionEnabled, &systemBellController] {
         systemBellController.setReducedMotion(shellMotion.reducedMotion() || !appearanceMotionEnabled);

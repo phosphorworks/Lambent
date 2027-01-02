@@ -1,0 +1,110 @@
+// SPDX-FileCopyrightText: 2026 Phosphor Works Team
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+
+#include "FileTaskValues.h"
+
+#include <PhosphorServiceFiles/FileTransfer.h>
+
+#include <QElapsedTimer>
+#include <QHash>
+#include <QList>
+#include <QObject>
+#include <QPointer>
+#include <QVariantList>
+
+#include <chrono>
+#include <functional>
+#include <vector>
+
+namespace PhosphorShellApp {
+
+class DesktopItems;
+
+/// The copies and moves of the desktop that run, what failed of each action, and the questions about a name that is
+/// taken. It is the one owner of the values for the card `FileTasks` and of the questions for `NameConflictDialog`.
+class DesktopTasks : public QObject
+{
+    Q_OBJECT
+    Q_DISABLE_COPY_MOVE(DesktopTasks)
+    Q_PROPERTY(QVariantList tasks READ tasks NOTIFY tasksChanged)
+    /// The oldest question with no answer, or null.
+    Q_PROPERTY(QVariant conflict READ conflict NOTIFY conflictChanged)
+    /// The monitor on which the user started the action of `conflict`. Empty when nobody knows it.
+    Q_PROPERTY(QString conflictMonitor READ conflictMonitor NOTIFY conflictChanged)
+
+public:
+    /// Both must live longer.
+    DesktopTasks(PhosphorServiceFiles::FileActions& actions, const DesktopItems& items, QObject* parent = nullptr);
+
+    /// A shorter copy or move shows no card while it runs.
+    void setShowDelay(std::chrono::milliseconds delay);
+
+    [[nodiscard]] QVariantList tasks() const;
+    [[nodiscard]] QVariant conflict() const;
+    [[nodiscard]] QString conflictMonitor() const;
+
+    /// Starts a copy, a move or a new archive. The result is the id of the action.
+    quint64 start(const FileTaskValues::Transfer& transfer);
+    /// Shows one that `actions` runs already, such as a paste. 0 is none.
+    void follow(quint64 id, const FileTaskValues::Transfer& transfer);
+
+    /// The `layer` shows the error of this rename in its field, or gives it to showRename(). When the layer goes away
+    /// before the end, the card shows it.
+    Q_INVOKABLE void waitForRename(quint64 id, const QByteArrayList& names, QObject* layer);
+    Q_INVOKABLE void showRename(const QByteArrayList& names, const PhosphorServiceFiles::FileActionResult& result);
+    /// `count` is how many entries the user opened.
+    void showOpen(const QList<PhosphorServiceFiles::FileOpenFailure>& failures, qsizetype count);
+
+    /// The signals of the card.
+    Q_INVOKABLE void stop(quint64 id);
+    Q_INVOKABLE void retry(quint64 id, const QVariantList& fileNames);
+    Q_INVOKABLE void dismiss(quint64 id);
+    /// An answer to another question than the one that waits does nothing.
+    Q_INVOKABLE void answer(quint64 question, PhosphorServiceFiles::FileConflictAnswer answer, bool forAll);
+
+Q_SIGNALS:
+    void tasksChanged();
+    void conflictChanged();
+
+private:
+    struct Task
+    {
+        quint64 id = 0;
+        QVariantMap values;
+        /// Only for a copy, a move and an archive.
+        std::optional<FileTaskValues::Transfer> transfer = {};
+        /// For the rate: since when it works with no break, and how many bytes it had copied then. The time does not
+        /// run before the first byte and during a question.
+        QElapsedTimer time = {};
+        quint64 firstBytes = 0;
+        bool isRunning = false;
+        bool isShown = true;
+    };
+    struct Rename
+    {
+        QByteArrayList names;
+        QPointer<QObject> layer;
+    };
+
+    [[nodiscard]] std::vector<Task>::iterator find(quint64 id);
+    void add(std::optional<QVariantMap> values);
+    void show(quint64 id);
+    void takeProgress(const PhosphorServiceFiles::FileTransferProgress& progress);
+    void takeConflict(const PhosphorServiceFiles::FileConflict& conflict);
+    /// Changes the questions, and tells it only when the oldest one is another one after it.
+    void changeConflicts(const std::function<void()>& change);
+    void takeResult(const PhosphorServiceFiles::FileActionResult& result);
+    void endTransfer(std::vector<Task>::iterator task, const PhosphorServiceFiles::FileActionResult& result);
+
+    PhosphorServiceFiles::FileActions& m_actions;
+    const DesktopItems& m_items;
+    std::vector<Task> m_tasks;
+    QList<PhosphorServiceFiles::FileConflict> m_conflicts;
+    QHash<quint64, Rename> m_renames;
+    std::chrono::milliseconds m_showDelay{500};
+    /// The failures of actions that have no row. They must not meet the ids of `actions`, which count up from 1.
+    quint64 m_nextId = quint64(1) << 52;
+};
+
+} // namespace PhosphorShellApp

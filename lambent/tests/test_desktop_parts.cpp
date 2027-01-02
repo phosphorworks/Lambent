@@ -6,6 +6,7 @@
 #include "AppStarter.h"
 #include "DesktopParts.h"
 #include "DesktopSettings.h"
+#include "FileTypesOnly.h"
 
 #include <PhosphorShellDesktop/IconKind.h>
 #include <PhosphorShellDesktop/MonitorIconsModel.h>
@@ -14,9 +15,12 @@
 #include <QFile>
 #include <QGuiApplication>
 #include <QPersistentModelIndex>
+#include <QRegularExpression>
+#include <QScopeGuard>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QUrl>
 
 #include <chrono>
 #include <memory>
@@ -44,7 +48,6 @@ class TestDesktopParts : public QObject
     std::unique_ptr<DesktopSettings> m_settings;
     std::unique_ptr<AppStarter> m_starter;
     std::unique_ptr<DesktopParts> m_parts;
-    QList<QUrl> m_locations;
     int m_tokens = 0;
 
     [[nodiscard]] QString desktop(const QString& name = {}) const
@@ -65,11 +68,7 @@ class TestDesktopParts : public QObject
             // Each request has its own token, so a test can tell which one started the app.
             return QtFuture::makeReadyValueFuture(u"token%1."_s.arg(++m_tokens));
         });
-        m_parts = std::make_unique<DesktopParts>(*m_settings, *m_starter, m_home->filePath(u"state"_s),
-                                                 [this](const QUrl& location) {
-                                                     m_locations.append(location);
-                                                     return true;
-                                                 });
+        m_parts = std::make_unique<DesktopParts>(*m_settings, *m_starter, m_home->filePath(u"state"_s));
         QVERIFY(m_parts->items.files().folder().startsWith(m_home->path() + u'/'));
     }
     [[nodiscard]] QByteArrayList shown() const
@@ -99,7 +98,6 @@ private Q_SLOTS:
     void init()
     {
         m_home = std::make_unique<QTemporaryDir>();
-        m_locations.clear();
         m_tokens = 0;
         for (const char* const folder : {"Desktop", "config", "data", "cache", "state"}) {
             QVERIFY(QDir(m_home->path()).mkdir(QString::fromLatin1(folder)));
@@ -250,19 +248,45 @@ private Q_SLOTS:
         QTRY_COMPARE(cellOf("b.txt"), QPointF(2, 4));
     }
 
-    void theTrashOpensAsALocation()
+    /// The trash is no file for the library: the file manager gets its address. Nothing of the computer can start,
+    /// because only the home folder of the test has an app.
+    void theTrashOpensInTheFileManager()
     {
+        const auto restore = qScopeGuard([data = qgetenv("XDG_DATA_DIRS"), config = qgetenv("XDG_CONFIG_DIRS"),
+                                          hasData = qEnvironmentVariableIsSet("XDG_DATA_DIRS"),
+                                          hasConfig = qEnvironmentVariableIsSet("XDG_CONFIG_DIRS")] {
+            hasData ? qputenv("XDG_DATA_DIRS", data) : qunsetenv("XDG_DATA_DIRS");
+            hasConfig ? qputenv("XDG_CONFIG_DIRS", config) : qunsetenv("XDG_CONFIG_DIRS");
+        });
+        qputenv("XDG_DATA_DIRS", fileTypesOnly(m_home->filePath(u"none"_s)));
+        qputenv("XDG_CONFIG_DIRS", QFile::encodeName(m_home->filePath(u"none"_s)));
         makeParts();
         QTRY_VERIFY(m_parts->items.isComplete());
         QSignalSpy failed(&m_parts->opener, &DesktopOpener::failed);
         QTest::ignoreMessage(QtWarningMsg, QRegularExpression(u"cannot open \"gone.txt\""_s));
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression(u"cannot open the trash: "_s));
         m_parts->opener.open({DesktopItems::kTrashName, "gone.txt"});
-        QCOMPARE(m_locations, QList{QUrl(u"trash:///"_s)});
-        // The trash is no file for the library.
         QTRY_COMPARE(failed.size(), 1);
         const auto failures = failed.at(0).at(0).value<QList<FileOpenFailure>>();
         QCOMPARE(failures.size(), 1);
         QCOMPARE(failures.first().fileName, "gone.txt");
+
+        const QString out = m_home->filePath(u"out"_s);
+        const QString app = m_home->filePath(u"files"_s);
+        write(app, "#!/bin/sh\nprintf '%s %s' \"$1\" \"$XDG_ACTIVATION_TOKEN\" >> '" + QFile::encodeName(out) + "'\n");
+        QVERIFY(QFile::setPermissions(app, QFile::ReadOwner | QFile::ExeOwner));
+        QVERIFY(QDir(m_home->path()).mkdir(u"data/applications"_s));
+        write(m_home->filePath(u"data/applications/files.desktop"_s),
+              "[Desktop Entry]\nType=Application\nName=Files\nMimeType=inode/directory;\nExec=" + QFile::encodeName(app)
+                  + " %u\n");
+        m_parts->opener.open({DesktopItems::kTrashName});
+        const auto content = [&out] {
+            QFile file(out);
+            return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+        };
+        // The first call took two tokens, one for each start.
+        QTRY_COMPARE(content(), "trash:/// token3.");
+        QCOMPARE(failed.size(), 1);
     }
 
     /// The user must allow an app link first. Nothing starts before that, and then it gets the token.
@@ -303,6 +327,73 @@ private Q_SLOTS:
         QCOMPARE(failed.size(), 0);
     }
 
+    /// The clipboard of the session has no part in it: the contents come back at once, as the session gives them.
+    void cutAndCopiedFiles()
+    {
+        write(desktop(u"a.txt"_s), "1");
+        makeParts();
+        QTRY_VERIFY(shown().contains("a.txt"));
+        PhosphorServiceFiles::FileClipboard& files = *m_parts->clipboard.files();
+        quint64 number = 0;
+        connect(&files, &PhosphorServiceFiles::FileClipboard::offered, &files, [&](const QVariantMap& contents, bool) {
+            files.setContents(++number, {});
+            files.setContents(number, contents);
+        });
+        QVERIFY(!files.canPaste());
+        QVERIFY(files.cut({"a.txt"}, {idOf("a.txt")}));
+        QCOMPARE(files.cutNames(), QByteArrayList{"a.txt"});
+        // A paste into the same folder only ends the cut.
+        m_parts->clipboard.paste(u"DP-1"_s);
+        QVERIFY(files.cutNames().isEmpty());
+        QVERIFY(QFile::exists(desktop(u"a.txt"_s)));
+
+        const auto conflict = [this] {
+            return m_parts->tasks.conflict().value<PhosphorServiceFiles::FileConflict>();
+        };
+        // A copy onto itself gets a number and no question.
+        QVERIFY(files.copy({"a.txt"}));
+        QSignalSpy finished(&m_parts->actions, &FileActions::finished);
+        m_parts->clipboard.paste(u"DP-1"_s);
+        QTRY_COMPARE(finished.size(), 1);
+        QVERIFY(QFile::exists(desktop(u"a 2.txt"_s)));
+        QCOMPARE(conflict().id, 0);
+
+        // A file of another folder whose name is taken. That question is the one of the tasks.
+        QVERIFY(QDir(m_home->path()).mkdir(u"other"_s));
+        write(m_home->filePath(u"other/a.txt"_s), "new");
+        files.setContents(++number, {});
+        files.setContents(number,
+                          {{u"text/uri-list"_s, QUrl::fromLocalFile(m_home->filePath(u"other/a.txt"_s)).toEncoded()}});
+        QVERIFY(files.canPaste());
+        m_parts->clipboard.paste(u"DP-1"_s);
+        QTRY_COMPARE(conflict().label, u"a.txt"_s);
+        QCOMPARE(m_parts->tasks.conflictMonitor(), u"DP-1"_s);
+        QTRY_COMPARE(m_parts->tasks.tasks().size(), 1);
+        QCOMPARE(m_parts->tasks.tasks().constFirst().toMap().value(u"label"_s).toString(), u"a.txt"_s);
+        QCOMPARE(m_parts->tasks.tasks().constFirst().toMap().value(u"isMove"_s).toBool(), false);
+        m_parts->tasks.answer(conflict().question, PhosphorServiceFiles::FileConflictAnswer::KeepBoth, false);
+        QTRY_COMPARE(finished.size(), 2);
+        QVERIFY(QFile::exists(desktop(u"a 3.txt"_s)));
+        QVERIFY(m_parts->tasks.tasks().isEmpty());
+    }
+
+    /// No entry has its turn then, and the card must name them and count them.
+    void anOpenWithNoFolder()
+    {
+        makeParts();
+        QTRY_VERIFY(m_parts->items.isComplete());
+        QVERIFY(QDir(m_home->path()).rmdir(u"Desktop"_s));
+        QSignalSpy failed(&m_parts->opener, &DesktopOpener::failed);
+        m_parts->opener.open({"a.txt", "b.txt", "c.txt"});
+        QTRY_COMPARE(failed.size(), 1);
+        QCOMPARE(m_parts->tasks.tasks().size(), 1);
+        const QVariantMap task = m_parts->tasks.tasks().constFirst().toMap();
+        QCOMPARE(task.value(u"cause"_s).toString(), u"folderUnusable"_s);
+        QCOMPARE(task.value(u"label"_s).toString(), u"a.txt"_s);
+        QCOMPARE(task.value(u"count"_s).toInt(), 3);
+        QCOMPARE(task.value(u"failed"_s).toInt(), 3);
+    }
+
     void aFileThatIsGone()
     {
         makeParts();
@@ -314,6 +405,12 @@ private Q_SLOTS:
         const auto failures = failed.at(0).at(0).value<QList<FileOpenFailure>>();
         QCOMPARE(failures.size(), 1);
         QCOMPARE(failures.first().fileName, "gone.txt");
+        // The card tells it.
+        QCOMPARE(m_parts->tasks.tasks().size(), 1);
+        const QVariantMap task = m_parts->tasks.tasks().constFirst().toMap();
+        QCOMPARE(task.value(u"open"_s).toString(), u"file"_s);
+        QCOMPARE(task.value(u"cause"_s).toString(), u"missing"_s);
+        QCOMPARE(task.value(u"count"_s).toInt(), 1);
     }
 };
 

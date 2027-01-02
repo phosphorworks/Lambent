@@ -35,7 +35,8 @@ public:
     explicit ShellEffects(QObject* parent = nullptr);
 
     /// Request compositor blur behind `region` of the window `item` lives
-    /// in (window-local logical pixels). An empty region disables it.
+    /// in (window-local logical pixels). Without a region and a `secondary`
+    /// one, there is no blur.
     /// Returns false when the item has no window yet, so a caller can retry
     /// once the window exists. The region is kept for a compositor that
     /// cannot blur and applied if it starts to.

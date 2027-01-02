@@ -8,13 +8,6 @@
 #include <PhosphorShellDesktop/IconKind.h>
 
 #include <QAbstractListModel>
-#include <QDir>
-#include <QLoggingCategory>
-#include <QThreadPool>
-
-namespace {
-Q_LOGGING_CATEGORY(lcDesktop, "phosphorshell.desktop")
-} // namespace
 
 namespace PhosphorShellApp {
 
@@ -118,15 +111,7 @@ FolderState DesktopItems::state() const
 
 void DesktopItems::makeFolder()
 {
-    if (m_files.state() != FolderState::Missing) {
-        return;
-    }
-    // A disk that does not answer does not hold the shell.
-    QThreadPool::globalInstance()->start([folder = m_files.folder()] {
-        if (!QDir().mkpath(folder)) {
-            qCWarning(lcDesktop) << "cannot make the desktop folder" << folder;
-        }
-    });
+    m_files.makeFolder();
 }
 
 void DesktopItems::applySettings()

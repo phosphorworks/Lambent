@@ -1157,6 +1157,8 @@ if(TARGET PhosphorShellDesktop::PhosphorShellDesktopQml AND TARGET PhosphorServi
         test_desktop_parts.cpp
         ${LAMBENT_SOURCE_DIR}/src/AppStarter.h
         ${LAMBENT_SOURCE_DIR}/src/appstarter.cpp
+        ${LAMBENT_SOURCE_DIR}/src/DesktopClipboard.h
+        ${LAMBENT_SOURCE_DIR}/src/desktopclipboard.cpp
         ${LAMBENT_SOURCE_DIR}/src/DesktopItems.h
         ${LAMBENT_SOURCE_DIR}/src/desktopitems.cpp
         ${LAMBENT_SOURCE_DIR}/src/DesktopMonitors.h
@@ -1167,6 +1169,10 @@ if(TARGET PhosphorShellDesktop::PhosphorShellDesktopQml AND TARGET PhosphorServi
         ${LAMBENT_SOURCE_DIR}/src/desktopparts.cpp
         ${LAMBENT_SOURCE_DIR}/src/DesktopSettings.h
         ${LAMBENT_SOURCE_DIR}/src/desktopsettings.cpp
+        ${LAMBENT_SOURCE_DIR}/src/DesktopTasks.h
+        ${LAMBENT_SOURCE_DIR}/src/desktoptasks.cpp
+        ${LAMBENT_SOURCE_DIR}/src/FileTaskValues.h
+        ${LAMBENT_SOURCE_DIR}/src/filetaskvalues.cpp
     )
     target_include_directories(test_desktop_parts PRIVATE ${LAMBENT_SOURCE_DIR}/src)
     target_link_libraries(test_desktop_parts
@@ -1177,12 +1183,95 @@ if(TARGET PhosphorShellDesktop::PhosphorShellDesktopQml AND TARGET PhosphorServi
             Qt6::Qml
             lambent_settings
             PhosphorPaths::PhosphorPaths
+            PhosphorServiceClipboard::PhosphorServiceClipboard
             PhosphorServiceFiles::PhosphorServiceFiles
             PhosphorShellDesktop::PhosphorShellDesktopQml
             PhosphorShellLauncher::PhosphorShellLauncher
     )
     add_test(NAME test_desktop_parts COMMAND test_desktop_parts)
     set_tests_properties(test_desktop_parts PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+endif()
+
+# The same parts with the QML of the desktop: the cards above the windows, and the layer of a monitor.
+if(TARGET PhosphorShellDesktop::PhosphorShellDesktopQml AND TARGET PhosphorServiceFiles::PhosphorServiceFiles)
+    add_executable(test_desktop_scene
+        test_desktop_scene.cpp
+        ${LAMBENT_SOURCE_DIR}/src/AppStarter.h
+        ${LAMBENT_SOURCE_DIR}/src/appstarter.cpp
+        ${LAMBENT_SOURCE_DIR}/src/DesktopClipboard.h
+        ${LAMBENT_SOURCE_DIR}/src/desktopclipboard.cpp
+        ${LAMBENT_SOURCE_DIR}/src/DesktopItems.h
+        ${LAMBENT_SOURCE_DIR}/src/desktopitems.cpp
+        ${LAMBENT_SOURCE_DIR}/src/DesktopMonitors.h
+        ${LAMBENT_SOURCE_DIR}/src/desktopmonitors.cpp
+        ${LAMBENT_SOURCE_DIR}/src/DesktopOpener.h
+        ${LAMBENT_SOURCE_DIR}/src/desktopopener.cpp
+        ${LAMBENT_SOURCE_DIR}/src/DesktopParts.h
+        ${LAMBENT_SOURCE_DIR}/src/desktopparts.cpp
+        ${LAMBENT_SOURCE_DIR}/src/DesktopSettings.h
+        ${LAMBENT_SOURCE_DIR}/src/desktopsettings.cpp
+        ${LAMBENT_SOURCE_DIR}/src/DesktopTasks.h
+        ${LAMBENT_SOURCE_DIR}/src/desktoptasks.cpp
+        ${LAMBENT_SOURCE_DIR}/src/FileTaskValues.h
+        ${LAMBENT_SOURCE_DIR}/src/filetaskvalues.cpp
+    )
+    target_include_directories(test_desktop_scene PRIVATE ${LAMBENT_SOURCE_DIR}/src)
+    target_link_libraries(test_desktop_scene
+        PRIVATE
+            Qt6::Test
+            Qt6::Core
+            Qt6::Gui
+            Qt6::Qml
+            Qt6::Quick
+            lambent_settings
+            lambent_shell
+            lambent_shellplugin
+            PhosphorDesign::PhosphorDesignQml
+            PhosphorDesignQmlplugin
+            PhosphorLayer::PhosphorLayer
+            PhosphorPaths::PhosphorPaths
+            PhosphorServiceClipboard::PhosphorServiceClipboard
+            PhosphorServiceFiles::PhosphorServiceFiles
+            PhosphorShell::PhosphorShell
+            PhosphorShell::PhosphorShellQml
+            PhosphorShellQmlplugin
+            PhosphorShellDesktop::PhosphorShellDesktopQml
+            PhosphorShellDesktopQmlplugin
+            PhosphorShellLauncher::PhosphorShellLauncher
+            PhosphorTheme::PhosphorTheme
+            PhosphorTheme::PhosphorThemeQml
+            PhosphorThemeQmlplugin
+    )
+    add_test(NAME test_desktop_scene COMMAND test_desktop_scene)
+endif()
+
+# What the card of the copies and moves gets: the values of each result, and the tasks of real actions.
+if(TARGET PhosphorServiceFiles::PhosphorServiceFiles)
+    add_executable(test_desktop_tasks
+        test_desktop_tasks.cpp
+        ${LAMBENT_SOURCE_DIR}/src/DesktopItems.h
+        ${LAMBENT_SOURCE_DIR}/src/desktopitems.cpp
+        ${LAMBENT_SOURCE_DIR}/src/DesktopSettings.h
+        ${LAMBENT_SOURCE_DIR}/src/desktopsettings.cpp
+        ${LAMBENT_SOURCE_DIR}/src/DesktopTasks.h
+        ${LAMBENT_SOURCE_DIR}/src/desktoptasks.cpp
+        ${LAMBENT_SOURCE_DIR}/src/FileTaskValues.h
+        ${LAMBENT_SOURCE_DIR}/src/filetaskvalues.cpp
+    )
+    target_include_directories(test_desktop_tasks PRIVATE ${LAMBENT_SOURCE_DIR}/src)
+    target_link_libraries(test_desktop_tasks
+        PRIVATE
+            Qt6::Test
+            Qt6::Core
+            Qt6::Gui
+            Qt6::Qml
+            lambent_settings
+            PhosphorPaths::PhosphorPaths
+            PhosphorServiceFiles::PhosphorServiceFiles
+            PhosphorShellDesktop::PhosphorShellDesktopQml
+    )
+    add_test(NAME test_desktop_tasks COMMAND test_desktop_tasks)
+    set_tests_properties(test_desktop_tasks PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 endif()
 
 # The blur of the compositor behind a surface.
@@ -1811,6 +1900,11 @@ if(TARGET test_power_policy)
     phosphor_append_test_environment(test_power_policy
         "XDG_SESSION_ID="
         "DBUS_SYSTEM_BUS_ADDRESS=unix:path=/nonexistent")
+endif()
+
+if(TARGET test_desktop_scene)
+    phosphor_append_test_environment(test_desktop_scene
+        "QT_QPA_PLATFORM=offscreen:configfile=${CMAKE_CURRENT_SOURCE_DIR}/two-screens.json")
 endif()
 
 if(TARGET test_system_bell)

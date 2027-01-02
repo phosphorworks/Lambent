@@ -244,6 +244,13 @@ add_executable(lambent
     src/desktopmonitors.cpp
     src/DesktopOpener.h
     src/desktopopener.cpp
+    # The copies and moves that run, and what failed.
+    src/FileTaskValues.h
+    src/filetaskvalues.cpp
+    src/DesktopTasks.h
+    src/desktoptasks.cpp
+    src/DesktopClipboard.h
+    src/desktopclipboard.cpp
     src/DesktopParts.h
     src/desktopparts.cpp
     # Release notes and unseen-update state for WhatsNewPanel and startup toast.

@@ -20,6 +20,9 @@ DesktopIcons {
     // The renames that this layer waits for: the id of the action, and the names of the request.
     property var _renames: ({})
 
+    // The wallpaper of this monitor has the keyboard.
+    readonly property bool hasKeyboard: Window.active
+
     readonly property string _identity: screen ? [screen.manufacturer, screen.model, screen.serialNumber].filter(part => part).join(" ") : ""
 
     function _space(edge: int): real {
@@ -30,11 +33,13 @@ DesktopIcons {
         DesktopGrids.setGrid(layer, _identity, monitor, columns, rows, isPrimary);
     }
 
-    function _waitForRename(id: real, name: var, newName: string): void {
+    // When this layer goes before the end, the card of the tasks tells what failed.
+    function _waitForRename(id: real, names: var, newName: string): void {
         _renames[id] = {
-            "name": name,
+            "names": names,
             "newName": newName
         };
+        DesktopFileTasks.waitForRename(id, names, layer);
     }
 
     // The field shows only what the user can correct in it.
@@ -49,6 +54,8 @@ DesktopIcons {
     monitor: screen ? screen.name : ""
     iconSize: DesktopSettings.iconSize
     previews: DesktopSettings.previews
+    cutNames: DesktopClipboard.files.cutNames
+    cutIds: DesktopClipboard.files.cutIds
     iconsShown: DesktopSettings.iconsShown && DesktopFiles.state !== Files.HomeFolder
     problem: {
         switch (DesktopFiles.state) {
@@ -76,9 +83,14 @@ DesktopIcons {
     onOpenRequested: names => DesktopFileOpener.open(names)
     onRenameRequested: (name, newName) => {
         const fileId = selection.valuesOf([name], "fileId")[0] ?? "";
-        _waitForRename(DesktopFileActions.rename(name, fileId, newName), name, newName);
+        _waitForRename(DesktopFileActions.rename(name, fileId, newName), [name], newName);
     }
-    onRenameAllRequested: (names, fileIds, newName) => _waitForRename(DesktopFileActions.renameAll(names, fileIds, newName), names[0], newName)
+    onRenameAllRequested: (names, fileIds, newName) => _waitForRename(DesktopFileActions.renameAll(names, fileIds, newName), names, newName)
+    onCutRequested: (names, fileIds) => DesktopClipboard.files.cut(names, fileIds)
+    onCopyRequested: names => DesktopClipboard.files.copy(names)
+    onPasteRequested: DesktopClipboard.paste(monitor)
+    onTrashRequested: (names, fileIds) => DesktopFileActions.moveToTrash(names, fileIds)
+    onRemoveRequested: (names, fileIds) => DesktopFileActions.moveToTrash(names, fileIds)
 
     Connections {
         target: DesktopFileActions
@@ -89,7 +101,10 @@ DesktopIcons {
                 return;
             delete layer._renames[result.id];
             // For several files, an error in the field means that no file has a new name.
-            layer.finishRename(rename.name, rename.newName, result.fileNames.length > 0 ? "" : layer._fieldError(result));
+            const error = result.fileNames.length > 0 ? "" : layer._fieldError(result);
+            // The card tells each error that the field does not show.
+            if (!layer.finishRename(rename.names[0], rename.newName, error) || error === "")
+                DesktopFileTasks.showRename(rename.names, result);
         }
     }
 }
